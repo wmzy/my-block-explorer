@@ -12,8 +12,8 @@ it:
 - [API.md](./API.md) — API reference (route files are the source of truth)
 - [MCP.md](./MCP.md) — the MCP server: running it, client configs, tool surface
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — the system as shipped (routing, chain
-  switching, search dispatch, auto-discovery) followed by the original
-  design-time document
+  switching, search dispatch, same-origin/discovery), with the design-era
+  document archived
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — real deployment shapes + security warnings
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — setup, commands, testing discipline,
   conventions for contributors

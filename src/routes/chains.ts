@@ -321,7 +321,7 @@ app.delete(
 // may no longer exist). Opt-in admin gate (clearing DuckDB caches is
 // non-destructive: immutable rows refetch on demand) plus a tight
 // limiter, matching the register/delete budget above. Scope is exactly
-// the two immutable fetch caches; per-chain event DB files are NOT
+// the two immutable fetch caches; indexed events and ranges are NOT
 // touched (open DuckDB handles — event data and indexing ranges have
 // their own management on the Events page) and the response says so.
 const chainCacheClearRateLimiter = createRateLimiter({
@@ -347,7 +347,7 @@ app.delete(
         scope: {
           cleared: ['contract sources', 'storage layouts'],
           untouched:
-            'per-chain event index database files, indexing ranges, labels, watches and everything else — only the two immutable fetch caches above were deleted; they refetch on demand',
+            'indexed events and ranges, labels, watches and everything else — only the two immutable fetch caches above were deleted; they refetch on demand',
         },
       });
     } catch (error) {

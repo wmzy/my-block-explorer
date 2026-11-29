@@ -23,11 +23,8 @@ import {
   type SharedTokenClass,
   type TokenHolding,
 } from '@/views/Address/holdings';
-import {
-  classifyTokenOverview,
-  computeDiscoveredHolders,
-  formatTokenSupply,
-} from '@/views/Address/tokenOverview';
+import { classifyTokenOverview } from '@/services/tokenClassification';
+import { computeDiscoveredHolders, formatTokenSupply } from '@/views/Address/tokenOverview';
 import { classifyAddressType, delegationTarget } from '@/views/Address/addressType';
 import { checkAddressValidity } from '@/utils/addressValidity';
 import {
@@ -2172,6 +2169,21 @@ export default function Address() {
                       </InfoItem>
                     )}
 
+                    {/* Capability nav: an address can also be viewed through
+                        the contract and token lenses. Both links render only
+                        when the corresponding capability is established, so
+                        an EOA never offers a dead end. */}
+                    {tokenClassification !== null && (
+                      <InfoItem label="Token">
+                        <TypedLink
+                          to={`/chain/${currentChainId}/token/${address}`}
+                          className={linkStyle}
+                        >
+                          View Token Details →
+                        </TypedLink>
+                      </InfoItem>
+                    )}
+
                     {persistent?.contractCreationBlock && (
                       <InfoItem label="Created at Block">
                         {formatNumber(persistent.contractCreationBlock)}
@@ -2404,7 +2416,7 @@ export default function Address() {
                           : {})}
                         aria-disabled={txExportDisabledReason !== undefined ? true : undefined}
                         title={
-                          txExportDisabledReason ?? 'Download the discovered transactions as CSV'
+                          txExportDisabledReason ?? 'Download CSV'
                         }
                         data-testid="tx-export-csv"
                       >

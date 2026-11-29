@@ -9,6 +9,7 @@
   },
   "files": [
     "dist/server",
+    "dist/client",
     "README.md",
     "LICENSE"
   ],
@@ -53,7 +54,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "clean": "rm -rf dist",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@duckdb/node-api": "1.5.5-r.5",
@@ -76,6 +78,7 @@
     "@modelcontextprotocol/sdk": "^1.30.1",
     "@native-router/core": "^1.17.0",
     "@native-router/react": "^1.16.1",
+    "@playwright/test": "^1.65.1",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",

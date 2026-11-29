@@ -26,6 +26,7 @@ import {
   injectShareMeta,
 } from '@/middleware/og-meta';
 import { deriveDocumentTitle, deriveMetaDescription } from '@/utils/metaDescribe';
+import { injectSameOriginMarker } from '@/utils/sameOriginMarker';
 import { DocumentTitle } from '@/views';
 
 const TX_HASH = '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd';
@@ -248,15 +249,16 @@ describe('og-meta middleware', () => {
 
     // Shapes the derivations cannot name keep the static placeholders:
     // the og middleware passes them through, the SPA fallback serves the
-    // plain document (byte-identical to the file, no og tags added).
+    // plain document plus the same-origin marker (no og tags added).
+    const markerHtml = injectSameOriginMarker(MINIMAL_HTML);
     const unknown = await app.request('/chain/1/unknown-section', {
       headers: { accept: HTML_ACCEPT },
     });
     expect(unknown.status).toBe(200);
-    expect(await unknown.text()).toBe(MINIMAL_HTML);
+    expect(await unknown.text()).toBe(markerHtml);
     const local = await app.request('/sql', { headers: { accept: HTML_ACCEPT } });
     expect(local.status).toBe(200);
-    expect(await local.text()).toBe(MINIMAL_HTML);
+    expect(await local.text()).toBe(markerHtml);
   });
 
   it('serves built assets as files, untouched by the meta injection', async () => {
@@ -340,8 +342,10 @@ describe('static frontend handler (composed, as wired in server.ts)', () => {
     const injected = await request(path, { headers: { accept: HTML_ACCEPT } });
     expect(await injected.text()).toContain(`<title>${deriveDocumentTitle(path, '')}</title>`);
 
+    // "/" is served by the root-document middleware (marker included) —
+    // serveStatic's directory index would skip the same-origin marker.
     const plain = await request('/', { headers: { accept: HTML_ACCEPT } });
-    expect(await plain.text()).toBe(MINIMAL_HTML);
+    expect(await plain.text()).toBe(injectSameOriginMarker(MINIMAL_HTML));
 
     // Assets still come from the file layer.
     const asset = await request('/assets/app.js', { headers: { accept: '*/*' } });

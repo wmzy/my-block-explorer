@@ -213,4 +213,9 @@ describe('RouterError view', () => {
     expect(screen.getByText('resolver exploded')).toBeInTheDocument();
     expect(screen.queryByText(/Backend offline/i)).not.toBeInTheDocument();
   });
+
+  it('offers a retry for a transient (non-verdict) failure', () => {
+    renderError();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
 });

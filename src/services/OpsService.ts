@@ -171,7 +171,7 @@ const fileSize = async (path: string): Promise<number | null> => {
   }
 };
 
-/** data/ footprint: main db size, per-chain event DBs, solc compiler cache. */
+/** data/ footprint: main db size, legacy data/chains files, solc compiler cache. */
 export async function collectStorageSummary(): Promise<StorageSummary> {
   const mainDbPath = parseMainDbPath(process.env.DATABASE_URL);
   const dataRoot = dirname(mainDbPath);

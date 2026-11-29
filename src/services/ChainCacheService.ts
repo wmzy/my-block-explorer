@@ -5,7 +5,7 @@
 // those addresses. This service drops exactly those two caches for ONE
 // chain and reports honest, counted numbers — never a fabricated count.
 //
-// Scope is deliberately narrow: per-chain event DB files
+// Scope is deliberately narrow: indexed events and ranges
 // (data/chains/...) are NOT touched — they are held open by the running
 // process, and event data / indexing ranges have their own management on
 // the Events page. The route response documents that scope so the caller

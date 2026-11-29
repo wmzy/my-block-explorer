@@ -112,8 +112,9 @@ export const blocks = duckdbTable(
   table => [
     primaryKey({ columns: [table.chainId, table.number] }),
     unique().on(table.chainId, table.hash),
-    // NOTE: indexes are created manually in migration scripts to avoid
-    // Drizzle generating incompatible index syntax
+    // No secondary indexes: every read is a PK lookup or a chain-scoped
+    // scan, and DuckDB's zone maps handle those columnar scans. Add an
+    // index only with a measured need (large tables + point lookups).
   ],
 );
 
@@ -147,7 +148,7 @@ export const transactions = duckdbTable(
   table => [
     primaryKey({ columns: [table.chainId, table.hash] }),
     unique().on(table.chainId, table.blockNumber, table.transactionIndex),
-    // NOTE: indexes are created manually in migration scripts
+    // No secondary indexes (see the note on `blocks`).
   ],
 );
 
@@ -162,7 +163,7 @@ export const indexedAddresses = duckdbTable(
   },
   table => [
     primaryKey({ columns: [table.chainId, table.address] }),
-    // NOTE: indexes are created manually in migration scripts
+    // No secondary indexes (see the note on `blocks`).
   ],
 );
 
@@ -190,7 +191,7 @@ export const contractSources = duckdbTable(
   },
   table => [
     primaryKey({ columns: [table.chainId, table.address] }),
-    // NOTE: indexes are created manually in migration scripts
+    // No secondary indexes (see the note on `blocks`).
   ],
 );
 
@@ -209,25 +210,8 @@ export const contractCreationInfo = duckdbTable(
   },
   table => [
     primaryKey({ columns: [table.chainId, table.address] }),
-    // NOTE: indexes are created manually in migration scripts
+    // No secondary indexes (see the note on `blocks`).
   ],
-);
-
-// Event indexing progress — tracks per-contract indexing state
-export const indexingProgress = duckdbTable(
-  'indexing_progress',
-  {
-    ...chainColumns,
-    address: address().notNull(),
-    creationBlock: bignum(),
-    lastIndexedBlock: bignum(),
-    lastFinalizedBlock: bignum(),
-    totalEventsIndexed: integer().default(0),
-    status: varchar({ length: 20 }).default('idle'),
-    errorMessage: text(),
-    updatedAt: datetime().default(sql`now()`),
-  },
-  table => [primaryKey({ columns: [table.chainId, table.address] })],
 );
 
 // Indexing ranges — stores user-defined block ranges for event indexing
@@ -314,9 +298,6 @@ export type NewContractSource = typeof contractSources.$inferInsert;
 
 export type ContractCreationInfo = typeof contractCreationInfo.$inferSelect;
 export type NewContractCreationInfo = typeof contractCreationInfo.$inferInsert;
-
-export type IndexingProgress = typeof indexingProgress.$inferSelect;
-export type NewIndexingProgress = typeof indexingProgress.$inferInsert;
 
 export type IndexingRange = typeof indexingRanges.$inferSelect;
 export type NewIndexingRange = typeof indexingRanges.$inferInsert;

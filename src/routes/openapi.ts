@@ -413,46 +413,6 @@ export const openApiDocument: OpenApiDocument = {
       },
     },
 
-    '/stats/overview': {
-      get: {
-        tags: ['Stats'],
-        summary: 'Aggregate stats across popular chains',
-        description: `Hybrid view: DuckDB index counts plus live RPC head probes (3s budget each). The DuckDB reads are all-or-nothing: if the database cannot be read the whole response is a 503 rather than zeroed counts. ${
-          AUTH_OPEN
-        }`,
-        operationId: 'getStatsOverview',
-        responses: {
-          200: ok(
-            fields({
-              supportedChains: int(),
-              displayedChains: int(),
-              connectedChains: int(),
-              indexedChains: int(),
-              totalIndexedBlocks: int(),
-              totalIndexedTransactions: int(),
-              chains: arr(
-                fields({
-                  chainId: int(),
-                  chainName: str(),
-                  chainSymbol: str(),
-                  latestBlockNumber: str('Live RPC head (decimal string) or null'),
-                  isIndexed: bool(),
-                  indexedBlocks: int(),
-                  indexedTransactions: int(),
-                  latestIndexedBlock: str('Decimal string or null'),
-                  avgBlockTime: str(),
-                  successRate: int('0..1 fraction'),
-                  rpcConnected: bool(),
-                }),
-              ),
-              timestamp: str(),
-            }),
-          ),
-          503: error('503', 'stats_unavailable — the indexed counts could not be read.'),
-        },
-      },
-    },
-
     '/chains/{chainId}/blocks/latest': {
       get: {
         tags: ['Blocks'],
@@ -502,29 +462,6 @@ export const openApiDocument: OpenApiDocument = {
             }),
           ),
           404: error('404', 'block_not_found.'),
-        },
-      },
-    },
-    '/chains/{chainId}/blocks': {
-      get: {
-        tags: ['Blocks'],
-        summary: 'Block list',
-        description: `Newest-first page over the indexed block cache. ${AUTH_OPEN}`,
-        operationId: 'listBlocks',
-        parameters: [
-          chainIdParam(),
-          q('limit', 'Page size.', { type: 'integer', default: 20 }),
-          q('offset', 'Pagination offset.', { type: 'integer', default: 0 }),
-        ],
-        responses: {
-          200: ok(
-            fields({
-              ...chainProps,
-              blocks: arr(fields({ number: int(), hash: str(), timestamp: str() })),
-              total: int(),
-              timestamp: tsProp,
-            }),
-          ),
         },
       },
     },
@@ -590,33 +527,6 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
-    '/chains/{chainId}/transactions': {
-      get: {
-        tags: ['Transactions'],
-        summary: 'Transaction list',
-        description:
-          `Newest-first page over the indexed cache. limit is clamped to 100; offset ` +
-          `clamped to 100,000 — non-numeric/non-positive limit → 400 invalid_limit. ${AUTH_OPEN}`,
-        operationId: 'listTransactions',
-        parameters: [
-          chainIdParam(),
-          q('limit', 'Page size (clamped to 100).', { type: 'integer', default: 20 }),
-          q('offset', 'Pagination offset (clamped to 100,000).', { type: 'integer', default: 0 }),
-        ],
-        responses: {
-          200: ok(
-            fields({
-              ...chainProps,
-              transactions: arr(transactionShape),
-              total: int(),
-              timestamp: tsProp,
-            }),
-          ),
-          400: error('400', 'invalid_limit / invalid_offset.'),
-        },
-      },
-    },
-
     '/chains/{chainId}/addresses/{address}': {
       get: {
         tags: ['Addresses'],
@@ -1578,7 +1488,7 @@ export const openApiDocument: OpenApiDocument = {
         tags: ['Events'],
         summary: 'Query indexed contract events',
         description:
-          `Page over the per-chain event index with decoded-argument filtering pushed ` +
+          `Page over the indexed events with decoded-argument filtering pushed ` +
           `into DuckDB (argFilters/topicN). pageSize clamped to 1,000. Failures are a ` +
           `loud 500, never a success-shaped empty page. ${AUTH_OPEN}`,
         operationId: 'listContractEvents',
@@ -2292,7 +2202,7 @@ export const openApiDocument: OpenApiDocument = {
         tags: ['Watch'],
         summary: 'Recent watch events (ring buffer)',
         description:
-          `Newest-first slice of the per-chain ring buffer (last 100 kept), no-store. ` +
+          `Newest-first slice of the in-memory ring buffer (last 100 kept), no-store. ` +
           `An oversized limit is served honestly at the cap; non-integer/non-positive → ` +
           `400 invalid_limit. ${AUTH_OPEN}`,
         operationId: 'listWatchEvents',
@@ -2372,7 +2282,7 @@ export const openApiDocument: OpenApiDocument = {
         summary: 'Enumerate what POST /ops/uninstall would delete',
         description:
           `Same enumeration as the CLI (\`my-block-explorer uninstall\`): the main DuckDB ` +
-          `(via DATABASE_URL), per-chain event DBs, the solc cache and the IDE scratch ` +
+          `(via DATABASE_URL), the solc cache and the IDE scratch ` +
           `dir — nothing is deleted here. Rate limit 4/min · burst 3. ${AUTH_STRICT}`,
         operationId: 'previewOpsUninstall',
         responses: {

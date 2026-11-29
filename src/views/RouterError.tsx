@@ -1,6 +1,7 @@
 import { css } from '@linaria/core';
 import { Title } from 'haze-ui';
 import { TypedLink, useMatched } from '@native-router/react';
+import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { BackendOfflineState } from '@/components/ui/ErrorState';
 import { useReconnectRefetch } from '@/util/useReconnectRefetch';
@@ -133,6 +134,11 @@ export default function RouterError({ error }: { error: unknown }) {
         <CardContent>
           <Title level={3}>Something went wrong</Title>
           <p className={message}>{text}</p>
+          {/* A loader timeout or a 5xx is transient: let the user re-run
+              this route's loader instead of forcing a manual URL reload. */}
+          <p>
+            <Button onClick={() => window.location.reload()}>Try again</Button>
+          </p>
           <p>
             <TypedLink to={`/chain/${targetChainId}`}>Back to {targetChainName}</TypedLink>
           </p>

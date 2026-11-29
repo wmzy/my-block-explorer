@@ -175,6 +175,83 @@ export default [
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  // Runtime boundaries, enforced instead of documented. The repo runs two
+  // module graphs (browser + Node) out of one src/ tree, and mixing them is
+  // the failure mode that has broken the vite.config build and dragged the
+  // browser RPC graph into the backend more than once. These rules make a
+  // violation a lint error at the import site.
+  {
+    files: [
+      'src/views/**/*.{ts,tsx}',
+      'src/components/**/*.{ts,tsx}',
+      'src/util/**/*.{ts,tsx}',
+      'src/hooks/**/*.{ts,tsx}',
+      'src/index.tsx',
+      'src/themePreference.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/database/*', '@/server/*', '@/routes/*', '@/mcp/*', '@/api-app'],
+              message:
+                'Browser code must not import server-only modules (database, logger, routes, MCP).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      'src/server.ts',
+      'src/api-app.ts',
+      'src/server/**/*.ts',
+      'src/routes/**/*.ts',
+      'src/database/**/*.ts',
+      'src/middleware/**/*.ts',
+      'src/mcp/**/*.ts',
+      'src/services/*Service.ts',
+      'src/services/RpcManager.ts',
+      'src/services/providerCeilings.ts',
+      'src/services/selfDestruct.ts',
+      'src/cli.ts',
+      'src/cliArgs.ts',
+      'src/startupChecks.ts',
+      'src/uninstall.ts',
+      'src/staticAssets.ts',
+      'src/version.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@/utils/realTimeData',
+                '@/utils/callTraceRpc',
+                '@/utils/contractInteraction',
+                '@/utils/rpcConfigService',
+                '@/util/http',
+                '@/util/apiBase',
+                '@/hooks/*',
+                '@/views/*',
+                '@/components/*',
+                'react',
+                'react-dom',
+                'react/jsx-runtime',
+              ],
+              message:
+                'Node/backend code must not import the browser RPC graph, the frontend HTTP layer, or React (it breaks server bundling and the vite.config build).',
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     ignores: [
       'dist/**',

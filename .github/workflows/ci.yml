@@ -23,3 +23,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+      # Real-browser smoke: the jsdom suite mocks all of haze-ui, so the
+      # shell-touching regressions only surface with a real engine.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser

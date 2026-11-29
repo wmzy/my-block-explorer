@@ -34,18 +34,21 @@ single-writer warning below.
 ### 2. Local production (recommended for real use)
 
 ```bash
-pnpm build          # dist/client (static SPA) + dist/server (API)
-pnpm start          # API-only server on http://localhost:8201 (PORT env / --port override)
+pnpm build          # dist/client (SPA) + dist/server (API)
+pnpm start          # ONE origin: SPA + API on http://localhost:8201
 ```
 
-`dist/server/cli.js` serves **only the API**. Deploy `dist/client` to any static
-host (or open it via a local static server) and point it at
-`http://localhost:8201`:
+`dist/server/cli.js` serves the built SPA itself (same origin as the API), so
+there is nothing to configure: open `http://localhost:8201/`. This is the
+recommended production shape. To use static hosting instead, deploy
+`dist/client` to a CDN and point the page at the API URL:
 
 - If the SPA is opened from a non-localhost origin, auto-discovery cannot find
   the backend (it only scans `localhost`) — the user enters the backend URL
   manually in the setup screen; it persists in localStorage.
-- The backend enables CORS so a hosted frontend can call it cross-origin.
+- That backend must allow the page's origin (`CORS_ALLOWED_ORIGINS`), and it
+  rejects cross-site writes (`403 cross_site_write_rejected`) — only the
+  allowlisted origin passes.
 
 ### 3. Hosted frontend + your own backend
 
@@ -59,15 +62,16 @@ it.
 A hosted frontend **cannot auto-discover a remote backend**: discovery is a
 localhost port scan. Manual URL entry is the supported path, by design.
 
-### 4. Docker (two images: API + static web)
+### 4. Docker (api image serves the SPA; optional static web image)
 
 The repo ships a multi-target `Dockerfile` (plus `.dockerignore` and
-`compose.yaml`). The two targets map exactly onto the model above — nothing
-about the runtime changes inside a container:
+`compose.yaml`). `compose.yaml` runs ONE container — the api image — on **8201**:
 
-- **`api`** — Node 26 (slim) with production dependencies and `dist/server`,
-  listening on **8201**, DuckDB files under `/app/data` (declared as a
-  `VOLUME`). The entrypoint is `node dist/server/cli.js` with `--no-open` (there
+- **`api`** — Node 26 (slim) with production dependencies, `dist/server` and
+  `dist/client` (`SERVE_STATIC_DIR=/app/dist/client`), listening on **8201**,
+  DuckDB files under `/app/data` (declared as a `VOLUME`). One origin means no
+  CORS pairing and no manual API URL. The entrypoint is
+  `node dist/server/cli.js` with `--no-open` (there
   is no browser in a container); pass extra CLI flags (e.g. `--port 8202`) as
   the container command. A `HEALTHCHECK` polls `GET /api/health` with a Node
   `fetch` one-liner (slim images ship no curl). Boot-time auto-migration runs
@@ -101,22 +105,17 @@ Or both at once with compose (same ports, same bind mount):
 docker compose up -d --build
 ```
 
-**How the two containers connect: they don't.** The SPA in the `web` container
-talks to the API _from your browser_, never container-to-container — that is why
-`compose.yaml` publishes 8201 on the host and wires no service-to-service link,
-and why the `web` service has no API URL to configure.
+**One origin.** `compose.yaml` publishes 8201 and the api container serves the
+SPA and the API together, so the UI is `http://localhost:8201/` (or
+`http://<your-host>:8201/`) with zero pairing. The `web` target remains
+available for CDN/static hosting: in that topology the page is served from a
+different origin, the visitor enters the API URL once, and the API must allow
+that origin via `CORS_ALLOWED_ORIGINS` (e.g. `http://192.168.1.10:3000`).
+Without the allowlist the browser blocks every cross-origin API read, and the
+cross-site write guard rejects every mutation.
 
-- **Same machine as compose:** the UI is `http://localhost:3000`, the API is
-  `http://localhost:8201`. Loopback origins are always allowed by the CORS
-  allowlist, so auto-discovery finds the API with zero configuration.
-- **From another machine:** the UI is `http://<your-host>:3000` — not a loopback
-  origin. Every visitor must type `http://<your-host>:8201` into the setup
-  screen once, **and** the API must allow the web origin: uncomment
-  `CORS_ALLOWED_ORIGINS` in `compose.yaml` (e.g. `http://192.168.1.10:3000`) or
-  add it via `-e`. Without that pairing the browser blocks every API call.
-
-**Data persistence:** everything durable lives in `/app/data` (main
-`blockchain.db` + per-chain `data/chains/...`). Mount a host directory
+**Data persistence:** everything durable lives in `/app/data` (the single
+`blockchain.db`; `data/chains/` may hold legacy files). Mount a host directory
 (`-v ./data:/app/data`, or the compose volume) or you get an anonymous volume
 that Docker may prune. Back up that directory; it is the whole database.
 
@@ -142,11 +141,10 @@ shipped.
 
 ## Warnings you must not skip
 
-1. **DuckDB is single-writer per file.** The main DB (`data/blockchain.db`) and
-   every per-chain event DB (`data/chains/{type}/{name}-{id}.db`) accept exactly
+1. **DuckDB is single-writer per file.** `data/blockchain.db` accepts exactly
    one writing process. Never point two server instances at the same data
    directory, and don't run the Vite-bridged API and a standalone server
-   simultaneously against the same files.
+   simultaneously against the same file.
 2. **Write endpoints are gated in two tiers** (middleware in
    `src/middleware/admin-token.ts`; both check the `x-admin-token` header
    against `ADMIN_TOKEN` with `timingSafeEqual`):

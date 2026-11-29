@@ -254,6 +254,14 @@ const DISCOVERY_LIMIT = 200;
 const DISCOVERY_LOOKAHEAD = 15;
 const discoveryBudgetFor = (offset: number, limit: number): number =>
   Math.min(offset + limit + DISCOVERY_LOOKAHEAD, DISCOVERY_LIMIT);
+// First-page floor: the address page asks for the tx list (limit=10) and
+// the balance history (limit=50) at the same time. Both need the SAME
+// canonical discovery; a floor of 50 makes their budgets identical so the
+// single-flight below collapses them into one search instead of two
+// parallel ~200-call walks against the same (usually fragile) RPC.
+const PAGE_ONE_DISCOVERY_FLOOR = 50;
+const canonicalDiscoveryBudget = (neededItems: number): number =>
+  discoveryBudgetFor(Math.max(neededItems, PAGE_ONE_DISCOVERY_FLOOR), 0);
 // Hard clamp for an explicit search-window override (?window=), the
 // scanLadder MAX_WINDOW_BLOCKS canonical the route reader and the
 // transfer/approval scans share. The txCount-tiered defaults in
@@ -496,6 +504,16 @@ const createAddressService = (deps: AddressServiceDeps) => {
     maxEntries: TX_RESULT_MAX_ENTRIES,
     now,
   });
+
+  // Single-flight per canonical key: concurrent callers (tx list + balance
+  // history on first paint) share one walk. A caller that needs more than
+  // the in-flight budget starts a larger walk and replaces the entry; the
+  // smaller waiter keeps the promise it already holds.
+  type SharedSearch = {
+    budget: number;
+    promise: Promise<{ result: AddressTransactionsResult; budget: number }>;
+  };
+  const inFlightSearches = new Map<string, SharedSearch>();
 
   const readTxSearchCache = (
     key: string,
@@ -834,13 +852,38 @@ const createAddressService = (deps: AddressServiceDeps) => {
         };
       };
 
+      // Shares one discovery walk with every concurrent caller for this
+      // cache key. The promise rejects on timeout; each waiter maps that
+      // to its own honest failure result (and nothing is cached).
+      const runSharedSearch = (
+        needed: number,
+      ): Promise<{ result: AddressTransactionsResult; budget: number }> => {
+        const existing = inFlightSearches.get(cacheKey);
+        if (existing !== undefined && existing.budget >= needed) return existing.promise;
+
+        const budget = canonicalDiscoveryBudget(needed);
+        const promise = (async () => {
+          const result = await withTimeout(
+            doSearch(budget),
+            TX_SEARCH_TIMEOUT_MS,
+            'Address transaction search',
+          );
+          return { result, budget };
+        })();
+        const entry: SharedSearch = { budget, promise };
+        inFlightSearches.set(cacheKey, entry);
+        // Only the entry that is still current clears itself: a larger walk
+        // started meanwhile must keep its own registration. Both arms are
+        // handled so the cleanup never becomes an unhandled rejection.
+        const cleanup = () => {
+          if (inFlightSearches.get(cacheKey) === entry) inFlightSearches.delete(cacheKey);
+        };
+        void promise.then(cleanup, cleanup);
+        return promise;
+      };
+
       try {
-        const budget = discoveryBudgetFor(neededItems, 0);
-        const result = await withTimeout(
-          doSearch(budget),
-          TX_SEARCH_TIMEOUT_MS,
-          'Address transaction search',
-        );
+        const { result, budget } = await runSharedSearch(neededItems);
         // Cache the canonical full-list result; failures stay uncached so
         // the next request retries instead of memorizing the error.
         writeTxSearchCache(cacheKey, result, budget);
@@ -865,6 +908,7 @@ const createAddressService = (deps: AddressServiceDeps) => {
 
     clearTransactionsCache: (): void => {
       txSearchCache.clear();
+      inFlightSearches.clear();
     },
 
     getAddressInfo: async (chainId: number, address: Address): Promise<AddressInfo> => {

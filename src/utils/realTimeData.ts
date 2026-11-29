@@ -1,10 +1,25 @@
-import { createPublicClient, http, formatUnits, type PublicClient } from 'viem';
+import {
+  createPublicClient,
+  fallback,
+  http,
+  formatUnits,
+  type PublicClient,
+} from 'viem';
 import { getChainInfo, getNativeDecimals } from '../config/chains';
+import { rpcFailoverUrls } from '../config/rpcFallbacks';
 import { errorMessage } from './errorHandler';
 import { get } from '../util/http';
 
 const clientCache = new Map<number, PublicClient>();
-const customRpcUrls = new Map<number, string>();
+// One routing slot per chain with an explicit precedence: a user RPC
+// config (priority 2) always beats a custom-chain registration URL
+// (priority 1), whichever fetch lands last. The backend's RpcManager
+// applies the same rule — before this, the browser let the last writer win
+// and the two halves of the app could serve different endpoints for one
+// chain.
+const RPC_PRIORITY_USER_CONFIG = 2;
+const RPC_PRIORITY_CUSTOM_CHAIN = 1;
+const explicitRpcUrls = new Map<number, { url: string; priority: number }>();
 let rpcConfigsLoaded = false;
 let rpcConfigsPromise: Promise<void> | null = null;
 
@@ -19,7 +34,9 @@ const loadRpcConfigs = (): Promise<void> => {
       (data.configs ?? []).forEach(cfg => {
         // A redacted URL ('https://host/…') is uncallable — setting it
         // would poison the client. Only trust full URLs.
-        if (cfg.url && cfg.urlRedacted !== true) customRpcUrls.set(cfg.chainId, cfg.url);
+        if (cfg.url && cfg.urlRedacted !== true) {
+          setExplicitRpcUrl(cfg.chainId, cfg.url, RPC_PRIORITY_USER_CONFIG);
+        }
       });
       rpcConfigsLoaded = true;
     })
@@ -63,9 +80,32 @@ const loadRpcConfigs = (): Promise<void> => {
  */
 export const invalidateRpcClients = (): void => {
   clientCache.clear();
-  customRpcUrls.clear();
+  explicitRpcUrls.clear();
   rpcConfigsLoaded = false;
 };
+
+// Priority-aware write: a custom-chain registration never overwrites the
+// user's RPC override, and re-absorbing the same chain is idempotent.
+function setExplicitRpcUrl(chainId: number, url: string, priority: number): void {
+  const current = explicitRpcUrls.get(chainId);
+  if (current !== undefined && current.priority > priority) return;
+  explicitRpcUrls.set(chainId, { url, priority });
+}
+
+/**
+ * The endpoint decision for a chain, exposed for tests and diagnostics:
+ * an explicit URL (user config or custom-chain registration) disables
+ * failover by design — the operator chose that endpoint.
+ */
+export function resolveBrowserRpc(chainId: number): {
+  explicitUrl: string | null;
+  fallbackUrls: readonly string[];
+} {
+  const explicit = explicitRpcUrls.get(chainId);
+  return explicit === undefined
+    ? { explicitUrl: null, fallbackUrls: rpcFailoverUrls(chainId, null) }
+    : { explicitUrl: explicit.url, fallbackUrls: [] };
+}
 
 // Custom-chain registrations must serve THEIR rpcUrl: viem ships a
 // placeholder default for dev-chain ids (anvil 31337 → 127.0.0.1:8545)
@@ -82,7 +122,7 @@ export const absorbCustomChainRpcUrls = (
 ): void => {
   for (const chain of chains) {
     if (chain.rpcUrl && chain.urlRedacted !== true) {
-      customRpcUrls.set(chain.chainId, chain.rpcUrl);
+      setExplicitRpcUrl(chain.chainId, chain.rpcUrl, RPC_PRIORITY_CUSTOM_CHAIN);
     }
   }
 };
@@ -93,11 +133,20 @@ const buildClient = (chainId: number): PublicClient => {
     throw new Error(`Unsupported chain ID: ${chainId}`);
   }
 
-  const customUrl = customRpcUrls.get(chainId);
-  const client = createPublicClient({
-    chain,
-    transport: http(customUrl ?? undefined),
-  });
+  const routing = resolveBrowserRpc(chainId);
+  // No explicit choice: the chain's default endpoint first, then the
+  // keyless fallbacks (config/rpcFallbacks.ts). rank:false keeps the order
+  // deterministic and avoids a probing round at client build time.
+  const transport =
+    routing.explicitUrl !== null
+      ? http(routing.explicitUrl)
+      : routing.fallbackUrls.length > 0
+        ? fallback(
+            [http(undefined), ...routing.fallbackUrls.map(url => http(url))],
+            { rank: false },
+          )
+        : http(undefined);
+  const client = createPublicClient({ chain, transport });
   clientCache.set(chainId, client);
   return client;
 };

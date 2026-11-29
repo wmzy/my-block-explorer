@@ -41,7 +41,6 @@ datetime; // TIMESTAMP_MS (milliseconds)
 | `blocks`            | chainId + number            | Block data           |
 | `transactions`      | chainId + hash              | Transaction data     |
 | `contract_events`   | chainId + txHash + logIndex | Indexed events       |
-| `indexing_progress` | chainId + address           | Event indexing state |
 | `contract_sources`  | chainId + address           | Contract source/ABI  |
 | `user_rpc_configs`  | chainId                     | Custom RPC settings  |
 

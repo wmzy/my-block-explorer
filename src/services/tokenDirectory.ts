@@ -19,7 +19,7 @@
 import { parseAbi, getAddress, type Address, type ContractFunctionParameters } from 'viem';
 
 import { knownTokensForChain, type KnownToken } from '@/config/knownTokens';
-import { classifyTokenOverview } from '@/views/Address/tokenOverview';
+import { classifyTokenOverview } from '@/services/tokenClassification';
 import { createRpcClient } from '@/utils/realTimeData';
 import { MULTICALL3_ADDRESS, readMulticallBigint, readMulticallValue } from '@/utils/multicall';
 import { HEX_ADDRESS_RE } from '@/utils/address';

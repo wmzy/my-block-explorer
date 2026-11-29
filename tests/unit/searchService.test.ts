@@ -35,7 +35,7 @@ import { createSearchService } from '../../src/services/SearchService';
 const makeService = (block: unknown) =>
   createSearchService({
     blockService: block as never,
-    transactionService: okTx as never,
+    transactionService: okTx,
     addressService: failingAddress as never,
   });
 
@@ -67,7 +67,7 @@ describe('SearchService smoke', () => {
       transactionService: {
         getTransactionByHash: vi.fn(() => Promise.reject(new Error('rpc down'))),
         getLatestTransactions: vi.fn(() => Promise.resolve({ transactions: [], total: 0 })),
-      } as never,
+      },
       addressService: failingAddress as never,
     });
     const degraded = await failingTxSvc.search(1, 'hello world');
@@ -80,7 +80,7 @@ describe('SearchService smoke', () => {
   it('does not flag a clean free-text miss as degraded', async () => {
     const svc = createSearchService({
       blockService: okBlock as never,
-      transactionService: okTx as never,
+      transactionService: okTx,
       addressService: { getAddressInfo: vi.fn(() => Promise.resolve(null)) } as never,
     });
     const r = await svc.search(1, 'hello world');

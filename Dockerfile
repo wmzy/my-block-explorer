@@ -1,12 +1,15 @@
 # my-block-explorer — container images
 #
 # Two build targets:
-#   docker build --target api .   → Node 26 API server (Hono + DuckDB), port 8201
-#   docker build --target web .   → nginx serving the built SPA, port 80
+#   docker build --target api .   → Node 26 server (Hono + DuckDB + the SPA),
+#                                  port 8201 — ONE origin, the default
+#   docker build --target web .   → nginx serving only the static SPA, port 80
 #
-# The SPA never proxies API traffic: browsers talk to the API directly (see
-# docs/DEPLOYMENT.md — "Ports and service discovery"). The web image is
-# therefore chain- and API-agnostic static hosting.
+# The api image serves the UI itself (SERVE_STATIC_DIR), so browsers hit a
+# single origin: no CORS pairing, no manual API URL, no port discovery.
+# The web image is the static-hosting topology (CDN/Pages); there the SPA
+# talks to whatever API URL the visitor enters, and that API must allow the
+# page's origin via CORS_ALLOWED_ORIGINS / FRONTEND_URL.
 
 # ----------------------------------------------------------------- base --
 FROM node:26-slim AS node-base
@@ -31,7 +34,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build:server
+# The api image serves the SPA from the same origin (single container,
+# single port) — build both halves here. `pnpm build` = vite build + tsup.
+RUN pnpm build
 
 # ------------------------------------------ api: production dependencies --
 FROM node-base AS api-deps
@@ -50,10 +55,12 @@ FROM node:26-slim AS api
 # container as loopback-only.
 ENV NODE_ENV=production \
     PORT=8201 \
-    HOST=0.0.0.0
+    HOST=0.0.0.0 \
+    SERVE_STATIC_DIR=/app/dist/client
 WORKDIR /app
 COPY --from=api-deps /app/node_modules ./node_modules
 COPY --from=api-build /app/dist/server ./dist/server
+COPY --from=api-build /app/dist/client ./dist/client
 # Boot-time auto-migration reads ./drizzle/*.sql relative to the working dir
 COPY drizzle ./drizzle
 # DuckDB files live here (main DB + per-chain event DBs); bind-mount it

@@ -5,13 +5,8 @@ import { getChainName } from '../config/chains';
 
 const logger = createLogger('blocks-routes');
 import { getValidatedChainId, getValidatedBlockNumber } from '../server/validation';
-import { parsePaginationParams } from '../utils/validation';
 import { formatBlockForApi, safeJsonResponse } from '../utils/serialization';
-import {
-  invalidLimitResponse,
-  invalidOffsetResponse,
-  respondError,
-} from '../utils/api-error';
+import { respondError } from '../utils/api-error';
 
 const app = new Hono();
 
@@ -62,50 +57,6 @@ app.get('/chains/:chainId/blocks/:blockNumber', async c => {
   } catch (error) {
     logger.error({ err: error }, 'Block API error');
     return respondError(c, 500, 'internal_error', 'Failed to get block');
-  }
-});
-
-// Pagination sanity bounds mirroring transactions.ts: junk or non-positive
-// values 400 instead of feeding NaN into DuckDB (the service catch would
-// swallow the error and return an honest-looking EMPTY page), oversized
-// values clamp so a runaway client cannot scan arbitrarily deep. The
-// parsing itself is the shared parsePaginationParams contract.
-const MAX_BLOCK_OFFSET = 100_000;
-const MAX_BLOCK_LIMIT = 100;
-
-app.get('/chains/:chainId/blocks', async c => {
-  const chainId = getValidatedChainId(c.req.param('chainId'));
-
-  const { offset, limit } = parsePaginationParams(c.req.query('offset'), c.req.query('limit'), {
-    maxOffset: MAX_BLOCK_OFFSET,
-    maxLimit: MAX_BLOCK_LIMIT,
-  });
-
-  if (limit === null) {
-    return invalidLimitResponse(c);
-  }
-
-  if (offset === null) {
-    return invalidOffsetResponse(c);
-  }
-
-  try {
-    const result = await blockService.getBlocks(chainId, limit, offset);
-    c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
-
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
-      blocks: result.blocks.map(formatBlockForApi),
-      total: result.total,
-      timestamp: new Date().toISOString(),
-    });
-
-    return c.json(responseData);
-  } catch (error) {
-    logger.error({ err: error }, 'Blocks list API error');
-    return respondError(c, 500, 'internal_error', 'Failed to get blocks');
   }
 });
 

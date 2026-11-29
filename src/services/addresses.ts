@@ -6,6 +6,11 @@ import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery'
 // Type-only: erased at build time, so the addressScan service graph is
 // not pulled in through this module's runtime imports.
 import type { ScanJob } from './addressScan';
+import {
+  addressTransactionPageSchema,
+  type TxCoverage,
+  type TxUnavailabilityReason,
+} from '@/types/addressTransactions';
 
 // Honesty fields come from the heuristic-history backend when it ran.
 // Contract: `total` counts DISCOVERED (deduped) transactions — never the
@@ -20,8 +25,8 @@ export type AddressTransactionPage = {
   /** Discovered (deduped) transaction count — never the nonce. */
   total: number;
   method?: string;
-  coverage?: 'complete' | 'partial' | 'none';
-  reason?: 'no-transactions' | 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
+  coverage?: TxCoverage;
+  reason?: TxUnavailabilityReason;
   searchWindowBlocks?: number;
   window?: number;
   /**
@@ -124,7 +129,7 @@ export function fetchAddressTransactions(
   // This endpoint is deliberately long-running (the server scans balance
   // changes under its own 30s budget — the view shows a scanning banner);
   // the default 10s per-attempt timeout would abort healthy scans.
-  return get<AddressTransactionPage>(
+  return get<unknown>(
     `/api/chains/${chainId}/addresses/${address}/transactions`,
     {
       limit,
@@ -133,7 +138,19 @@ export function fetchAddressTransactions(
       ...(filters ?? {}),
     },
     withSignal(longRunningApi, signal),
-  );
+  ).then(raw => {
+    if (raw === undefined) return undefined;
+    // Envelope check (closed vocabularies + required counters). A mismatch
+    // is a contract violation, not data: never render it as a page.
+    const parsed = addressTransactionPageSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map(issue => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+        .join('; ');
+      throw new Error(`Unexpected address transaction payload (${detail})`);
+    }
+    return raw as AddressTransactionPage;
+  });
 }
 
 export const addressInfoCache = createQueryCache<AddressInfoResponse | undefined, [number, string]>(

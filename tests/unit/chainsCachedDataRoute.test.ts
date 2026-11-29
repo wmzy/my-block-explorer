@@ -104,13 +104,13 @@ describe('DELETE /chains/:chainId/cached-data', () => {
     expect(dbState.deleted).toEqual(['contract_sources', 'storage_layouts']);
   });
 
-  it('documents the scope honestly: event DB files are untouched', async () => {
+  it('documents the scope honestly: indexed data is untouched', async () => {
     const res = await clear('1');
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.scope.cleared).toEqual(['contract sources', 'storage layouts']);
-    expect(String(body.scope.untouched)).toContain('event index database files');
+    expect(String(body.scope.untouched)).toContain('indexed events and ranges');
   });
 
   it('reports honest zeros when the chain has no cached rows', async () => {

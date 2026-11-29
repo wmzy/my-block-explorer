@@ -100,38 +100,4 @@ describe('transaction counts are numbers (real DuckDB driver)', () => {
   // TransactionService feeds /api/stats/overview, whose cross-chain reduce
   // string-concatenated when a count leaked as a string — the same wire
   // contract as the events family above.
-  it('getTransactionStats returns a numeric totalTransactions', async () => {
-    const { createTransactionService } = await import('@/services/TransactionService');
-    const { transactions, blocks } = await import('@/database/schema');
-    const service = createTransactionService({
-      db,
-      transactions,
-      blocks,
-      rpcManager: {} as never,
-    });
-
-    // transactions PK is (chain_id, block_number, transaction_index).
-    for (const [hash, transactionIndex] of [
-      ['0x1', 0],
-      ['0x2', 1],
-    ] as const) {
-      await db.insert(transactions).values({
-        chainId: CHAIN_ID,
-        hash: hash as `0x${string}`,
-        blockNumber: 1000n,
-        transactionIndex,
-        gasPrice: 1n,
-        gasUsed: 21000n,
-        status: 1,
-      });
-    }
-
-    const stats = await service.getTransactionStats(CHAIN_ID);
-
-    expect(stats.totalTransactions).toBe(2);
-    expect(typeof stats.totalTransactions).toBe('number');
-    expect(stats.totalTransactions + 1).toBe(3);
-
-    await db.delete(transactions).where(eq(transactions.chainId, CHAIN_ID));
-  });
 });

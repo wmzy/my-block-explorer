@@ -18,7 +18,7 @@ import {
   type TransferScanMode,
 } from '@/services/tokenTransfers';
 import { useTokenOverview } from '@/services/tokenMetadata';
-import { classifyTokenOverview } from '@/views/Address/tokenOverview';
+import { classifyTokenOverview } from '@/services/tokenClassification';
 import { createRpcClient } from '@/utils/realTimeData';
 // The scan-window ceiling the route reader and service clamp share
 // ("Search deeper" disables at this budget).

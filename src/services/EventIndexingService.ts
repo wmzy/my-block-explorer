@@ -3,13 +3,9 @@ import { db, sqlCountTotal } from '../database/init';
 // Shared unique-violation predicate: the adapter owns the pg-code mapping,
 // so the 23505 classification lives with it (duckdb-postgres-adapter.ts).
 import { isUniqueViolation } from '../database/duckdb-postgres-adapter';
-import {
-  indexingProgress,
-  contractEvents,
-  contractCreationInfo,
-  indexingRanges,
-} from '../database/schema';
+import { contractEvents, contractCreationInfo, indexingRanges } from '../database/schema';
 import { rpcManager } from './RpcManager';
+import { createJobSlots, yieldToEventLoop } from './jobRuntime';
 import { decodeEventLog, TransactionReceiptNotFoundError, type Abi, type Log } from 'viem';
 import { getContractCreationBlock } from '../utils/events';
 import { inputToStoredValue, resolveToBlock } from '../utils/blockTagUtils';
@@ -174,7 +170,16 @@ const fetchBlockTimestamps = async (
   return map;
 };
 
-const decodeLogs = (logs: Log[], abi: Abi, blockTimestamps: Map<bigint, number | null>) => {
+const DECODE_YIELD_EVERY = 200;
+
+// Async so a large batch cannot monopolize the API process's event loop:
+// every DECODE_YIELD_EVERY logs the loop yields once. The decode result is
+// unchanged (same order, same failure defaults).
+const decodeLogs = async (
+  logs: Log[],
+  abi: Abi,
+  blockTimestamps: Map<bigint, number | null>,
+) => {
   const decoded: Array<{
     blockNumber: bigint;
     // null when the block timestamp could not be fetched; never fabricated
@@ -192,7 +197,12 @@ const decodeLogs = (logs: Log[], abi: Abi, blockTimestamps: Map<bigint, number |
     data: string;
   }> = [];
 
+  let processed = 0;
   for (const log of logs) {
+    if (processed > 0 && processed % DECODE_YIELD_EVERY === 0) {
+      await yieldToEventLoop();
+    }
+    processed += 1;
     // Decode-failure defaults: a log whose decode throws still lands as a
     // row, flagged Unknown with empty args (the historical catch shape).
     let eventName = 'Unknown';
@@ -266,7 +276,7 @@ const insertEventChunk = async (rows: Array<typeof contractEvents.$inferInsert>)
 const insertEvents = async (
   chainId: number,
   contractAddress: `0x${string}`,
-  events: ReturnType<typeof decodeLogs>,
+  events: Awaited<ReturnType<typeof decodeLogs>>,
   isFinalized: boolean,
 ): Promise<void> => {
   if (events.length === 0) return;
@@ -586,13 +596,6 @@ export const getIndexingStatus = async (
   totalProgress: number;
   ranges: RangeSummary[];
 }> => {
-  // Keep legacy indexingProgress query for backwards compatibility
-  const rows = await db
-    .select()
-    .from(indexingProgress)
-    .where(and(eq(indexingProgress.chainId, chainId), eq(indexingProgress.address, address)))
-    .limit(1);
-
   let latestBlock = 0;
   try {
     // One shared 10s budget covers client creation AND the head read
@@ -699,36 +702,44 @@ export const getIndexingStatus = async (
   // Calculate weighted average progress
   const totalProgress = totalBlocks > 0 ? Math.round((indexedBlocks / totalBlocks) * 100) : 0;
 
-  // Legacy compatibility: derive status from ranges if no indexingProgress row
-  const legacyStatus = rows.length > 0 ? (rows[0].status ?? 'idle') : 'idle';
-  const legacyCreationBlock = rows.length > 0 ? Number(rows[0].creationBlock ?? 0n) : 0;
-  const legacyLastIndexedBlock = rows.length > 0 ? Number(rows[0].lastIndexedBlock ?? 0n) : 0;
-  const legacyLastFinalizedBlock = rows.length > 0 ? Number(rows[0].lastFinalizedBlock ?? 0n) : 0;
-  const legacyErrorMessage = rows.length > 0 ? (rows[0].errorMessage ?? undefined) : undefined;
-
-  // If we have ranges but no legacy progress, derive from ranges
+  // Status is derived from the RANGE table — the only job state this
+  // service persists (the former indexing_progress row was never written
+  // by the range-based model; the table is dropped by migration 0019).
   const derivedStatus =
-    rows.length === 0 && totalRanges > 0
-      ? errorRanges > 0
+    totalRanges === 0
+      ? 'idle'
+      : errorRanges > 0
         ? 'error'
         : indexingRangesCount > 0
           ? 'indexing'
           : pendingRanges > 0
             ? 'pending'
-            : 'completed'
-      : legacyStatus;
+            : pausedRanges > 0
+              ? 'paused'
+              : 'completed';
+  // Furthest checkpoint any range has walked. 0 = nothing indexed yet.
+  const lastIndexedBlock = ranges.reduce(
+    (max, range) => Math.max(max, range.currentBlock ?? 0),
+    0,
+  );
+  const derivedErrorMessage = rangeRows.find(row => row.status === 'error')?.errorMessage ?? undefined;
 
   return {
     chainId,
     contractAddress: address,
     status: derivedStatus,
-    creationBlock: legacyCreationBlock,
-    lastIndexedBlock: legacyLastIndexedBlock,
+    // The range model never records the contract's creation block (the
+    // contract's own creation-info endpoint is the source for that); 0 is
+    // the honest "unknown" this field has always carried here.
+    creationBlock: 0,
+    lastIndexedBlock,
     latestBlock,
-    lastFinalizedBlock: legacyLastFinalizedBlock,
+    // Not tracked per range: finality is reconciled per event row
+    // (isFinalized), not by a range-level finalized head.
+    lastFinalizedBlock: 0,
     totalEventsIndexed: actualTotalEvents,
     eventTypes,
-    errorMessage: legacyErrorMessage,
+    errorMessage: derivedErrorMessage,
     totalRanges,
     completedRanges,
     pendingRanges,
@@ -1255,6 +1266,15 @@ export const deleteIndexingRange = async (
   return { success: true };
 };
 
+// At most two range walks run at once (shared FIFO slot runtime —
+// services/jobRuntime.ts). Each walk can saturate the chain's RPC budget
+// (and the API process) for minutes; the old model had no cap, so starting
+// ranges for several contracts made every one slower and pushed public
+// endpoints into rate limits. A queued job keeps its range row untouched
+// until its turn (no false 'indexing' state while waiting).
+const MAX_CONCURRENT_RANGE_JOBS = 2;
+const rangeJobSlots = createJobSlots(MAX_CONCURRENT_RANGE_JOBS);
+
 export const startIndexingRange = async (
   chainId: number,
   address: `0x${string}`,
@@ -1326,8 +1346,10 @@ export const startIndexingRange = async (
   };
 
   try {
+    await rangeJobSlots.acquire();
     // Claim write (settled -> 'indexing'): bare on purpose — only this
-    // transition legitimately moves the row INTO the live state.
+    // transition legitimately moves the row INTO the live state. It runs
+    // AFTER the slot wait so a queued range never reports 'indexing'.
     await updateRange({ status: 'indexing', errorMessage: null });
 
     const client = await rpcManager.getClient(chainId);
@@ -1390,7 +1412,7 @@ export const startIndexingRange = async (
       if (logs.length > 0) {
         const blockNumbers = logs.map(l => l.blockNumber).filter((n): n is bigint => n != null);
         const timestamps = await fetchBlockTimestamps(chainId, blockNumbers);
-        const decoded = decodeLogs(logs, abi, timestamps);
+        const decoded = await decodeLogs(logs, abi, timestamps);
         const isFinalized = batchTo <= finalizedBlockNumber;
         await insertEvents(chainId, address, decoded, isFinalized);
         totalInserted += decoded.length;
@@ -1466,6 +1488,7 @@ export const startIndexingRange = async (
     await updateRange({ status: 'error', errorMessage: msg }, { onlyIfIndexing: true });
     return { success: false, error: msg };
   } finally {
+    rangeJobSlots.release();
     activeJobs.delete(key);
   }
 };

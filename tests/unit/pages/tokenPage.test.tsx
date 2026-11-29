@@ -544,7 +544,7 @@ describe('Token page', () => {
     // The scan and the holders netting are REUSED, not forked (needles are
     // quote-free to stay inside the single-quote lint rule).
     expect(src).toContain('@/views/Address/TokenTransfers');
-    expect(src).toContain('@/views/Address/tokenOverview');
+    expect(src).toContain('@/services/tokenClassification');
     const math = readFileSync(
       resolve(__dirname, '../../..', 'src/views/Token/tokenMath.ts'),
       'utf8',

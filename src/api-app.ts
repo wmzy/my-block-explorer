@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { timing } from 'hono/timing';
 import { loggerMiddleware } from './middleware/logger';
 import { corsMiddleware } from './middleware/cors';
+import { rejectCrossSiteWrites } from './middleware/cross-site-writes';
 import { createLogger } from './server/logger';
 import { appVersion } from './version';
 import { createApiError } from './utils/api-error';
@@ -12,7 +13,6 @@ import transactionsRoutes from './routes/transactions';
 import addressesRoutes from './routes/addresses';
 import transfersRoutes from './routes/transfers';
 import searchRoutes from './routes/search';
-import statsRoutes from './routes/stats';
 import contractsRoutes from './routes/contracts';
 import eventsRoutes from './routes/events';
 import rpcConfigRoutes from './routes/rpc-config';
@@ -51,14 +51,15 @@ export const API_ENDPOINT_DIRECTORY: readonly string[] = [
   '/api',
   '/api/health',
   '/api/search?q={query}',
-  '/api/stats/overview',
-  '/api/chains/{chainId}/blocks',
-  '/api/chains/{chainId}/transactions',
   '/api/chains/{chainId}/addresses/{address}',
   '/api/chains/{chainId}/contracts/{address}/events',
 ];
 
 app.use('*', corsMiddleware);
+// Before anything else mutates state: a cross-site simple request never
+// reaches a handler (see the middleware header — CORS alone does not stop
+// the write from being sent, only the response from being read).
+app.use('*', rejectCrossSiteWrites);
 app.use('*', loggerMiddleware);
 app.use('*', timing());
 
@@ -155,7 +156,6 @@ app.route('/api', transactionsRoutes);
 app.route('/api', addressesRoutes);
 app.route('/api', transfersRoutes);
 app.route('/api', searchRoutes);
-app.route('/api', statsRoutes);
 app.route('/api', contractsRoutes);
 app.route('/api', eventsRoutes);
 app.route('/api', rpcConfigRoutes);

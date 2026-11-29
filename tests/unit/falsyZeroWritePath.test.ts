@@ -28,7 +28,6 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { createTransactionService } from '@/services/TransactionService';
-import { createBlockService } from '@/services/BlockService';
 import { formatTransactionForApi } from '@/utils/serialization';
 import type { Transaction } from 'viem';
 
@@ -192,51 +191,4 @@ describe('indexing a genesis transaction', () => {
 });
 
 describe('block statistics for a chain whose only indexed block is genesis', () => {
-  it('reports latestBlock 0 rather than null', async () => {
-    const genesisRow = {
-      chainId: CHAIN_ID,
-      number: 0n,
-      hash: '0xgenesis',
-      gasLimit: 30_000_000n,
-      gasUsed: 0n,
-      transactionCount: 0,
-      sizeBytes: 540,
-      timestamp: 1_700_000_000,
-      indexedAt: new Date('2026-01-01T00:00:00.000Z'),
-    };
-    // getBlockStats runs count(*), the latest-block probe, then the recent
-    // window; only the probe has a genesis row to find.
-    let selectCount = 0;
-    const chain = (rows: unknown[]): unknown => {
-      const node: Record<string, unknown> = {};
-      for (const method of ['from', 'where', 'orderBy', 'limit', 'groupBy']) {
-        node[method] = () => node;
-      }
-      node.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
-        Promise.resolve(rows).then(resolve, reject);
-      return node;
-    };
-    const service = createBlockService({
-      db: {
-        select: () => {
-          selectCount += 1;
-          // 1 = count(*), 2 = latest-block probe, 3 = the recent window.
-          if (selectCount === 1) return chain([{ value: 1 }]);
-          return chain([genesisRow]);
-        },
-      } as never,
-      blocks: asAny({}),
-      rpcManager: asAny({}),
-      blockCache: { get: () => undefined, set: () => undefined },
-      createRetryableRpcCall: ((fn: unknown) => fn) as never,
-      createRetryableDbCall: ((fn: unknown) => fn) as never,
-      logError: () => undefined,
-    } as never);
-
-    const stats = await service.getBlockStats(CHAIN_ID);
-
-    expect(stats.totalBlocks).toBe(1);
-    // Genesis is a real position: null here contradicts totalBlocks.
-    expect(stats.latestBlock).toBe(0n);
-  });
 });

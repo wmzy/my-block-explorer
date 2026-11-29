@@ -1,8 +1,5 @@
-import { eq, and, sql, desc, count } from 'drizzle-orm';
-import { createLogger } from '../server/logger';
+import { eq, and, sql } from 'drizzle-orm';
 import { secondsToDate } from '../utils/dbTime';
-
-const logger = createLogger('block-service');
 
 /**
  * Block data types
@@ -314,153 +311,6 @@ const createBlockService = (deps: BlockServiceDeps) => {
       }
     },
 
-    getBlocks: async (
-      chainId: number,
-      limit: number = 10,
-      offset: number = 0,
-    ): Promise<{ blocks: Block[]; total: number }> => {
-      try {
-        const blockList = await db
-          .select()
-          .from(blocks)
-          .where(eq(blocks.chainId, chainId))
-          .orderBy(desc(blocks.number))
-          .limit(limit)
-          .offset(offset);
-
-        const countResult = await db
-          .select({ value: count() })
-          .from(blocks)
-          .where(eq(blocks.chainId, chainId));
-
-        const total = sqlCountTotal(countResult);
-        const formattedBlocks = blockList.map(b => formatBlock(b as Record<string, unknown>));
-
-        return { blocks: formattedBlocks, total };
-      } catch (error) {
-        logErr(error, 'BlockService.getBlocks', { chainId });
-        // The route's own catch answers 500 'Failed to get blocks'. An
-        // error swallowed here reached the client as a 200 with an empty
-        // page — indistinguishable from a chain with nothing indexed, and
-        // with no retry affordance (same rule as /api/stats/overview).
-        throw error;
-      }
-    },
-
-    getLatestBlockNumber: async (chainId: number): Promise<bigint> => {
-      try {
-        const client = await rpcManager.getClient(chainId);
-        return await client.getBlockNumber();
-      } catch (error) {
-        logger.error({ err: error }, 'Failed to get latest block number');
-        throw new Error('Failed to get latest block number', { cause: error });
-      }
-    },
-
-    getBlockStats: async (
-      chainId: number,
-    ): Promise<{
-      totalBlocks: number;
-      latestBlock: bigint | null;
-      avgBlockTime: number | null;
-      avgGasUsed: string | null;
-    }> => {
-      try {
-        const countResult = await db
-          .select({ value: count() })
-          .from(blocks)
-          .where(eq(blocks.chainId, chainId));
-
-        const latestResult = await db
-          .select({ number: blocks.number })
-          .from(blocks)
-          .where(eq(blocks.chainId, chainId))
-          .orderBy(desc(blocks.number))
-          .limit(1);
-
-        const recentBlocks = await db
-          .select({
-            number: blocks.number,
-            timestamp: blocks.timestamp,
-            gasUsed: blocks.gasUsed,
-          })
-          .from(blocks)
-          .where(eq(blocks.chainId, chainId))
-          .orderBy(desc(blocks.number))
-          .limit(100);
-
-        const totalBlocks = sqlCountTotal(countResult);
-        // Presence, not truthiness: `blocks.number` is a bignum column, so a
-        // chain whose only indexed block is genesis yields 0n — falsy, and
-        // the old test reported latestBlock: null beside totalBlocks: 1
-        // (a self-contradictory payload for a freshly booted dev chain).
-        const latestNumber = latestResult[0]?.number;
-        const latestBlock = latestNumber != null ? BigInt(latestNumber) : null;
-
-        let avgBlockTime: number | null = null;
-        const blocksWithTimestamp = recentBlocks.filter(b => b.timestamp != null);
-        if (blocksWithTimestamp.length >= 2) {
-          const timeDiffs: number[] = [];
-          for (let i = 0; i < blocksWithTimestamp.length - 1; i++) {
-            // Same seconds contract as formatBlock: the column is unix
-            // seconds, so both ends are scaled before subtracting. Reading
-            // them as ms made every diff ~1000× too small, collapsing
-            // avgBlockTime to fractions of a second on real chains.
-            const current = secondsToDate(blocksWithTimestamp[i].timestamp)?.getTime() ?? NaN;
-            const next = secondsToDate(blocksWithTimestamp[i + 1].timestamp)?.getTime() ?? NaN;
-            const diff = (current - next) / 1000;
-            if (Number.isFinite(diff)) timeDiffs.push(diff);
-          }
-          if (timeDiffs.length > 0) {
-            avgBlockTime = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length;
-          }
-        }
-
-        let avgGasUsed: string | null = null;
-        const gasValues = recentBlocks
-          .map(block => block.gasUsed)
-          .filter((gas): gas is bigint => gas != null && gas !== 0n)
-          .map(gas => gas);
-
-        if (gasValues.length > 0) {
-          const totalGas = gasValues.reduce((a, b) => a + b, 0n);
-          avgGasUsed = (totalGas / BigInt(gasValues.length)).toString();
-        }
-
-        return {
-          totalBlocks,
-          latestBlock,
-          avgBlockTime,
-          avgGasUsed,
-        };
-      } catch (error) {
-        logErr(error, 'BlockService.getBlockStats', { chainId });
-        throw new Error('Failed to get block statistics', { cause: error });
-      }
-    },
-
-    indexBlockRange: async (
-      chainId: number,
-      startBlock: bigint,
-      endBlock: bigint,
-      callback?: (progress: number) => void,
-    ): Promise<void> => {
-      const total = Number(endBlock - startBlock) + 1;
-      let processed = 0;
-
-      for (let blockNum = startBlock; blockNum <= endBlock; blockNum++) {
-        try {
-          await service.getBlockByNumber(chainId, blockNum);
-          processed++;
-
-          if (callback) {
-            callback((processed / total) * 100);
-          }
-        } catch (error) {
-          logger.warn({ err: error, blockNum: blockNum.toString() }, 'Failed to index block');
-        }
-      }
-    },
   };
 
   return service;
@@ -469,7 +319,7 @@ const createBlockService = (deps: BlockServiceDeps) => {
 export type BlockService = ReturnType<typeof createBlockService>;
 export { createBlockService };
 
-import { db, blocks, sqlCountTotal } from '../database/init';
+import { db, blocks } from '../database/init';
 import { rpcManager } from './RpcManager';
 import { createTtlLruCache, type TtlLruCache } from '../utils/ttlLruCache';
 import { createRetryableRpcCall, createRetryableDbCall, logError } from '../utils/errorHandler';

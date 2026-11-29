@@ -26,7 +26,6 @@ describe('Services - Basic Structure Tests', () => {
       expect(typeof blockService.getLatestBlock).toBe('function');
       expect(typeof blockService.getBlockByNumber).toBe('function');
       expect(typeof blockService.getBlockByHash).toBe('function');
-      expect(typeof blockService.getBlocks).toBe('function');
     });
   });
 
@@ -44,8 +43,7 @@ describe('Services - Basic Structure Tests', () => {
 
     it('should have required methods', () => {
       expect(typeof transactionService.getTransactionByHash).toBe('function');
-      expect(typeof transactionService.getTransactionsByBlockNumber).toBe('function');
-      expect(typeof transactionService.getTransactionsByAddress).toBe('function');
+      expect(typeof transactionService.getLatestTransactions).toBe('function');
     });
   });
 
@@ -86,8 +84,8 @@ describe('Services - Basic Structure Tests', () => {
         getAddressInfo: async () => ({}),
       };
       const service = createSearchService({
-        blockService: mockBlockService as any,
-        transactionService: mockTransactionService as any,
+        blockService: mockBlockService,
+        transactionService: mockTransactionService,
         addressService: mockAddressService as any,
       });
 

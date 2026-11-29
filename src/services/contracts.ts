@@ -3,7 +3,7 @@
 import type { StorageLayoutResponse as StorageLayoutEnvelope } from '@/types/storage';
 
 import { isChainSupported } from '@/config/chains';
-import { api, get, post, withSignal } from '@/util/http';
+import { api, get, longRunningApi, post, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 // The one "one day" constant — import-free leaf.
 import { MS_PER_DAY } from '@/utils/time';
@@ -38,10 +38,14 @@ export function fetchContractSource(
   if (!(chainId > 0) || !isChainSupported(chainId) || address.length === 0) {
     return Promise.resolve(undefined);
   }
+  // The backend may legitimately spend ~20s on a cold Sourcify/Blockscan
+  // lookup; the default 10s budget aborted healthy first visits (the route
+  // loader then failed the WHOLE page with "Request timeout"). Use the
+  // long-running budget — the same one address scans use.
   return get<ContractSource>(
     `/api/chains/${chainId}/contracts/${address}/source`,
     undefined,
-    withSignal(api, signal),
+    withSignal(longRunningApi, signal),
   );
 }
 
@@ -90,10 +94,12 @@ export function fetchStorageLayout(
   signal?: AbortSignal,
 ): Promise<StorageLayoutResponse | undefined> {
   if (!(chainId > 0) || address.length === 0) return Promise.resolve(undefined);
+  // Storage layout resolution may fetch an external layout repository on a
+  // cold cache; give it the same long-running budget as the source fetch.
   return get<StorageLayoutResponse>(
     `/api/chains/${chainId}/contracts/${address}/storage-layout`,
     undefined,
-    withSignal(api, signal),
+    withSignal(longRunningApi, signal),
   );
 }
 

@@ -11,6 +11,13 @@ import { parseStrictInteger } from './utils/strictInteger';
 
 export type ServerOptions = {
   port?: number;
+  /**
+   * Directory holding the built SPA (index.html + assets). The CLI passes
+   * the packaged `dist/client` when it exists, making one process serve UI
+   * and API from the same origin. `null` = API-only (the historical
+   * default; SERVE_STATIC_DIR in the environment still opts in).
+   */
+  serveStaticDir?: string | null;
 };
 
 // Pure mapping from the proxy env to EnvHttpProxyAgent options —
@@ -71,18 +78,20 @@ export async function createServer(options: ServerOptions = {}) {
     setGlobalDispatcher(new EnvHttpProxyAgent(proxyOptions));
   }
 
-  // Optional static frontend hosting (single-container deployments).
+  // Static frontend hosting (same-origin default).
   //
-  // By default this server is API-only — the built SPA is served by the
-  // nginx `web` image (Dockerfile target `web`, compose.yaml). Setting
-  // SERVE_STATIC_DIR=<built client dir, e.g. dist/client> opts into serving
-  // it from this process instead, with per-route og/twitter meta injected
-  // into HTML navigations for JS-less requests (crawlers, unfurlers) via
-  // src/middleware/og-meta.ts. Unset (dev:server, API-only, the compose api
-  // container) the handler below is the bare API app — byte-identical to
-  // before. The vite dev bridge is unaffected: it loads src/api-app.ts,
-  // never this file.
-  const SERVE_STATIC_DIR = process.env.SERVE_STATIC_DIR;
+  // The CLI resolves the packaged `dist/client` and passes it as
+  // serveStaticDir, so the shipped product is ONE process on ONE origin:
+  // no service discovery over localhost ports, no CORS pairing, no
+  // hosted-page → localhost request (which browsers block or gate behind a
+  // local-network permission). Per-route og/twitter meta is injected into
+  // HTML navigations for JS-less clients (crawlers, unfurlers) via
+  // src/middleware/og-meta.ts.
+  //
+  // Explicit SERVE_STATIC_DIR still wins (and `null` keeps API-only for
+  // callers that embed createServer). The vite dev bridge is unaffected:
+  // it loads src/api-app.ts, never this file.
+  const SERVE_STATIC_DIR = options.serveStaticDir ?? process.env.SERVE_STATIC_DIR;
   let fetchHandler: typeof apiApp.fetch = apiApp.fetch;
 
   if (SERVE_STATIC_DIR) {

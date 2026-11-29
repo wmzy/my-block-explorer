@@ -55,7 +55,7 @@ vi.mock('@/services/AddressService', () => ({ addressService: { getAddressInfo: 
 const service = () =>
   createSearchService({
     blockService: okBlock as never,
-    transactionService: okTx as never,
+    transactionService: okTx,
     addressService: { getAddressInfo: addressInfoMock } as never,
   });
 

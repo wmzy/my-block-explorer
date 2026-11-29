@@ -9,6 +9,54 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-11-25 architecture/product review wave (single stream)** — the
+  review's P0/P1 items landed, verified with a real browser and a
+  throwaway DuckDB: **first run fixed** — the CLI now serves the packaged
+  `dist/client` and opens `http://localhost:<port>/` (one process, one
+  origin; `package.json` ships `dist/client`; the api Docker image sets
+  `SERVE_STATIC_DIR`), and a server-injected
+  `<meta name="explorer-api" content="same-origin">` marker (also injected
+  by the Vite dev bridge, dev only) makes the client use its own origin
+  instead of scanning ports. Verified end-to-end in Chromium: hosted-page →
+  localhost is blocked/gated by the browser, same-origin is not.
+  **Trust** — `rejectCrossSiteWrites` rejects cross-site simple-request
+  writes (`Origin` outside the allowlist, or `Sec-Fetch-Site: cross-site`)
+  with `403 cross_site_write_rejected`; previously any web page could
+  `POST /api/rpc-configs` with `text/plain` and rewrite a chain's RPC.
+  **Resilience** — keyless failover endpoints for the 10 popular chains
+  (`config/rpcFallbacks.ts`, live-probed) behind viem defaults; an explicit
+  user/custom-chain endpoint is never mixed with fallbacks, and the browser
+  now applies the same precedence as the backend (user config wins).
+  Contract source/storage-layout fetches got the 35s budget, RouterError
+  has a "Try again", and address discovery is single-flight (tx list +
+  balance history share one walk; page-1 discovery floor 50).
+  **Architecture** — removed the misleading block/transaction LIST
+  endpoints and `/api/stats/overview` (sparse-cache samples presented as
+  chain history) with their dead service methods; dropped the never-written
+  `indexing_progress` table (migration 0019); event-range jobs now have a
+  global concurrency cap (2, FIFO) and decode loops yield to the event
+  loop; import boundaries are enforced by eslint `no-restricted-imports`
+  (browser code cannot import database/server/routes/MCP; backend code
+  cannot import the browser RPC graph, the frontend HTTP layer or React);
+  the dead block-transaction indexer helper was deleted. **Verification** —
+  added `tests/integration/adapterTypeContract.test.ts` (adapter column
+  round-trip), `tests/unit/crossSiteWrites.test.ts`,
+  `tests/unit/sameOriginMode.test.tsx`, `tests/unit/rpcFallbacks.test.ts`,
+  a Playwright real-browser smoke tier (`tests/browser/`, `pnpm
+  test:browser`, CI job) covering the default single-origin start and shell
+  routes, plus the dev-bridge same-origin marker. **Docs** — AGENTS.md is
+  now a ~200-line normative guide (the 2,650-line wave log moved verbatim
+  to `docs/archive/wave-log.md`), the design-era ARCHITECTURE Part 2 moved
+  to `docs/archive/architecture-design-zh.md`, CLAUDE.md is a pointer, and
+  the stale per-chain-DB / `/api/performance` / `search_history` / Etherscan
+  claims were corrected across README, INSTALLATION, CONFIG, API,
+  DEPLOYMENT and ADR-0004 (which also records the adapter's real cost and
+  re-evaluation conditions). Deferred (needs its own verifiable pass):
+  watchlist unification (browser vs server-side watching), the
+  address/contract/token IA merge, zod-derived API contracts, an optional
+  indexed address-activity source, and the address-page caveat copy
+  reduction.
+
 - **2026-11-20 duplication review fix wave round 20 (4 read-only scouts +
   Main-sequenced fixes)** — 11 findings adjudicated (9 fixed, 1 scout-
   withdrawn, 1 documented-deliberate); Main's own cross-cutting sweeps

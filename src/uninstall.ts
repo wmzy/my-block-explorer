@@ -13,7 +13,7 @@
 //
 // Honesty rules (same posture as OpsService): only the paths the explorer
 // itself writes are enumerated — the main DuckDB file (via DATABASE_URL,
-// same parse as the adapter), the always-cwd-based per-chain event DBs
+// same parse as the adapter), the always-cwd-based legacy data/chains files
 // under data/chains/, the solc wasm cache under data/solc-cache/, and the
 // open-in-IDE scratch dir under the OS tmpdir. Nothing is deleted without
 // an explicit yes; a non-interactive session keeps data by default; a

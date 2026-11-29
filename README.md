@@ -36,7 +36,7 @@ own server): https://wmzy.github.io/my-block-explorer/
   same honesty contracts as the UI ([docs/MCP.md](docs/MCP.md))
 - **On-demand event indexing** — index specific block ranges for a contract,
   query decoded events with argument filters, export CSV
-- **Contract tools** — verified source & ABI (Sourcify → Etherscan fallback),
+- **Contract tools** — verified source & ABI (Sourcify → Blockscan fallback),
   storage layout + slot reads, `read`/`simulate`/`estimate-gas`, in-page
   Sourcify verification, `cast` command export from the Interact form
 - **Token pages (lightweight)** — ERC-20 detection on contract addresses
@@ -136,13 +136,16 @@ Done with it? `npx my-block-explorer uninstall` removes the local DuckDB data
 
 ```bash
 pnpm build        # client (dist/client) + server (dist/server)
-pnpm start        # node dist/server/cli.js — API-only server on 8201 (opens the hosted frontend in your browser)
+pnpm start        # node dist/server/cli.js — ONE origin: SPA + API on 8201
 pnpm build:pages  # frontend-only build with VITE_BASE=/my-block-explorer/ for the GitHub Pages demo
 ```
 
-The standalone server does **not** serve the built frontend — the frontend is
-static hosting (Pages/CDN or the Vite dev server) and connects to the API by
-URL; see [Ports and service discovery](#ports-and-service-discovery).
+By default the server serves the built SPA itself: opening
+`http://localhost:8201/` is the whole app, same-origin with the API — no
+discovery, no CORS setup. The published npm package ships `dist/client` too.
+Static hosting (Pages/CDN, the `web` Docker target) remains supported as a
+secondary mode: there the page needs a backend URL and that backend must allow
+the page's origin; see [Ports and service discovery](#ports-and-service-discovery).
 
 ### Docker
 
@@ -150,14 +153,14 @@ Prefer containers? The repo ships a multi-target `Dockerfile` plus
 `compose.yaml`:
 
 ```bash
-docker compose up -d --build   # API on :8201 (data bind-mounted to ./data), web on :3000
+docker compose up -d --build   # SPA + API in one container: http://localhost:8201
 ```
 
-The `api` target packages the Node 26 server (DuckDB files under `/app/data`,
-healthchecked); the `web` target is nginx serving the SPA — it embeds no API
-URL, so the browser still discovers or is told the API at runtime. Visiting from
-another machine? The API needs `CORS_ALLOWED_ORIGINS` set to the web origin, and
-each visitor types the API URL into the setup screen once. Details, security
+The `api` target packages the Node 26 server **and the built SPA** (DuckDB files
+under `/app/data`, healthchecked): one origin, no CORS pairing. The `web`
+target still builds a standalone nginx image for CDN/static hosting; in that
+topology the API needs `CORS_ALLOWED_ORIGINS` set to the page's origin and each
+visitor types the API URL into the setup screen once. Details, security
 notes (`ADMIN_TOKEN`, never `ENABLE_DEBUG_API` on shared hosts):
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4-docker-two-images-api--static-web).
 
@@ -203,13 +206,12 @@ pnpm lint            # ESLint
 
 ## Data layout
 
-- Shared/main database: `data/blockchain.db` (`DATABASE_URL`, default
-  `duckdb://data/blockchain.db`) — contract sources, search history, user RPC
-  configs.
-- Per-chain event databases: `data/chains/{type}/{name}-{id}.db` (e.g.
-  `data/chains/mainnet/Ethereum-1.db`) — indexed event ranges and decoded logs,
-  isolated per chain. The legacy single-file layout and the per-chain layout
-  coexist.
+One DuckDB file: `data/blockchain.db` (`DATABASE_URL`, default
+`duckdb://data/blockchain.db`) holds every persistent table, chain-scoped by
+composite keys — contract sources/ABIs, storage layouts, indexed event ranges
+and decoded logs, labels, watch subscriptions, custom chains, RPC configs and
+the read-through block/transaction cache. `data/chains/` is a legacy directory
+from the removed per-chain DB subsystem; nothing writes there.
 
 ## Configuration
 
@@ -221,7 +223,9 @@ the DB — not from env):
 | ---------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PORT`                       | server / vite                    | Standalone API port (default 8201); Vite dev server port (default 3000)                                                                                                     |
 | `DATABASE_URL`               | `src/database/drizzle.ts`        | Main DuckDB file (default `duckdb://data/blockchain.db`)                                                                                                                    |
-| `ADMIN_TOKEN`                | `src/middleware/admin-token.ts`  | When set, gates core-workflow writes (event ranges, rpc-config writes, contract/storage-layout cache clears) and the fail-closed performance/diagnostic surface (see above) |
+| `ADMIN_TOKEN`                | `src/middleware/admin-token.ts`  | When set, gates core-workflow writes (event ranges, scans, labels, watch, verify, rpc-configs, cache clears) and is required by the fail-closed SQL console / debug surface (see above) |
+| `HOST`                       | `src/server.ts`                  | Bind address; unset = `127.0.0.1` (loopback only) |
+| `SERVE_STATIC_DIR`           | `src/server.ts`                  | SPA directory served by the API process. The CLI resolves the packaged `dist/client` automatically; `null`/unset keeps API-only when embedding `createServer` |
 | `CORS_ALLOWED_ORIGINS`       | `src/middleware/cors-origins.ts` | Extra allowed CORS origins (comma-separated), in addition to loopback and `FRONTEND_URL`                                                                                    |
 | `ENABLE_DEBUG_API`           | `src/api-app.ts`                 | `1` mounts `/debug/db/query` (raw SQL) — dev only                                                                                                                           |
 | `LOG_LEVEL`                  | logger                           | pino level (default `info`)                                                                                                                                                 |
@@ -253,7 +257,8 @@ endpoints are gated in two tiers, both keyed on the `x-admin-token` header
 - **Fail-closed admin/diagnostic surface** (`requireAdminToken`): rejected with
   403 whenever `ADMIN_TOKEN` is unset or the header doesn't match — there is no
   default token. This tier covers:
-  - everything under `/api/performance/*`
+  - `/api/sql/*` (the SQL console) and `/api/ops/uninstall` (data erase)
+  - `POST /debug/db/query` when `ENABLE_DEBUG_API=1` (opt-in; refuses to boot on a non-loopback host)
 - In the UI, open the ⚙️ RPC settings modal and fill the **"Admin token (stored
   in this browser)"** field; it is kept in localStorage and attached to requests
   automatically (`src/util/adminAuth.ts`).
@@ -324,14 +329,20 @@ Details a developer will run into:
   (balance-change binary search) and the response reports `coverage`
   (`complete`/`partial`/`none`); unknown coverage renders a "source unknown"
   banner instead of pretending the history is complete.
+- **Cross-site writes are rejected.** Browsers send `Origin` on every non-GET
+  request; a foreign origin (or `Sec-Fetch-Site: cross-site`) is refused with
+  `403 cross_site_write_rejected` before any handler runs. CORS alone only
+  blocks the *response*, not the write — this guard is what protects the
+  tokenless local backend from a drive-by page. Non-browser clients (curl, the
+  MCP REST client) send no `Origin` and are unaffected.
 - **Search** responses may carry `degraded: true` + `degradedReasons` when an
   upstream lookup failed — the UI offers a retry rather than "no results". The
   global `GET /api/search` resolves tx-hash/block-number queries **on the chain
   given by `?chainId=`**; only a search without any chain hint returns
   `needsChain` + the network picker. ENS names are **not** resolved server-side;
   the browser resolves them against a mainnet RPC (history entries are recorded
-  only after a successful resolution). `search_history` ids are int32-safe
-  (epoch-seconds based).
+  only after a successful resolution). Search history is per-browser
+  localStorage (`be:searchHistory`, max 10) — no server-side recording.
 - **Event statistics** show an "Indexing coverage" metric — the union of walked
   blocks across ranges (overlaps merge; paused/errored ranges count the blocks
   their checkpoint reached, since those events stay queryable), explicitly

@@ -287,19 +287,34 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
   const permissionRef = useRef(permission);
   permissionRef.current = permission;
 
+  // Approved merge behavior: the browser list is the primary record, and
+  // when a backend is connected each add/remove is MIRRORED to the server
+  // subscription so the address keeps being watched while the backend
+  // runs. Mirror failures stay silent here — the explicit server side
+  // shows its own status — and an unconfigured chain RPC (400) must not
+  // block the local entry.
   const handleAdd = () => {
     const result = addWatchlistEntry(input);
     setEntries(result.entries);
-    if (result.ok) {
-      setInput('');
-      setAddError(null);
-    } else {
+    if (!result.ok) {
       setAddError(ADD_REJECTION_COPY[result.reason]);
+      return;
+    }
+    setInput('');
+    setAddError(null);
+    const added = result.entries.find(
+      entry => entry.toLowerCase() === input.trim().toLowerCase(),
+    );
+    if (added !== undefined && getApiBase() !== '') {
+      void saveWatchSubscription(chainId, added, null).catch(() => undefined);
     }
   };
 
   const handleRemove = (address: string) => {
     setEntries(removeWatchlistEntry(address));
+    if (getApiBase() !== '') {
+      void deleteWatchSubscription(chainId, address).catch(() => undefined);
+    }
   };
 
   const handleEnableNotifications = () => {

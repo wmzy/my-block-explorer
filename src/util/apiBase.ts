@@ -1,23 +1,34 @@
 // Runtime API base URL shared by the HTTP layer, plus the localStorage
 // slot for the explicitly chosen manual base.
 //
-// The backend is discovered at runtime (port scan / setup panel before the
-// app renders data), so the base cannot be baked in at build time the way
-// the painless template does. Precedence contract:
+// Precedence contract:
 //
-//   1. An explicitly stored manual base (entered in the setup panel) is
+//   1. Same-origin mode: the document was served by the explorer API
+//      itself (the CLI's default single-process shape, or the Vite dev
+//      bridge). A marker meta tag injected by the server says so and the
+//      base is this page's own origin — no port scan, no setup screen,
+//      and API calls are genuine same-origin requests.
+//   2. An explicitly stored manual base (entered in the setup panel) is
 //      probed first on every startup and wins while it is alive.
-//   2. The auto-scanned base (localhost:8201–8205) only fills the slot when
-//      no manual base is stored or the stored one is dead — and never
-//      overwrites the stored choice.
-//   3. '' means "not connected": the app runs in degraded RPC-only mode
+//   3. The auto-scanned base (localhost:8201–8205) only fills the slot
+//      when nothing above applies.
+//   4. '' means "not connected": the app runs in degraded RPC-only mode
 //      and backend-indexed surfaces must fail fast instead of firing a
 //      request against an unintended same-origin target.
 
 import { MANUAL_BASE_STORAGE_KEY } from '@/util/storageKeys';
 import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 
-let apiBase = '';
+/** The page's own origin when the API served this document, else null. */
+export function getSameOriginApiBase(): string | null {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null;
+  const marker = document.querySelector('meta[name="explorer-api"][content="same-origin"]');
+  return marker === null ? null : window.location.origin;
+}
+
+// Module load happens before the first render, so same-origin mode never
+// flashes the discovery screen or the degraded banner.
+let apiBase = getSameOriginApiBase() ?? '';
 
 const listeners = new Set<() => void>();
 

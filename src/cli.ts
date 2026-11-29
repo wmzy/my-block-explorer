@@ -127,13 +127,27 @@ async function main(): Promise<void> {
     process.exit(code);
   }
 
+  // Same-origin by default: when the package ships a built client, this
+  // process serves it and the browser opens the LOCAL page. That removes
+  // the whole hosted-UI → localhost hop, which browsers block (local
+  // network policy) or gate behind a permission prompt, and which then
+  // also needs a CORS allowlist entry. FRONTEND_URL still wins when set
+  // (development pointing at the Vite server, or a deliberate hosted UI);
+  // without a build the CLI stays API-only and opens the hosted demo.
+  const { resolveBundledClientDir } = await import('./staticAssets');
+  const clientDir =
+    process.env.SERVE_STATIC_DIR ??
+    resolveBundledClientDir(import.meta.url, process.cwd());
+
   // Dynamic import for the same reason as uninstall: --help/--version/
   // subcommands must not construct the database adapter (it mkdirs data/).
   const { createServer } = await import('./server');
-  const { port: _port } = await createServer({ port: result.port });
+  const { port } = await createServer({ port: result.port, serveStaticDir: clientDir });
 
   if (result.open) {
-    const url = process.env.FRONTEND_URL ?? DEFAULT_FRONTEND_URL;
+    const url =
+      process.env.FRONTEND_URL ??
+      (clientDir !== null ? `http://localhost:${port}/` : DEFAULT_FRONTEND_URL);
     setTimeout(() => openBrowser(url), 1000);
   }
 }

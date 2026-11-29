@@ -11,11 +11,8 @@ import {
   useTokenOverview,
   resetTokenMetadataCacheForTests,
 } from '@/services/tokenMetadata';
-import {
-  classifyTokenOverview,
-  formatTokenSupply,
-  computeDiscoveredHolders,
-} from '@/views/Address/tokenOverview';
+import { formatTokenSupply, computeDiscoveredHolders } from '@/views/Address/tokenOverview';
+import { classifyTokenOverview } from '@/services/tokenClassification';
 import type { TokenTransfer } from '@/services/tokenTransfers';
 
 const mocks = vi.hoisted(() => ({

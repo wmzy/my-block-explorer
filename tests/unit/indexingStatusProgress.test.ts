@@ -64,8 +64,8 @@ const rangeRow = (fields: {
 
 const loadWith = (ranges: ReturnType<typeof rangeRow>[]) => {
   mocks.selectCall = 0;
-  // select order: indexingProgress row, event types, event count, ranges.
-  mocks.supportingRows = [[], [], [{ count: '0' }], ranges];
+  // select order: event types, event count, ranges.
+  mocks.supportingRows = [[], [{ count: '0' }], ranges];
 };
 
 beforeEach(() => {

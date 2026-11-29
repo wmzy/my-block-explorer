@@ -1,28 +1,22 @@
-# Two-container local deployment: api (Hono + DuckDB) + web (nginx serving the SPA).
+# Single-container local deployment: the api image serves the SPA AND the
+# API from ONE origin (http://localhost:8201) — no CORS pairing, no manual
+# API URL, no service discovery. `Dockerfile --target web` still builds a
+# standalone nginx image for CDN/static hosting; that topology needs
+# CORS_ALLOWED_ORIGINS and every visitor enters the API URL once.
 #
-# CORS pairing — read this before using the web UI from another machine:
-#   The SPA talks to the API directly FROM THE BROWSER; the containers never
-#   talk to each other. On the machine running compose, the web UI is
-#   http://localhost:3000 and the API is http://localhost:8201 — loopback
-#   origins are always allowed by the API's CORS allowlist
-#   (src/middleware/cors-origins.ts), so no extra configuration is needed.
-#   From ANOTHER machine the web UI is http://<your-host>:3000, which is NOT a
-#   loopback origin: the API will reject its requests unless you set
-#   CORS_ALLOWED_ORIGINS below to that origin (and every visitor must still
-#   type the API URL http://<your-host>:8201 into the setup screen once — the
-#   frontend only auto-scans localhost:8201-8205).
-
+# Exposure note: like every compose port mapping this binds the host side
+# on ALL interfaces, and the api image sets HOST=0.0.0.0 — so anyone on
+# your LAN can reach it. Set ADMIN_TOKEN before exposing the stack beyond
+# your own machine (until you do, the server logs a loud startup warning
+# about ungated mutating endpoints — src/startupChecks.ts). The cross-site
+# write guard still rejects browser requests from foreign origins, but it
+# is not an authentication layer.
 services:
-  api:
+  explorer:
     build:
       context: .
       dockerfile: Dockerfile
       target: api
-    # Published so the host browser can reach the API directly (the web
-    # container does not proxy /api). Like every compose port mapping this
-    # binds the host side on ALL interfaces — combined with HOST=0.0.0.0
-    # baked into the api image (Dockerfile), the API is LAN-reachable from
-    # the moment compose comes up.
     ports:
       - "8201:8201"
     volumes:
@@ -31,26 +25,14 @@ services:
       - ./data:/app/data:Z
     environment:
       # --- optional, uncomment as needed ---
-      # Gates core-workflow writes + required for the /api/performance/* admin
-      # surface. The api container binds 0.0.0.0 and port 8201 is published
-      # on all host interfaces, so anything on your LAN can reach it — set
-      # this before exposing the stack beyond your own machine. Until you
-      # do, the server logs a loud startup warning about ungated mutating
-      # endpoints (src/startupChecks.ts):
+      # Gates core-workflow writes. Required by the SQL console, the Ops
+      # uninstall pair, and every other write once set (the browser sends
+      # it as x-admin-token; fill it in the ⚙ RPC modal).
       #   ADMIN_TOKEN: change-me-to-a-long-random-string
-      # Only needed when the web UI is visited from another machine (see the
-      # CORS pairing note above):
+      # Only for the static-hosting topology (web image / Pages), never
+      # needed when the api image serves the UI itself:
       #   CORS_ALLOWED_ORIGINS: http://192.168.1.10:3000
       # NEVER set ENABLE_DEBUG_API=1 on a shared host — it mounts an
       # unauthenticated arbitrary-SQL endpoint (POST /debug/db/query).
       {}
-    restart: unless-stopped
-
-  web:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: web
-    ports:
-      - "3000:80"
     restart: unless-stopped

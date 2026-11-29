@@ -334,3 +334,28 @@ describe('AddressService - getAddressInfo payload contract', () => {
     expect('transactionCount' in result).toBe(false);
   });
 });
+
+describe('AddressService - discovery single-flight', () => {
+  it('shares one walk between concurrent tx-list and balance-history requests', async () => {
+    const client = {
+      getTransactionCount: vi.fn().mockResolvedValue(0),
+      getBlockNumber: vi.fn().mockResolvedValue(18_500_000n),
+      getBalance: vi.fn().mockResolvedValue(0n),
+    };
+    const service = makeServiceWithClient(client);
+
+    const [list, history] = await Promise.all([
+      service.getAddressTransactions(1, TEST_ADDRESS, 10, 0),
+      service.getAddressTransactions(1, TEST_ADDRESS, 50, 0, undefined, {
+        includeBalancePoints: true,
+      }),
+    ]);
+
+    // The expensive discovery (nonce/head/balance) ran once, not twice.
+    expect(client.getTransactionCount).toHaveBeenCalledTimes(1);
+    expect(client.getBlockNumber).toHaveBeenCalledTimes(1);
+    expect(client.getBalance).toHaveBeenCalledTimes(1);
+    expect(list.transactions).toEqual([]);
+    expect(history.balancePoints).toEqual([]);
+  });
+});

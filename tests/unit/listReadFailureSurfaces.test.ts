@@ -22,7 +22,6 @@
 // (empty list, total 0), not an error.
 import { describe, it, expect, vi } from 'vitest';
 
-import { createBlockService } from '@/services/BlockService';
 import { createTransactionService } from '@/services/TransactionService';
 
 const dbReadFailure = () =>
@@ -39,17 +38,6 @@ const chainable = (rows: unknown[]) => {
   return node;
 };
 
-const makeBlockService = (select: () => unknown) =>
-  createBlockService({
-    db: { select } as never,
-    blocks: {} as never,
-    rpcManager: { getClient: vi.fn() } as never,
-    blockCache: { get: () => undefined, set: () => undefined } as never,
-    createRetryableRpcCall: ((fn: unknown) => fn) as never,
-    createRetryableDbCall: ((fn: unknown) => fn) as never,
-    logError: vi.fn(),
-  } as never);
-
 const makeTransactionService = (select: () => unknown) =>
   createTransactionService({
     db: { select } as never,
@@ -59,20 +47,6 @@ const makeTransactionService = (select: () => unknown) =>
   });
 
 describe('a failed list read is not an empty list', () => {
-  it('BlockService.getBlocks rejects instead of answering an empty page', async () => {
-    const service = makeBlockService(() => {
-      throw dbReadFailure();
-    });
-
-    await expect(service.getBlocks(1, 20, 0)).rejects.toThrow(/Failed query/);
-  });
-
-  it('BlockService.getBlocks still answers an empty page for an empty table', async () => {
-    const service = makeBlockService(() => chainable([]));
-
-    await expect(service.getBlocks(1, 20, 0)).resolves.toEqual({ blocks: [], total: 0 });
-  });
-
   it('TransactionService.getLatestTransactions rejects instead of an empty page', async () => {
     const service = makeTransactionService(() => {
       throw dbReadFailure();
@@ -88,25 +62,5 @@ describe('a failed list read is not an empty list', () => {
       transactions: [],
       total: 0,
     });
-  });
-
-  it('TransactionService.getTransactionsByBlockNumber rejects on a failed read', async () => {
-    const service = makeTransactionService(() => {
-      throw dbReadFailure();
-    });
-
-    await expect(service.getTransactionsByBlockNumber(1, 42n, 20, 0)).rejects.toThrow(
-      /Failed query/,
-    );
-  });
-
-  it('TransactionService.getTransactionsByAddress rejects on a failed read', async () => {
-    const service = makeTransactionService(() => {
-      throw dbReadFailure();
-    });
-
-    await expect(
-      service.getTransactionsByAddress(1, '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 20, 0),
-    ).rejects.toThrow(/Failed query/);
   });
 });

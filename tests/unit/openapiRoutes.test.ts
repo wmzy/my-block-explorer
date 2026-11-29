@@ -162,31 +162,10 @@ const SPOT_ROWS: SpotRow[] = [
   },
   {
     file: 'blocks.ts',
-    path: '/chains/{chainId}/blocks',
-    method: 'get',
-    param: 'limit',
-    needles: ['query(\'limit\')'],
-  },
-  {
-    file: 'blocks.ts',
-    path: '/chains/{chainId}/blocks',
-    method: 'get',
-    param: 'offset',
-    needles: ['query(\'offset\')'],
-  },
-  {
-    file: 'blocks.ts',
     path: '/chains/{chainId}/blocks/{blockNumber}',
     method: 'get',
     param: 'blockNumber',
     needles: ['param(\'blockNumber\')'],
-  },
-  {
-    file: 'transactions.ts',
-    path: '/chains/{chainId}/transactions',
-    method: 'get',
-    param: 'limit',
-    needles: ['query(\'limit\')'],
   },
   {
     file: 'transactions.ts',

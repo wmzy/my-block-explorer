@@ -7,11 +7,22 @@ import type { Plugin } from 'vite';
 // Relative import of a dependency-free module — safe for esbuild's config
 // bundling (no @/ alias resolution needed; see cors-origins.ts header).
 import { allowedCorsOriginList, isLoopbackRemoteAddress } from './src/middleware/cors-origins';
+import { injectSameOriginMarker } from './src/utils/sameOriginMarker';
 
 // Custom plugin to integrate Hono API app
 function honoApiPlugin(): Plugin {
   return {
     name: 'hono-api',
+    // Dev only: the bridged API exists only in the Vite server. A built
+    // (Pages) bundle must NOT claim it is API-served, or it would skip
+    // discovery and call a nonexistent same-origin /api.
+    apply: 'serve',
+    // The bridged API is same-origin at the Vite server's own address —
+    // mark the document so the frontend uses it directly instead of
+    // scanning localhost:8201-8205 and falling back to RPC-only mode.
+    transformIndexHtml(html) {
+      return injectSameOriginMarker(html);
+    },
     configureServer(server) {
       server.middlewares.use('/api', async (req, res, next) => {
         // CORS (including OPTIONS preflights) is NOT handled here: every

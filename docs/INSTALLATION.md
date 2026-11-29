@@ -31,11 +31,12 @@ the RPC-backed pages keep working around it either way.
 npx my-block-explorer --port 8201
 ```
 
-The frontend auto-discovers a local backend by probing `localhost:8201-8205`, so
-any of those ports connects with no configuration (package details and the
-version-alignment warning: [below](#run-without-cloning-the-npm-package)). Data
-lands in DuckDB files under `data/` — `data/blockchain.db` plus per-chain event
-DBs under `data/chains/`. This unlocks everything mode 1 gates off: event
+The command serves **the frontend and the API from one origin**: open
+`http://localhost:8201/` and everything is connected with no configuration (no
+port scan, no CORS pairing). Static-hosting topologies still work — there the
+page discovers a local backend on `localhost:8201-8205` or is given a URL, and
+the backend must allow the page's origin. Data lands in ONE DuckDB file under
+`data/` (`data/blockchain.db`). This unlocks everything mode 1 gates off: event
 indexing, labels, contract verification and the cached-contracts directory, the
 signature cache, storage layouts.
 
@@ -64,27 +65,24 @@ Run the API where others can reach it; the full model is in
 ## Run without cloning: the npm package
 
 The backend CLI is published on npm as
-[`my-block-explorer`](https://www.npmjs.com/package/my-block-explorer) (latest
-`1.1.0` as of 2026-09 — check the npm page for the current version), so the
-fastest start is:
+[`my-block-explorer`](https://www.npmjs.com/package/my-block-explorer) — check
+the npm page for the current version. The fastest start is:
 
 ```bash
 npx my-block-explorer --port 8201     # or: pnpm dlx my-block-explorer --port 8201
 ```
 
 This is also what the frontend's setup screen suggests when it can't find a
-backend. The package ships only the prebuilt server CLI (`dist/server/cli.js`,
-plus this README and the license) — everything else in this repo builds from
-source.
+backend. The package ships the prebuilt server CLI (`dist/server/cli.js`), the
+built SPA (`dist/client`), this README and the license.
 
 > **Version alignment warning.** The hosted demo frontend (GitHub Pages) is
-> built from this repository's latest code, while `npx` pulls whatever version
-> was last published to npm — the two release lines are independent (the repo's
-> `package.json` stays at a `0.0.0` dev placeholder). The frontend↔backend API
-> contract can therefore be out of sync: endpoints may 404 or misbehave in ways
-> that don't reproduce locally. If a hosted frontend disagrees with your
-> `npx`-started backend, **build both from the same source** (clone this repo,
-> `pnpm build`, `pnpm start`) instead of debugging the mismatch.
+> built from this repository's latest code, while `npx` pulls the last published
+> npm version; release automation keeps `package.json` in sync with the latest
+> tag, but the two artifacts can still be published at different times. If a
+> hosted frontend disagrees with your `npx`-started backend, **build both from
+> the same source** (clone this repo, `pnpm build`, `pnpm start`) instead of
+> debugging the mismatch.
 
 ## Requirements
 
@@ -166,8 +164,8 @@ npx my-block-explorer uninstall
 
 The command enumerates everything the backend wrote under the **current working
 directory** (data is cwd-relative — the summary prints the absolute path it
-scanned): the main DuckDB file, the per-chain event DBs, the solc compiler
-cache, plus the open-in-IDE scratch dir in the OS temp dir. It shows sizes and
+scanned): the main DuckDB file, the legacy `data/chains/` directory, the solc
+compiler cache, plus the open-in-IDE scratch dir in the OS temp dir. It shows sizes and
 asks before deleting anything — only `y`/`yes` deletes; any other answer (or a
 piped/non-interactive stdin) keeps the data. Flags: `--yes`/`-y` skips the
 question for scripts, `--force` deletes even when a server is running.

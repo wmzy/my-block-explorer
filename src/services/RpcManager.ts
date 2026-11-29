@@ -1,10 +1,11 @@
-import { createPublicClient, http, PublicClient } from 'viem';
+import { createPublicClient, fallback, http, PublicClient } from 'viem';
 import {
   getChainInfo,
   getEffectiveRpcUrl,
   type UserRpcConfig,
 } from '../config/chains';
 import { listCustomChainIds, registerCustomChain, removeCustomChain } from '../config/customChains';
+import { rpcFailoverUrls } from '../config/rpcFallbacks';
 import { createLogger } from '../server/logger';
 import { errorMessage } from '../utils/errorHandler';
 
@@ -227,12 +228,25 @@ export class RpcManager {
       'Creating client with RPC URL',
     );
 
+    const transportOptions = {
+      timeout: userConfig?.timeout ?? DEFAULT_RPC_OPTIONS.timeout,
+      retryCount: userConfig?.retryCount ?? DEFAULT_RPC_OPTIONS.retryCount,
+    };
+    // Explicit endpoint choice (user RPC config or a custom-chain
+    // registration) is honored verbatim; a viem default gets the keyless
+    // failover list behind it, so one dead public endpoint no longer turns
+    // indexing/scans into hard failures. Same rule as the browser client.
+    const primary = http(rpcUrl, transportOptions);
+    const fallbackUrls = rpcFailoverUrls(chainId, customRpcUrl);
     return createPublicClient({
       chain: viemChain,
-      transport: http(rpcUrl, {
-        timeout: userConfig?.timeout ?? DEFAULT_RPC_OPTIONS.timeout,
-        retryCount: userConfig?.retryCount ?? DEFAULT_RPC_OPTIONS.retryCount,
-      }),
+      transport:
+        fallbackUrls.length > 0
+          ? fallback(
+              [primary, ...fallbackUrls.map(url => http(url, transportOptions))],
+              { rank: false },
+            )
+          : primary,
     });
   }
 

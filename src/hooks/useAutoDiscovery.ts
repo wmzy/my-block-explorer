@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { setApiBase, getStoredManualBase, storeManualBase } from '@/util/apiBase';
+import {
+  setApiBase,
+  getStoredManualBase,
+  getSameOriginApiBase,
+  storeManualBase,
+} from '@/util/apiBase';
 import { DEFAULT_PROBE_PORTS } from '@/config/discovery';
 import { errorMessage } from '@/utils/errorHandler';
 import { fetchWithTimeout } from '@/utils/fetchWithTimeout';
@@ -130,8 +135,11 @@ function sameBackendOrigin(a: string, b: string): boolean {
 }
 
 export function useAutoDiscovery() {
-  const [status, setStatus] = useState<DiscoveryStatus>('idle');
-  const [serviceInfo, setServiceInfo] = useState<ServiceInfo | null>(null);
+  const sameOriginBase = getSameOriginApiBase();
+  const [status, setStatus] = useState<DiscoveryStatus>(sameOriginBase === null ? 'idle' : 'found');
+  const [serviceInfo, setServiceInfo] = useState<ServiceInfo | null>(() =>
+    sameOriginBase === null ? null : serviceInfoFromUrl(sameOriginBase, {}),
+  );
   const [error, setError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [switchedFromManual, setSwitchedFromManual] = useState<ManualBaseFallback | null>(null);
@@ -212,6 +220,30 @@ export function useAutoDiscovery() {
   // (isScanning/error) around this core.
   const trySavedThenScan = useCallback(
     async (attempt: number, onSavedFound?: () => void): Promise<ServiceInfo | null> => {
+      // Same-origin mode outranks everything: the document itself came
+      // from the API, so there is nothing to discover. Probing /api/health
+      // only fills the version chip; a failed probe still counts as found
+      // (the page cannot be here without a server) and per-surface error
+      // states own the failure.
+      const sameOrigin = getSameOriginApiBase();
+      if (sameOrigin !== null) {
+        let version: string | undefined;
+        try {
+          const health = await probeHealth(sameOrigin, MANUAL_URL_TIMEOUT_MS);
+          version = typeof health.version === 'string' ? health.version : undefined;
+        } catch {
+          // Keep the same-origin connection; only the version is missing.
+        }
+        if (attempt !== attemptRef.current) return null;
+        const info = serviceInfoFromUrl(sameOrigin, {});
+        setServiceInfo(version === undefined ? info : { ...info, version });
+        setStatus('found');
+        setApiBase(sameOrigin);
+        setSwitchedFromManual(null);
+        onSavedFound?.();
+        return info;
+      }
+
       const savedUrl = getStoredManualBase();
       if (savedUrl) {
         try {

@@ -1,13 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-vi.mock('@/services/TransactionService', () => ({
-  transactionService: {
-    getLatestTransactions: vi.fn(),
-    getTransactionByHash: vi.fn(),
-  },
-}));
-
 vi.mock('@/services/AddressService', () => ({
   addressService: {
     getAddressInfo: vi.fn(),
@@ -25,13 +18,8 @@ vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
 
-import transactionsRoutes from '@/routes/transactions';
 import addressesRoutes from '@/routes/addresses';
-import { transactionService } from '@/services/TransactionService';
 import { addressService } from '@/services/AddressService';
-
-const transactionsApp = new Hono();
-transactionsApp.route('/', transactionsRoutes);
 
 const addressesApp = new Hono();
 addressesApp.route('/', addressesRoutes);
@@ -40,11 +28,6 @@ addressesApp.route('/', addressesRoutes);
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 
 beforeEach(() => {
-  vi.mocked(transactionService.getLatestTransactions).mockReset();
-  vi.mocked(transactionService.getLatestTransactions).mockResolvedValue({
-    transactions: [],
-    total: 0,
-  });
   vi.mocked(addressService.getAddressTransactions).mockReset();
   vi.mocked(addressService.getAddressTransactions).mockResolvedValue({
     transactions: [],
@@ -52,55 +35,6 @@ beforeEach(() => {
     method: 'binary-search',
     coverage: 'partial',
     searchWindowBlocks: 10_000_000,
-  });
-});
-
-describe('GET /chains/:chainId/transactions — limit param', () => {
-  it('keeps the default of 20 when limit is absent', async () => {
-    const res = await transactionsApp.request('/chains/1/transactions');
-    expect(res.status).toBe(200);
-    expect(transactionService.getLatestTransactions).toHaveBeenCalledWith(1, 20, 0);
-  });
-
-  it('rejects non-numeric limits with 400 invalid_limit', async () => {
-    const res = await transactionsApp.request('/chains/1/transactions?limit=abc');
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'invalid_limit' });
-    expect(transactionService.getLatestTransactions).not.toHaveBeenCalled();
-  });
-
-  it('rejects non-positive limits with 400 invalid_limit', async () => {
-    for (const limit of ['0', '-5']) {
-      const res = await transactionsApp.request(`/chains/1/transactions?limit=${limit}`);
-      expect(res.status, `limit=${limit}`).toBe(400);
-      expect(await res.json()).toMatchObject({ error: 'invalid_limit' });
-    }
-  });
-
-  it('clamps oversized limits to 100 instead of erroring', async () => {
-    const res = await transactionsApp.request('/chains/1/transactions?limit=999999');
-    expect(res.status).toBe(200);
-    expect(transactionService.getLatestTransactions).toHaveBeenCalledWith(1, 100, 0);
-  });
-
-  it('passes a sane limit through untouched', async () => {
-    const res = await transactionsApp.request('/chains/1/transactions?limit=5&offset=10');
-    expect(res.status).toBe(200);
-    expect(transactionService.getLatestTransactions).toHaveBeenCalledWith(1, 5, 10);
-  });
-
-  it('answers 500 when the list read fails, never an empty 200 page', async () => {
-    vi.mocked(transactionService.getLatestTransactions).mockRejectedValue(
-      new Error('Failed query: no such table'),
-    );
-
-    const res = await transactionsApp.request('/chains/1/transactions');
-
-    expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toMatchObject({
-      error: 'internal_error',
-      message: 'Failed to get transactions',
-    });
   });
 });
 

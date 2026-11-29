@@ -6,12 +6,15 @@ import {
   getRealTimeAddressData,
   getContractCode,
   invalidateRpcClients,
+  resolveBrowserRpc,
+  absorbCustomChainRpcUrls,
 } from '@/utils/realTimeData';
 
 // Mock viem
 vi.mock('viem', () => ({
   createPublicClient: vi.fn(),
-  http: vi.fn(),
+  http: vi.fn((url?: string) => ({ url })),
+  fallback: vi.fn((transports: unknown[]) => transports[0]),
   formatUnits: vi.fn(),
   mainnet: { id: 1, name: 'Ethereum' },
   polygon: { id: 137, name: 'Polygon' },
@@ -240,6 +243,75 @@ describe('realTimeData', () => {
 
       // Should not throw, but may return invalid data
       expect(result).toBeDefined();
+    });
+  });
+
+  describe('explicit RPC routing precedence', () => {
+    it('offers keyless failover only when nothing explicit is chosen', () => {
+      invalidateRpcClients();
+      const popular = resolveBrowserRpc(1);
+      expect(popular.explicitUrl).toBeNull();
+      expect(popular.fallbackUrls.length).toBeGreaterThan(0);
+      expect(resolveBrowserRpc(9999999)).toEqual({ explicitUrl: null, fallbackUrls: [] });
+    });
+
+    it('a user RPC config beats a later custom-chain registration (shared precedence)', async () => {
+      const defaultFetch = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                configs: [
+                  { chainId: 1, url: 'https://user.example/rpc', urlRedacted: false },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+        ),
+      );
+      try {
+        invalidateRpcClients();
+        await createRpcClient(1);
+        expect(resolveBrowserRpc(1).explicitUrl).toBe('https://user.example/rpc');
+
+        // Custom chains load AFTER the configs in createRpcClient; the
+        // registration URL must not overwrite the operator's override.
+        absorbCustomChainRpcUrls([{ chainId: 1, rpcUrl: 'https://custom.example/rpc' }]);
+        expect(resolveBrowserRpc(1)).toEqual({
+          explicitUrl: 'https://user.example/rpc',
+          fallbackUrls: [],
+        });
+      } finally {
+        vi.stubGlobal('fetch', defaultFetch);
+        invalidateRpcClients();
+      }
+    });
+
+    it('uses a custom-chain registration when no user config exists', async () => {
+      const defaultFetch = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ configs: [] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }),
+        ),
+      );
+      try {
+        invalidateRpcClients();
+        absorbCustomChainRpcUrls([{ chainId: 31337, rpcUrl: 'http://127.0.0.1:9545' }]);
+        expect(resolveBrowserRpc(31337)).toEqual({
+          explicitUrl: 'http://127.0.0.1:9545',
+          fallbackUrls: [],
+        });
+      } finally {
+        vi.stubGlobal('fetch', defaultFetch);
+        invalidateRpcClients();
+      }
     });
   });
 

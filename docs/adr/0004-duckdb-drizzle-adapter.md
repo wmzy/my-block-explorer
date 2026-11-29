@@ -26,9 +26,12 @@ notes).
   `openSession()` pins every connection's session TZ to UTC; naive strings (no
   offset/Z) parse as UTC — reference implementation `toIsoTimestamp` in
   `src/services/SearchService.ts`; never bare `new Date(str)`.
-- Events live in **per-chain DuckDB files**
-  (`data/chains/{type}/{name}-{id}.db`, managed by `ChainSchemaManager`); shared
-  tables live in the main DB.
+- **One DuckDB file** holds every table (`DATABASE_URL`, default
+  `data/blockchain.db`), chain-scoped by composite keys; the former per-chain
+  file subsystem was removed in 2026-11. The adapter's migration runner must
+  treat a recorded + hash-matching migration as applied (never re-verify by
+  object existence — later migrations legitimately DROP things), and it
+  tolerates duplicate-class `ALTER ... ADD COLUMN` on resume.
 - Hand-written migrations MUST add a meta snapshot or the next
   `pnpm db:generate` re-emits their diff (drizzle-kit diffs against the last
   snapshot, not the database).
@@ -44,3 +47,13 @@ notes).
   (`adaptError` wraps conversion failures).
 - Historical dev-DB rows written by the old local-time `now()` may read
   TZ-shifted; fresh writes are exact.
+- **Cost, recorded honestly:** the adapter is ~900 lines of hand-written
+  postgres-interface emulation plus a migration runner, and several
+  silent-data-corruption classes originated there (timestamp value objects,
+  DEFAULT-token rewriting, the re-apply verifier). It stays worth it for the
+  columnar event tables and the SQL console, but the contract is pinned by
+  tests: `tests/integration/adapterTypeContract.test.ts` (column-type
+  round-trip) and `tests/integration/migrationReapply.test.ts` (two/three-boot
+  stability). Re-evaluate if adapter incidents recur or point-lookup latency
+  starts to dominate; do not add tables before those tests cover their column
+  types.

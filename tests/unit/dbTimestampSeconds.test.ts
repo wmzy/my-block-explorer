@@ -94,22 +94,14 @@ describe('DB timestamps are unix seconds, not milliseconds', () => {
     expect(block?.timestamp?.toISOString()).toBe(ISO);
   });
 
-  it('getBlocks (list endpoint) keeps the same real timestamp', async () => {
-    const service = makeBlockService([row({})]);
-
-    const { blocks: rows } = await service.getBlocks(1, 10, 0);
-
-    expect(rows[0].timestamp?.toISOString()).toBe(ISO);
-  });
-
   it('formatTransaction turns the stored seconds into the real block time', async () => {
     const service = makeTransactionService([
       row({ hash: '0xdead', blockNumber: 23_500_000n, transactionIndex: 0, value: '5' }),
     ]);
 
-    const { transactions } = await service.getTransactionsByBlockNumber(1, 23_500_000n);
+    const tx = await service.getTransactionByHash(1, '0xdead');
 
-    expect(transactions[0].timestamp?.toISOString()).toBe(ISO);
+    expect(tx?.timestamp?.toISOString()).toBe(ISO);
   });
 
   it('the API payload carries the real ISO timestamp, not 1970', async () => {
@@ -125,9 +117,9 @@ describe('DB timestamps are unix seconds, not milliseconds', () => {
     const service = makeTransactionService([
       row({ hash: '0xdead', blockNumber: 23_500_000n, transactionIndex: 0, value: '5' }),
     ]);
-    const { transactions } = await service.getTransactionsByBlockNumber(1, 23_500_000n);
+    const tx = await service.getTransactionByHash(1, '0xdead');
 
-    const payload = formatTransactionForApi(transactions[0]);
+    const payload = formatTransactionForApi(tx);
 
     expect(payload?.timestamp).toBe(ISO);
   });
@@ -164,8 +156,8 @@ describe('DB timestamps are unix seconds, not milliseconds', () => {
       }),
     ]);
 
-    const { transactions } = await service.getTransactionsByBlockNumber(1, 23_500_000n);
-    const [tx] = transactions;
+    const tx = await service.getTransactionByHash(1, '0xdead');
+    if (tx === null) throw new Error('expected the stored transaction to be served');
 
     expect(tx.chainId).toBe(1);
     expect(tx.blockNumber).toBe(23_500_000n);
@@ -189,8 +181,9 @@ describe('DB timestamps are unix seconds, not milliseconds', () => {
       row({ hash: '0xdead', blockNumber: 1n, transactionIndex: 0, value: 1n }),
     ]);
 
-    const { transactions } = await service.getTransactionsByBlockNumber(1, 1n);
+    const tx = await service.getTransactionByHash(1, '0xdead');
+    if (tx === null) throw new Error('expected the stored transaction to be served');
 
-    expect(transactions[0].value).toBe('1');
+    expect(tx.value).toBe('1');
   });
 });

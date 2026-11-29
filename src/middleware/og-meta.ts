@@ -30,6 +30,7 @@ import {
   deriveMetaDescription,
   isDerivableMetaPath,
 } from '../utils/metaDescribe';
+import { injectSameOriginMarker } from '../utils/sameOriginMarker';
 
 export type OgMetaOptions = {
   /** Path of the built SPA's index.html (absolute or cwd-relative). */
@@ -160,6 +161,9 @@ const serveIndexHtml = async (
     return next();
   }
   const body = render(html);
+  // Tell the client it is already talking to the API that served this
+  // document: it must not scan localhost ports or ask for a URL.
+  const marked = injectSameOriginMarker(body);
   c.header('Content-Type', 'text/html; charset=utf-8');
   // The served document differs per route while the file is shared:
   // shared caches must revalidate, or one route's unfurl data poisons
@@ -168,7 +172,7 @@ const serveIndexHtml = async (
   if (c.req.method === 'HEAD') {
     return c.body(null, 200);
   }
-  return c.body(body, 200);
+  return c.body(marked, 200);
 };
 
 // Derivable HTML navigations get index.html with the shared derivations
@@ -195,10 +199,26 @@ export function createOgMetaMiddleware(options: OgMetaOptions): MiddlewareHandle
   };
 }
 
+// Root document: serve `/` and `/index.html` ourselves, BEFORE the static
+// middleware. serveStatic's directory index would otherwise answer `/`
+// with the raw file — no same-origin marker, so the client would fall back
+// to port scanning even though this process is its backend. The content is
+// the plain document plus the marker (the hydrated client specializes the
+// title).
+export function createRootDocument(options: OgMetaOptions): MiddlewareHandler {
+  const readIndexHtml = createIndexHtmlCache(options.indexHtmlPath);
+  return async (c, next) => {
+    const url = new URL(c.req.url);
+    if (url.pathname !== '/' && url.pathname !== '/index.html') return next();
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
+    return serveIndexHtml(c, next, readIndexHtml, options.indexHtmlPath, html => html);
+  };
+}
+
 // SPA fallback for the remaining HTML navigations (non-derivable shapes
-// like /, /sql or /ops): the plain index.html with its static
-// placeholders, which the hydrated client then specializes. Non-HTML
-// Accept and non-GET/HEAD pass through to the API app.
+// like /sql or /ops): the plain index.html with its static placeholders,
+// which the hydrated client then specializes. Non-HTML Accept and
+// non-GET/HEAD pass through to the API app.
 export function createSpaFallback(options: OgMetaOptions): MiddlewareHandler {
   const readIndexHtml = createIndexHtmlCache(options.indexHtmlPath);
   return async (c, next) => {
@@ -214,9 +234,10 @@ export function createSpaFallback(options: OgMetaOptions): MiddlewareHandler {
 // src/server.ts), composed so the layering is unit-testable without the
 // database-bearing server module:
 //   1. og-meta middleware — derivable HTML navigations get meta injected;
-//   2. serveStatic — built assets (hashed /assets/*, public/ files, and
-//      "/" via its directory index) as-is;
-//   3. SPA fallback — remaining HTML navigations get the plain document;
+//   2. root document — "/" and "/index.html" served WITH the same-origin
+//      marker (serveStatic's directory index would skip the marker);
+//   3. serveStatic — built assets (hashed /assets/*, public/ files) as-is;
+//   4. SPA fallback — remaining HTML navigations get the plain document;
 //   4. delegation — everything left (non-HTML Accept, non-GET/HEAD — i.e.
 //      API traffic) hit the frontend app's 404 and is re-dispatched to
 //      `apiFetch` with the original request, env and execution context,
@@ -237,6 +258,7 @@ export function createStaticFrontendHandler(options: {
   const indexHtmlPath = join(options.staticDir, 'index.html');
   const frontend = new Hono();
   frontend.use('*', createOgMetaMiddleware({ indexHtmlPath }));
+  frontend.use('*', createRootDocument({ indexHtmlPath }));
   frontend.use('*', serveStatic({ root: options.staticDir }));
   frontend.use('*', createSpaFallback({ indexHtmlPath }));
   return async (request, env, executionCtx) => {
