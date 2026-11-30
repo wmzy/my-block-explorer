@@ -26,7 +26,6 @@ import { linkStyle, monoStyle } from '@/components/ui/DataTable';
 import { NO_ON_CHAIN_CODE_CAVEAT } from '@/components/ui/wrongRouteCopy';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { Badge } from '@/components/ui/Badge';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { EnsInline } from '@/components/ui/EnsInline';
 import { UsdValue, formatUsd } from '@/components/ui/UsdValue';
@@ -57,7 +56,7 @@ import { InvalidAddressError } from '@/views/Address';
 import { isEip7702Designator } from '@/views/Address/addressType';
 import { addressSearchSchema } from '@/views/Address/search';
 import { classifyTokenOverview } from '@/services/tokenClassification';
-import { formatTokenSupply } from '@/views/Address/tokenOverview';
+import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
 import TokenTransfers, { TRANSFER_LIMIT } from '@/views/Address/TokenTransfers';
 import { getChainInfo, getChainName } from '@/config/chains';
 import { parseChainIdParam } from '@/utils/chainParam';
@@ -1043,21 +1042,14 @@ export default function TokenPage() {
           <CardHeader>
             <div className={headerRow}>
               <CardTitle>Token Overview</CardTitle>
-              <Badge variant={isErc20 ? 'success' : 'warning'} size="sm">
-                {isErc20 ? 'ERC-20' : 'Token (standard unknown — possibly ERC-721)'}
-              </Badge>
+              <TokenStandardBadge isErc20={isErc20} />
             </div>
           </CardHeader>
           <CardContent>
-            <InfoGrid>
-              {name !== null && <InfoItem label="Name">{name}</InfoItem>}
-              {symbol !== null && <InfoItem label="Symbol">{symbol}</InfoItem>}
-              {decimals !== null && <InfoItem label="Decimals">{decimals}</InfoItem>}
-              {/* USD rows appear only when DefiLlama knows this token
-                  (mapped chain + priced contract): an unknown token
-                  renders NOTHING, never a placeholder. Market cap needs
-                  both totalSupply and decimals — a supply in raw base
-                  units cannot be valued honestly. */}
+            <TokenFactsRows
+              classification={classification}
+              supplyNote={<span className={mutedValue}> (raw base units — decimals unknown)</span>}
+            >
               {tokenPrice != null && (
                 <InfoItem label="Price">
                   <UsdValue usd={tokenPrice.usd} price={tokenPrice} />
@@ -1073,15 +1065,7 @@ export default function TokenPage() {
                   <span className={mutedValue}> via DefiLlama</span>
                 </InfoItem>
               )}
-              {totalSupply !== null && (
-                <InfoItem label="Total Supply">
-                  {formatTokenSupply(totalSupply, decimals)}
-                  {decimals === null && (
-                    <span className={mutedValue}> (raw base units — decimals unknown)</span>
-                  )}
-                </InfoItem>
-              )}
-            </InfoGrid>
+            </TokenFactsRows>
           </CardContent>
         </Card>
 

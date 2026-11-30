@@ -38,7 +38,6 @@ import {
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
 import { isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { checkAddressValidity } from '@/utils/addressValidity';
 import { useLiveBlockEvents, useWatchEvents, type LiveBlockPayload } from '@/services/liveChain';
 import {
   deleteWatchSubscription,
@@ -268,6 +267,10 @@ const gapRow = css`
 export default function Watchlist({ chainId, live }: { chainId: number; live: boolean }) {
   const [entries, setEntries] = useState<string[]>(() => readWatchlist());
   const [input, setInput] = useState('');
+  // Optional server-side extras, saved with the auto-mirrored subscription
+  // (the ONE add path — the former second form is gone).
+  const [labelInput, setLabelInput] = useState('');
+  const [webhookInput, setWebhookInput] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [matches, setMatches] = useState<WatchlistMatch[]>([]);
   // 'unsupported' is our own tier for browsers without the Notification
@@ -306,7 +309,19 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
       entry => entry.toLowerCase() === input.trim().toLowerCase(),
     );
     if (added !== undefined && getApiBase() !== '') {
-      void saveWatchSubscription(chainId, added, null).catch(() => undefined);
+      // Deep-link the label/webhook the operator typed into the same
+      // subscription the mirror creates. An empty webhook is sent as
+      // absent (unchanged on re-put), never as an accidental clear.
+      const label = labelInput.trim();
+      const webhook = webhookInput.trim();
+      void saveWatchSubscription(
+        chainId,
+        added,
+        label === '' ? null : label,
+        webhook === '' ? undefined : webhook,
+      ).catch(() => undefined);
+      setLabelInput('');
+      setWebhookInput('');
     }
   };
 
@@ -414,10 +429,25 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
               value={input}
               onChange={e => setInput(e.target.value)}
             />
+            <Input
+              className={labelField}
+              placeholder="Label (optional)"
+              value={labelInput}
+              onChange={e => setLabelInput(e.target.value)}
+            />
+            <Input
+              className={webhookField}
+              placeholder="Webhook URL (optional, Discord supported)"
+              value={webhookInput}
+              onChange={e => setWebhookInput(e.target.value)}
+            />
             <Button variant="outline" disabled={!input.trim()} onClick={handleAdd}>
               Add
             </Button>
           </form>
+          {isDiscordWebhookUrl(webhookInput.trim()) && (
+            <div className={discordHint}>Discord webhook detected — sends an embed</div>
+          )}
           {addError !== null && <div className={addErrorStyle}>{addError}</div>}
 
           {entries.length > 0 && (
@@ -482,11 +512,6 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
 
 // Two-tier copy mirrors the browser panel's add rejections; duplicate and
 // full are the SERVER's verdicts here and surface with its messages.
-const SERVER_ADD_REJECTION_COPY = {
-  format: 'Not a valid address — expected 0x followed by 40 hex characters.',
-  checksum: 'Address checksum mismatch — use the all-lowercase form or copy a checksummed address.',
-} as const;
-
 // Same guidance the Contract view's gated writes give (403 = the browser
 // has no/wrong token while the server requires ADMIN_TOKEN).
 const ADMIN_TOKEN_GUIDANCE =
@@ -530,14 +555,9 @@ function ServerWatchPanel({ chainId }: { chainId: number }) {
 
 function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   const subs = useWatchSubscriptions(chainId);
-  const [addressInput, setAddressInput] = useState('');
-  const [labelInput, setLabelInput] = useState('');
-  const [webhookInput, setWebhookInput] = useState('');
-  const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [events, setEvents] = useState<WatchEventView[]>([]);
-  const [eventsReload, setEventsReload] = useState(0);
 
   // Seed the feed with the ring buffer's newest entries; live updates
   // arrive through the SSE watch frames below. A failed seed leaves the
@@ -552,7 +572,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
     return () => {
       alive = false;
     };
-  }, [chainId, eventsReload]);
+  }, [chainId]);
 
   // Live tail: prepend each pushed event, deduped by its stable key.
   useWatchEvents(chainId, event => {
@@ -563,38 +583,6 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       ),
     );
   });
-
-  const handleAdd = async () => {
-    const trimmed = addressInput.trim();
-    const validity = checkAddressValidity(trimmed);
-    if (!validity.valid) {
-      setAddError(SERVER_ADD_REJECTION_COPY[validity.tier]);
-      return;
-    }
-    setBusy(true);
-    setAddError(null);
-    try {
-      // Empty webhook field = leave the stored webhook unchanged (the
-      // server treats an absent key as unchanged — a label-only re-put
-      // must not drop a configured webhook). Clearing is its own
-      // per-row action below.
-      await saveWatchSubscription(
-        chainId,
-        trimmed,
-        labelInput.trim() === '' ? null : labelInput.trim(),
-        webhookInput.trim() === '' ? undefined : webhookInput.trim(),
-      );
-      setAddressInput('');
-      setLabelInput('');
-      setWebhookInput('');
-      void subs.refetch();
-      setEventsReload(n => n + 1);
-    } catch (error) {
-      setAddError(describeServerError(error, 'Failed to save the subscription.'));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // Per-row webhook clear: the API's "empty string = clear" channel.
   // The label rides along unchanged so the row keeps its annotation.
@@ -658,42 +646,6 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
         <CardTitle>Server-side watching (backend)</CardTitle>
       </CardHeader>
       <CardContent>
-        <form
-          className={formRow}
-          onSubmit={e => {
-            e.preventDefault();
-            if (addressInput.trim() && !busy) void handleAdd();
-          }}
-        >
-          <Input
-            placeholder="0x… address for the backend to watch"
-            value={addressInput}
-            onChange={e => setAddressInput(e.target.value)}
-          />
-          <Input
-            className={labelField}
-            placeholder="Label (optional)"
-            value={labelInput}
-            onChange={e => setLabelInput(e.target.value)}
-          />
-          <Input
-            className={webhookField}
-            placeholder="Webhook URL (optional, Discord supported)"
-            value={webhookInput}
-            onChange={e => setWebhookInput(e.target.value)}
-          />
-          <Button
-            variant="outline"
-            disabled={!addressInput.trim() || busy}
-            onClick={() => void handleAdd()}
-          >
-            Watch
-          </Button>
-        </form>
-        {isDiscordWebhookUrl(webhookInput.trim()) && (
-          <div className={discordHint}>Discord webhook detected — sends an embed</div>
-        )}
-        {addError !== null && <div className={serverErrorRow}>{addError}</div>}
         {subs.error !== undefined && (
           <div className={serverErrorRow}>
             Could not load subscriptions — {describeServerError(subs.error, 'request failed')}.

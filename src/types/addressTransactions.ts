@@ -42,6 +42,9 @@ export const addressTransactionPageSchema = z.looseObject({
   searchWindowBlocks: z.number().int().nonnegative().optional(),
   window: z.number().int().positive().optional(),
   filtersApplied: filtersAppliedSchema,
+  source: z
+    .object({ kind: z.literal('indexer'), host: z.string() })
+    .optional(),
   // Job DTO is parsed defensively by the Deep Scan panel; the envelope only
   // requires it to be absent-or-object-shaped.
   deepScan: z.unknown().optional(),

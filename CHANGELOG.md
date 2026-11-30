@@ -52,10 +52,14 @@ commit subjects rather than a curated release notes process.
   claims were corrected across README, INSTALLATION, CONFIG, API,
   DEPLOYMENT and ADR-0004 (which also records the adapter's real cost and
   re-evaluation conditions). Deferred (needs its own verifiable pass):
-  watchlist unification (browser vs server-side watching), the
-  address/contract/token IA merge, zod-derived API contracts, an optional
-  indexed address-activity source, and the address-page caveat copy
-  reduction.
+  watchlist unification (browser vs server-side watching) — **landed
+  later in the same wave** (single add path with auto-mirrored server
+  subscriptions) — a shared Token Overview card with header capability
+  links, a zod address-transactions contract, an opt-in indexed
+  address-history source (`INDEXER_TX_APIS`, Etherscan-compatible
+  `txlist`, provenance host in the response, fallback to the heuristic),
+  and an address-page caveat pass. Still deferred: the single-page
+  address/contract/token IA merge (the link-based IA shipped instead).
 
 - **2026-11-20 duplication review fix wave round 20 (4 read-only scouts +
   Main-sequenced fixes)** — 11 findings adjudicated (9 fixed, 1 scout-

@@ -27,6 +27,8 @@ export type AddressTransactionPage = {
   method?: string;
   coverage?: TxCoverage;
   reason?: TxUnavailabilityReason;
+  /** Provenance when an opt-in indexed source answered. */
+  source?: { kind: 'indexer'; host: string };
   searchWindowBlocks?: number;
   window?: number;
   /**

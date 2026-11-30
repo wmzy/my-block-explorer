@@ -24,7 +24,8 @@ import {
   type TokenHolding,
 } from '@/views/Address/holdings';
 import { classifyTokenOverview } from '@/services/tokenClassification';
-import { computeDiscoveredHolders, formatTokenSupply } from '@/views/Address/tokenOverview';
+import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
+import { computeDiscoveredHolders } from '@/views/Address/tokenOverview';
 import { classifyAddressType, delegationTarget } from '@/views/Address/addressType';
 import { checkAddressValidity } from '@/utils/addressValidity';
 import {
@@ -2276,15 +2277,10 @@ export default function Address() {
                 <CardHeader>
                   <div className={headerRow}>
                     <CardTitle>Token Overview</CardTitle>
-                    <Badge
-                      variant={tokenClassification.isErc20 ? 'success' : 'warning'}
-                      size="sm"
+                    <TokenStandardBadge
+                      isErc20={tokenClassification.isErc20}
                       className={tokenBadgeStyle}
-                    >
-                      {tokenClassification.isErc20
-                        ? 'ERC-20'
-                        : 'Token (standard unknown — possibly ERC-721)'}
-                    </Badge>
+                    />
                     <TypedLink
                       to={`/chain/${currentChainId}/token/${address}`}
                       className={linkStyle}
@@ -2294,31 +2290,10 @@ export default function Address() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <InfoGrid>
-                    {tokenClassification.name !== null && (
-                      <InfoItem label="Name">{tokenClassification.name}</InfoItem>
-                    )}
-                    {tokenClassification.symbol !== null && (
-                      <InfoItem label="Symbol">{tokenClassification.symbol}</InfoItem>
-                    )}
-                    {tokenClassification.decimals !== null && (
-                      <InfoItem label="Decimals">{tokenClassification.decimals}</InfoItem>
-                    )}
-                    {tokenClassification.totalSupply !== null && (
-                      <InfoItem label="Total Supply">
-                        {formatTokenSupply(
-                          tokenClassification.totalSupply,
-                          tokenClassification.decimals,
-                        )}
-                        {tokenClassification.decimals === null && (
-                          <span className={holdingsMuted}>
-                            {' '}
-                            (raw base units — decimals unknown)
-                          </span>
-                        )}
-                      </InfoItem>
-                    )}
-
+                  <TokenFactsRows
+                    classification={tokenClassification}
+                    supplyNote={<span className={holdingsMuted}> (raw base units — decimals unknown)</span>}
+                  >
                     {/* Holder balances are ERC-20 semantics — an
                         unknown-standard token renders no holder rows at
                         all instead of guessing meaning for ids/amounts. */}
@@ -2364,17 +2339,21 @@ export default function Address() {
                                 </span>
                               </div>
                             ))}
-                            <p className={holdingsCaveat}>
-                              Discovered via scanned transfers — may be incomplete
-                              {tokenHolders.excludedTransfers > 0
-                                ? ` (non-ERC-20 rows excluded: ${formatNumber(tokenHolders.excludedTransfers)})`
-                                : ''}
-                            </p>
+                            {/* The section label already says "(discovered)"
+                                and the page-level CoverageBadge carries the
+                                coverage explanation; only the unique count
+                                stays here (one-line markers per class, ADR-0002). */}
+                            {tokenHolders.excludedTransfers > 0 && (
+                              <p className={holdingsCaveat}>
+                                Non-ERC-20 rows excluded:{' '}
+                                {formatNumber(tokenHolders.excludedTransfers)}
+                              </p>
+                            )}
                           </>
                         )}
                       </InfoItem>
                     )}
-                  </InfoGrid>
+                  </TokenFactsRows>
                 </CardContent>
               </Card>
             )}
@@ -2496,6 +2475,12 @@ export default function Address() {
                         This list covers external transactions only — internal transfers are traced
                         in the Internal Txns tab, token transfers in the Token Transfers tab.
                       </p>
+                      {txQuery.data?.source !== undefined && (
+                        <p className={holdingsHint}>
+                          Indexed by {txQuery.data.source.host} — an external source, not the local
+                          RPC scan.
+                        </p>
+                      )}
 
                       {/* Advanced filters (tx tab only): From/To addresses,
                         Min/Max wei amounts and the Method selector,

@@ -5,6 +5,7 @@
 // watch service module, live stream, RPC client and API base are all
 // mocked — this pins the VIEW contract, not the network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getAddress } from 'viem';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom/vitest';
@@ -81,6 +82,7 @@ const renderPanel = async () => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   watchMocks.rows = [];
   watchMocks.save.mockResolvedValue(row());
@@ -108,24 +110,32 @@ describe('ServerWatchPanel — webhook field', () => {
     expect(screen.queryByText('Discord webhook detected — sends an embed')).not.toBeInTheDocument();
   });
 
-  it('sends the webhook with the subscription and leaves it out when empty', async () => {
+  it('mirrors the add (the single form) with its webhook; empty stays absent', async () => {
     await renderPanel();
-    const address = screen.getByPlaceholderText('0x… address for the backend to watch');
+    const address = screen.getByPlaceholderText('0x… address to watch');
     const webhook = screen.getByPlaceholderText('Webhook URL (optional, Discord supported)');
 
     fireEvent.change(address, { target: { value: ADDRESS } });
     fireEvent.change(webhook, { target: { value: ' https://example.com/hook ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => {
-      expect(watchMocks.save).toHaveBeenCalledWith(1, ADDRESS, null, 'https://example.com/hook');
+      expect(watchMocks.save).toHaveBeenCalledWith(
+        1,
+        getAddress(ADDRESS),
+        null,
+        'https://example.com/hook',
+      );
     });
 
-    // Empty field = absent key (unchanged), never an accidental clear.
-    fireEvent.change(address, { target: { value: ADDRESS } });
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    // A second, distinct address with an empty webhook: absent key
+    // (unchanged on the server), never an accidental clear.
+    const ADDRESS2 = '0x00000000000000000000000000000000000000aa';
+    fireEvent.change(address, { target: { value: ADDRESS2 } });
+    fireEvent.change(webhook, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => {
-      expect(watchMocks.save).toHaveBeenLastCalledWith(1, ADDRESS, null, undefined);
+      expect(watchMocks.save).toHaveBeenLastCalledWith(1, getAddress(ADDRESS2), null, undefined);
     });
   });
 });

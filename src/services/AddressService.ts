@@ -11,6 +11,8 @@ import { codeVerdict } from '../utils/address';
 import { withTimeout } from '../utils/withTimeout';
 import { MAX_WINDOW_BLOCKS } from '../utils/scanLadder';
 import { createLogger } from '../server/logger';
+import { indexedTxSourceFor } from '../config/indexedSources';
+import { fetchIndexedTransactions } from './IndexedTxService';
 
 const logger = createLogger('address-service');
 
@@ -82,6 +84,11 @@ export type AddressTransactionsResult = {
   total: number;
   method: string;
   coverage: 'complete' | 'partial' | 'none';
+  /**
+   * Provenance when an opt-in indexed source answered (INDEXER_TX_APIS).
+   * Absent for the default RPC heuristic/deep-scan paths.
+   */
+  source?: { kind: 'indexer'; host: string };
   reason?: 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
   searchWindowBlocks?: number;
   // Additive opt-in payload (?balanceHistory=1): per-block cumulative
@@ -851,6 +858,32 @@ const createAddressService = (deps: AddressServiceDeps) => {
           searchWindowBlocks: Number(searchRange),
         };
       };
+
+      // Opt-in indexed source: when configured for this chain, try it
+      // first. A successful answer carries provenance and still reports
+      // 'partial' coverage (a third-party indexer is not provably
+      // complete); a failure of ANY kind falls through to the RPC
+      // heuristic below — no new failure mode.
+      const indexedSource = indexedTxSourceFor(chainId);
+      if (indexedSource !== null) {
+        const indexedBudget = canonicalDiscoveryBudget(neededItems);
+        const indexed = await fetchIndexedTransactions(indexedSource, address, indexedBudget);
+        if (indexed !== null) {
+          const result: AddressTransactionsResult = {
+            transactions: indexed.transactions,
+            total: indexed.total,
+            method: 'indexed',
+            coverage: 'partial',
+            source: { kind: 'indexer', host: indexedSource.host },
+          };
+          writeTxSearchCache(cacheKey, result, indexedBudget);
+          return shapeServedPage(result);
+        }
+        logger.warn(
+          { chainId, address, host: indexedSource.host },
+          'Indexed source failed or answered outside the contract; falling back to the RPC heuristic',
+        );
+      }
 
       // Shares one discovery walk with every concurrent caller for this
       // cache key. The promise rejects on timeout; each waiter maps that
