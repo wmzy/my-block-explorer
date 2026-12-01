@@ -8,14 +8,14 @@ import { addressService, type AddressInfo } from './AddressService';
 // Relative import: this module is bundled into the Hono API graph, which the
 // Vite config also bundles (honoApiPlugin dynamic import); that esbuild pass
 // does not resolve the '@/' alias, so runtime value imports must stay relative.
-import { detectSearchType, sanitizeInput } from '../utils/validation';
+import { detectSearchType, sanitizeInput } from '../util/validation';
 // Same relative-import rule as above applies to the shared address
 // verdict (runtime value import into the backend graph).
-import { addressVerdict, isAddressShape } from '../utils/address';
+import { addressVerdict, isAddressShape } from '../util/address';
 // Naive-UTC-safe datetime normalization for the cached-contract rows
 // (same relative-import rule as above).
-import { toIsoTimestamp } from '../utils/dbTime';
-import { errorMessage } from '../utils/errorHandler';
+import { toIsoTimestamp } from '../util/dbTime';
+import { errorMessage } from '../util/errorHandler';
 import { and, count, desc, eq, or, sql } from 'drizzle-orm';
 // Same relative-import rule applies to the database module (see above).
 import { db, contractSources, addressLabels, sqlCountTotal } from '../database/init';
@@ -66,7 +66,7 @@ type SearchServiceDeps = {
 // The canonical CHECKSUMMED form of a user-typed address, or null when the
 // string is not an address this product will accept.
 //
-// The shared two-tier verdict (utils/address.ts) — the same contract
+// The shared two-tier verdict (util/address.ts) — the same contract
 // getValidatedAddress (server/validation.ts) enforces — expressed as a
 // null return instead of an HTTPException: this path must produce a
 // search result, not a 400.
@@ -342,7 +342,7 @@ const createSearchService = (deps: SearchServiceDeps) => {
 
       try {
         // Same normalization + detection as the frontend: the shared helpers
-        // in utils/validation are the single source of truth.
+        // in util/validation are the single source of truth.
         const sanitizedQuery = sanitizeInput(trimmedQuery);
         const searchType = detectSearchType(sanitizedQuery);
 
@@ -455,7 +455,7 @@ const contractMatchFilter = (needle: string) => {
 
 // The datetime column maps to Date through drizzle's fromDriver, but the
 // DuckDB adapter also has raw-read paths that hand back strings —
-// toIsoTimestamp (utils/dbTime) accepts both and parses a naive string as
+// toIsoTimestamp (util/dbTime) accepts both and parses a naive string as
 // UTC (never machine-local).
 
 /**
@@ -711,7 +711,13 @@ export async function searchTokenEntityHits(
       .orderBy(addressLabels.chainId, addressLabels.address)
       .limit(TOKEN_ENTITY_LABEL_READ_LIMIT);
 
-    return matchTokenEntityHits(q, knownEntries, labelRows, limit);
+    // Note-only annotations have no label text: they are not label hits.
+    return matchTokenEntityHits(
+      q,
+      knownEntries,
+      labelRows.filter((row): row is typeof row & { label: string } => row.label !== null),
+      limit,
+    );
   } catch (error) {
     logger.warn({ err: error, query: q }, 'Address label lookup failed');
     return null;

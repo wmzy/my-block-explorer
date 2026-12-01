@@ -10,9 +10,9 @@
 // arithmetic, so they pin what the user sees.
 import { describe, it, expect } from 'vitest';
 
-import { gasUsageShare, gasUsedPercentLabel } from '@/utils/gasShare';
+import { gasUsageShare, gasUsedPercentLabel } from '@/util/gasShare';
 import { formatGasUsage } from '@/views/Blocks/List';
-import { formatPercentage } from '@/utils/format';
+import { formatPercentage } from '@/util/format';
 
 describe('gas share of a block (gasUsed / gasLimit)', () => {
   it('renders a real share as a percentage', () => {

@@ -1,5 +1,5 @@
 // The canonical Multicall3 constant and the outcome-narrowing helpers it
-// ships with (utils/multicall): one home for what four services
+// ships with (util/multicall): one home for what four services
 // (tokenMetadata, tokenDirectory, knownTokenBalances, ApprovalScanService)
 // each re-declared. The narrowing contract: with allowFailure viem wraps
 // each result as { status: 'success', result } or
@@ -13,7 +13,7 @@ import {
   readMulticallBigint,
   readMulticallResult,
   readMulticallValue,
-} from '@/utils/multicall';
+} from '@/util/multicall';
 
 describe('MULTICALL3_ADDRESS', () => {
   it('is the canonical checksummed deployment', () => {

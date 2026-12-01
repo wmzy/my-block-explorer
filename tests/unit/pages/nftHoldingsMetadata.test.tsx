@@ -45,7 +45,7 @@ vi.mock('@/services/nftMetadata', async importOriginal => {
 // The metadata service's default reader is never reached (the hook above
 // is mocked); this only keeps the shared-signature classification of any
 // stray erc20-or-erc721 fixture hermetic.
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({
     readContract: async () => {
       throw new Error('execution reverted');

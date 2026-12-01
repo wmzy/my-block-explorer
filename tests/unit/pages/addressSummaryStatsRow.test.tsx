@@ -18,7 +18,7 @@ const rpcMocks = vi.hoisted(() => ({
 
 // Only the lazy boundary lookups go through createRpcClient; nothing else
 // of the page renders in this file.
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: rpcMocks.createRpcClient,
 }));
 

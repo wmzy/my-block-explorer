@@ -1,4 +1,4 @@
-// Strictness of the shared numeric validators (src/utils/validation.ts) and
+// Strictness of the shared numeric validators (src/util/validation.ts) and
 // the server layer built on them (src/server/validation.ts).
 //
 // The failure mode pinned here: parseInt accepts a valid prefix and
@@ -13,7 +13,7 @@ import {
   isValidBlockNumber,
   parsePaginationParams,
   parseChainAndAddressParams,
-} from '@/utils/validation';
+} from '@/util/validation';
 import { getValidatedBlockNumber, getValidatedChainId } from '@/server/validation';
 
 describe('isValidBlockNumber', () => {

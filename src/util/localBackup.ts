@@ -1,10 +1,16 @@
-// Local-data backup format v2 — the "your data is yours" portability
+// Local-data backup format v3 — the "your data is yours" portability
 // layer. One JSON file (explorer-backup.json) carries everything the user
-// authored or chose in this explorer: the server-side address labels and
-// custom chains (fetched from the backend at export, replayed through the
-// same write APIs at restore) plus this browser's localStorage
-// preferences (watchlist, theme, IPFS gateway, per-contract custom ABIs,
-// and since v2 the per-address private notes).
+// authored or chose: the server-side address annotations (label + note in
+// ONE row) and custom chains (fetched from the backend at export, replayed
+// through the same write APIs at restore) plus this browser's localStorage
+// preferences (theme, IPFS gateway, per-contract custom ABIs).
+//
+// v3 semantics: the watchlist and browser-private notes moved to the
+// backend (watch subscriptions + address annotations), so new files export
+// those browser sections empty. v1/v2 files stay importable: their note
+// rows restore as label rows with a null label; their watchlist CANNOT be
+// restored (the legacy list carried no chain id) and the restore summary
+// reports the skipped count honestly.
 //
 // This module is the PURE layer: serialize (parts → file), parse
 // (file → validated parts with typed errors — a malformed or
@@ -25,47 +31,44 @@
 // Key constants and grammar regexes come from the localStorage manifest
 // (util/storageKeys.ts) — the same literals the owners write and the
 // export side scans with, so the three sides cannot drift apart.
-import { WATCHLIST_MAX_ENTRIES } from '@/util/watchlist';
 // Label/note caps come from the ONE shared contract home
-// (utils/labelContract.ts, also consumed by routes/labels.ts): the
+// (util/labelContract.ts, also consumed by routes/labels.ts): the
 // restore PUTs every planned label, so a file that already violates the
 // caps is rejected at parse time with a fixable message instead of N
 // per-label 400s mid-restore.
-import { LABEL_MAX_LENGTH, NOTE_MAX_LENGTH } from '@/utils/labelContract';
+import { LABEL_MAX_LENGTH, NOTE_MAX_LENGTH } from '@/util/labelContract';
 // Address shape (0x + 40 hex chars) — the canonical regex from
-// utils/address.ts, the same shape tier every address surface uses.
-import { HEX_ADDRESS_RE } from '@/utils/address';
+// util/address.ts, the same shape tier every address surface uses.
+import { HEX_ADDRESS_RE } from '@/util/address';
 // Canonical record-shape guard (rejects arrays) — import-free leaf.
-import { isRecord } from '@/utils/isRecord';
+import { isRecord } from '@/util/isRecord';
 import {
   CUSTOM_ABI_KEY_RE,
   IPFS_GATEWAY_STORAGE_KEY,
   THEME_STORAGE_KEY,
-  WATCHLIST_STORAGE_KEY,
 } from '@/util/storageKeys';
-import {
-  checksummedAddressOrNull,
-  privateNoteStorageKey,
-  PRIVATE_NOTE_MAX_CHARS,
-} from '@/util/privateNotes';
+import { PRIVATE_NOTE_MAX_CHARS } from '@/util/privateNotes';
+import { checksummedAddressOrNull } from '@/util/addressValidity';
 
-// v2 (additive): browser.privateNotes joins the browser section. The
-// version bump lets a v2-aware reader REQUIRE the new section's shape
-// while v1 files stay importable — see SUPPORTED_BACKUP_VERSIONS.
-export const BACKUP_VERSION = 2;
+// v3: watchlist/private notes are server-backed; their browser sections
+// are empty in new files. v2 and v1 files stay importable.
+export const BACKUP_VERSION = 3;
 
-// Every format version this explorer restores. A v1 file predates
-// privateNotes and restores with an empty note list; anything older or
-// newer is rejected whole (the unknown_version contract below). Old v1
-// READERS ignore keys they do not know, but they pin version === 1 —
-// which is exactly why the bump must be additive HERE, not silent.
-const SUPPORTED_BACKUP_VERSIONS: readonly number[] = [1, 2];
+// Every format version this explorer restores. Anything older or newer is
+// rejected whole (the unknown_version contract below) — sections are never
+// partially salvaged from an unknown layout.
+const SUPPORTED_BACKUP_VERSIONS: readonly number[] = [1, 2, 3];
+
+// Legacy watchlist cap (be:watchlist v1/v2 files); the store itself was
+// removed when the server watchlist became the single source of truth.
+const LEGACY_WATCHLIST_MAX_ENTRIES = 25;
 
 /** One address-label row exactly as GET /api/labels serves it. */
 export type BackupLabelRow = {
   chainId: number;
   address: string;
-  label: string;
+  /** null = a note-only annotation (at least one of label/note is set) */
+  label: string | null;
   note: string | null;
   source: 'builtin' | 'user';
   updatedAt: string | null;
@@ -114,16 +117,14 @@ export type BackupBrowserParts = {
 // honestly instead of dropping it silently. Adding a section means a
 // format version bump (see BACKUP_VERSION).
 export const BACKUP_SECTION_ENTRY_IDS: readonly string[] = [
-  'watchlist',
   'theme',
   'ipfsGateway',
   'customAbi',
-  'privateNote',
 ];
 
-/** The v2 backup file (what gets serialized to disk). */
+/** The v3 backup file (what gets serialized to disk). */
 export type BackupFile = {
-  version: 2;
+  version: 3;
   exportedAt: string;
   labels: BackupLabelRow[];
   customChains: BackupCustomChainRow[];
@@ -178,18 +179,16 @@ export function parseBackupLabelRow(row: unknown): BackupLabelRow | null {
   const { chainId, address, label, note, source, updatedAt } = row;
   if (typeof chainId !== 'number' || !Number.isInteger(chainId) || chainId <= 0) return null;
   if (typeof address !== 'string' || !HEX_ADDRESS_RE.test(address)) return null;
-  if (
-    typeof label !== 'string' ||
-    label.trim().length < 1 ||
-    label.trim().length > LABEL_MAX_LENGTH
-  ) {
-    return null;
-  }
+  if (label !== null && typeof label !== 'string') return null;
+  if (typeof label === 'string' && label.trim().length > LABEL_MAX_LENGTH) return null;
   if (note !== null && typeof note !== 'string') return null;
   if (typeof note === 'string' && note.length > NOTE_MAX_LENGTH) return null;
+  const normalizedLabel = typeof label === 'string' && label.trim() !== '' ? label : null;
+  const normalizedNote = typeof note === 'string' && note.trim() !== '' ? note : null;
+  if (normalizedLabel === null && normalizedNote === null) return null;
   if (source !== 'builtin' && source !== 'user') return null;
   if (updatedAt !== null && typeof updatedAt !== 'string') return null;
-  return { chainId, address, label, note, source, updatedAt };
+  return { chainId, address, label: normalizedLabel, note: normalizedNote, source, updatedAt };
 }
 
 /** Shape guard for one custom-chain row (full-URL form). */
@@ -273,11 +272,11 @@ export function parseBackup(json: string): ParsedBackup {
   const { watchlist, theme, ipfsGateway, customAbis } = browser;
 
   let parsedWatchlist: string[] | null = null;
-  if (watchlist !== null) {
+  if (watchlist !== null && watchlist !== undefined) {
     if (!Array.isArray(watchlist)) return malformed('browser.watchlist must be an array or null.');
     const entries: unknown[] = watchlist;
-    if (entries.length > WATCHLIST_MAX_ENTRIES) {
-      return malformed(`browser.watchlist exceeds the ${WATCHLIST_MAX_ENTRIES}-entry cap.`);
+    if (entries.length > LEGACY_WATCHLIST_MAX_ENTRIES) {
+      return malformed(`browser.watchlist exceeds the ${LEGACY_WATCHLIST_MAX_ENTRIES}-entry cap.`);
     }
     const validated: string[] = [];
     for (let i = 0; i < entries.length; i++) {
@@ -328,7 +327,7 @@ export function parseBackup(json: string): ParsedBackup {
   // v1 readers ignore unknown keys, and so do we; the section restores to
   // nothing rather than half-trusting hand-added v1 data).
   const privateNotes: BackupPrivateNote[] = [];
-  if (sourceVersion >= 2) {
+  if (sourceVersion >= 2 && browser.privateNotes !== undefined && browser.privateNotes !== null) {
     if (!Array.isArray(browser.privateNotes)) {
       return malformed('browser.privateNotes must be an array.');
     }
@@ -411,7 +410,8 @@ export type RestoreStorageWrite = {
 export type RestoreLabelPut = {
   chainId: number;
   address: string;
-  label: string;
+  /** null = a note-only annotation */
+  label: string | null;
   note: string | null;
 };
 
@@ -426,6 +426,12 @@ export type RestorePlan = {
   storageWrites: RestoreStorageWrite[];
   labelPuts: RestoreLabelPut[];
   chainPosts: RestoreChainPost[];
+  /**
+   * v1/v2 watchlist entries that cannot be restored: the legacy list was
+   * browser-wide and carried no chain id, so no honest subscription can be
+   * derived. Reported in the restore summary instead of silently dropped.
+   */
+  legacyWatchlistSkipped: number;
 };
 
 /**
@@ -449,33 +455,36 @@ export function planRestore(
   };
 
   const { watchlist, theme, ipfsGateway, customAbis, privateNotes } = file.browser;
-  if (watchlist !== null) planWrite(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist));
   if (theme !== null) planWrite(THEME_STORAGE_KEY, theme);
   if (ipfsGateway !== null) planWrite(IPFS_GATEWAY_STORAGE_KEY, ipfsGateway);
   for (const { key, abi } of customAbis) planWrite(key, abi);
-  // Private notes rebuild their key through the store's own builder —
-  // parseBackup already checksummed the address, so every planned write
-  // is pinned inside the `be:privateNote:<chainId>:<checksummed address>`
-  // grammar and can never reach an arbitrary localStorage key.
-  for (const { chainId, address, note } of privateNotes) {
-    const key = privateNoteStorageKey(chainId, address);
-    if (key !== null) planWrite(key, note);
-  }
+  // Legacy browser notes restore as annotations (label null). The stored
+  // address was checksum-validated at parse time and is lowercased here
+  // (the storage-key convention the PUT expects).
 
   return {
     storageWrites,
-    labelPuts: file.labels.map(l => ({
-      chainId: l.chainId,
-      // Storage keys are lowercase (project convention) and the PUT
-      // checksum-validates mixed-case input — normalize once here so the
-      // restore address doubles as the storage key.
-      address: l.address.toLowerCase(),
-      label: l.label,
-      note: l.note,
-    })),
+    labelPuts: [
+      ...file.labels.map(l => ({
+        chainId: l.chainId,
+        // Storage keys are lowercase (project convention) and the PUT
+        // checksum-validates mixed-case input — normalize once here so the
+        // restore address doubles as the storage key.
+        address: l.address.toLowerCase(),
+        label: l.label,
+        note: l.note,
+      })),
+      ...privateNotes.map(n => ({
+        chainId: n.chainId,
+        address: n.address.toLowerCase(),
+        label: null,
+        note: n.note,
+      })),
+    ],
     chainPosts: file.customChains.map(c => ({
       chainId: c.chainId,
       input: { rpcUrl: c.rpcUrl, name: c.name, symbol: c.symbol, decimals: c.decimals },
     })),
+    legacyWatchlistSkipped: watchlist?.length ?? 0,
   };
 }

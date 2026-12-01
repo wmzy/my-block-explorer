@@ -16,7 +16,7 @@ import {
   resolveUninstallTargets,
   runUninstall,
 } from '@/uninstall';
-import { formatFileSize } from '@/utils/format';
+import { formatFileSize } from '@/util/format';
 
 async function makeDataDir(root: string): Promise<void> {
   await mkdir(join(root, 'data', 'chains', 'mainnet'), { recursive: true });

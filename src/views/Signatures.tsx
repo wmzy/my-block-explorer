@@ -27,12 +27,13 @@ import { Button } from '@/components/ui/Button';
 import { BackendOfflineState, EmptyState, ErrorState } from '@/components/ui/ErrorState';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { useReconnectRefetch } from '@/util/useReconnectRefetch';
 import { useSignatureLookup } from '@/services/signatures';
 import type { ResolvedSignatures, SignatureLookup } from '@/services/signatures';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 import { useChainlessNav } from '@/views/chainNav';
 
 // ---------------------------------------------------------------------------
@@ -383,6 +384,8 @@ export default function SignaturesView() {
             signature registry through this explorer's backend cache. Not chain-scoped — a
             selector hashes the same canonical text on every chain."
         />
+
+        <PageCoverageBadge routePath="/signatures" />
 
         <div className={toolbar}>
           <div className={queryBox}>

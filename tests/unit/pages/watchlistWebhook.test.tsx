@@ -5,7 +5,6 @@
 // watch service module, live stream, RPC client and API base are all
 // mocked — this pins the VIEW contract, not the network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getAddress } from 'viem';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom/vitest';
@@ -27,7 +26,7 @@ vi.mock('@/services/liveChain', () => ({
   useWatchEvents: () => undefined,
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 
@@ -78,7 +77,7 @@ const renderPanel = async () => {
       <View />
     </MemoryRouter>,
   );
-  await screen.findByText('Server-side watching (backend)');
+  await screen.findByText('Watching (local backend)');
 };
 
 beforeEach(() => {
@@ -122,7 +121,7 @@ describe('ServerWatchPanel — webhook field', () => {
     await waitFor(() => {
       expect(watchMocks.save).toHaveBeenCalledWith(
         1,
-        getAddress(ADDRESS),
+        ADDRESS.toLowerCase(),
         null,
         'https://example.com/hook',
       );
@@ -135,7 +134,7 @@ describe('ServerWatchPanel — webhook field', () => {
     fireEvent.change(webhook, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => {
-      expect(watchMocks.save).toHaveBeenLastCalledWith(1, getAddress(ADDRESS2), null, undefined);
+      expect(watchMocks.save).toHaveBeenLastCalledWith(1, ADDRESS2.toLowerCase(), null, undefined);
     });
   });
 });

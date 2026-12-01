@@ -5,7 +5,7 @@
 // setTimeout outlives its race. withTimeoutOrNull keeps the stats
 // route's resolve-null contract: timeout → null, real error → reject.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TimeoutError, withTimeout, withTimeoutOrNull } from '@/utils/withTimeout';
+import { TimeoutError, withTimeout, withTimeoutOrNull } from '@/util/withTimeout';
 
 describe('withTimeout', () => {
   beforeEach(() => {

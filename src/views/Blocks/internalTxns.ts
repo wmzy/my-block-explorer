@@ -4,11 +4,11 @@
 // parity at this product's honesty bar: a bounded on-demand sample, never
 // indexer data). The RPC I/O lives in the view component
 // (views/Blocks/InternalTxnsSection.tsx); this module mirrors the
-// utils/internalTxScan split so every derivation is testable without RPC.
+// util/internalTxScan split so every derivation is testable without RPC.
 //
 // It reuses the address tab's tracing convention instead of inventing a
-// second one: the same per-tx walk bounds (utils/internalTxScan), the
-// same honest-absence rules (utils/traceFormat — null stays null, never a
+// second one: the same per-tx walk bounds (util/internalTxScan), the
+// same honest-absence rules (util/traceFormat — null stays null, never a
 // fabricated 0). The block-level differences:
 // - the block page has no subject address, so EVERY frame below the
 //   top-level call is a row (the address tab's value/address filter is a
@@ -25,9 +25,9 @@ import {
   selectTraceScope,
   type FailedTraceTx,
   type TraceTxOutcome,
-} from '@/utils/internalTxScan';
-import { formatNumber } from '@/utils/format';
-import type { CallTraceNode } from '@/utils/traceFormat';
+} from '@/util/internalTxScan';
+import { formatNumber } from '@/util/format';
+import type { CallTraceNode } from '@/util/traceFormat';
 
 /**
  * How many of the block's transactions one sweep traces. The rest are

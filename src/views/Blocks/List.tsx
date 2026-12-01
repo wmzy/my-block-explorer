@@ -13,16 +13,16 @@ import { TableSkeleton } from '@/components/ui/LoadingState';
 import { NewBlocksNotice } from '@/components/ui/NewBlocksNotice';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo, getChainName, getChainType } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { useLatestBlocks } from '@/services/chainRpc';
 import { useLiveHeadGap } from '@/services/homeFeed';
 import { finalityLabelFor, useFinalityHeads } from '@/services/blocks';
-import { describeBlockProducer } from '@/utils/blockRpcData';
-import { cellText, formatNumber, formatRelativeTime } from '@/utils/format';
-import { gasUsageShare } from '@/utils/gasShare';
-import { errorMessage } from '@/utils/errorHandler';
+import { describeBlockProducer } from '@/util/blockRpcData';
+import { cellText, formatNumber, formatRelativeTime } from '@/util/format';
+import { gasUsageShare } from '@/util/gasShare';
+import { errorMessage } from '@/util/errorHandler';
 
 const LIMIT = 20;
 

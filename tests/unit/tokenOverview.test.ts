@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   multicall: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: (...args: unknown[]) => mocks.createClient(...args),
 }));
 

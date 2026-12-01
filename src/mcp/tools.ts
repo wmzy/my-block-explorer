@@ -16,10 +16,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { Address } from 'viem';
 import { getChainType, POPULAR_CHAINS, SUPPORTED_CHAINS } from '@/config/chains';
-import { bigintJsonReplacer } from '@/utils/jsonReplacer';
-import { parseSlotNumber } from '@/utils/storageSlots';
-import { addressVerdict, codeVerdict } from '@/utils/address';
-import { errorMessage } from '@/utils/errorHandler';
+import { bigintJsonReplacer } from '@/util/jsonReplacer';
+import { parseSlotNumber } from '@/util/storageSlots';
+import { addressVerdict, codeVerdict } from '@/util/address';
+import { errorMessage } from '@/util/errorHandler';
 import { coerceArgs, parseFunctionFragment } from './abi';
 import { MCP_BLOCK_TAGS, type BlockRef, type BlockTag, type ChainMeta, type RpcReader } from './rpc';
 import { McpApiError, McpBackendUnreachableError, type ExplorerApi } from './rest';
@@ -36,7 +36,7 @@ const read_only: ToolAnnotations = { readOnlyHint: true };
 /**
  * BigInt-safe JSON: viem RPC payloads carry bigint quantities; MCP text
  * content is a string, so integers become decimal strings. The replacer
- * is the shared import-free leaf (utils/jsonReplacer) — mcp stays pino-free.
+ * is the shared import-free leaf (util/jsonReplacer) — mcp stays pino-free.
  */
 function jsonText(value: unknown): string {
   return JSON.stringify(value, bigintJsonReplacer, 2) ?? 'null';
@@ -80,7 +80,7 @@ const addressParam = z.string().describe('Contract or account address (0x-hex)')
 // with the message verbatim, so the wording is caller-ready: an agent
 // that sent a wrong-checksum mixed-case address gets the exact
 // checksummed form to retry with (same two tiers as the explorer's
-// routes — utils/address.ts).
+// routes — util/address.ts).
 function requireAddress(input: string): Address {
   const verdict = addressVerdict(input);
   if (verdict.tier === 'invalid-shape') {
@@ -222,7 +222,7 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
     async ({ chainId, address }) => {
       const checksummed = requireAddress(address);
       const { chain, balance, nonce, code } = await rpc.getAddressState(chainId, checksummed);
-      // Shared eth_getCode verdict (utils/address), spelled with this
+      // Shared eth_getCode verdict (util/address), spelled with this
       // tool's long-standing labels: the designator case renders as
       // 'eip-7702-delegated', everything else keeps its verdict name.
       const verdict = codeVerdict(code);
@@ -384,28 +384,30 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
       inputSchema: {
         chainId: chainIdParam,
         address: addressParam,
-        page: z.number().int().positive().optional(),
-        pageSize: z.number().int().positive().max(1000).optional(),
+        offset: z.number().int().nonnegative().optional(),
+        limit: z.number().int().positive().max(1000).optional(),
         eventName: z.string().optional(),
         fromBlock: z.number().int().nonnegative().optional(),
         toBlock: z.number().int().nonnegative().optional(),
       },
       annotations: read_only,
     },
-    async ({ chainId, address, page, pageSize, eventName, fromBlock, toBlock }) => {
+    async ({ chainId, address, offset, limit, eventName, fromBlock, toBlock }) => {
       requireAddress(address);
       type EventsRow = {
         chainId: number;
         chainName: string;
         events: unknown[];
         total: number;
+        offset: number;
+        limit: number;
         page: number;
         pageSize: number;
         totalPages: number;
       };
       const result = await api.get<EventsRow>(`/api/chains/${chainId}/contracts/${address}/events`, {
-        page,
-        pageSize,
+        offset,
+        limit,
         eventName,
         fromBlock,
         toBlock,
@@ -484,7 +486,7 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
       inputSchema: {
         chainId: chainIdParam,
         address: addressParam,
-        page: z.number().int().positive().optional(),
+        offset: z.number().int().nonnegative().optional(),
         limit: z.number().int().positive().max(50).optional(),
         fromAddress: addressParam.optional(),
         toAddress: addressParam.optional(),

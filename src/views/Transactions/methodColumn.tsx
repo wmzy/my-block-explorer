@@ -15,8 +15,8 @@ import { css } from '@linaria/core';
 import { monoStyle } from '@/components/ui/DataTable';
 import { protocolRouterLabel } from '@/config/knownRouters';
 import type { SignatureOutcome } from '@/services/signatures';
-import type { RpcTransaction } from '@/utils/blockRpcData';
-import { selectorOf } from '@/utils/txDecode';
+import type { RpcTransaction } from '@/util/blockRpcData';
+import { selectorOf } from '@/util/txDecode';
 
 // Calldata that carries no method call: absent, empty, or the '0x'
 // sentinel — a plain value transfer (same definition as the detail page
@@ -142,7 +142,7 @@ const truncateSelector = (selector: string): string => `${selector.slice(0, 8)}�
 
 // Address truncation for tight inline links (the trace rows and the
 // token-transfer list both render 8 head chars + ellipsis + 6 tail). The
-// canonical formatHash/formatAddress in utils/format keep their own
+// canonical formatHash/formatAddress in util/format keep their own
 // budgets and glyphs — this is the plain inline-link shape the
 // Transactions family shares. Exported as the family's one copy.
 export const truncatedAddress = (address: string): string =>

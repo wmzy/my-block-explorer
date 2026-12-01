@@ -1,5 +1,5 @@
 import type { AbiParameter } from 'viem';
-import type { ContractFunction } from '@/utils/contractInteraction';
+import type { ContractFunction } from '@/util/contractInteraction';
 
 export type ProxyType =
   | 'transparent'

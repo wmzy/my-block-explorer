@@ -29,13 +29,13 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '../server/logger';
-import { errorMessage } from '../utils/errorHandler';
+import { errorMessage } from '../util/errorHandler';
 // Canonical record-shape guard (rejects arrays) and the shared fetch
 // budget wrapper + one-day constant — all import-free leaves.
-import { isRecord } from '../utils/isRecord';
-import { fetchJson } from '../utils/fetchJson';
-import { fetchWithTimeout } from '../utils/fetchWithTimeout';
-import { MS_PER_DAY } from '../utils/time';
+import { isRecord } from '../util/isRecord';
+import { fetchJson } from '../util/fetchJson';
+import { fetchWithTimeout } from '../util/fetchWithTimeout';
+import { MS_PER_DAY } from '../util/time';
 import type { Address } from 'viem';
 
 const logger = createLogger('compile-verify-service');
@@ -1368,7 +1368,7 @@ const extractAbi = (contract: Record<string, unknown>): string => {
   return Array.isArray(abi) ? JSON.stringify(abi) : '[]';
 };
 
-// Shared leaf (utils/fetchJson.ts): budget + non-2xx reject + JSON parse.
+// Shared leaf (util/fetchJson.ts): budget + non-2xx reject + JSON parse.
 const defaultFetchJson = (url: string, timeoutMs: number): Promise<unknown> =>
   fetchJson(url, timeoutMs);
 

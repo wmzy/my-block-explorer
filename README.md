@@ -116,18 +116,23 @@ layout breaks npm).
 
 ```bash
 pnpm install
-pnpm dev          # Vite dev server on http://localhost:3000, Hono API bridged in-process at /api
+pnpm dev          # the real API on :8201, then Vite on :3000 proxying /api (one HTTP stack)
 ```
 
 No environment setup is required to start — see [Configuration](#configuration)
 for the optional variables that actually exist in code.
 
-Standalone backend instead of the bridged one (useful when the Vite bridge
-instance and a `tsx` watch instance would fight over the same DuckDB file):
+`pnpm dev` runs both halves (API first, then Vite with `/api` proxied to it) —
+the same one-origin shape as production, so streaming and startup behavior
+cannot diverge. Run them separately when you want to:
 
 ```bash
 pnpm dev:server   # tsx watch src/cli.ts --port 8201 --no-open → http://localhost:8201
+pnpm dev:web      # Vite alone on :3000, still proxying /api to :8201
 ```
+
+Do not run a second DuckDB writer against the same file (the standalone server
+and `pnpm dev`'s API would both hold it).
 
 Done with it? `npx my-block-explorer uninstall` removes the local DuckDB data
 (it shows sizes and asks before deleting anything).
@@ -187,9 +192,10 @@ pnpm lint            # ESLint
 
 ## Ports and service discovery
 
-- **Dev (default):** `pnpm dev` runs everything on port **3000**; requests to
-  `/api/*` are handled by the Hono app inside the Vite dev process
-  (`honoApiPlugin` in `vite.config.ts`).
+- **Dev (default):** `pnpm dev` starts the real API on **8201** and then Vite
+  on **3000**, which proxies `/api/*` to the API (`vite.config.ts` →
+  `server.proxy`). The browser sees one origin; the API sees the browser's
+  real socket and Origin.
 - **Standalone:** `pnpm dev:server` / `pnpm start` listen on **8201** (`PORT`
   env override; the CLI also accepts `--port`).
 - **Discovery:** on load the frontend scans `localhost:8201-8205`, probing
@@ -293,8 +299,9 @@ Cross-origin access uses an allowlist (`src/middleware/cors-origins.ts`), not
 Details a developer will run into:
 
 - **Event indexing is manual and range-based.** You add a block range for a
-  contract; `EventIndexingService` walks it in batches (one serial job per range
-  — no global queue). `start`/`resume` return `202` immediately; the UI polls
+  contract; `EventIndexingService` walks it in batches (up to two concurrent
+  range walks, the rest FIFO-waiting on a slot — one slot per range).
+  `start`/`resume` return `202` immediately; the UI polls
   range status. On server start, ranges left in `indexing` by a previous process
   are reconciled to `error` with _"Interrupted by server restart — resume to
   continue"_. Range mutations are opt-in gated (see

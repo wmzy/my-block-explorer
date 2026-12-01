@@ -2,15 +2,15 @@
 // been mined yet carries blockNumber/transactionIndex null from the RPC,
 // and the serializer must keep them null — the old '0'/0 fallbacks rendered
 // "Block Number: 0" and produced /block/0 links. The real walk in
-// utils/blockRpcData runs against a mocked RPC client (the only network
+// util/blockRpcData runs against a mocked RPC client (the only network
 // edge), so getTransactionByHash exercises the genuine formatTransaction
 // path for both the pending and the mined shape.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { getTransactionByHash } from '@/utils/blockRpcData';
-import { createRpcClient } from '@/utils/realTimeData';
+import { getTransactionByHash } from '@/util/blockRpcData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

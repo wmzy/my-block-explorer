@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import type { TokenClassification } from '@/services/tokenClassification';
-import { formatRawUnits } from '@/utils/format';
+import { formatRawUnits } from '@/util/format';
 
 export function TokenStandardBadge({
   isErc20,

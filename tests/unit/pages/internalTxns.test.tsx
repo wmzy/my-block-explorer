@@ -20,11 +20,11 @@ import {
   DEFAULT_INTERNAL_TX_DEPTH,
   MAX_INTERNAL_TX_DEPTH,
   MIN_INTERNAL_TX_DEPTH,
-} from '@/utils/internalTxScan';
+} from '@/util/internalTxScan';
 import type { InternalTxRecord, InternalTxnsResult } from '@/services/addressScan';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

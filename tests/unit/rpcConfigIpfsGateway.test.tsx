@@ -26,7 +26,7 @@ const { mockGetRpcConfigs, mockHttpGet } = vi.hoisted(() => ({
   mockHttpGet: vi.fn(),
 }));
 
-vi.mock('@/utils/rpcConfigService', () => ({
+vi.mock('@/util/rpcConfigService', () => ({
   getRpcConfigs: mockGetRpcConfigs,
   saveRpcConfig: vi.fn(),
   deleteRpcConfig: vi.fn(),

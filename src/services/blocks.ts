@@ -7,7 +7,7 @@
 // undefined — never an error surfaced to the view, and never a wrong label:
 // a block only earns a badge when the head it compares against is actually
 // known (absence of data is not "pending").
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 
 import { createPolledQueryHook } from './polledQuery';

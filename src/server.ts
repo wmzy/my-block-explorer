@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { setGlobalDispatcher, EnvHttpProxyAgent } from 'undici';
 import apiApp, { API_ENDPOINT_DIRECTORY, reconcileStartupState } from './api-app';
 import { db } from './database/init';
+import { abortAllJobs } from './services/jobRuntime';
+import { watchService } from './services/WatchService';
 import { registerSelfDestructCloser } from './services/selfDestruct';
 import { runStartupSecurityChecks } from './startupChecks';
 import { createStaticFrontendHandler } from './middleware/og-meta';
-import { parseStrictInteger } from './utils/strictInteger';
+import { parseStrictInteger } from './util/strictInteger';
 
 export type ServerOptions = {
   port?: number;
@@ -68,8 +70,7 @@ export async function createServer(options: ServerOptions = {}) {
 
   // Public-binding posture, evaluated before listen: refuse to start with
   // ENABLE_DEBUG_API on a non-loopback HOST (unless ALLOW_INSECURE_START=1)
-  // and warn when mutating endpoints run without ADMIN_TOKEN. Runs here —
-  // never at api-app import time, which the vite dev bridge also loads.
+  // and warn when mutating endpoints run without ADMIN_TOKEN.
   runStartupSecurityChecks();
 
   const proxyOptions = proxyDispatcherOptions();
@@ -89,8 +90,7 @@ export async function createServer(options: ServerOptions = {}) {
   // src/middleware/og-meta.ts.
   //
   // Explicit SERVE_STATIC_DIR still wins (and `null` keeps API-only for
-  // callers that embed createServer). The vite dev bridge is unaffected:
-  // it loads src/api-app.ts, never this file.
+  // callers that embed createServer).
   const SERVE_STATIC_DIR = options.serveStaticDir ?? process.env.SERVE_STATIC_DIR;
   let fetchHandler: typeof apiApp.fetch = apiApp.fetch;
 
@@ -115,6 +115,12 @@ export async function createServer(options: ServerOptions = {}) {
   // between listen and the UPDATE committing. Never throws (failures are
   // logged inside reconcileStartupState); boot proceeds regardless.
   await reconcileStartupState();
+
+  // Background lifecycle starts only here (never at api-app import): the
+  // watch tick interval belongs to a running server, and the shutdown
+  // below stops it before DuckDB closes. Importing the API app — a test,
+  // a type-level script — must have no background side effects.
+  watchService.start();
 
   const server = serve(
     {
@@ -155,6 +161,16 @@ export async function createServer(options: ServerOptions = {}) {
     shutdownStarted = true;
 
     console.log('Shutting down gracefully...');
+    try {
+      // Tickers first, then persisted jobs: each walk persists its own
+      // close-out checkpoint (paused/error) while DuckDB is still open.
+      // The 5s force-exit timer below bounds the whole sequence — a walk
+      // stuck in a provider timeout cannot hold shutdown open.
+      watchService.stop();
+      await abortAllJobs();
+    } catch (error) {
+      console.warn('Shutdown job drain failed:', error);
+    }
     try {
       await db.$client.end?.();
     } catch (error) {

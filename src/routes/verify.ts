@@ -20,9 +20,9 @@ import {
 } from '../services/ContractVerifyService';
 import { compileVerifyService, CompileVerifyHttpError } from '../services/CompileVerifyService';
 import { contractSourceService } from '../services/ContractSourceService';
-import { readJsonBody, respondError } from '../utils/api-error';
-import { isRecord } from '../utils/isRecord';
-import { safeJsonResponse } from '../utils/serialization';
+import { readJsonBody, respondError } from '../util/api-error';
+import { isRecord } from '../util/isRecord';
+import { safeJsonResponse } from '../server/serialization';
 
 const logger = createLogger('verify-routes');
 

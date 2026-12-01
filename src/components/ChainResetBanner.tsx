@@ -12,7 +12,7 @@ import { Alert } from 'haze-ui';
 import { toast } from 'haze-ui';
 import { Button } from '@/components/ui/Button';
 import { ApiError } from '@/util/apiError';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 import {
   acknowledgeChainReset,
   clearChainCachedData,
@@ -91,8 +91,8 @@ export function chainResetCopy(
   return {
     lead: 'This chain looks like it was reset — cached contract data may be stale.',
     detail:
-      `${headMove} Cached contract sources and storage layouts for this chain were fetched before the reset and may describe contracts that no longer exist.` +
-      ' Clearing drops this explorer\u2019s cached-immutable entries for this chain; they are refetched on demand. Already-indexed event data is kept.',
+      `${headMove} Cached contract sources, storage layouts and browse-cache rows for this chain were captured before the reset and may describe a chain that no longer exists.` +
+      ' Clearing drops those entries for this chain; they are refetched on demand. Already-indexed event data is kept.',
   };
 }
 
@@ -125,8 +125,10 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
       toast.success(
         `Cleared ${counts.contractSources} cached contract source${
           counts.contractSources === 1 ? '' : 's'
-        } and ${counts.storageLayouts} storage layout${
+        }, ${counts.storageLayouts} storage layout${
           counts.storageLayouts === 1 ? '' : 's'
+        } and ${counts.blocks + counts.transactions} browse-cache row${
+          counts.blocks + counts.transactions === 1 ? '' : 's'
         } — they will be refetched on demand.`,
       );
     } catch (e) {
@@ -160,9 +162,11 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
           {cleared !== null && (
             <div className={noteStyle} data-testid="chain-reset-cleared-note">
               Cleared {cleared.contractSources} contract source
-              {cleared.contractSources === 1 ? '' : 's'} and {cleared.storageLayouts} storage layout
-              {cleared.storageLayouts === 1 ? '' : 's'} for this chain — they will be refetched on
-              demand.
+              {cleared.contractSources === 1 ? '' : 's'}, {cleared.storageLayouts} storage layout
+              {cleared.storageLayouts === 1 ? '' : 's'} and{' '}
+              {cleared.blocks + cleared.transactions} browse-cache row
+              {cleared.blocks + cleared.transactions === 1 ? '' : 's'} for this chain — they will be
+              refetched on demand.
             </div>
           )}
           {error !== null && (

@@ -190,11 +190,13 @@ describe('cards render from a full summary', () => {
         /Event indexes are hours of compute: stop the server and copy the data\/ directory for a cold backup\./,
       ),
     ).toBeInTheDocument();
+    // Server data includes labels (backend-persisted) — the old copy
+    // misfiled them under browser-local data.
+    expect(screen.getByText(/address labels/)).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /Browser-local data \(labels, watchlist, theme, custom ABIs, private notes\) exports from Settings → Backup & restore\./,
-      ),
+      screen.getByText(/lives in this browser only: watchlist, private notes, theme/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/\(labels, watchlist/i)).not.toBeInTheDocument();
   });
 });
 

@@ -45,7 +45,7 @@ import watchRoutes from '@/routes/watch';
 import transfersRoutes from '@/routes/transfers';
 import approvalsRoutes from '@/routes/approvals';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
-import { parseChainIdParam, parseBlockNumberParam } from '@/utils/chainParam';
+import { parseChainIdParam, parseBlockNumberParam } from '@/util/chainParam';
 import { parseScanStartBlock } from '@/views/Address/scanStartBlock';
 import { chainAddressKey } from '@/services/dataloaders';
 import { isChainSupported } from '@/config/chains';

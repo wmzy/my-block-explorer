@@ -1,11 +1,12 @@
 import { db, transactions, blocks, sqlCountTotal } from '../database/init';
+import { maybePruneBrowseCache } from './browseCache';
 import { eq, and, sql, count } from 'drizzle-orm';
 import { rpcManager } from './RpcManager';
-import { withOneRetry } from '../utils/rpcReadRetry';
+import { withOneRetry } from '../util/rpcReadRetry';
 // tx.type → integer DB column value; the RPC formatter shares this exact
 // mapping through the same import-free leaf.
-import { normalizeTransactionType } from '../utils/transactionType';
-import { secondsToDate } from '../utils/dbTime';
+import { normalizeTransactionType } from '../util/transactionType';
+import { secondsToDate } from '../util/dbTime';
 import { createLogger } from '../server/logger';
 import type { Address, Transaction as ViemTransaction, TransactionReceipt } from 'viem';
 
@@ -49,7 +50,7 @@ type TransactionServiceDeps = {
 // receipt yet"), not a transport failure: it must not be retried (pending
 // lookups would double their RPC traffic) and must not be reported as an
 // error. The name/message shape (rather than `instanceof`) matches the
-// RPC-path sibling in utils/blockRpcData.ts, which has to work across
+// RPC-path sibling in util/blockRpcData.ts, which has to work across
 // duplicate viem copies.
 const isReceiptNotFound = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) return false;
@@ -72,7 +73,7 @@ const logger = createLogger('transaction-service');
 const createTransactionService = (deps: TransactionServiceDeps) => {
   const { db, transactions, blocks, rpcManager } = deps;
 
-  // One retry for the idempotent read (utils/rpcReadRetry: public RPCs drop
+  // One retry for the idempotent read (util/rpcReadRetry: public RPCs drop
   // a single getReceipt under load; a failure that SURVIVES the retry is
   // real and must reach the caller, never be laundered into a plausible
   // value). 'pending' resolves on the first not-found instead of retrying.
@@ -280,6 +281,9 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
         target: [transactions.chainId, transactions.hash],
         set: transactionData,
       });
+
+    // Retention: count-bounded per chain (fire-and-forget).
+    maybePruneBrowseCache(chainId);
 
     const inserted = await db
       .select()

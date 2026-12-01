@@ -15,7 +15,7 @@ import { useContractSource } from '@/services/contracts';
 import { useTransactionByHash } from '@/services/chainRpc';
 import { useFinalityHeads } from '@/services/blocks';
 import { useLatestBlocksFeed } from '@/services/homeFeed';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
 vi.mock('@/services/contracts', () => ({
   useContractSource: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('@/services/homeFeed', () => ({
   useLatestBlocksFeed: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

@@ -22,7 +22,7 @@ import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { useBlockByNumber } from '@/services/chainRpc';
 import { finalityLabelFor, useFinalityHeads } from '@/services/blocks';
-import { describeBlockProducer } from '@/utils/blockRpcData';
+import { describeBlockProducer } from '@/util/blockRpcData';
 import {
   formatBigInt,
   formatDateTime,
@@ -30,12 +30,12 @@ import {
   formatGweiLabel,
   formatNumber,
   formatRelativeTime,
-} from '@/utils/format';
-import { parseBlockNumberParam, parseChainIdParam } from '@/utils/chainParam';
-import { parseDecimalBigInt } from '@/utils/strictInteger';
-import { errorMessage } from '@/utils/errorHandler';
-import { deriveSlotEpochFromIso } from '@/utils/slotEpoch';
-import { createRpcClient } from '@/utils/realTimeData';
+} from '@/util/format';
+import { parseBlockNumberParam, parseChainIdParam } from '@/util/chainParam';
+import { parseDecimalBigInt } from '@/util/strictInteger';
+import { errorMessage } from '@/util/errorHandler';
+import { deriveSlotEpochFromIso } from '@/util/slotEpoch';
+import { createRpcClient } from '@/util/realTimeData';
 import { computeBlockNav } from './nav';
 import InternalTxnsSection from './InternalTxnsSection';
 
@@ -60,7 +60,7 @@ const FUTURE_BLOCK_POLL_BUDGET_MS = 5 * 60_000;
 const BLOB_GAS_PER_BLOB = 131_072n;
 
 // Decimal-integer RPC strings parsed BigInt-safely via the shared strict
-// parser (utils/strictInteger), with this view's own tolerance layered
+// parser (util/strictInteger), with this view's own tolerance layered
 // on top: surrounding whitespace is trimmed (historical behavior).
 // BigInt('') is 0n, so empty/non-numeric values must stay undefined — an
 // absent field rendered as zero would be a fabricated number.

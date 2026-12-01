@@ -55,7 +55,7 @@ export const HELP_INDEX_SUBTITLE =
 
 /**
  * The section's share blurb (og:description / twitter card). Kept here so
- * the index page and the pure meta derivation (src/utils/metaDescribe.ts,
+ * the index page and the pure meta derivation (src/util/metaDescribe.ts,
  * which the server-side og middleware evaluates) can never word it
  * differently.
  */
@@ -178,7 +178,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'The Transactions tab is discovered, not indexed. The explorer finds transactions by walking blocks and watching for changes in the address\u2019s balance, which means the list is complete only within the block window it walked. The page says so: the coverage badge names the window and the reason, and partial coverage reads "At least N transactions discovered" rather than a total. Widen the window with the depth control, or run a deep scan to walk from genesis in the background — a completed deep scan is the one case where the app can honestly claim complete coverage, and it only says so when the walk actually started at block 0.',
       'Token Transfers is a separate on-demand scan of ERC-20, ERC-721 and ERC-1155 Transfer events, filtered by direction and by the standard. It is cached for about a minute; Refresh re-scans. "Search deeper" widens the block range. An empty result is never proof of absence: when the contract is one this app has not indexed, the tab offers to start indexing its events.',
       'Internal Txns traces the first transactions of the current window with the node\u2019s call tracer and lists value-moving and address-matching frames. It needs debug_traceTransaction, so most public RPCs render an honest "not supported" state. Deep-scan records appear in their own section, covering the blocks where a balance change was found rather than every block.',
-      'Also on the page: approvals (grouped token/spender pairs with live allowances, plus the history of what was approved), discovered token holdings, known tokens with live balances, private notes stored only in this browser, an address QR code, and a label you can edit inline. All of them are window-limited or best-effort and each carries its own caveat.',
+      'Also on the page: approvals (grouped token/spender pairs with live allowances, plus the history of what was approved), discovered token holdings, known tokens with live balances, one note stored with the label (label + note are a single annotation row), an address QR code, and a label you can edit inline. All of them are window-limited or best-effort and each carries its own caveat.',
     ],
     where: 'Any address page — the top bar takes an address or ENS name straight to it.',
   },
@@ -233,7 +233,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'Custom chains: any EVM chain viem does not ship can be registered with a chain id, a symbol and an RPC URL, which is probed once with eth_chainId before it is stored. Built-in viem networks cannot be shadowed — registering a real mainnet id as a private chain is refused.',
       'Two admin tiers, both on the backend. Read-only queries are open. Writes that change your data — RPC config writes, event indexing, watch subscriptions, cache clears — pass through when the server has no ADMIN_TOKEN set (the zero-config local default) and require the x-admin-token header when it does. The SQL console is the strict exception: it never runs without a token, and the token is entered once in the settings modal and remembered in this browser.',
       'The backend also reads a few environment variables: the bind address (loopback unless you set it otherwise), the CORS origin allowlist, the rate limits, the admin token, the database location, and the optional debug-SQL flag — which the server refuses to start with on a public bind unless you also set an explicit allow flag. /api/health reports what is configured.',
-      'Only the explorer\u2019s own data is stored: contract sources, storage layouts, indexed events, labels, custom chains, RPC configuration and watch subscriptions in DuckDB under data/; your watchlist, theme, IPFS gateway, custom ABIs and private notes in this browser. Nothing is sent to a third party except the chain RPCs you configured, the price API, the verification services and — if you configure it — a webhook you own. Backup & restore in the settings modal exports labels, custom chains and every browser preference to one JSON file, with an honest note per part that could not be read.',
+      'Only the explorer\u2019s own data is stored: contract sources, storage layouts, indexed events, address annotations (label + note in one row), custom chains, RPC configuration and the watchlist subscriptions in DuckDB under data/; theme, IPFS gateway, custom ABIs and search history in this browser. Nothing is sent to a third party except the chain RPCs you configured, the price API, the verification services and — if you configure it — a webhook you own. Backup & restore in the settings modal exports annotations, custom chains and every browser preference to one JSON file, with an honest note per part that could not be read.',
       'Uninstall: the CLI has an uninstall command that lists exactly what it would delete (the main database, per-chain event databases, the compiler cache and a scratch directory), shows sizes and the absolute path, and refuses to run while a server still answers on the discovery ports.',
     ],
     where: 'The ⚙️ RPC button in the top bar, and the /api/health endpoint.',
@@ -373,7 +373,7 @@ export const FAQ: readonly FaqEntry[] = [
     question: 'Does anything I type leave my machine?',
     answer: [
       'Queries go to the chain RPCs you configured, to the price API for USD values, to the verification services for sources and layouts, and to the signature lookup for method names. Nothing is sent anywhere else.',
-      'Your watchlist, theme, IPFS gateway, custom ABIs and private notes never leave this browser — they are not stored on the backend at all, and backup & restore exports them to a file you control.',
+      'Theme, IPFS gateway, custom ABIs and search history never leave this browser. Your watchlist and address annotations live in your local DuckDB (the backend watches and backs them up locally); backup & restore exports both planes to one JSON file you control.',
     ],
   },
   {

@@ -1,5 +1,5 @@
 // The two one-shot bootstrap latches — the user's RPC configs
-// (utils/realTimeData) and the custom-chain registry (services/customChains)
+// (util/realTimeData) and the custom-chain registry (services/customChains)
 // — used to mark themselves LOADED inside their own catch, so a single
 // failed request pinned the failure for the whole session. The app makes a
 // pre-connect call the DEFAULT path (DiscoveryGate renders children in
@@ -20,7 +20,7 @@ import { http as viemHttp } from 'viem';
 
 import { ApiError } from '@/util/apiError';
 import { getCustomChain, resetCustomChainsForTests } from '@/config/customChains';
-import { invalidateRpcClients } from '@/utils/realTimeData';
+import { invalidateRpcClients } from '@/util/realTimeData';
 import { resetCustomChainsServiceForTests } from '@/services/customChains';
 
 const { getMock, rpcConfigsOutcome, chainsOutcome } = vi.hoisted(() => ({
@@ -104,7 +104,7 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
   });
 
   it('realTimeData: a failed RPC-config fetch is re-armed on the next client request', async () => {
-    const { createRpcClient } = await import('@/utils/realTimeData');
+    const { createRpcClient } = await import('@/util/realTimeData');
     rpcConfigsOutcome.impl = () =>
       Promise.reject(new ApiError('unavailable', 503))
         .then(undefined, () => ({ configs: [] }));
@@ -121,7 +121,7 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
   });
 
   it('realTimeData: the user-configured RPC wins over the viem default once the fetch recovers', async () => {
-    const { createRpcClient } = await import('@/utils/realTimeData');
+    const { createRpcClient } = await import('@/util/realTimeData');
     // While the RPC-config fetch is down, no custom URL is known, so the
     // client falls back to the chain's own default (viem's anvil 8545).
     rpcConfigsOutcome.impl = () => Promise.reject(serverFailure());
@@ -138,7 +138,7 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
   });
 
   it('realTimeData: the zero-backend mode stays latched (no per-page request storm)', async () => {
-    const { createRpcClient } = await import('@/utils/realTimeData');
+    const { createRpcClient } = await import('@/util/realTimeData');
     rpcConfigsOutcome.impl = () => Promise.reject(backendOffline());
 
     await createRpcClient(1);
@@ -177,7 +177,7 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
 
     // The absorbed URL is the one the browser's client cache now serves:
     // viem's anvil placeholder (8545) is shadowed by the registered 9545.
-    const { createRpcClient } = await import('@/utils/realTimeData');
+    const { createRpcClient } = await import('@/util/realTimeData');
     await createRpcClient(ANVIL);
     expect(viemHttp).toHaveBeenLastCalledWith(REGISTERED_URL);
   });

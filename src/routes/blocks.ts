@@ -5,8 +5,8 @@ import { getChainName } from '../config/chains';
 
 const logger = createLogger('blocks-routes');
 import { getValidatedChainId, getValidatedBlockNumber } from '../server/validation';
-import { formatBlockForApi, safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
+import { formatBlockForApi, safeJsonResponse } from '../server/serialization';
+import { respondError } from '../util/api-error';
 
 const app = new Hono();
 

@@ -21,10 +21,10 @@
 //   same sampled blocks the tier tips average over, in exact wei — and
 //   when the sample gives a tier no basis at all, the estimate is simply
 //   absent (undefined), never a guess dressed up as a number.
-import { createRpcClient } from '@/utils/realTimeData';
-import { formatNumber } from '@/utils/format';
+import { createRpcClient } from '@/util/realTimeData';
+import { formatNumber } from '@/util/format';
 // The shared method-unsupported classifier (errorHandler's one copy).
-import { isMethodUnsupportedMessage } from '@/utils/errorHandler';
+import { isMethodUnsupportedMessage } from '@/util/errorHandler';
 
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 // The gwei divisor's one home (util/units, beside its BigInt twin).

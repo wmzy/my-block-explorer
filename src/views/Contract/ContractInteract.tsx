@@ -10,13 +10,13 @@ import {
   type EnhancedContractFunction,
   type FilterState,
   type ReadWriteFilter,
-} from '@/utils/contractInteraction';
+} from '@/util/contractInteraction';
 import { FunctionCallForm } from './FunctionCallForm';
 import { resolveRevokeTarget, type RevokeIntent } from './revokeIntent';
 import { cardStyles, noticeBoxWarn, secondaryActionButton } from './styles';
 import { argsKey } from './types';
 import type { ContractSource } from './types';
-import { describeCallError } from '@/utils/paramParsing';
+import { describeCallError } from '@/util/paramParsing';
 import { fetchContractAbi } from '@/services/contracts';
 import { useInjectedProvider } from '@/util/wallet';
 import { useDebouncedValue } from '@/util/useDebouncedQueryParam';

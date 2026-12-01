@@ -15,7 +15,7 @@
 // page instead of the honest "this link is broken" state — the header,
 // every RPC call and every link are for a chain the URL never named.
 //
-// utils/metaDescribe.ts has the same parse for the document title and the
+// util/metaDescribe.ts has the same parse for the document title and the
 // og/twitter description, so a junk link also gets a confidently wrong
 // share blurb naming that chain.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -60,8 +60,8 @@ vi.mock('@/config/chains', () => ({
   getSortedChains: () => [{ id: 1, name: 'Ethereum' }],
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return {
     ...actual,
     formatNumber: (n: number) => n.toLocaleString(),
@@ -95,7 +95,7 @@ vi.mock('@/services/blocks', async importOriginal => {
   return { ...actual, useFinalityHeads: (...args: unknown[]) => mockUseFinalityHeads(...args) };
 });
 
-const { deriveDocumentTitle, deriveMetaDescription } = await import('@/utils/metaDescribe');
+const { deriveDocumentTitle, deriveMetaDescription } = await import('@/util/metaDescribe');
 
 const renderAt = (path: string) =>
   render(

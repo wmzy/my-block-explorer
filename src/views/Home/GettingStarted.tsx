@@ -1,11 +1,13 @@
 // First-run onboarding card: a compact three-step walkthrough (pick a
 // network → explore → read the data honestly) plus the three run modes
 // (see docs/INSTALLATION.md "Three ways to run it"). Mounted by the
-// Landing view at '/': while no backend was discovered and the user has
-// not dismissed the guide, Landing holds its chain redirect so the card
-// is actually readable; dismissal (or a backend connecting mid-session)
-// releases the redirect. The card itself is presentational — visibility
-// lives in the pure helpers below so the matrix is unit-testable.
+// Landing view at '/': on the first SETTLED visit (backend found or not)
+// that is not dismissed, Landing holds its chain redirect so the card is
+// actually readable; dismissal releases the redirect. It used to require
+// "no backend", which meant the degraded path got the best onboarding
+// while the recommended one-origin `npx` user landed on Home with zero
+// orientation. The card itself is presentational — visibility lives in
+// the pure helpers below so the matrix is unit-testable.
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { Button } from '@/components/ui/Button';
@@ -38,14 +40,15 @@ export type GettingStartedVisibility = {
   dismissed: boolean;
 };
 
-// Pure visibility derivation: the guide shows exactly when discovery has
-// SETTLED with no backend (false, not the still-scanning null) and the
-// persistent dismissal flag is unset. Everything else hides it.
+// Pure visibility derivation: the guide shows on the first visit where
+// discovery has SETTLED (connected true or false — null means still
+// scanning, which must not flash the card) until the persistent dismissal
+// flag is set.
 export function shouldShowGettingStarted({
   backendConnected,
   dismissed,
 }: GettingStartedVisibility): boolean {
-  return backendConnected === false && !dismissed;
+  return backendConnected !== null && !dismissed;
 }
 
 // Maps the discovery lifecycle onto the tri-state the visibility rule
@@ -94,6 +97,12 @@ export function resolveGuideChainPaths(remembered: number | undefined = readReme
 type GettingStartedProps = {
   /** Persist the dismissal flag and hide the card. */
   onDismiss: () => void;
+  /**
+   * Whether a backend was found. Decides the subtitle only — the guide now
+   * shows on every first settled visit, so it must not claim "no local
+   * backend detected" inside a connected one-origin session.
+   */
+  backendConnected: boolean;
 };
 
 // One line per run mode — the honest summary of what each mode gets
@@ -118,21 +127,28 @@ const RUN_MODES = [
 ] as const;
 
 const containerStyle = css`
-  /* Same full-viewport centering as the SetupRequiredScreen overlay this
-     card sits beside in the first-run flow (the degraded-mode banner
-     stays on top of both — established gate z-ordering). */
+  /* Same full-viewport overlay as the SetupRequiredScreen this card sits
+     beside in the first-run flow (the degraded-mode banner stays on top of
+     both — established gate z-ordering). The container SCROLLS and top-
+     aligns its child: the card is taller than a laptop viewport, and the
+     old fixed+center pair pushed the header (including the dismiss button)
+     above the screen where no scroll could reach it. */
   position: fixed;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: var(--haze-space-4);
+  overflow-y: auto;
   background: var(--haze-color-bg);
 `;
 
 const contentWrapperStyle = css`
   width: 100%;
   max-width: 560px;
+  /* Auto margins center the card when it fits and collapse to zero when it
+     does not, so the top is always reachable. */
+  margin: auto;
 `;
 
 const cardContentStyle = css`
@@ -337,7 +353,7 @@ const docsStyle = css`
   }
 `;
 
-export function GettingStarted({ onDismiss }: GettingStartedProps) {
+export function GettingStarted({ onDismiss, backendConnected }: GettingStartedProps) {
   // Step 2 resolves once per render through the shared landing rule —
   // remembered chain when valid, preferred entry chain otherwise. Never
   // a guessed chain id.
@@ -352,8 +368,9 @@ export function GettingStarted({ onDismiss }: GettingStartedProps) {
               <div>
                 <h1 className={titleStyle}>Get started in three steps</h1>
                 <p className={subtitleStyle}>
-                  No local backend detected yet — the explorer is already browsing your chain
-                  through its public RPC. A local backend adds the indexed features.
+                  {backendConnected
+                    ? 'Connected to your local backend — the indexed features (event ranges, labels, cached sources, deep scans) are available.'
+                    : 'No local backend detected yet — the explorer is already browsing your chain through its public RPC. A local backend adds the indexed features.'}
                 </p>
               </div>
               {/* Same dismiss path as "Don't show again": one mechanism,

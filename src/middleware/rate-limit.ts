@@ -2,14 +2,14 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { getConnInfo } from '@hono/node-server/conninfo';
 // Relative import on purpose (see the header comment): the canonical
 // error envelope helper is project-local and rides the same graph.
-import { createApiError } from '../utils/api-error';
+import { createApiError } from '../util/api-error';
 
 // In-process token-bucket rate limiter for the recomputation-heavy read
 // endpoints (CSV export, on-demand transfer sweeps, contract interaction).
 // Zero external dependencies on purpose, mirroring cors-origins.ts: this
-// module rides the api-app import graph, which is also loaded by the Vite
-// dev bridge, so only project-local packages (@hono/node-server is already
-// a server.ts dependency) and relative imports are allowed here.
+// module rides the api-app import graph, so only project-local packages
+// (@hono/node-server is already a server.ts dependency) and relative
+// imports are allowed here.
 
 export type RateLimiterConfig = {
   /** Bucket namespace: buckets are per client IP within one name. */
@@ -129,9 +129,9 @@ function normalizeClientAddress(address: string): string {
 }
 
 // The remote address comes from the @hono/node-server socket. When it is
-// unavailable — the Vite dev bridge serves api-app via app.fetch() with no
-// conninfo binding — every caller collapses into one shared fallback
-// bucket per limiter name: still rate-limited (conservative), just not
+// unavailable (a caller embedding the app via app.fetch() with no conninfo
+// binding) every caller collapses into one shared fallback bucket per
+// limiter name: still rate-limited (conservative), just not
 // per-client.
 function clientKey(c: Context): string {
   try {

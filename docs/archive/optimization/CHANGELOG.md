@@ -26,7 +26,7 @@
 
 ### 🔧 技术实现
 
-- 新增 `src/utils/realTimeData.ts` - 前端RPC工具
+- 新增 `src/util/realTimeData.ts` - 前端RPC工具
 - 重构 `src/services/AddressService.ts` - 专注持久化数据
 - 简化 `src/routes/addresses.ts` - 代码量减少80%+
 

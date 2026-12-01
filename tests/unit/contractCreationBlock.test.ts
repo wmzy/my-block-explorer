@@ -34,7 +34,7 @@
  *     still answered with a number.
  */
 import { describe, it, expect } from 'vitest';
-import { getContractCreationBlock } from '@/utils/events';
+import { getContractCreationBlock } from '@/util/events';
 
 type Log = { blockNumber: bigint };
 

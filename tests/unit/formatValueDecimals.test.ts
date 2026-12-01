@@ -6,7 +6,7 @@
 // WHOLE sub-floor band (values half-up would round to "0.0001" too).
 import { describe, it, expect } from 'vitest';
 
-import { formatGasString, formatValue } from '@/utils/format';
+import { formatGasString, formatValue } from '@/util/format';
 
 const ONE = 10n ** 18n; // one 18-decimal native unit
 

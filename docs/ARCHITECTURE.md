@@ -13,10 +13,16 @@ one **flat `createRoutes` table** (`@native-router/react`), each route mapping
 to a lazily imported view. Every data page is scoped by a `/chain/:chainId`
 prefix; the full current path set (see the file — it is the source of truth):
 
-`/` · `/chain/:chainId` · `/blocks` · `/transactions` · `/pending` ·
-`/contracts` · `/token/:address` · `/charts` · `/block/:blockNumber` (numbers
-only, not hashes) · `/tx/:txHash` · `/address/:address` · `/contract/:address`
-(+ `/events`) · `/search`
+Chain-scoped pages: `/chain/:chainId` · `/blocks` · `/transactions` ·
+`/pending` · `/broadcast` · `/contracts` · `/tokens` · `/token/:address` ·
+`/charts` · `/block/:blockNumber` (numbers only, not hashes) · `/tx/:txHash` ·
+`/address/:address` · `/contract/:address` · `/contract/:address/events`.
+
+Chainless pages: `/` (dynamic redirect) · `/search` · `/sql` · `/ops` ·
+`/signatures` · `/tools` · `/help` (+ `/help/:topic`) · `/about/coverage`.
+The route table is the type contract (`AppPaths`, `TypedLink`), and
+`tests/unit/app.test.tsx` pins the exact path set; every data page's coverage
+declaration lives in `src/views/dataCoverage.ts` (structural test pinned).
 
 - `src/views/index.tsx` exports `AppPaths` (a literal union of every route
   path). `TypedLink<AppPaths>` narrows its `to` prop against that union, so a
@@ -109,16 +115,16 @@ the inline search notice.
 ### Search dispatch (the top-bar search box)
 
 One dispatcher (`navigateForQuery` in `src/components/TopNavigation.tsx`)
-sanitizes the input and classifies it with the shared `utils/validation` helpers
+sanitizes the input and classifies it with the shared `util/validation` helpers
 (the same pair every other search surface uses):
 
 - **Address** → deep-links straight to `/chain/:chainId/address/:address` on the
   current chain.
 - **Block number** → deep-links straight to the block page (numbers only).
 - **Hash** → goes through the chain-scoped search API
-  (`GET /api/chains/:chainId/search`, via the discovered API base — never a raw
-  same-origin fetch) to decide tx vs. block-hash; a block hash lands on the
-  block page by number.
+  (`GET /api/chains/:chainId/search` through the shared HTTP layer, whose base
+  resolves same-origin first and a discovered/manual backend otherwise) to
+  decide tx vs. block-hash; a block hash lands on the block page by number.
 - **ENS name** → resolved **client-side against a mainnet client**
   (`createRpcClient(1)` — the ENS registry only exists on mainnet, so the lookup
   target never changes with the viewed chain); the resolved address is then
@@ -156,9 +162,11 @@ RPC" action of `RpcFunctionError` on contract pages.
 ### Frontend↔backend auto-discovery
 
 How the frontend finds the API server: `src/hooks/useAutoDiscovery.ts` (hook) +
-`src/util/apiBase.ts` (base URL consumed by the HTTP layer) + the
-service-discovery gate in `src/index.tsx` (renders the `ServiceSetup` screen
-until a backend is found).
+`src/util/apiBase.ts` (base URL consumed by the HTTP layer) +
+the service-discovery gate in `src/index.tsx` (renders the `ServiceSetup` screen
+until a backend is found). The scan below only runs for a document WITHOUT the
+same-origin marker — the default `npx my-block-explorer` shape and the dev
+proxy both carry it and use their own origin with no scan and no setup screen.
 
 1. On mount, `autoDiscover()` scans **`localhost` ports 8201–8205**, probing
    `GET /api/health` on each with an `AbortController` timeout (`probeHealth`).
@@ -177,7 +185,7 @@ until a backend is found).
 
 **Same-origin mode outranks discovery.** When the document was served by the
 explorer API itself, it carries
-`<meta name="explorer-api" content="same-origin">` (`utils/sameOriginMarker.ts`)
+`<meta name="explorer-api" content="same-origin">` (`util/sameOriginMarker.ts`)
 and the client uses its own origin — no port scan, no setup screen. Both the
 CLI (`SERVE_STATIC_DIR` resolved from the packaged `dist/client`) and the Vite
 dev bridge (injected in dev only) serve such documents.
@@ -186,9 +194,13 @@ What this means per run mode:
 
 - **Default (`npx my-block-explorer`, `pnpm start`)**: ONE process, ONE origin —
   SPA + API on 8201. Nothing to configure.
-- **Dev (`pnpm dev`)**: Vite on :3000 with the Hono app bridged in-process; the
-  marker makes the frontend use that same-origin API. Do not also run a
-  standalone server against the same DuckDB file (single writer).
+- **Dev (`pnpm dev`)**: `scripts/dev.mjs` starts the REAL server on :8201
+  first (DuckDB, migrations, startup reconciliation and the watch timer all
+  run), waits for `/api/health`, then starts Vite on :3000 with `/api` proxied
+  to it. Vite injects the same-origin marker, so the frontend uses its own
+  origin; there is no second HTTP stack, so SSE streaming, shutdown and job
+  lifecycle behave exactly as in production. `pnpm dev:web` runs Vite alone
+  against an API you started yourself (same proxy target).
 - **Static hosting (Pages/CDN, the Docker `web` target)**: discovery scans
   `localhost:8201-8205` or the user enters a URL once; that backend must allow
   the page's origin (`CORS_ALLOWED_ORIGINS`) and rejects cross-site writes. A

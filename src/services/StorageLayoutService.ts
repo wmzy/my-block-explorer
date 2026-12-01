@@ -2,13 +2,13 @@ import { contractInfo } from 'evmole';
 import { db, storageLayouts } from '../database/init';
 import { eq, and } from 'drizzle-orm';
 import { createLogger } from '../server/logger';
-import { checksumAddress } from '../utils/address';
+import { checksumAddress } from '../util/address';
 import {
   ageHours,
   negativeEntryFresh,
   NOT_FOUND_CACHE_TTL_HOURS,
-} from '../utils/negativeCache';
-import { withTimeoutOrNull } from '../utils/withTimeout';
+} from '../util/negativeCache';
+import { withTimeoutOrNull } from '../util/withTimeout';
 import { rpcManager } from './RpcManager';
 import type { Address } from 'viem';
 import type {
@@ -28,7 +28,7 @@ const FETCHER_TIMEOUT_MS = 8_000;
 // "Not found" results are negative-cached for a bounded window only: the
 // contract may be verified (or even deployed) later, so a permanent
 // NOT_FOUND row would keep serving a false negative forever. The TTL is
-// the shared NOT_FOUND_CACHE_TTL_HOURS (utils/negativeCache).
+// the shared NOT_FOUND_CACHE_TTL_HOURS (util/negativeCache).
 
 type Fetcher = {
   explorers: Array<{ type: string; client: unknown; key?: string }>;
@@ -256,7 +256,7 @@ export class StorageLayoutService {
     if (row.layout === 'NOT_FOUND') {
       // Negative entries expire after NOT_FOUND_CACHE_TTL_HOURS instead of
       // sticking forever; updatedAt is when the miss was recorded. A null
-      // updatedAt reads as expired (utils/negativeCache), never fresh.
+      // updatedAt reads as expired (util/negativeCache), never fresh.
       if (negativeEntryFresh(row.updatedAt, NOT_FOUND_CACHE_TTL_HOURS)) {
         throw new Error('CACHED_NOT_FOUND');
       }

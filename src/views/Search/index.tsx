@@ -16,16 +16,16 @@ import {
   type SearchResult,
   type SupportedChainRef,
 } from '@/services/search';
-import { detectSearchType, sanitizeInput } from '@/utils/validation';
+import { detectSearchType, sanitizeInput } from '@/util/validation';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 import type { EnsDestinations } from '@/services/ensForward';
 import {
   openEnsSearchDestination,
   recordSearchLanding,
   resolveEnsForSearch,
 } from '@/services/searchDispatch';
-import { formatAddress } from '@/utils/format';
+import { formatAddress } from '@/util/format';
 import { readRememberedChainId } from '@/views/Home/Landing';
 import { degradedSearchMessage } from './degradedReasons';
 import type { Block, SearchAddressResult, Transaction } from '@/types/blockchain';

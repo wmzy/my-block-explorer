@@ -30,7 +30,7 @@
 // assert what the API and the DOM actually carry.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createBlockService } from '@/services/BlockService';
-import { formatBlockForApi } from '@/utils/serialization';
+import { formatBlockForApi } from '@/server/serialization';
 
 // The HTTP layer is mocked before the component under test imports it
 // (same convention as tests/unit/indexingRangeManager.test.tsx).

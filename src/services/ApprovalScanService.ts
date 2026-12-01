@@ -22,28 +22,28 @@
 // oscillation) mirrors TokenTransferService's scan; its retryable-error
 // classification is reused by import (isRetryableChunkError) so the two
 // scans classify provider limits identically, and its window/chunk
-// ladder + honesty budgets are single-sourced in utils/scanLadder. The
+// ladder + honesty budgets are single-sourced in util/scanLadder. The
 // generic loop itself is module-private there, and the Approval query
 // shape (args.owner filter, two events) does not fit its Transfer-only
 // query table, so the loop is re-stated here against the shared ladder.
 import { getEventSelector, parseAbi, type AbiEvent, type Address, type Hex } from 'viem';
 import { rpcManager } from './RpcManager';
+import { getProviderSpanCeiling, recordProviderSpanCeiling } from './providerCeilings';
 import { isRetryableChunkError, type ScanLog } from './TokenTransferService';
 import { createLogger } from '../server/logger';
 import {
   DEFAULT_MAX_SCAN_CALLS,
   DEFAULT_SCAN_TIMEOUT_MS,
-  INITIAL_CHUNK_BLOCKS,
   SCAN_TIMEOUT_GRACE_MS,
   clampWindowBlocks,
-  createProviderCeilingMemory,
-} from '../utils/scanLadder';
-import { createTtlLruCache } from '../utils/ttlLruCache';
-import { chunk } from '../utils/chunk';
-import { isAddressShape } from '../utils/address';
-import { errorMessage } from '../utils/errorHandler';
-import { MULTICALL3_ADDRESS, readMulticallResult } from '../utils/multicall';
-import { TimeoutError, withTimeout } from '../utils/withTimeout';
+  walkNewestFirstChunks,
+} from '../util/scanLadder';
+import { createTtlLruCache } from '../util/ttlLruCache';
+import { chunk } from '../util/chunk';
+import { isAddressShape } from '../util/address';
+import { errorMessage } from '../util/errorHandler';
+import { MULTICALL3_ADDRESS, readMulticallResult } from '../util/multicall';
+import { TimeoutError, withTimeout } from '../util/withTimeout';
 
 // The scan-log shape is shared with the transfers scan — re-exported so
 // consumers (and tests) of the approvals surface import one canonical type.
@@ -190,7 +190,7 @@ export type ApprovalScanClient = {
 };
 
 // Window + chunk ladder + honesty budgets: single-sourced in
-// utils/scanLadder (shared with TokenTransferService — tune both there).
+// util/scanLadder (shared with TokenTransferService — tune both there).
 // The call budget counts ACTUAL getLogs calls issued: each scan step
 // fires two (Approval plus ApprovalForAll), so the default 40 means 20
 // steps, the same per-scan RPC ceiling the transfers scan documents.
@@ -414,7 +414,7 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
   const maxScanCalls = deps.maxScanCalls ?? DEFAULT_MAX_SCAN_CALLS;
   const scanTimeoutMs = deps.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
 
-  // Deterministic response cache (utils/ttlLruCache): one canonical scan
+  // Deterministic response cache (util/ttlLruCache): one canonical scan
   // per (chain, address, window) for ~60s, bounded to 20 entries —
   // hit-validity here is pure freshness, so the shared cache IS the read
   // path (the transfers cache shape).
@@ -488,39 +488,39 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
       }
     };
     const startedAt = now();
-    let upper = latest;
-    let chunkSize = INITIAL_CHUNK_BLOCKS;
-    // Provider ceiling memory (utils/scanLadder): growth after a clean
-    // chunk stays below the highest size this provider is known to
-    // reject (anti-oscillation, TokenTransferService pattern).
-    const ladder = createProviderCeilingMemory();
+    // Shared persisted getLogs ceiling (provider_limits_by_kind): the
+    // same learned span indexing and the transfer scan use.
+    const learnedCeiling = await getProviderSpanCeiling(chainId, 'getLogs');
     let calls = 0;
-    let covered = false;
     let failed = false;
 
-    while (!covered) {
-      if (calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs) break;
-      const lower =
-        upper - BigInt(chunkSize) + 1n > oldest ? upper - BigInt(chunkSize) + 1n : oldest;
-      const fromBlock = lower;
-      const toBlock = upper;
-      // This step's raw-event buffer: flushed once both queries of the
-      // chunk returned (or on a hard abort — see the catch).
-      let stepEvents: StepEvent[] = [];
-      try {
-        // One step, two owner-pinned queries: the Approval signature
-        // (ERC-20 shape — the provider's prefix topic match also returns
-        // the ERC-721 logs sharing topic0, split by topic count in the
-        // classifier) and ERC-1155's ApprovalForAll. Both cover the SAME
-        // chunk, so a retryable rejection halves the chunk for both — and
-        // each query's PAIRS are recorded the moment it returns, so a
-        // failure on the second never discards the first's discoveries.
-        // Raw events ride the same boundary (classified once, projected
-        // twice: distinct pairs + bounded history) — no second sweep.
-        // The call budget counts ACTUAL getLogs calls issued (+1 as each
-        // is dispatched, so in-flight calls are included) — not steps —
-        // keeping DEFAULT_MAX_SCAN_CALLS' per-scan RPC ceiling honest
-        // (it used to count a two-query step as one, doubling it).
+    // One step of the shared newest-first walk: both owner-pinned queries
+    // for the chunk, the pairs recorded the moment each query returns, and
+    // the step's history buffer flushed only when the whole chunk settled.
+    const walk = await walkNewestFirstChunks({
+      latest,
+      oldest,
+      initialCeiling: learnedCeiling !== undefined ? Number(learnedCeiling) : undefined,
+      exceedsBudget: () => calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs,
+      isRetryable: isRetryableChunkError,
+      onShrink: chunkSize => {
+        recordProviderSpanCeiling(chainId, 'getLogs', BigInt(chunkSize));
+      },
+      onRetry: (error, chunkSize) => {
+        logger.warn(
+          `Approval scan chunk for ${address} on chain ${chainId} rejected ` +
+          `(${errorMessage(error)}); halving to ${chunkSize} blocks`,
+        );
+      },
+      step: async (fromBlock, toBlock) => {
+        // This step's raw-event buffer: flushed once both queries of the
+        // chunk returned. A retryable rejection throws, discarding the
+        // buffer (the halved retry re-delivers the range; dedupe keys
+        // absorb the overlap). A hard provider error keeps what earlier
+        // chunks found and stops the walk honestly (failed=true).
+        const stepEvents: StepEvent[] = [];
+        // The step-local recorder: pairs land immediately; events buffer
+        // until the chunk is fully read.
         const record = (logs: readonly ScanLog[]): void => {
           for (const log of logs) {
             if (log.blockNumber === null) continue;
@@ -550,57 +550,40 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
             }
           }
         };
-        calls += 1;
-        record(
-          await client.getLogs({ fromBlock, toBlock, event: APPROVAL_EVENT, args: { owner } }),
-        );
-        calls += 1;
-        record(
-          await client.getLogs({
-            fromBlock,
-            toBlock,
-            event: APPROVAL_FOR_ALL_EVENT,
-            args: { owner },
-          }),
-        );
-      } catch (error) {
-        if (!isRetryableChunkError(error)) {
-          // Hard provider error: keep what earlier chunks found and say
-          // the scan failed — never throw the discovery away. The first
-          // query's buffered events flush too (genuinely seen — the same
-          // never-discard rule as its pairs).
-          failed = true;
-          const detail = errorMessage(error);
-          logger.warn(
-            `Approval scan for ${address} on chain ${chainId} aborted ` +
-            `(${detail}); keeping ${discovered.size} pairs found so far`,
+        try {
+          // The call budget counts ACTUAL getLogs calls issued (+1 as each
+          // is dispatched, so in-flight calls are included) — not steps.
+          calls += 1;
+          record(
+            await client.getLogs({ fromBlock, toBlock, event: APPROVAL_EVENT, args: { owner } }),
           );
-          flushStepEvents(stepEvents);
-          break;
+          calls += 1;
+          record(
+            await client.getLogs({
+              fromBlock,
+              toBlock,
+              event: APPROVAL_FOR_ALL_EVENT,
+              args: { owner },
+            }),
+          );
+        } catch (error) {
+          if (!isRetryableChunkError(error)) {
+            failed = true;
+            const detail = errorMessage(error);
+            logger.warn(
+              `Approval scan for ${address} on chain ${chainId} aborted ` +
+              `(${detail}); keeping ${discovered.size} pairs found so far`,
+            );
+            flushStepEvents(stepEvents);
+            return false;
+          }
+          throw error;
         }
-        // Retryable rejection: discard the step's buffered events — the
-        // halved retry (and the chunks after it) re-query this range and
-        // re-deliver its logs; the dedup keys absorb the overlap. (The
-        // pairs stay: they were recorded the moment their query
-        // returned.)
-        stepEvents = [];
-        ladder.noteRejected(chunkSize);
-        chunkSize = ladder.halve(chunkSize);
-        const detail = errorMessage(error);
-        logger.warn(
-          `Approval scan chunk for ${address} on chain ${chainId} rejected ` +
-          `(${detail}); halving to ${chunkSize} blocks`,
-        );
-        continue;
-      }
-      flushStepEvents(stepEvents);
-      if (lower <= oldest) {
-        covered = true;
-        break;
-      }
-      upper = lower - 1n;
-      chunkSize = ladder.grow(chunkSize);
-    }
+        flushStepEvents(stepEvents);
+        return true;
+      },
+    });
+    const covered = walk.covered;
 
     // Newest approval first (the most recent approvals are the ones worth
     // showing when the read cap truncates); token:spender:tokenId as the

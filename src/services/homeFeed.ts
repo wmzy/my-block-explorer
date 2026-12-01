@@ -3,7 +3,7 @@
 // The old HomePage drove two poll loops by hand — a 12s setInterval over
 // createRpcClient (block number -> block -> gas price -> block transactions),
 // accumulating a rolling window in component state. The walk-and-format
-// logic for exactly that window already lives in utils/blockRpcData
+// logic for exactly that window already lives in util/blockRpcData
 // (getLatestBlocks / getLatestTransactions run over the same RPC channel and
 // produce the RpcBlock/RpcTransaction shapes the view renders today), so each
 // feed here wraps those functions in a polled query hook instead of keeping
@@ -22,13 +22,13 @@
 // failed settles never touch it — the staleness clock the Home banner
 // renders.
 import { useEffect } from 'react';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import {
   getLatestBlocks,
   getLatestTransactions,
   type RpcBlock,
   type RpcTransaction,
-} from '@/utils/blockRpcData';
+} from '@/util/blockRpcData';
 
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 

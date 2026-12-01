@@ -643,7 +643,7 @@ describe('shortSlot', () => {
     const slot: `0x${string}` = `0x${'ab'.repeat(32)}`;
     const expected = `${slot.slice(0, 8)}…${slot.slice(-4)}`;
     expect(shortSlot(slot)).toBe(expected);
-    // The separator is the single '…' glyph — NOT utils/format
+    // The separator is the single '…' glyph — NOT util/format
     // truncateMiddle's '...' (different threshold AND separator).
     expect(shortSlot(slot)).not.toContain('...');
     expect(shortSlot('0x123456789012345')).not.toBe('0x123456789012345');

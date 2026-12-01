@@ -10,7 +10,7 @@ import { ConnectionStatus } from '@/components/ServiceSetup';
 import CommandPalette from '@/components/CommandPalette';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { contractSourceLoader } from '@/services/dataloaders';
-import { deriveDocumentTitle, deriveMetaDescription } from '@/utils/metaDescribe';
+import { deriveDocumentTitle, deriveMetaDescription } from '@/util/metaDescribe';
 
 import RouterError from './RouterError';
 import NotFound from './NotFound';
@@ -198,7 +198,7 @@ const routerBaseUrl = import.meta.env.BASE_URL.startsWith('/')
   ? import.meta.env.BASE_URL.slice(0, -1)
   : '';
 
-// Title/description derivations live in '@/utils/metaDescribe' — extracted
+// Title/description derivations live in '@/util/metaDescribe' — extracted
 // verbatim so the server-side og-meta middleware (src/middleware/og-meta.ts,
 // which serves the statically built SPA to JS-less requests) can derive the
 // exact same strings without importing React or the router. Re-exported

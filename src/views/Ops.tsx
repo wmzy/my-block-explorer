@@ -37,8 +37,8 @@ import { useReconnectRefetch } from '@/util/useReconnectRefetch';
 import { AdminErrorNotice, AdminGateCard, gateText } from '@/views/adminConsoleShared';
 import { toastCopy } from '@/util/clipboard';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
-import { formatDuration, formatFileSize, formatNumber } from '@/utils/format';
+import { errorMessage } from '@/util/errorHandler';
+import { formatDuration, formatFileSize, formatNumber } from '@/util/format';
 
 // --- Error classification (exported for the view tests) ---
 
@@ -533,9 +533,16 @@ function BackupCard() {
       </CardHeader>
       <CardContent>
         <p className={gateText}>
-          Event indexes are hours of compute: stop the server and copy the data/ directory for a
-          cold backup. Browser-local data (labels, watchlist, theme, custom ABIs, private notes)
-          exports from Settings → Backup &amp; restore.
+          <strong>Server data</strong> lives in one DuckDB under data/: contract sources, storage
+          layouts, indexed events and ranges, address labels, watch subscriptions, custom chains,
+          RPC configs, the signature cache and the count-bounded browse cache. Event indexes are
+          hours of compute: stop the server and copy the data/ directory for a cold backup.
+        </p>
+        <p className={gateText}>
+          <strong>Browser-local data</strong> lives in this browser only: watchlist, private
+          notes, theme, value unit, custom ABIs, search history and chain bookkeeping. It exports
+          from Settings → Backup &amp; restore. The dev-chain reset flow clears the chain’s cached
+          rows (sources, layouts, browse cache) and refetches them on demand.
         </p>
       </CardContent>
     </Card>
@@ -694,8 +701,9 @@ function UninstallCard() {
         <p className={gateText}>
           Removes the main DuckDB (verified sources, labels, custom chains, RPC configs, indexed
           events), the per-chain event databases, the solc cache and the IDE scratch dir.
-          Browser-local data (watchlist, theme, custom ABIs, private notes, search history) is not
-          touched — clear site data to remove those. Nothing happens until you confirm.
+          Browser-local data (theme, IPFS gateway, custom ABIs, search history) is not touched —
+          clear site data to remove those. The watchlist and address annotations ARE server data,
+          so erasing the database removes them too. Nothing happens until you confirm.
         </p>
         <div className={refreshRow}>
           <Button variant="danger" size="sm" onClick={openDialog} data-testid="uninstall-button">

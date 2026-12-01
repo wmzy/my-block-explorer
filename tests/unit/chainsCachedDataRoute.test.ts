@@ -8,10 +8,15 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { Hono } from 'hono';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
-import { contractSources, storageLayouts } from '@/database/schema';
+import { blocks, contractSources, storageLayouts, transactions } from '@/database/schema';
 
 const dbState = vi.hoisted(() => {
-  const counts: Record<string, number> = { contract_sources: 2, storage_layouts: 1 };
+  const counts: Record<string, number> = {
+    contract_sources: 2,
+    storage_layouts: 1,
+    blocks: 5,
+    transactions: 7,
+  };
   return {
     counts,
     deleted: [] as Array<string>,
@@ -30,7 +35,11 @@ vi.mock('@/database/drizzle', () => ({
                 ? 'contract_sources'
                 : table === storageLayouts
                   ? 'storage_layouts'
-                  : String(table);
+                  : table === blocks
+                    ? 'blocks'
+                    : table === transactions
+                      ? 'transactions'
+                      : String(table);
             return Promise.resolve([{ value: dbState.counts[name] ?? 0 }]).then(
               resolve as never,
               reject as never,
@@ -46,7 +55,11 @@ vi.mock('@/database/drizzle', () => ({
             ? 'contract_sources'
             : table === storageLayouts
               ? 'storage_layouts'
-              : String(table);
+              : table === blocks
+                ? 'blocks'
+                : table === transactions
+                  ? 'transactions'
+                  : String(table);
         dbState.deleted.push(name);
         if (dbState.deleteError) return Promise.reject(dbState.deleteError);
         return Promise.resolve([]);
@@ -81,7 +94,7 @@ afterAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  dbState.counts = { contract_sources: 2, storage_layouts: 1 };
+  dbState.counts = { contract_sources: 2, storage_layouts: 1, blocks: 5, transactions: 7 };
   dbState.deleted.length = 0;
   dbState.deleteError = null;
   resetRateLimiterState();
@@ -95,13 +108,18 @@ afterEach(() => {
 });
 
 describe('DELETE /chains/:chainId/cached-data', () => {
-  it('clears both immutable caches for the chain and reports honest counted numbers', async () => {
+  it('clears the chain caches and reports honest counted numbers', async () => {
     const res = await clear('31337');
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.cleared).toEqual({ contractSources: 2, storageLayouts: 1 });
-    expect(dbState.deleted).toEqual(['contract_sources', 'storage_layouts']);
+    expect(body.cleared).toEqual({
+      contractSources: 2,
+      storageLayouts: 1,
+      blocks: 5,
+      transactions: 7,
+    });
+    expect(dbState.deleted).toEqual(['contract_sources', 'storage_layouts', 'blocks', 'transactions']);
   });
 
   it('documents the scope honestly: indexed data is untouched', async () => {
@@ -109,18 +127,27 @@ describe('DELETE /chains/:chainId/cached-data', () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.scope.cleared).toEqual(['contract sources', 'storage layouts']);
+    expect(body.scope.cleared).toEqual([
+      'contract sources',
+      'storage layouts',
+      'browse cache (blocks, transactions)',
+    ]);
     expect(String(body.scope.untouched)).toContain('indexed events and ranges');
   });
 
   it('reports honest zeros when the chain has no cached rows', async () => {
-    dbState.counts = { contract_sources: 0, storage_layouts: 0 };
+    dbState.counts = { contract_sources: 0, storage_layouts: 0, blocks: 0, transactions: 0 };
 
     const res = await clear('31337');
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.cleared).toEqual({ contractSources: 0, storageLayouts: 0 });
+    expect(body.cleared).toEqual({
+      contractSources: 0,
+      storageLayouts: 0,
+      blocks: 0,
+      transactions: 0,
+    });
   });
 
   it('answers 400 for a non-numeric chain id', async () => {
@@ -170,7 +197,7 @@ describe('admin gate (opt-in tier)', () => {
 
     const rightToken = await clear('31337', { 'x-admin-token': 'sekret' });
     expect(rightToken.status).toBe(200);
-    expect(dbState.deleted).toEqual(['contract_sources', 'storage_layouts']);
+    expect(dbState.deleted).toEqual(['contract_sources', 'storage_layouts', 'blocks', 'transactions']);
   });
 });
 

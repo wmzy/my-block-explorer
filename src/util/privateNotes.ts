@@ -1,11 +1,14 @@
-// Private notes: the user's per-address scratchpad that NEVER leaves the
-// browser. Where the Label row persists to the backend (shared, backed
-// up server-side), a private note is this-browser-only — the editor says
-// so explicitly and no network code path touches this module. Same
-// storage family as the watchlist (be:-prefixed localStorage, best-effort
-// degradation), with the same two-tier address validity so a malformed
-// address performs NO write and every stored key carries the EIP-55
-// checksummed form.
+// LEGACY browser-private notes, read/clear ONLY.
+//
+// Notes merged into the backend address annotation (`address_labels.note`)
+// — see routes/labels.ts. New writes never land in localStorage. This
+// module survives for exactly two jobs: (1) the Address page offers an
+// explicit "move browser-only note" action for users upgrading from an
+// older build; (2) the backup format still parses old v1/v2 files' note
+// rows and restores them as label rows. The key grammar remains the
+// pinned `be:privateNote:<chainId>:<checksummed address>` form, and every
+// key rebuild goes through the same two-tier address validity so a
+// hostile file cannot reach another storage key.
 //
 // Key grammar (single source of truth for the writer, the reader AND the
 // backup layer): `be:privateNote:<chainId>:<checksummed address>`. The
@@ -14,14 +17,10 @@
 // is pinned to, so a hostile backup file cannot reach any other
 // localStorage key through private notes.
 import { getAddress } from 'viem';
-import { checkAddressValidity } from '@/utils/addressValidity';
-import {
-  readStorageItem,
-  removeStorageItem,
-  writeStorageItem,
-} from '@/util/storageAccess';
+import { checkAddressValidity, checksummedAddressOrNull } from '@/util/addressValidity';
+import { readStorageItem, removeStorageItem } from '@/util/storageAccess';
 import { PRIVATE_NOTE_KEY_PREFIX, PRIVATE_NOTE_KEY_RE } from '@/util/storageKeys';
-import { parseStrictInteger } from '@/utils/strictInteger';
+import { parseStrictInteger } from '@/util/strictInteger';
 
 // Canonical literals live in the manifest (util/storageKeys.ts);
 // re-exported so existing consumers keep this import point.
@@ -36,27 +35,6 @@ export const PRIVATE_NOTE_MAX_CHARS = 280;
 
 /** The three localStorage calls this store needs (injectable for tests). */
 export type PrivateNoteStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-export type PrivateNoteSaveRejection =
-  | 'malformed-address' // failed the two-tier validity check — NO write happened
-  | 'empty' // nothing after trimming — clearing is clearPrivateNote's job
-  | 'too-long' // over the 280-char cap — rejected, never silently truncated
-  | 'storage-unavailable'; // localStorage threw (quota/private mode)
-
-export type PrivateNoteSaveResult =
-  { ok: true; note: string } | { ok: false; reason: PrivateNoteSaveRejection };
-
-/**
- * Checksum a raw address through the same two tiers every address surface
- * uses (shape, then EIP-55 — all-lower/all-upper pass through). Null for
- * anything the explorer would refuse to render as an address. Shared with
- * the Address QR modal (one canonical checksum-or-reject helper).
- */
-export function checksummedAddressOrNull(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!checkAddressValidity(trimmed).valid) return null;
-  return getAddress(trimmed);
-}
 
 /**
  * The storage key for one (chainId, address), or null when either part is
@@ -107,28 +85,6 @@ export function readPrivateNote(
   // The guarded helper resolves the injected storage or the real global
   // (whose property access can itself throw) inside its own try.
   return parseStoredPrivateNote(readStorageItem(key, null, storage));
-}
-
-/**
- * Save a note (trimmed). Validation failures reject BEFORE any storage
- * touch — a malformed address or an over-cap note performs no write, and
- * nothing is ever silently truncated. A setItem that throws reports
- * storage-unavailable instead of pretending the note saved.
- */
-export function savePrivateNote(
-  chainId: number,
-  address: string,
-  note: string,
-  storage?: PrivateNoteStorage,
-): PrivateNoteSaveResult {
-  const trimmed = note.trim();
-  if (trimmed.length === 0) return { ok: false, reason: 'empty' };
-  if (trimmed.length > PRIVATE_NOTE_MAX_CHARS) return { ok: false, reason: 'too-long' };
-  const key = privateNoteStorageKey(chainId, address);
-  if (key === null) return { ok: false, reason: 'malformed-address' };
-  return writeStorageItem(key, trimmed, storage)
-    ? { ok: true, note: trimmed }
-    : { ok: false, reason: 'storage-unavailable' };
 }
 
 /** Remove the note. Returns false when nothing was stored (or no write ran). */

@@ -8,7 +8,7 @@
 // the client half's coexistence: hydration updates server-injected tags
 // in place instead of duplicating them. The derivation strings themselves
 // are pinned by tests/unit/documentTitle.test.tsx against the SAME shared
-// module (src/utils/metaDescribe.ts) that both halves consume.
+// module (src/util/metaDescribe.ts) that both halves consume.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,8 +25,8 @@ import {
   createStaticFrontendHandler,
   injectShareMeta,
 } from '@/middleware/og-meta';
-import { deriveDocumentTitle, deriveMetaDescription } from '@/utils/metaDescribe';
-import { injectSameOriginMarker } from '@/utils/sameOriginMarker';
+import { deriveDocumentTitle, deriveMetaDescription } from '@/util/metaDescribe';
+import { injectSameOriginMarker } from '@/util/sameOriginMarker';
 import { DocumentTitle } from '@/views';
 
 const TX_HASH = '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd';

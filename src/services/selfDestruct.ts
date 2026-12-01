@@ -27,9 +27,10 @@ import {
   removeTargets,
   resolveUninstallTargets,
 } from '../uninstall';
-import { formatFileSize } from '../utils/format';
-import { errorMessage } from '../utils/errorHandler';
+import { formatFileSize } from '../util/format';
+import { errorMessage } from '../util/errorHandler';
 import { watchService } from './WatchService';
+import { abortAllJobs } from './jobRuntime';
 
 /** How long the 202 response gets to reach the client before sockets die. */
 export const SELF_DESTRUCT_GRACE_MS = 1500;
@@ -40,9 +41,9 @@ export { UNINSTALL_CONFIRM_PHRASE } from '../config/uninstallConfirm';
 type Closer = () => Promise<void>;
 
 // The HTTP close callback, registered by src/server.ts after serve().
-// null under the vite dev bridge (which loads api-app without server.ts):
-// there the sequence simply skips the listener step and process.exit()
-// ends the vite process — the operator asked for it via the confirmation.
+// null only when the API app is embedded without a server handle (tests):
+// the sequence then skips the listener step and continues to the data
+// deletion — the operator asked for it via the confirmation.
 let registeredCloser: Closer | null = null;
 
 let scheduled = false;
@@ -111,6 +112,7 @@ export async function runSelfDestruct(options: {
   // closing database), then the listener, then the DuckDB handles — only
   // after every handle is gone is deletion not writing to unlinked inodes.
   await step('stop watchers', options.stopWatchers ?? (() => watchService.stop()));
+  await step('abort background jobs', () => abortAllJobs());
   await step('close http server', async () => {
     await (options.closer ?? registeredCloser)?.();
   });

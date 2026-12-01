@@ -6,8 +6,8 @@ import {
   storeManualBase,
 } from '@/util/apiBase';
 import { DEFAULT_PROBE_PORTS } from '@/config/discovery';
-import { errorMessage } from '@/utils/errorHandler';
-import { fetchWithTimeout } from '@/utils/fetchWithTimeout';
+import { errorMessage } from '@/util/errorHandler';
+import { fetchWithTimeout } from '@/util/fetchWithTimeout';
 
 // Re-exported under the historical name for DiscoveryGate's scanning
 // screen; the list itself is the shared leaf config/discovery.ts (one

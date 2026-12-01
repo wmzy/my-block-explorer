@@ -5,8 +5,8 @@ import { Dialog } from 'haze-ui';
 import { useControl } from 'react-use-control';
 import { toastCopy } from '@/util/clipboard';
 import { Button } from '@/components/ui/Button';
-import { checksummedAddressOrNull } from '@/util/privateNotes';
-import { errorMessage } from '@/utils/errorHandler';
+import { checksummedAddressOrNull } from '@/util/addressValidity';
+import { errorMessage } from '@/util/errorHandler';
 
 // Header icon button: the same family as the page's back button (bordered
 // subtle square), just icon-sized so it reads as a header action.

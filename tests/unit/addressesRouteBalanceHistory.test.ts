@@ -78,7 +78,7 @@ describe('GET .../transactions — ?balanceHistory=1 opt-in', () => {
   });
 
   it('forwards the option to the service alongside the usual params', async () => {
-    await requestTx('?balanceHistory=1&page=2&limit=10&window=5000000');
+    await requestTx('?balanceHistory=1&offset=10&limit=10&window=5000000');
 
     expect(addressService.getAddressTransactions).toHaveBeenCalledWith(
       1,
@@ -108,7 +108,7 @@ describe('GET .../transactions — ?balanceHistory=1 opt-in', () => {
     expect(body.method).toBe('binary-search');
     expect(body.coverage).toBe('partial');
     expect(body.searchWindowBlocks).toBe(10_000_000);
-    expect(body.pagination).toEqual({ page: 1, limit: 20, totalPages: 1, total: 1 });
+    expect(body.pagination).toEqual({ offset: 0, limit: 20, totalPages: 1, total: 1 });
     expect(body.transactions).toEqual([
       {
         hash: '0xtx100',

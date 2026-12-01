@@ -12,7 +12,7 @@ import type { Abi, AbiFunction } from 'viem';
 
 import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
 import { getDefaultRpcUrl } from '@/config/chains';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/utils/contractInteraction';
+import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
 
 const ADDR_A = '0x1111111111111111111111111111111111111111';
 const ADDR_B = '0x2222222222222222222222222222222222222222';

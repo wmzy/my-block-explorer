@@ -11,7 +11,7 @@
 
 import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 import { VALUE_UNIT_STORAGE_KEY } from '@/util/storageKeys';
-import { formatValueAmount } from '@/utils/format';
+import { formatValueAmount } from '@/util/format';
 
 // Canonical literal lives in the manifest (util/storageKeys.ts);
 // re-exported so existing consumers keep this import point.
@@ -87,7 +87,7 @@ export type FormattedValue = {
 /**
  * Format a wei amount under a unit preference.
  *
- * - native: formatValueAmount in utils/format — the same numeric core
+ * - native: formatValueAmount in util/format — the same numeric core
  *   formatValue renders the tx surfaces with (zero exact, dust floor at
  *   the 4th decimal, 4-decimal figures), byte-identical to the
  *   pre-toggle Value row on 18-decimal chains.
@@ -103,7 +103,7 @@ export function formatValueByUnit(
 ): FormattedValue {
   if (unit === 'native') {
     const { symbol, decimals } = chain;
-    // The shared numeric display contract (utils/format.formatValueAmount
+    // The shared numeric display contract (util/format.formatValueAmount
     // — the same core formatValue renders the tx surfaces with): exact
     // zero, "<0.0001" dust floor, 4 exact decimals over the chain's OWN
     // decimals, raw wei fallback on an invalid decimals.

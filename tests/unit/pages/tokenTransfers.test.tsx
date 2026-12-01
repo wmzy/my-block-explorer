@@ -183,7 +183,7 @@ vi.mock('@/services/tokenMetadata', () => ({
   },
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({
     readContract: async (call: { address: string; functionName: string }) => {
       if (call.address === mocks.tokenErc20) {

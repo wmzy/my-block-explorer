@@ -2,7 +2,7 @@
 // filter, root exclusion, depth/row bounds) and cross-tx aggregation
 // (ordering determinism, per-tx failure/unsupported classification, the
 // honest summary/scope labels). All fixtures are already-normalized
-// callTracer trees (the shape utils/traceFormat produces).
+// callTracer trees (the shape util/traceFormat produces).
 import { describe, it, expect } from 'vitest';
 import {
   aggregateInternalTxns,
@@ -18,8 +18,8 @@ import {
   MIN_INTERNAL_TX_DEPTH,
   type InternalTxRow,
   type TraceTxOutcome,
-} from '@/utils/internalTxScan';
-import type { CallTraceNode } from '@/utils/traceFormat';
+} from '@/util/internalTxScan';
+import type { CallTraceNode } from '@/util/traceFormat';
 
 const VIEWED = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SENDER = '0x1111111111111111111111111111111111111111';

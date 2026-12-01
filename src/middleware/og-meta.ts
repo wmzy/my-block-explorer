@@ -4,7 +4,7 @@
 // maintained client-side by the DocumentTitle component — which never runs
 // for crawlers and link unfurlers. When the built frontend is served from
 // this server (SERVE_STATIC_DIR, wired in src/server.ts), HTML navigations
-// to derive-able routes get the SAME derivations (src/utils/metaDescribe)
+// to derive-able routes get the SAME derivations (src/util/metaDescribe)
 // injected into the served index.html, so a JS-less request sees honest
 // per-entity meta instead of the generic placeholders.
 //
@@ -29,8 +29,8 @@ import {
   deriveDocumentTitle,
   deriveMetaDescription,
   isDerivableMetaPath,
-} from '../utils/metaDescribe';
-import { injectSameOriginMarker } from '../utils/sameOriginMarker';
+} from '../util/metaDescribe';
+import { injectSameOriginMarker } from '../util/sameOriginMarker';
 
 export type OgMetaOptions = {
   /** Path of the built SPA's index.html (absolute or cwd-relative). */

@@ -17,19 +17,19 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { linkStyle, monoStyle } from '@/components/ui/DataTable';
-import { fetchCallTraceTree } from '@/utils/callTraceRpc';
-import { errorMessage } from '@/utils/errorHandler';
-import { formatHash } from '@/utils/format';
+import { fetchCallTraceTree } from '@/util/callTraceRpc';
+import { errorMessage } from '@/util/errorHandler';
+import { formatHash } from '@/util/format';
 import {
   shortTraceFailureMessage,
   type FailedTraceTx,
   type TraceTxOutcome,
-} from '@/utils/internalTxScan';
-import { isTraceUnsupportedError, type CallTraceNode } from '@/utils/traceFormat';
+} from '@/util/internalTxScan';
+import { isTraceUnsupportedError, type CallTraceNode } from '@/util/traceFormat';
 
 /**
  * The per-tx trace skeleton both surfaces share verbatim: the family's
- * shared fetch (utils/callTraceRpc), the honest null short-circuit (a
+ * shared fetch (util/callTraceRpc), the honest null short-circuit (a
  * payload that is not a call frame is a traced-empty outcome, never a
  * fabricated tree), and the catch shaping (the family's unsupported
  * classifier picks the info state; everything else is a failed row with

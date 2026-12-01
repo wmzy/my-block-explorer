@@ -18,12 +18,12 @@ import { registerCustomChain, removeCustomChain } from '../config/customChains';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { redactUrl, requestSeesFullUrl } from '../middleware/rpc-url-visibility';
-import { readJsonBody, respondError } from '../utils/api-error';
-import { errorMessage } from '../utils/errorHandler';
+import { readJsonBody, respondError } from '../util/api-error';
+import { errorMessage } from '../util/errorHandler';
 import { getValidatedChainId } from '../server/validation';
-import { parseHttpUrl, parseStrictInteger } from '../utils/validation';
-import { parseHexQuantity } from '../utils/strictInteger';
-import { fetchWithTimeout } from '../utils/fetchWithTimeout';
+import { parseHttpUrl, parseStrictInteger } from '../util/validation';
+import { parseHexQuantity } from '../util/strictInteger';
+import { fetchWithTimeout } from '../util/fetchWithTimeout';
 import { chainCacheService } from '../services/ChainCacheService';
 
 const logger = createLogger('custom-chain-routes');
@@ -84,7 +84,7 @@ async function probeRpcChainId(rpcUrl: string): Promise<ProbeResult> {
       };
     }
 
-    // Canonical hex-quantity reader (utils/strictInteger parseHexQuantity,
+    // Canonical hex-quantity reader (util/strictInteger parseHexQuantity,
     // the same leaf the RPC tester and the wallet facade use): BigInt
     // first, then a safe-integer gate, so an id past 2^53 is rejected
     // rather than silently rounded into a fabricated chain id.
@@ -315,15 +315,15 @@ app.delete(
   },
 );
 
-// Clear a chain's cached-immutable data (dev-chain reset recovery —
-// anvil/hardhat keeps the chain id but rewinds the head, so the cached
-// contract sources / storage layouts for that id describe contracts that
-// may no longer exist). Opt-in admin gate (clearing DuckDB caches is
-// non-destructive: immutable rows refetch on demand) plus a tight
-// limiter, matching the register/delete budget above. Scope is exactly
-// the two immutable fetch caches; indexed events and ranges are NOT
-// touched (open DuckDB handles — event data and indexing ranges have
-// their own management on the Events page) and the response says so.
+// Clear a chain's cached data (dev-chain reset recovery — anvil/hardhat
+// keeps the chain id but rewinds the head, so the cached contract sources /
+// storage layouts AND the browse-cached blocks/transactions for that id
+// describe a chain that no longer exists). Opt-in admin gate (clearing
+// DuckDB caches is non-destructive: every row refetches on demand) plus a
+// tight limiter, matching the register/delete budget above. Scope is the
+// three caches; indexed events and ranges are NOT touched (open DuckDB
+// handles — event data and indexing ranges have their own management on
+// the Events page) and the response says so.
 const chainCacheClearRateLimiter = createRateLimiter({
   name: 'chain-cache-clear',
   requestsPerMinute: 5,
@@ -345,9 +345,9 @@ app.delete(
       return c.json({
         cleared,
         scope: {
-          cleared: ['contract sources', 'storage layouts'],
+          cleared: ['contract sources', 'storage layouts', 'browse cache (blocks, transactions)'],
           untouched:
-            'indexed events and ranges, labels, watches and everything else — only the two immutable fetch caches above were deleted; they refetch on demand',
+            'indexed events and ranges, labels, watches and everything else — only the three caches above were deleted; they refetch on demand',
         },
       });
     } catch (error) {

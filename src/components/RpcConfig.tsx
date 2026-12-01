@@ -14,8 +14,8 @@ import {
   setIpfsGateway,
 } from '@/services/nftMetadata';
 import { getChainName } from '../config/chains';
-import { parseStrictInteger } from '@/utils/validation';
-import { errorMessage } from '@/utils/errorHandler';
+import { parseStrictInteger } from '@/util/validation';
+import { errorMessage } from '@/util/errorHandler';
 import { getRpcPresets, type RpcPreset } from '../config/rpcPresets';
 import {
   getRpcConfigs,
@@ -24,7 +24,7 @@ import {
   testRpcConnection,
   type RpcConfig,
   type RpcTestResult,
-} from '../utils/rpcConfigService';
+} from '../util/rpcConfigService';
 import { parseBackup, planRestore, type RestorePlan } from '@/util/localBackup';
 import { readStorageItem } from '@/util/storageAccess';
 import {
@@ -1056,7 +1056,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         <h3>Backup &amp; restore</h3>
         <p>
           Export your address labels, custom chains and this browser's preferences (watchlist,
-          theme, IPFS gateway, custom ABIs, private notes) to one JSON file, and restore them here
+          theme, IPFS gateway, custom ABIs) to one JSON file, and restore them here
           or on another machine.
         </p>
         <div className={`${buttonStyles} btn-group`}>
@@ -1178,6 +1178,13 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                   ⚠️ {failure.address}: {failure.message}
                 </li>
               ))}
+              {restoreReport.legacyWatchlistSkipped > 0 && (
+                <li>
+                  ⚠️ {restoreReport.legacyWatchlistSkipped} legacy browser watchlist entr
+                  {restoreReport.legacyWatchlistSkipped === 1 ? 'y' : 'ies'} skipped — the old
+                  list carried no chain id; re-add them in the Watchlist panel.
+                </li>
+              )}
               <li>
                 Custom chains: {restoreReport.chains.registered} of {restoreReport.chains.attempted}{' '}
                 registered

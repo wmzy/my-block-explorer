@@ -60,7 +60,7 @@ vi.mock('@/util/http', async importOriginal => {
 // The view's on-chain proxy probe reaches the browser RPC client; the
 // factory mock keeps it out of jsdom (the probe's own behavior is covered
 // in contractPage.test.tsx).
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

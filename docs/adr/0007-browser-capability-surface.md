@@ -18,7 +18,7 @@ honest-degradation behavior.
 ## Decision
 
 - Node-capability features run **in the browser against the user's selected
-  RPC** (shared client from `src/utils/realTimeData.ts`); price data comes from
+  RPC** (shared client from `src/util/realTimeData.ts`); price data comes from
   keyless, CORS-open DefiLlama (`src/services/prices.ts`). The backend never
   proxies or indexes them.
 - Unsupported or failing providers render **honest states** — "not supported by

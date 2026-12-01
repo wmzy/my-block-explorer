@@ -2,9 +2,9 @@
 //
 // Side-effect-free on import with a dependency-free import graph (the one
 // import is cors-origins.ts, itself zero-import, mirroring its own
-// precedent): the vite dev bridge dynamically imports src/api-app.ts, so
-// nothing in that graph may decide to exit the process at module-load
-// time. server.ts calls runStartupSecurityChecks() explicitly, right
+// precedent): src/api-app.ts is imported by the server, the tsup bundle and
+// tests alike, so nothing in that graph may decide to exit the process at
+// module-load time. server.ts calls runStartupSecurityChecks() explicitly, right
 // before listen().
 //
 // Policy (public-deployment safety):

@@ -5,7 +5,7 @@
 // all consult, so its zero/empty/real verdicts are pinned here.
 import { describe, it, expect } from 'vitest';
 
-import { describeBlockProducer } from '@/utils/blockRpcData';
+import { describeBlockProducer } from '@/util/blockRpcData';
 
 const ZERO = `0x${'0'.repeat(40)}`;
 const VALIDATOR = '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B';

@@ -13,7 +13,7 @@
 // rows, whose values cluster far above 2^53.
 
 import { describe, it, expect } from 'vitest';
-import { multiKeySort, type SortConfig } from '@/utils/sorting-optimization';
+import { multiKeySort, type SortConfig } from '@/util/sorting-optimization';
 
 const DESC_VALUE: SortConfig[] = [{ key: 'value', direction: 'desc', type: 'numeric' }];
 

@@ -13,7 +13,7 @@ import { BackendOfflineState } from '@/components/ui/ErrorState';
 import { rateLimitWaitSeconds } from '@/util/adminGate';
 import { ApiError } from '@/util/apiError';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 
 export const gateCard = css`
   max-width: 640px;

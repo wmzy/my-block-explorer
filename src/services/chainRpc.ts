@@ -11,7 +11,7 @@
 // (blockNumber * 1_000_000 + transactionIndex) cursor — a page collects
 // strictly older positions and explicitly reports hasMore/nextCursor, so
 // dense chains keep every transaction and sparse chains page past empty
-// blocks (see getLatestTransactions in utils/blockRpcData).
+// blocks (see getLatestTransactions in util/blockRpcData).
 import {
   hashArgs,
   useArgsStatus,
@@ -24,15 +24,15 @@ import {
   type CacheProvider,
 } from 'react-toolroom/async';
 
-import type { RpcBlock, RpcTransaction } from '@/utils/blockRpcData';
+import type { RpcBlock, RpcTransaction } from '@/util/blockRpcData';
 import {
   getBlockByNumber,
   getLatestBlocks,
   getLatestTransactions,
   getTransactionByHash,
-} from '@/utils/blockRpcData';
+} from '@/util/blockRpcData';
 import { DEFAULT_STALE_TIME } from '@/util/loaderCache';
-import { parseBlockNumberParam } from '@/utils/chainParam';
+import { parseBlockNumberParam } from '@/util/chainParam';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 import { useConditionalPolling, type PolledQueryResult } from './polledQuery';
 
@@ -161,7 +161,7 @@ export function useBlockByNumber(chainId: number, blockNumberStr: string) {
 
 // Transaction detail query with pending-only polling. One
 // getTransactionByHash call already fetches the transaction AND its receipt
-// (see utils/blockRpcData), so every tick re-checks both. The composition
+// (see util/blockRpcData), so every tick re-checks both. The composition
 // mirrors createPolledQueryHook rather than createQueryHook because a
 // usePolling tick only reaches the stores this hook reads when the poller
 // shares the same useInjectable instance as the useRun below (see the

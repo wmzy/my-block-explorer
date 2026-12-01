@@ -58,8 +58,8 @@ vi.mock('@/config/chains', () => ({
   getSortedChains: () => [{ id: 1, name: 'Ethereum' }],
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return {
     ...actual,
     formatNumber: (n: number) => n.toLocaleString(),

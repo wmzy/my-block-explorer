@@ -371,7 +371,7 @@ describe('admin gating of mutating event routes', () => {
 
   it('leaves the read-only endpoints ungated', async () => {
     await request(`${BASE}/ranges`);
-    await request(`${BASE}?page=1`);
+    await request(`${BASE}?offset=0`);
     await request(`${BASE}/statistics`);
     await request(`${BASE}/indexing-status`);
 

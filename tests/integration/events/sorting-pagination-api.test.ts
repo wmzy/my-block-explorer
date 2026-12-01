@@ -151,11 +151,13 @@ describe('Sorting and Pagination API Integration', () => {
       expect(res.headers.get('X-Chain-Name')).toBe('Ethereum');
     });
 
-    it('should validate pagination parameters gracefully', async () => {
+    it('should validate pagination parameters loudly', async () => {
       const res = await app.request(
         `/api/chains/${chainId}/contracts/${contractAddress}/events?limit=invalid`,
       );
-      expect(res.status).toBe(200);
+      // limit is a first-class unified pagination param now: junk 400s
+      // instead of being silently ignored.
+      expect(res.status).toBe(400);
     });
   });
 
@@ -167,7 +169,7 @@ describe('Sorting and Pagination API Integration', () => {
       const res = await app.request(
         `/api/chains/${chainId}/contracts/${contractAddress}/events?limit=abc&sort=invalid`,
       );
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(400);
     });
 
     it('should handle invalid contract addresses gracefully', async () => {

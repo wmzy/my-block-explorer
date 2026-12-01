@@ -8,8 +8,8 @@
 // provenance, never become a new failure mode.
 import type { IndexedTxSource } from '../config/indexedSources';
 import type { DiscoveredTransaction } from './AddressService';
-import { isRecord } from '../utils/isRecord';
-import { fetchWithTimeout } from '../utils/fetchWithTimeout';
+import { isRecord } from '../util/isRecord';
+import { fetchWithTimeout } from '../util/fetchWithTimeout';
 
 const TIMEOUT_MS = 10_000;
 

@@ -12,10 +12,10 @@ import {
   getChainSymbol,
   POPULAR_CHAINS,
 } from '../config/chains';
-import { detectSearchType, sanitizeInput, parseStrictInteger } from '../utils/validation';
-import { safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
-import { errorMessage } from '../utils/errorHandler';
+import { detectSearchType, sanitizeInput, parseStrictInteger } from '../util/validation';
+import { safeJsonResponse } from '../server/serialization';
+import { respondError } from '../util/api-error';
+import { errorMessage } from '../util/errorHandler';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { createLogger } from '../server/logger';
 
@@ -35,7 +35,7 @@ app.get('/search', searchRateLimiter, async c => {
   }
 
   try {
-    // Same detection as every other entry point (utils/validation is the
+    // Same detection as every other entry point (util/validation is the
     // single source of truth). Transaction/block hashes and block numbers
     // are chain-relative, but an explicit ?chainId= declares the chain:
     // with a supported one in scope the global endpoint resolves them on

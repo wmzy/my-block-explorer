@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
-import { injectSameOriginMarker } from '@/utils/sameOriginMarker';
+import { injectSameOriginMarker } from '@/util/sameOriginMarker';
 
 const HEALTH = `${window.location.origin}/api/health`;
 

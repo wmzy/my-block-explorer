@@ -7,7 +7,7 @@
 // name", and 'no-rpc' means the client itself could not be constructed
 // (this explorer has no usable Ethereum RPC endpoint), which no retry can
 // fix and must be presented as missing configuration instead.
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
 /** ENS registry/resolvers live on Ethereum mainnet only. */
 export const ENS_RESOLUTION_CHAIN_ID = 1;

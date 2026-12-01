@@ -30,7 +30,7 @@ const { mockGetRpcConfigs, mockCollectBackupParts, mockExportBackupFile, mockExe
     mockExecuteRestore: vi.fn(),
   }));
 
-vi.mock('@/utils/rpcConfigService', () => ({
+vi.mock('@/util/rpcConfigService', () => ({
   getRpcConfigs: mockGetRpcConfigs,
   saveRpcConfig: vi.fn(),
   deleteRpcConfig: vi.fn(),
@@ -183,7 +183,8 @@ describe('RpcConfig backup section — import', () => {
 
   it('lists the exact write plan for confirmation, then executes and summarizes', async () => {
     mockExecuteRestore.mockResolvedValue({
-      storage: { written: 4, failures: [] },
+      storage: { written: 3, failures: [] },
+      legacyWatchlistSkipped: 0,
       labels: { attempted: 1, restored: 1, adminDenied: false, failures: [] },
       chains: {
         attempted: 1,
@@ -200,7 +201,7 @@ describe('RpcConfig backup section — import', () => {
     const confirm = await screen.findByTestId('restore-confirm');
     expect(confirm).toHaveTextContent('1 address label(s) will be saved to the backend');
     expect(confirm).toHaveTextContent('1 custom chain(s) will be re-registered');
-    expect(confirm).toHaveTextContent('4 browser preference key(s) will be written');
+    expect(confirm).toHaveTextContent('3 browser preference key(s) will be written');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore now' }));
 
@@ -213,15 +214,17 @@ describe('RpcConfig backup section — import', () => {
         input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
       },
     ]);
+    // v3: the chain-less legacy watchlist and browser notes are no longer
+    // localStorage writes (notes restore as annotations; the watchlist is
+    // reported as skipped).
     expect(plan.storageWrites.map(w => w.key)).toEqual([
-      'be:watchlist',
       'be:theme',
       'be:ipfsGateway',
       'custom-abi:1:0x1234567890abcdef1234567890abcdef12345678',
     ]);
 
     const report = await screen.findByTestId('restore-report');
-    expect(report).toHaveTextContent('Browser preferences: 4 written');
+    expect(report).toHaveTextContent('Browser preferences: 3 written');
     expect(report).toHaveTextContent('reload the page to apply them');
     expect(report).toHaveTextContent('Labels: 1 of 1 restored');
     expect(report).toHaveTextContent('Custom chains: 0 of 1 registered');

@@ -16,10 +16,10 @@
 // reads past the head.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getLatestBlocks } from '@/utils/blockRpcData';
-import { createRpcClient } from '@/utils/realTimeData';
+import { getLatestBlocks } from '@/util/blockRpcData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({ createRpcClient: vi.fn() }));
+vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const HEAD = 100n;
 const LIMIT = 20;

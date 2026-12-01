@@ -28,7 +28,7 @@ vi.mock('@/services/chainRpc', () => ({
   useTransactionByHash: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

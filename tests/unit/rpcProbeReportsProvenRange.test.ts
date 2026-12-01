@@ -19,7 +19,7 @@
 // capability larger than the one that answered.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { testRpcConnection } from '@/utils/rpcConfigService';
+import { testRpcConnection } from '@/util/rpcConfigService';
 
 const URL = 'http://localhost:8545';
 const EXPECTED_CHAIN = 1;

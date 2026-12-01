@@ -13,6 +13,7 @@
 import { count, eq } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../database/init';
 import { contractSources, storageLayouts } from '../database/schema';
+import { clearBrowseCache } from './browseCache';
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('chain-cache-service');
@@ -21,6 +22,8 @@ const logger = createLogger('chain-cache-service');
 export type ClearedChainCacheCounts = {
   contractSources: number;
   storageLayouts: number;
+  blocks: number;
+  transactions: number;
 };
 
 export class ChainCacheService {
@@ -50,18 +53,26 @@ export class ChainCacheService {
 
       await db.delete(storageLayouts).where(eq(storageLayouts.chainId, chainId));
 
+      // The browse cache is chain-scoped too: after a dev-chain reset the
+      // cached block/tx rows at those numbers/hashes describe the old chain.
+      const browseCache = await clearBrowseCache(chainId);
+
       logger.info(
         {
           chainId,
           contractSources: contractSourcesCleared,
           storageLayouts: storageLayoutsCleared,
+          blocks: browseCache.blocks,
+          transactions: browseCache.transactions,
         },
-        'Cleared chain-scoped immutable caches',
+        'Cleared chain-scoped caches',
       );
 
       return {
         contractSources: contractSourcesCleared,
         storageLayouts: storageLayoutsCleared,
+        blocks: browseCache.blocks,
+        transactions: browseCache.transactions,
       };
     } catch (error) {
       logger.error({ err: error, chainId }, 'Failed to clear chain-scoped immutable caches');

@@ -8,7 +8,7 @@
 // (NOT the backend `direction` field): the pure function stays correct
 // even if a caller feeds rows whose direction tag is stale or absent.
 import { compareTokenIds, type SharedTokenClass } from '@/views/Address/holdings';
-import { parseDecimalBigInt } from '@/utils/strictInteger';
+import { parseDecimalBigInt } from '@/util/strictInteger';
 import type { TokenTransfer } from '@/services/tokenTransfers';
 
 /** One ERC-1155 id currently held (net > 0) with its exact net amount. */

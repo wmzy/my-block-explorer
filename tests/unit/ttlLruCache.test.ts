@@ -4,7 +4,7 @@
 // order as LRU recency (reads and re-writes refresh it; oversize writes
 // evict the oldest), and an injectable clock for deterministic TTLs.
 import { describe, it, expect } from 'vitest';
-import { createTtlLruCache } from '@/utils/ttlLruCache';
+import { createTtlLruCache } from '@/util/ttlLruCache';
 
 describe('createTtlLruCache', () => {
   it('expires entries on read (lazy stale deletion, write-time expiry)', () => {

@@ -36,8 +36,9 @@
   },
   "license": "MIT",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "dev:server": "tsx watch src/cli.ts --port 8201 --no-open",
+    "dev:web": "vite",
     "mcp": "tsx src/mcp/cli.ts",
     "build": "vite build && tsup",
     "build:client": "vite build",

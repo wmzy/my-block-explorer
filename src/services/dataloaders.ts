@@ -7,7 +7,7 @@
 import { createDataLoader } from '@/util/dataLoader';
 
 import { contractSourceCache, fetchContractSource, IMMUTABLE_CACHE_TIME } from './contracts';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 
 type ChainAddressParams = { params: { chainId: string; address: string } };
 

@@ -13,8 +13,8 @@ import { TypedLink } from '@native-router/react';
 
 import { linkStyle } from '@/components/ui/DataTable';
 import { useEnsName } from '@/services/ens';
-import { checksumAddress } from '@/utils/address';
-import { cellText } from '@/utils/format';
+import { checksumAddress } from '@/util/address';
+import { cellText } from '@/util/format';
 
 // The truncation the transactions list has always rendered in address
 // cells: 8 leading + 6 trailing hex chars around an ellipsis; a blank

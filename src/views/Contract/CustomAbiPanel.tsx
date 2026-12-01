@@ -4,7 +4,7 @@ import type { Abi, AbiEvent, AbiFunction, AbiParameter } from 'viem';
 import { badgeWarn, cardStyles } from './styles';
 import type { ContractABI } from './types';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 
 // Parses a raw JSON ABI string into the ContractABI shape the view's tabs
 // and panels consume (functions/events/errors split, plus the raw string

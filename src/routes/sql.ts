@@ -17,8 +17,8 @@ import { db } from '../database/init';
 import { createLogger } from '../server/logger';
 import { requireAdminToken } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { readJsonBody, respondError } from '../utils/api-error';
-import { errorMessage } from '../utils/errorHandler';
+import { readJsonBody, respondError } from '../util/api-error';
+import { errorMessage } from '../util/errorHandler';
 
 const logger = createLogger('sql-routes');
 

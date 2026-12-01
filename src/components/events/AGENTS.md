@@ -55,7 +55,7 @@ const tableContainer = css`...`;
 - Error/empty states render the shared `ui/ErrorState` / `ui/EmptyState`
   (adopted 2026-11-08 — the local error CSS is deleted).
 - Copy feedback runs through `util/useCopyFeedback`.
-- Address/hash truncation uses `utils/format truncateMiddle`.
+- Address/hash truncation uses `util/format truncateMiddle`.
 
 ## KEY FEATURES
 

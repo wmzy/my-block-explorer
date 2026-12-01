@@ -3,7 +3,7 @@
 // honesty split (definitive answers cached for the TTL, transport
 // failures uncached), in-flight dedupe, and the useNftMetadata hook's
 // digest stability. The network edges — the viem client from
-// utils/realTimeData and global fetch — are mocked; the service code
+// util/realTimeData and global fetch — are mocked; the service code
 // under test is real. Zero network.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
@@ -28,9 +28,9 @@ import {
   type NftUriReader,
   type NftJsonFetcher,
 } from '@/services/nftMetadata';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

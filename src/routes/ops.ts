@@ -27,7 +27,7 @@ import { Hono } from 'hono';
 import { createLogger } from '../server/logger';
 import { requireAdminToken, requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter, getRateLimitStats } from '../middleware/rate-limit';
-import { createApiError, readJsonBody } from '../utils/api-error';
+import { createApiError, readJsonBody } from '../util/api-error';
 import {
   collectTargetStats,
   resolveUninstallTargets,

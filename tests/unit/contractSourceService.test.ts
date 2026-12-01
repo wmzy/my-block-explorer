@@ -53,7 +53,7 @@ import {
   type ContractSource,
   type ContractCreationInfo,
 } from '@/services/ContractSourceService';
-import { checksumAddress } from '@/utils/address';
+import { checksumAddress } from '@/util/address';
 import type { Address } from 'viem';
 
 describe('ContractSourceService - Proxy Detection', () => {
@@ -101,7 +101,7 @@ describe('ContractSourceService - Proxy Detection', () => {
       expect(result).toEqual({
         isProxy: true,
         proxyType: 'transparent',
-        // slotValueToAddress (utils/proxyDetection) checksums the decoded
+        // slotValueToAddress (util/proxyDetection) checksums the decoded
         // address — the same convention the beacon branch always had.
         implementationAddress: checksumAddress(implementationAddress),
       });

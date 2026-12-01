@@ -9,8 +9,8 @@ import {
   describeRevertedCall,
   parseFunctionArgs,
   sameNameInputCounts,
-} from '@/utils/paramParsing';
-import type { ParamDescriptor } from '@/utils/paramParsing';
+} from '@/util/paramParsing';
+import type { ParamDescriptor } from '@/util/paramParsing';
 import { ApiError } from '@/util/apiError';
 import { encodeErrorResult, encodeFunctionData, parseAbi, type Abi } from 'viem';
 

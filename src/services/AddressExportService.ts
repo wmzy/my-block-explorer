@@ -10,7 +10,7 @@
 //   receipt-bearing channel can fill it without a format break.)
 // The builder is pure: no database, no RPC, trivially unit-testable.
 
-import { csvTimestamp, escapeCsvField } from '../utils/csv';
+import { csvTimestamp, escapeCsvField } from '../util/csv';
 
 // Export refuses (HTTP 400 in the route) rather than truncates when the
 // discovered set is larger: a silently capped CSV would masquerade as
@@ -30,7 +30,7 @@ export type CsvAddressTxRow = {
 };
 
 // Field quoting and timestamp rendering are the shared CSV primitives
-// from utils/csv.ts (one definition for both exporters).
+// from util/csv.ts (one definition for both exporters).
 
 const csvStatus = (status: CsvAddressTxRow['status']): string => {
   if (status === undefined || status === null) return '';

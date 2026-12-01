@@ -12,7 +12,7 @@ import { css } from '@linaria/core';
 import { TypedLink, useSearch, useSetSearch } from '@native-router/react';
 import { Alert } from 'haze-ui';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
-import { cellText, formatHash, formatNumber, formatValue } from '@/utils/format';
+import { cellText, formatHash, formatNumber, formatValue } from '@/util/format';
 import {
   aggregateInternalTxns,
   flattenInternalTxTree,
@@ -25,7 +25,7 @@ import {
   MAX_INTERNAL_TX_DEPTH,
   type InternalTxAggregate,
   type TraceTxOutcome,
-} from '@/utils/internalTxScan';
+} from '@/util/internalTxScan';
 import { addressSearchSchema, effectiveInternalTxDepth } from '@/views/Address/search';
 import { fetchInternalTransactions, type InternalTxnsResult } from '@/services/addressScan';
 import { CallTypeBadge } from '@/components/CallTypeBadge';
@@ -127,7 +127,7 @@ const recordsErrorLine = css`
   font-size: var(--haze-text-xs);
 `;
 
-// Value cells render through the shared formatValue (utils/format):
+// Value cells render through the shared formatValue (util/format):
 // zero exact, sub-0.0001-unit dust floored ("<0.0001"), 4 decimals over
 // the chain's OWN native-currency decimals, BigInt-exact. The chain's
 // symbol/decimals pair is derived at each call site below — the

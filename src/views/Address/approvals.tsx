@@ -39,7 +39,7 @@ import { shimmerSweep } from '@/components/ui/skeleton';
 import { ApiError } from '@/util/apiError';
 import { get, longRunningApi, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook, ownResult } from '@/util/useQuery';
-import { cellText, formatDateTime, formatHash, formatNumber, formatRawUnits } from '@/utils/format';
+import { cellText, formatDateTime, formatHash, formatNumber, formatRawUnits } from '@/util/format';
 import { useTokenMetadata, type TokenMetadata } from '@/services/tokenMetadata';
 import { encodeRevokeIntent } from '@/views/Contract/revokeIntent';
 

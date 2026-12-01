@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo } from 'react';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 
 export type EventFilterState = {
   eventName?: string;

@@ -20,58 +20,72 @@ import { createLogger } from '../server/logger';
 import { parseChainAndAddressRequest } from '../server/validation';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { toIsoTimestamp } from '../utils/dbTime';
-import { readJsonBody, respondError } from '../utils/api-error';
-import { LABEL_MAX_LENGTH, NOTE_MAX_LENGTH } from '../utils/labelContract';
+import { toIsoTimestamp } from '../util/dbTime';
+import { readJsonBody, respondError } from '../util/api-error';
+import { LABEL_MAX_LENGTH, NOTE_MAX_LENGTH } from '../util/labelContract';
 
 const logger = createLogger('labels-routes');
 
 const app = new Hono();
 
-// Label/note caps live in utils/labelContract.ts — the same wire
+// Label/note caps live in util/labelContract.ts — the same wire
 // contract the backup format enforces on restore (util/localBackup.ts).
 
 // :chainId/:address param validation is the shared labels/watch contract
 // (parseChainAndAddressRequest): a bare {error: 'invalid_request',
 // message} 400, storage keys lowercase (C-3).
 
-// PUT body validation: { label: 1-64 chars after trim, note?: <=500 chars }.
-// An absent/null/whitespace-only note normalizes to null (cleared); a note
-// over the cap is a 400, not a silent truncation. Unknown extra keys are
-// ignored (forward compatibility).
+// PUT body validation: { label?: <=64 chars after trim, note?: <=500 chars }
+// with AT LEAST ONE present. This is one annotation record, not two: the
+// former browser-private note lives in the same row, so a note-only row
+// (label absent) is valid. Empty/whitespace values normalize to null; an
+// over-cap value is a 400, never a silent truncation. Unknown extra keys
+// are ignored (forward compatibility).
 const parseLabelBody = (
   body: unknown,
-): { label: string; note: string | null } | { error: string; message: string } => {
+): { label: string | null; note: string | null } | { error: string; message: string } => {
   if (typeof body !== 'object' || body === null) {
     return { error: 'invalid_label', message: 'Request body must be a JSON object' };
   }
   const { label, note } = body as Record<string, unknown>;
 
-  if (typeof label !== 'string') {
-    return { error: 'invalid_label', message: 'label is required and must be a string' };
-  }
-  const trimmed = label.trim();
-  if (trimmed.length < 1 || trimmed.length > LABEL_MAX_LENGTH) {
-    return {
-      error: 'invalid_label',
-      message: `label must be 1-${LABEL_MAX_LENGTH} characters after trimming`,
-    };
+  let normalizedLabel: string | null = null;
+  if (label !== undefined && label !== null) {
+    if (typeof label !== 'string') {
+      return { error: 'invalid_label', message: 'label must be a string when present' };
+    }
+    const trimmed = label.trim();
+    if (trimmed.length > LABEL_MAX_LENGTH) {
+      return {
+        error: 'invalid_label',
+        message: `label must be at most ${LABEL_MAX_LENGTH} characters after trimming`,
+      };
+    }
+    normalizedLabel = trimmed === '' ? null : trimmed;
   }
 
-  if (note === undefined || note === null) {
-    return { label: trimmed, note: null };
+  let normalizedNote: string | null = null;
+  if (note !== undefined && note !== null) {
+    if (typeof note !== 'string') {
+      return { error: 'invalid_label', message: 'note must be a string when present' };
+    }
+    const trimmed = note.trim();
+    if (trimmed.length > NOTE_MAX_LENGTH) {
+      return {
+        error: 'invalid_label',
+        message: `note must be at most ${NOTE_MAX_LENGTH} characters`,
+      };
+    }
+    normalizedNote = trimmed === '' ? null : trimmed;
   }
-  if (typeof note !== 'string') {
-    return { error: 'invalid_label', message: 'note must be a string when present' };
-  }
-  const trimmedNote = note.trim();
-  if (trimmedNote.length > NOTE_MAX_LENGTH) {
+
+  if (normalizedLabel === null && normalizedNote === null) {
     return {
       error: 'invalid_label',
-      message: `note must be at most ${NOTE_MAX_LENGTH} characters`,
+      message: 'label or note is required (at least one non-empty value)',
     };
   }
-  return { label: trimmed, note: trimmedNote === '' ? null : trimmedNote };
+  return { label: normalizedLabel, note: normalizedNote };
 };
 
 // The label row for one (chain, address), or null — GET turns the null into
@@ -108,7 +122,7 @@ app.get('/chains/:chainId/labels/:address', async c => {
   }
 });
 
-// updatedAt rides through toIsoTimestamp (utils/dbTime): the drizzle
+// updatedAt rides through toIsoTimestamp (util/dbTime): the drizzle
 // adapter normalizes DuckDB datetime reads to Date, and any string
 // reaching this layer without an explicit offset/designator is a naive
 // UTC wall clock — never machine-local, which would skew every exported

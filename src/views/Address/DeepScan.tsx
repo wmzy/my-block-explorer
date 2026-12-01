@@ -28,7 +28,7 @@ import {
   type EtaTracker,
 } from '@/components/events/IndexingRangeManager';
 import { ApiError } from '@/util/apiError';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 import {
   catchupScanJob,
   deleteScanJob,

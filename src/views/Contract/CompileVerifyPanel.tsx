@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { css, cx } from '@linaria/core';
 import * as ff from 'fetch-fun';
 import { get, post, longRunningApi } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 import { describeSubmitError, type PanelResult } from './verifyShared';
 import {
   noticeBoxError,

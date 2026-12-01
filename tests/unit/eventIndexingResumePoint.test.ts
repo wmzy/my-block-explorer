@@ -36,7 +36,7 @@ vi.mock('@/server/logger', () => ({ createLogger: () => logMocks }));
 
 vi.mock('@/services/RpcManager', () => ({ rpcManager: { getClient: mocks.getClient } }));
 
-vi.mock('@/utils/events', () => ({ getContractCreationBlock: mocks.getContractCreationBlock }));
+vi.mock('@/util/events', () => ({ getContractCreationBlock: mocks.getContractCreationBlock }));
 
 const dbState = vi.hoisted(() => ({
   inserts: [] as Array<{ table: unknown; values: Record<string, unknown> }>,

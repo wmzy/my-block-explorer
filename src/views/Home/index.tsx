@@ -13,9 +13,9 @@ import {
   formatHash,
   formatRelativeTime,
   formatValue,
-} from '@/utils/format';
-import { gasUsedPercentLabel } from '@/utils/gasShare';
-import { resolveMainnetDefaultChainId } from '@/utils/chainParam';
+} from '@/util/format';
+import { gasUsedPercentLabel } from '@/util/gasShare';
+import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { ownResult } from '@/util/useQuery';
 import { PageContainer } from '@/components/ui/PageLayout';
 import { Button } from '@/components/ui/Button';
@@ -35,7 +35,7 @@ import {
   type GasHistoryResult,
   type GasUnavailableReason,
 } from '@/services/gasHistory';
-import { describeBlockProducer } from '@/utils/blockRpcData';
+import { describeBlockProducer } from '@/util/blockRpcData';
 import { gasTransferCostUsd, useNativeUsdPrice } from '@/services/prices';
 import { UsdValue } from '@/components/ui/UsdValue';
 import { rememberChainId } from './Landing';
@@ -405,7 +405,7 @@ const skeletonLine = css`
 
 // --- helpers ---
 
-// BigInt-safe fixed-decimal formatting, shared with utils/format so the
+// BigInt-safe fixed-decimal formatting, shared with util/format so the
 // exactness rule has one implementation (this local copy threw on a
 // negative exponent, i.e. decimals < fractionDigits, which the shared
 // helper handles). Returns '—' for a degenerate request instead of NaN.

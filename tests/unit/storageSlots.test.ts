@@ -17,7 +17,7 @@ import {
   normalizeSlot,
   slotAdd,
   validateMappingKey,
-} from '@/utils/storageSlots';
+} from '@/util/storageSlots';
 
 const KEY1 = '0x0000000000000000000000000000000000000001';
 const MAX = '0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';

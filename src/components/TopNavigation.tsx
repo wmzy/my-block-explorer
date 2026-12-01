@@ -15,9 +15,9 @@ import {
   isPopularChain,
   getChainType,
 } from '@/config/chains';
-import { sanitizeInput } from '@/utils/validation';
+import { sanitizeInput } from '@/util/validation';
 import { isBackendUnreachable } from '@/util/http';
-import { formatAddress } from '@/utils/format';
+import { formatAddress } from '@/util/format';
 import {
   openEnsSearchDestination,
   recordSearchAtClick,

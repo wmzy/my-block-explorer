@@ -16,14 +16,11 @@ import {
   type BackupParts,
   type BackupPrivateNote,
 } from '@/util/localBackup';
-import { WATCHLIST_STORAGE_KEY } from '@/util/watchlist';
 import { THEME_STORAGE_KEY } from '@/themePreference';
 import { IPFS_GATEWAY_STORAGE_KEY } from '@/services/nftMetadata';
 import {
   PRIVATE_NOTE_KEY_PREFIX,
-  PRIVATE_NOTE_KEY_RE,
   PRIVATE_NOTE_MAX_CHARS,
-  readPrivateNote,
 } from '@/util/privateNotes';
 
 const NOW = new Date('2026-09-24T12:00:00.000Z');
@@ -215,23 +212,15 @@ describe('planRestore merge planner', () => {
   it('plans every write against an empty browser', () => {
     const plan = planRestore(file, emptyStorage());
 
+    // v3: watchlist/notes are server data — no local writes for them.
     expect(plan.storageWrites).toEqual([
-      {
-        key: WATCHLIST_STORAGE_KEY,
-        value: JSON.stringify(PARTS.browser.watchlist),
-        overwrites: false,
-      },
       { key: THEME_STORAGE_KEY, value: 'dark', overwrites: false },
       { key: IPFS_GATEWAY_STORAGE_KEY, value: 'https://pin.mydomain.dev', overwrites: false },
       { key: abiKey, value: PARTS.browser.customAbis[0].abi, overwrites: false },
-      // The private note rebuilds its key through the store's builder —
-      // checksummed address, pinned prefix.
-      {
-        key: `${PRIVATE_NOTE_KEY_PREFIX}1:${NOTE_ADDRESS}`,
-        value: PARTS.browser.privateNotes[0].note,
-        overwrites: false,
-      },
     ]);
+    // The legacy watchlist cannot be mapped to a chain — reported, not
+    // guessed. Legacy notes restore as label rows (label null).
+    expect(plan.legacyWatchlistSkipped).toBe(PARTS.browser.watchlist?.length ?? 0);
     // Labels: all rows, storage-key lowercase.
     expect(plan.labelPuts).toEqual([
       {
@@ -241,6 +230,13 @@ describe('planRestore merge planner', () => {
         note: 'hardware backup in safe',
       },
       { chainId: 137, address: PARTS.labels[1].address, label: 'Binance 14', note: null },
+      // Legacy browser note → note-only annotation row.
+      {
+        chainId: 1,
+        address: NOTE_ADDRESS.toLowerCase(),
+        label: null,
+        note: PARTS.browser.privateNotes[0].note,
+      },
     ]);
     // Chains: one POST per row, chain id from the probe.
     expect(plan.chainPosts).toEqual([
@@ -253,10 +249,8 @@ describe('planRestore merge planner', () => {
 
   it('skips keys already holding the backup value and flags real overwrites', () => {
     const current = new Map<string, string>([
-      [WATCHLIST_STORAGE_KEY, JSON.stringify(PARTS.browser.watchlist)], // identical → no write
       [THEME_STORAGE_KEY, 'light'], // different → overwrite
       [abiKey, '[]'], // different → overwrite
-      [`${PRIVATE_NOTE_KEY_PREFIX}1:${NOTE_ADDRESS}`, PARTS.browser.privateNotes[0].note], // identical → no write
     ]);
     const plan = planRestore(file, key => current.get(key) ?? null);
 
@@ -351,10 +345,10 @@ describe('private notes (v2 section)', () => {
     }
   });
 
-  it('requires the section to exist and every row to be a valid note', () => {
+  it('accepts a v3 file without the legacy section, but validates every row when present', () => {
     const drop = JSON.parse(JSON.stringify(noteFile)) as Record<string, unknown>;
     delete (drop.browser as Record<string, unknown>).privateNotes;
-    expect(parseBackup(JSON.stringify(drop)).ok).toBe(false);
+    expect(parseBackup(JSON.stringify(drop)).ok).toBe(true);
 
     const bad = (row: Record<string, unknown>): boolean => {
       const mutated = JSON.parse(JSON.stringify(noteFile)) as typeof noteFile;
@@ -385,33 +379,23 @@ describe('private notes (v2 section)', () => {
     expect(parseBackup(JSON.stringify(dup)).ok).toBe(false);
   });
 
-  it('pins every planned note write inside the be:privateNote: grammar — no hostile keys', () => {
-    // Structural safety rail (the custom-abi mirror): the section carries
-    // {chainId, address, note} rows, not raw keys, and the planner
-    // rebuilds each key through the store's own builder — so no file
-    // content can steer a write at, say, be:theme.
+  it('plans legacy notes as note-only annotation PUTs, never as storage writes', () => {
+    // v3: a file's legacy note rows restore through the labels API with a
+    // null label — no localStorage key is written for them at all.
     const plan = planRestore(noteFile, emptyStorage());
-    const noteWrites = plan.storageWrites.filter(
-      write => write.value === PARTS.browser.privateNotes[0].note,
+    expect(plan.storageWrites.some(write => write.key.startsWith(PRIVATE_NOTE_KEY_PREFIX))).toBe(
+      false,
     );
-    expect(noteWrites).toHaveLength(1);
-    for (const write of plan.storageWrites) {
-      if (write.key.startsWith(PRIVATE_NOTE_KEY_PREFIX)) {
-        expect(write.key).toMatch(PRIVATE_NOTE_KEY_RE);
-      }
-    }
-    expect(
-      plan.storageWrites.some(write => write.key === 'be:theme' && write.value !== 'dark'),
-    ).toBe(false);
+    expect(plan.labelPuts).toContainEqual({
+      chainId: 1,
+      address: NOTE_ADDRESS.toLowerCase(),
+      label: null,
+      note: PARTS.browser.privateNotes[0].note,
+    });
   });
 
-  it('full round-trip: a planned note write lands where the store reads it back', () => {
-    localStorage.clear();
+  it('does not derive a subscription from the chain-less legacy watchlist', () => {
     const plan = planRestore(noteFile, emptyStorage());
-    for (const write of plan.storageWrites) {
-      localStorage.setItem(write.key, write.value);
-    }
-    expect(readPrivateNote(1, NOTE_ADDRESS)).toBe(PARTS.browser.privateNotes[0].note);
-    localStorage.clear();
+    expect(plan.legacyWatchlistSkipped).toBe(PARTS.browser.watchlist?.length ?? 0);
   });
 });

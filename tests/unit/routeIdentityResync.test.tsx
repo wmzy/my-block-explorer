@@ -16,10 +16,10 @@ import { MemoryRouter, createRoutes } from '@native-router/react';
 
 import { ContractInteract } from '@/views/Contract/ContractInteract';
 import { AbiListPanel } from '@/views/Contract/AbiListPanel';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/realTimeData')>();
+vi.mock('@/util/realTimeData', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/realTimeData')>();
   return { ...actual, createRpcClient: vi.fn() };
 });
 

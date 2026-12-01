@@ -1,6 +1,6 @@
 // ContractInteract unit tests: rendered directly (no router — the tab panel
 // has no routing deps) with real parsing/filtering from
-// '@/utils/contractInteraction' (only the readContract/simulateContract
+// '@/util/contractInteraction' (only the readContract/simulateContract
 // network boundary is mocked). Covers the proxy/impl target selector on the
 // function list + banner, the abiOverride path that lights up Interact for
 // unverified contracts (including contractSource=null), block-override
@@ -11,11 +11,11 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { encodeErrorResult, getAddress, parseAbi } from 'viem';
 
 import { ContractInteract } from '@/views/Contract/ContractInteract';
-import { readContract, simulateContract } from '@/utils/contractInteraction';
+import { readContract, simulateContract } from '@/util/contractInteraction';
 import type { ContractSource } from '@/views/Contract/types';
 
-vi.mock('@/utils/contractInteraction', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/contractInteraction')>();
+vi.mock('@/util/contractInteraction', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/contractInteraction')>();
   return {
     ...actual,
     readContract: vi.fn(),

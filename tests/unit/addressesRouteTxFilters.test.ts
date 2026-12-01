@@ -243,7 +243,7 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
   });
 
   it('the filtered total drives pagination honestly', async () => {
-    // 5 matching rows, limit 2, page 2 → totalPages 3, pagination.total 5.
+    // 5 matching rows, limit 2, offset 2 → totalPages 3, pagination.total 5.
     vi.mocked(addressService.getAddressTransactions).mockResolvedValue({
       transactions: [discoveredRow(60, '5')],
       total: 5,
@@ -251,13 +251,13 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
       coverage: 'partial',
       searchWindowBlocks: 10_000_000,
     });
-    const res = await requestTx('?minValue=1&limit=2&page=2');
+    const res = await requestTx('?minValue=1&limit=2&offset=2');
 
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.total).toBe(5);
     expect(body.pagination).toEqual({
-      page: 2,
+      offset: 2,
       limit: 2,
       totalPages: 3,
       total: 5,

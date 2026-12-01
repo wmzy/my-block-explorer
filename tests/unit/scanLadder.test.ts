@@ -15,7 +15,7 @@ import {
   MIN_WINDOW_BLOCKS,
   SCAN_TIMEOUT_GRACE_MS,
   createProviderCeilingMemory,
-} from '@/utils/scanLadder';
+} from '@/util/scanLadder';
 
 describe('scan ladder constants', () => {
   it('exports the shared scan ladder values both services consume', () => {

@@ -6,8 +6,8 @@
 // predicate, so rate-limited reads never retried. These pins hold BOTH
 // classifications to the same answer.
 import { describe, it, expect, vi } from 'vitest';
-import { createRetryableRpcCall, isRetryableError } from '@/utils/errorHandler';
-import { analyzeRpcError } from '@/utils/rpcErrorHandler';
+import { createRetryableRpcCall, isRetryableError } from '@/util/errorHandler';
+import { analyzeRpcError } from '@/util/rpcErrorHandler';
 
 const CONTEXT = { blockNumber: 100, contractAddress: '0xabc', rpcUrl: 'http://rpc', chainId: 1 };
 

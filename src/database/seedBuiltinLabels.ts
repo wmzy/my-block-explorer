@@ -1,8 +1,9 @@
 // Built-in label seeding — plants the curated dataset from
 // config/builtinLabels.ts into address_labels so a fresh local instance
 // already "knows" the chain it is browsing. Called once per process start
-// from RpcManager.loadUserConfigs (the one bootstrap both the standalone
-// server and the vite dev bridge share); local-only, zero network.
+// from RpcManager.loadUserConfigs (the one bootstrap every server
+// lifecycle shares — the CLI, the Vite-proxied dev server and tests);
+// local-only, zero network.
 //
 // Semantics:
 // - FIRST-STARTUP ONLY: seeding is gated on the table being empty. A

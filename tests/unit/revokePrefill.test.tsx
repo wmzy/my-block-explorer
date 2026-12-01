@@ -11,13 +11,13 @@ import '@testing-library/jest-dom/vitest';
 
 import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
 import { ContractInteract } from '@/views/Contract/ContractInteract';
-import { simulateContract } from '@/utils/contractInteraction';
-import type { EnhancedContractFunction } from '@/utils/contractInteraction';
+import { simulateContract } from '@/util/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractInteraction';
 import type { ContractSource } from '@/views/Contract/types';
 import type { RevokeIntent } from '@/views/Contract/revokeIntent';
 
-vi.mock('@/utils/contractInteraction', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/contractInteraction')>();
+vi.mock('@/util/contractInteraction', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/contractInteraction')>();
   return {
     ...actual,
     readContract: vi.fn(),

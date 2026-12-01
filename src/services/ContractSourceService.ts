@@ -1,30 +1,30 @@
 import { rpcManager } from './RpcManager';
 import { db, contractCreationInfo, contractSources } from '../database/init';
 import { eq, and, sql } from 'drizzle-orm';
-import { createRetryableRpcCall } from '../utils/errorHandler';
+import { createRetryableRpcCall } from '../util/errorHandler';
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('contract-source-service');
-import { addressEquals, checksumAddress, isValidAddress, HEX_ADDRESS_RE, codeVerdict } from '../utils/address';
-import { ageHours } from '../utils/negativeCache';
-import { withTimeoutOrNull } from '../utils/withTimeout';
+import { addressEquals, checksumAddress, isValidAddress, HEX_ADDRESS_RE, codeVerdict } from '../util/address';
+import { ageHours } from '../util/negativeCache';
+import { withTimeoutOrNull } from '../util/withTimeout';
 // Backend graph rule: clientRequest comes from the dependency-free leaf
-// (traceFormat), never from utils/callTraceRpc (browser client factory —
+// (traceFormat), never from util/callTraceRpc (browser client factory —
 // see the AddressScanService import note for the full rationale).
-import { clientRequest } from '../utils/traceFormat';
+import { clientRequest } from '../util/traceFormat';
 import type { Address } from 'viem';
-import { analyzeRpcError, shouldRetryRpcError } from '../utils/rpcErrorHandler';
+import { analyzeRpcError, shouldRetryRpcError } from '../util/rpcErrorHandler';
 // Shared AbortController+timer budget wrapper for the plain HTTP fetches.
-import { fetchWithTimeout } from '../utils/fetchWithTimeout';
+import { fetchWithTimeout } from '../util/fetchWithTimeout';
 // Proxy slot constants + decoders share ONE home with the browser-side
-// probe (utils/proxyDetection) so both resolvers answer the same question
+// probe (util/proxyDetection) so both resolvers answer the same question
 // the same way; the module is import-free of browser code.
 import {
   EIP1967_BEACON_SLOT,
   EIP1967_IMPLEMENTATION_SLOT,
   decodeMinimalProxy,
   slotValueToAddress,
-} from '../utils/proxyDetection';
+} from '../util/proxyDetection';
 
 // ABI for the implementation() view function exposed by beacon contracts
 const IMPLEMENTATION_ABI = [
@@ -337,7 +337,7 @@ export class ContractSourceService {
         // Failure rows expire after CREATION_FAILURE_CACHE_TTL_HOURS: a
         // contract queried seconds before deployment/verification must not
         // stay "not found" forever. lastUpdated is the failure timestamp;
-        // a null one reads as expired (utils/negativeCache), never fresh.
+        // a null one reads as expired (util/negativeCache), never fresh.
         const failureAgeHours = ageHours(row.lastUpdated);
         if (failureAgeHours < CREATION_FAILURE_CACHE_TTL_HOURS) {
           logger.info(
@@ -788,7 +788,7 @@ export class ContractSourceService {
             try {
               // debug_traceTransaction is a Geth-specific debug method;
               // the narrow cast over this already-held client lives in
-              // utils/callTraceRpc (clientRequest).
+              // util/callTraceRpc (clientRequest).
               const trace = (await clientRequest(client, {
                 method: 'debug_traceTransaction',
                 params: [tx.hash, { tracer: 'callTracer' }],
@@ -1525,7 +1525,7 @@ export class ContractSourceService {
       }
 
       // EIP-1967 implementation slot — canonical constant + slot decoding
-      // from utils/proxyDetection (the browser probe's home), so both
+      // from util/proxyDetection (the browser probe's home), so both
       // resolvers answer identically; slotValueToAddress also rejects
       // malformed and all-zero slots the raw slice(-40) twin never checked.
       try {
@@ -1558,7 +1558,7 @@ export class ContractSourceService {
       }
 
       // EIP-1822 (UUPS) is NOT probed here: that classification belongs to
-      // the browser-side resolver (utils/proxyDetection consumers) — a
+      // the browser-side resolver (util/proxyDetection consumers) — a
       // backend twin would just re-diverge.
 
       // EIP-1967 beacon slot (canonical constant; same shared-home note).

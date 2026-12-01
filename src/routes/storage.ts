@@ -4,9 +4,9 @@ import { rpcManager } from '../services/RpcManager';
 import { storageLayoutService } from '../services/StorageLayoutService';
 import { getChainName } from '../config/chains';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
-import { safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
-import { parseDecimalBigInt } from '../utils/strictInteger';
+import { safeJsonResponse } from '../server/serialization';
+import { respondError } from '../util/api-error';
+import { parseDecimalBigInt } from '../util/strictInteger';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
 

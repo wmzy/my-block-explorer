@@ -8,7 +8,7 @@ import {
   createRetryableRpcCall,
   createRetryableDbCall,
   errorMessage,
-} from '@/utils/errorHandler';
+} from '@/util/errorHandler';
 
 describe('ErrorHandler', () => {
   describe('errorMessage', () => {

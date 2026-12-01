@@ -12,8 +12,8 @@
 // (errorMessage, parseStrictInteger) — nothing from the server graph;
 // anything richer belongs in cli.ts after the kind has been decided.
 import { parseArgs } from 'node:util';
-import { errorMessage } from './utils/errorHandler';
-import { parseStrictInteger } from './utils/strictInteger';
+import { errorMessage } from './util/errorHandler';
+import { parseStrictInteger } from './util/strictInteger';
 
 export type CliArgsResult =
   | { kind: 'help' }
@@ -96,7 +96,7 @@ export function parseCliArgs(argv: string[]): CliArgsResult {
   // typed is a silent misconfiguration. parseInt accepted a valid
   // prefix — '8201x' was 8201, '8e3' was 8000, and '0x2001' was
   // 8193 (hex, not decimal). The import-free leaf keeps this
-  // module's no-server-graph constraint (utils/validation would
+  // module's no-server-graph constraint (util/validation would
   // drag viem in for one number rule).
   const portArg =
     values.port !== undefined ? parseStrictInteger(values.port) : undefined;

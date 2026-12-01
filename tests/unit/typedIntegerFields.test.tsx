@@ -3,7 +3,7 @@
 // parseInt('20abc') is 20 — every one of those is a value the user never
 // typed, silently substituted into a field that then drives a real
 // request. The query-param instances of this class were fixed earlier
-// (parseStrictInteger in utils/validation.ts); this file pins the
+// (parseStrictInteger in util/validation.ts); this file pins the
 // remaining, TYPED-input surfaces, where the project convention is
 // explicit: junk degrades to "no filter"/"invalid", never to a
 // plausible-but-wrong number.
@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { EventFilterPanel } from '@/components/events/EventFilterPanel';
 import { searchChains, ensureBuiltInChainsLoaded } from '@/config/chains';
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 
 describe('parseStrictInteger (the shared strict parser)', () => {
   it('rejects the inputs parseInt silently accepted', () => {

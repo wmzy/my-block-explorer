@@ -63,8 +63,14 @@ test.afterAll(async () => {
 
 const shellRoutes = async (page: Page) => {
   await page.goto('/');
-  // Landing redirects to a chain home; the marker means the backend was
-  // connected without a port scan.
+  // First settled visit shows the GettingStarted guide (connected mode
+  // included) and holds the landing redirect until it is dismissed. The
+  // marker means the backend was connected without a port scan.
+  // The guide is a lazy chunk rendered once discovery settles: wait for
+  // the button instead of sampling count() straight after 'load'.
+  const closeGuide = page.getByRole('button', { name: 'Close getting started' });
+  await closeGuide.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
+  if (await closeGuide.isVisible().catch(() => false)) await closeGuide.click();
   await expect(page).toHaveURL(/\/chain\/\d+/);
   await expect(page.getByText('Backend not found')).toHaveCount(0);
   await expect(page.getByText('Blocks', { exact: true }).first()).toBeVisible();
@@ -107,4 +113,85 @@ test('the SSR-served document carries the same-origin marker', async ({ request 
   });
   expect(response.status()).toBe(200);
   expect(await response.text()).toContain('name="explorer-api" content="same-origin"');
+});
+
+// Route coverage: every shipped route renders a real page, never the
+// router's crash card. Data-bearing pages legitimately show their own
+// loading/error/empty states without a public RPC — the assertion is that
+// the ROUTER did not crash (the failure class that bypasses every view).
+const SHELL_ONLY_ROUTES = [
+  '/sql',
+  '/ops',
+  '/signatures',
+  '/tools',
+  '/help',
+  '/help/troubleshooting',
+  '/about/coverage',
+] as const;
+
+const CHAIN_ROUTES = [
+  '/chain/1',
+  '/chain/1/blocks',
+  '/chain/1/transactions',
+  '/chain/1/pending',
+  '/chain/1/contracts',
+  '/chain/1/tokens',
+  '/chain/1/charts',
+  '/chain/1/broadcast',
+  '/chain/1/block/0',
+  '/chain/1/tx/0x0000000000000000000000000000000000000000000000000000000000000001',
+  '/chain/1/address/0x0000000000000000000000000000000000000001',
+] as const;
+
+test('every route renders a page (no router crash card)', async ({ page }) => {
+  for (const path of [...SHELL_ONLY_ROUTES, ...CHAIN_ROUTES]) {
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
+    // Let the lazy route chunk resolve. A crashing loader/route renders
+    // the RouterError card ("Something went wrong") within this window.
+    await page.waitForTimeout(400);
+    await expect(page.getByText('Something went wrong'), path).toHaveCount(0);
+  }
+});
+
+// Same-origin SSE transport: the old in-process Vite bridge buffered the
+// whole response (`await response.text()`), so a stream never delivered
+// headers — live blocks silently fell back to polling and no jsdom test
+// could see it. fetch() resolves on HEADERS, so this proves the response
+// is a live stream without depending on the public RPC emitting a block.
+test('the block stream responds as a live text/event-stream', async ({ page }) => {
+  await shellRoutes(page);
+
+  const stream = await page.evaluate(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch('/api/chains/1/blocks/stream', {
+        signal: controller.signal,
+      });
+      return {
+        ok: response.ok,
+        status: response.status,
+        contentType: response.headers.get('content-type') ?? '',
+      };
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  });
+
+  expect(stream.ok).toBe(true);
+  expect(stream.status).toBe(200);
+  expect(stream.contentType).toContain('text/event-stream');
+});
+
+// Item 9 product fix: the recommended one-origin session now gets the same
+// first-run orientation the degraded path always had — with copy that does
+// not claim a backend is missing.
+test('the connected first-run session gets an honest orientation card', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Get started in three steps' })).toBeVisible();
+  await expect(page.getByText(/Connected to your local backend/i)).toBeVisible();
+  await expect(page.getByText(/No local backend detected yet/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close getting started' }).click();
+  await expect(page).toHaveURL(/\/chain\/\d+/);
 });

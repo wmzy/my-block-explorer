@@ -29,7 +29,7 @@ vi.mock('@/services/signatures', () => ({
   useSignatures: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

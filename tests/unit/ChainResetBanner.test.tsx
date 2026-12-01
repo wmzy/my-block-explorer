@@ -115,25 +115,35 @@ describe('dismissal is keyed by the regressed-from head', () => {
 describe('Clear cached data', () => {
   it('calls the client for the chain and toasts the honest counts on success', async () => {
     detect(suspectedAt(1_200));
-    mocks.clearChainCachedData.mockResolvedValue({ contractSources: 3, storageLayouts: 1 });
+    mocks.clearChainCachedData.mockResolvedValue({
+      contractSources: 3,
+      storageLayouts: 1,
+      blocks: 12,
+      transactions: 4,
+    });
     renderBanner(4n);
 
     fireEvent.click(screen.getByTestId('chain-reset-clear'));
 
     await waitFor(() =>
       expect(screen.getByTestId('chain-reset-cleared-note')).toHaveTextContent(
-        'Cleared 3 contract sources and 1 storage layout',
+        'Cleared 3 contract sources, 1 storage layout and 16 browse-cache rows',
       ),
     );
     expect(mocks.clearChainCachedData).toHaveBeenCalledWith(CHAIN);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
-      expect.stringContaining('3 cached contract sources and 1 storage layout'),
+      expect.stringContaining('3 cached contract sources, 1 storage layout'),
     );
   });
 
   it('re-baselines detection to the post-reset head after a successful clear', async () => {
     detect(suspectedAt(1_200));
-    mocks.clearChainCachedData.mockResolvedValue({ contractSources: 0, storageLayouts: 0 });
+    mocks.clearChainCachedData.mockResolvedValue({
+      contractSources: 0,
+      storageLayouts: 0,
+      blocks: 0,
+      transactions: 0,
+    });
     renderBanner(4n);
 
     fireEvent.click(screen.getByTestId('chain-reset-clear'));

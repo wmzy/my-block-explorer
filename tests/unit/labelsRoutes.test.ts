@@ -251,8 +251,8 @@ describe('PUT /chains/:chainId/labels/:address — body validation', () => {
     });
 
   it.each([
-    ['missing label', { note: 'x' }],
-    ['empty label', { label: '' }],
+    ['no label and no note', {}],
+    ['empty label and no note', { label: '' }],
     ['whitespace-only label', { label: '   ' }],
     ['label over 64 chars after trim', { label: 'x'.repeat(65) }],
     ['non-string label', { label: 42 }],
@@ -267,6 +267,16 @@ describe('PUT /chains/:chainId/labels/:address — body validation', () => {
     const parsed = await res.json();
     expect(parsed.error).toBe('invalid_label');
     expect(dbState.inserts).toHaveLength(0);
+  });
+
+  it('accepts a note-only annotation (label saved as null)', async () => {
+    const res = await put({ note: '  treasury  ' });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      label: null,
+      note: 'treasury',
+      source: 'user',
+    });
   });
 
   it('trims the label and normalizes empty note to null', async () => {

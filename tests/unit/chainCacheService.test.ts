@@ -1,13 +1,13 @@
 // ChainCacheService contract: a dev-chain reset clear deletes ONLY the
-// chain's rows in the two immutable fetch caches (contract_sources,
-// storage_layouts), counts each table immediately before its delete and
-// reports those counts verbatim, and lets failures propagate so the
-// route can answer 500. The drizzle
+// chain's rows in the cached-data tables (contract_sources, storage_layouts
+// and the browse cache blocks/transactions), counts each table immediately
+// before its delete and reports those counts verbatim, and lets failures
+// propagate so the route can answer 500. The drizzle
 // client is faked (storageLayoutService.test.ts pattern) with the REAL
 // schema tables, so the captured predicates carry genuine drizzle
 // columns and bind values.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { contractSources, storageLayouts } from '@/database/schema';
+import { blocks, contractSources, storageLayouts, transactions } from '@/database/schema';
 
 const state = vi.hoisted(() => {
   // rows per table as drizzle's count() reports them ({ value } with a
@@ -16,6 +16,8 @@ const state = vi.hoisted(() => {
   const counts: Record<string, number> = {
     contract_sources: 3,
     storage_layouts: 2,
+    blocks: 5,
+    transactions: 7,
   };
   return {
     counts,
@@ -31,6 +33,8 @@ const state = vi.hoisted(() => {
 const tableNameOf = (table: unknown): string => {
   if (table === contractSources) return 'contract_sources';
   if (table === storageLayouts) return 'storage_layouts';
+  if (table === blocks) return 'blocks';
+  if (table === transactions) return 'transactions';
   return String(table);
 };
 
@@ -78,7 +82,12 @@ function predicateParts(condition: unknown): { column: unknown; value: unknown }
   let column: unknown = null;
   let value: unknown = undefined;
   for (const chunk of chunks) {
-    if (chunk === contractSources.chainId || chunk === storageLayouts.chainId) {
+    if (
+      chunk === contractSources.chainId ||
+      chunk === storageLayouts.chainId ||
+      chunk === blocks.chainId ||
+      chunk === transactions.chainId
+    ) {
       column = chunk;
     }
     if (typeof chunk === 'object' && chunk !== null && 'value' in chunk && 'encoder' in chunk) {
@@ -90,14 +99,14 @@ function predicateParts(condition: unknown): { column: unknown; value: unknown }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.counts = { contract_sources: 3, storage_layouts: 2 };
+  state.counts = { contract_sources: 3, storage_layouts: 2, blocks: 5, transactions: 7 };
   state.ops.length = 0;
   state.conditions.length = 0;
   state.deleteError = null;
 });
 
 describe('clearChainCachedData', () => {
-  it('counts each table immediately before deleting it, and only those two tables', async () => {
+  it('counts each cache table immediately before deleting it', async () => {
     await chainCacheService.clearChainCachedData(CHAIN);
 
     expect(state.ops).toEqual([
@@ -105,32 +114,56 @@ describe('clearChainCachedData', () => {
       'delete:contract_sources',
       'count:storage_layouts',
       'delete:storage_layouts',
+      'count:blocks',
+      'count:transactions',
+      'delete:blocks',
+      'delete:transactions',
     ]);
   });
 
   it('scopes every predicate (count and delete) to exactly this chain', async () => {
     await chainCacheService.clearChainCachedData(CHAIN);
 
-    expect(state.conditions).toHaveLength(4);
+    expect(state.conditions).toHaveLength(8);
     for (const condition of state.conditions) {
       const { column, value } = predicateParts(condition);
       expect(value).toBe(CHAIN);
-      expect([contractSources.chainId, storageLayouts.chainId]).toContain(column);
+      expect([
+        contractSources.chainId,
+        storageLayouts.chainId,
+        blocks.chainId,
+        transactions.chainId,
+      ]).toContain(column);
     }
   });
 
   it('reports the counted rows verbatim', async () => {
     const cleared = await chainCacheService.clearChainCachedData(CHAIN);
 
-    expect(cleared).toEqual({ contractSources: 3, storageLayouts: 2 });
+    expect(cleared).toEqual({
+      contractSources: 3,
+      storageLayouts: 2,
+      blocks: 5,
+      transactions: 7,
+    });
   });
 
   it('reports honest zeros when nothing was cached for the chain', async () => {
-    state.counts = { contract_sources: 0, storage_layouts: 0 };
+    state.counts = {
+      contract_sources: 0,
+      storage_layouts: 0,
+      blocks: 0,
+      transactions: 0,
+    };
 
     const cleared = await chainCacheService.clearChainCachedData(CHAIN);
 
-    expect(cleared).toEqual({ contractSources: 0, storageLayouts: 0 });
+    expect(cleared).toEqual({
+      contractSources: 0,
+      storageLayouts: 0,
+      blocks: 0,
+      transactions: 0,
+    });
   });
 
   it('propagates a database failure so the route can answer 500', async () => {

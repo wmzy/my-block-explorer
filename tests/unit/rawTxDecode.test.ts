@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, parseAbi, serializeTransaction, toRlp } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { decodeRawTransaction } from '@/utils/rawTxDecode';
+import { decodeRawTransaction } from '@/util/rawTxDecode';
 
 // Well-known throwaway developer key (anvil/hardhat account #0). Never used
 // for anything real — fixtures only need a consistent signer to recover.

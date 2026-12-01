@@ -15,7 +15,7 @@ import {
 } from '@/services/storageValues';
 import { EmptyState } from '@/components/ui/ErrorState';
 import type { StorageLayout, StorageType } from '@/types/storage';
-import { arrayElementPlacement, slotAdd } from '@/utils/storageSlots';
+import { arrayElementPlacement, slotAdd } from '@/util/storageSlots';
 import {
   DEFAULT_COLUMN_SPAN,
   decodeStoragePath,

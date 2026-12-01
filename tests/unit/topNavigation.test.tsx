@@ -77,7 +77,7 @@ const { mockCreateRpcClient, mockGetEnsAddress } = vi.hoisted(() => {
     ),
   };
 });
-vi.mock('../../src/utils/realTimeData', () => ({
+vi.mock('../../src/util/realTimeData', () => ({
   createRpcClient: (_chainId: number) => mockCreateRpcClient(_chainId),
 }));
 

@@ -24,13 +24,14 @@ import {
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { getChainInfo, getChainName } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { CONTRACT_DIRECTORY_PAGE_SIZE, useContractDirectory } from '@/services/contractDirectory';
-import { formatNumber, formatRelativeTime } from '@/utils/format';
-import { errorMessage } from '@/utils/errorHandler';
+import { formatNumber, formatRelativeTime } from '@/util/format';
+import { errorMessage } from '@/util/errorHandler';
 
 const verificationCell = css`
   display: inline-flex;
@@ -145,6 +146,8 @@ export default function ContractsList() {
         <div className={sourceNote}>
           Cached contract sources on this explorer — open a contract page to cache more.
         </div>
+
+        <PageCoverageBadge routePath="/chain/:chainId/contracts" />
 
         {showSkeleton && <TableSkeleton rows={8} cols={4} />}
 

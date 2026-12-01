@@ -2,7 +2,7 @@
 // honest-null decoding for reverted calls and transport failures, the 1h
 // module cache, in-flight dedupe, and the useTokenMetadata hook's
 // empty-list fast path. The only network edge — the viem client from
-// utils/realTimeData — is mocked; the service code under test is real.
+// util/realTimeData — is mocked; the service code under test is real.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -11,9 +11,9 @@ import {
   resetTokenMetadataCacheForTests,
   useTokenMetadata,
 } from '@/services/tokenMetadata';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

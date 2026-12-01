@@ -8,7 +8,7 @@ import {
   parseBlockNumberParam,
   parseChainIdParam,
   resolveMainnetDefaultChainId,
-} from '@/utils/chainParam';
+} from '@/util/chainParam';
 
 describe('parseChainIdParam', () => {
   it.each(['1', '11155111', '137'])('parses the plain decimal id %s', raw => {

@@ -16,7 +16,7 @@ no backend at all.
 ## Decision
 
 - **Ephemeral data is fetched in the browser, directly from RPC via viem**
-  (`createRpcClient` in `src/utils/realTimeData.ts`): blocks, transactions,
+  (`createRpcClient` in `src/util/realTimeData.ts`): blocks, transactions,
   balances/nonces, contract read/simulate, traces, mempool, gas history, prices.
 - **Persistent data goes through the backend API (Hono) into DuckDB**: contract
   source/ABI, indexed events, address labels/metadata, storage layouts, search

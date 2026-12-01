@@ -3,7 +3,7 @@
 // tx rows the Transactions tab already holds — the current window's
 // DISCOVERED set, never a lifetime claim (the view's caveat line carries
 // that honesty; these numbers must never be presented without it).
-import { formatNativeDisplay, formatNumber } from '@/utils/format';
+import { formatNativeDisplay, formatNumber } from '@/util/format';
 
 // Minimal projection of the serialized tx rows (TxRecord in ./index):
 // blockNumber/value arrive as strings over JSON. `toAddress` is null (or

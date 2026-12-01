@@ -41,22 +41,25 @@ const serverEvent = (i: number) => ({
   decodedArgs: `{"seq":${i}}`,
 });
 
-/** Serves `pageSize` rows per page, exactly as the real route does. */
+/** Serves `limit` rows from `offset`, exactly as the real route does. */
 const mockPagedServer = (total: number) => {
   vi.mocked(get).mockImplementation(async (url: string) => {
     const params = new URLSearchParams(url.split('?')[1] ?? '');
-    const page = Number(params.get('page') ?? '1');
-    const pageSize = Number(params.get('pageSize') ?? '50');
-    const start = (page - 1) * pageSize;
+    const offset = Number(params.get('offset') ?? '0');
+    const limit = Number(params.get('limit') ?? '50');
     const events = Array.from(
-      { length: Math.max(0, Math.min(pageSize, total - start)) },
-      (_, i) => serverEvent(start + i),
+      { length: Math.max(0, Math.min(limit, total - offset)) },
+      (_, i) => serverEvent(offset + i),
     );
     return {
       events,
       total,
-      page,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      offset,
+      limit,
+      // Derived view fields the table still reads.
+      page: Math.floor(offset / limit) + 1,
+      pageSize: limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     };
   });
 };
@@ -102,12 +105,12 @@ describe('EventTable pagination over a multi-page server result', () => {
     // issued once the response reveals it. Assert the widened request
     // exists rather than that the first one was already wide.
     const requested = vi.mocked(get).mock.calls.map(([url]) => url);
-    const pageSizes = requested.map(
-      u => Number(new URLSearchParams(u.split('?')[1] ?? '').get('pageSize')),
+    const limits = requested.map(
+      u => Number(new URLSearchParams(u.split('?')[1] ?? '').get('limit')),
     );
-    expect(pageSizes.some(size => size >= TOTAL)).toBe(true);
+    expect(limits.some(size => size >= TOTAL)).toBe(true);
     // And exactly one widening — it must not loop.
-    expect(pageSizes.filter(size => size >= TOTAL)).toHaveLength(1);
+    expect(limits.filter(size => size >= TOTAL)).toHaveLength(1);
   });
 
   it('keeps every row reachable across both pages without duplicates', async () => {

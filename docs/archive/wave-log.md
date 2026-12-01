@@ -34,14 +34,14 @@ in AGENTS.md, the ADRs and the code.
   `deploy-pages.yml`
 - **Test layout** — `tests/` (unit + integration + e2e) is the live suite;
   historical `src/tests/` / `test/` dirs no longer exist
-- **No utils barrel** — `src/utils/index.ts` was deleted in the 2026-11-14
+- **No utils barrel** — `src/util/index.ts` was deleted in the 2026-11-14
   dedup wave (zero product importers; only its own test consumed it). Deep
-  imports (`@/utils/<module>`) are the ONLY import style; do NOT recreate a
+  imports (`@/util/<module>`) are the ONLY import style; do NOT recreate a
   barrel: a star-export can drag the browser-RPC graph (realTimeData,
   callTraceRpc, contractInteraction, rpcConfigService) into the
   vite.config esbuild bundle and break the dev server build. Those four
   modules plus `serialization.ts` (pino) are deep-import-only by
-  convention; `src/utils/AGENTS.md` carries the rule
+  convention; `src/util/AGENTS.md` carries the rule
 - **Proxy port 7890** — Set `HTTP_PROXY`/`HTTPS_PROXY` if network issues
 - **Admin auth is two-tier** (`src/middleware/admin-token.ts`, `x-admin-token`
   header, timing-safe compare). Strict tier (`requireAdminToken`, **fail
@@ -243,7 +243,7 @@ in AGENTS.md, the ADRs and the code.
   addr-tx & transfers 10·3, search 30·10, read/simulate 60·20; 429+Retry-After;
   RATE_LIMIT_DISABLED=1), limit/page NaN→400 with caps (tx limit≤100). **Reading
   capability** — tx detail decodes token transfers ABI-free
-  (`src/utils/tokenTransferDecode.ts` topic0 whitelist ERC-20/721/1155
+  (`src/util/tokenTransferDecode.ts` topic0 whitelist ERC-20/721/1155
   single+batch, `src/services/tokenMetadata.ts` multicall3 symbol/ decimals 1h
   cache; note: ERC-20 and ERC-721 share the Transfer topic0, split by topic
   count) + EIP-7702 Authorizations card (authority ecrecovered locally via
@@ -1007,7 +1007,7 @@ in AGENTS.md, the ADRs and the code.
   — two contract-page features (all verified: tsc clean, eslint 0 errors,
   `vitest --changed` 18 files / 262 tests green, live Chromium smoke on mainnet
   WETH + UniversalRouter through the vite bridge): **Copy as viem** —
-  `src/utils/viemScript.ts` pure `buildViemScript` (mirrors `buildCastCommand`'s
+  `src/util/viemScript.ts` pure `buildViemScript` (mirrors `buildCastCommand`'s
   `{ok,script|reason}` contract and reuses the same `toAbiFunction` — exported
   from castCommand at integration, was agent-duplicated): READ →
   createPublicClient/readContract snippet, WRITE →
@@ -1596,7 +1596,7 @@ in AGENTS.md, the ADRs and the code.
   scan budget 80→40 actual calls; 429-by-message retries; uninstall byte sizes
   2-decimal `formatFileSize` units; EventTable error rows normalized to shared
   ErrorState strings; mcp chainMeta custom-first precedence. **Conventions
-  pinned**: (1) a FULL `vi.mock('@/utils/format', () => ({…}))` breaks the
+  pinned**: (1) a FULL `vi.mock('@/util/format', () => ({…}))` breaks the
   moment a view imports a NEW export from that module — mock partial with
   `importOriginal` spread (4 test files caught this at integration);
   (2) same-name-different-semantics exports (the formatAddress collision) are
@@ -1953,7 +1953,7 @@ in AGENTS.md, the ADRs and the code.
   linaria hashes away → opacity 0 forever; the toast was the only visible
   feedback) — now an always-visible CopyButton. **Dead code deleted** —
   `src/server/create-server.ts` (zero importers), the ENTIRE utils barrel
-  (`src/utils/index.ts` + barrel.test.ts; product importers were zero —
+  (`src/util/index.ts` + barrel.test.ts; product importers were zero —
   see the rewritten "No utils barrel" note above), tests/mocks/
   rpcManager.mock.ts (1 consumer; rpc.test.ts inlines it). **Rules pinned**:
   (1) scout line-numbers drift within minutes on a tree other agents are

@@ -1,4 +1,4 @@
-// utils/scanParams: the shared scan-route query readers — refreshSchema
+// util/scanParams: the shared scan-route query readers — refreshSchema
 // (exact-literal '1' cache-bypass; every other spelling degrades to a
 // cache-serving read), readStrictInt (tri-kind absent/value/invalid
 // strict decimal parse; valid-prefix junk like '0x10'/'1e2'/' 7 ' is
@@ -9,7 +9,7 @@
 // wiring; this pins the module's own contract.
 import { describe, it, expect } from 'vitest';
 
-import { readStrictInt, refreshSchema, windowParam } from '@/utils/scanParams';
+import { readStrictInt, refreshSchema, windowParam } from '@/util/scanParams';
 
 describe('refreshSchema', () => {
   it('parses only the exact literal "1" as a re-scan', () => {

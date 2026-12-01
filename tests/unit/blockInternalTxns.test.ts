@@ -5,7 +5,7 @@
 // cross-tx grouping (block order, per-tx failure/unsupported
 // classification, the total-row cap, summary/truncation labels). All
 // tree fixtures are already-normalized callTracer trees (the shape
-// utils/traceFormat produces); block fixtures are raw
+// util/traceFormat produces); block fixtures are raw
 // eth_getBlockByHash payloads.
 import { describe, it, expect } from 'vitest';
 import {
@@ -25,8 +25,8 @@ import {
   MAX_INTERNAL_TRACE_DEPTH,
   MAX_ROWS_PER_TX,
   TRACE_CONCURRENCY,
-} from '@/utils/internalTxScan';
-import type { CallTraceNode } from '@/utils/traceFormat';
+} from '@/util/internalTxScan';
+import type { CallTraceNode } from '@/util/traceFormat';
 
 const SENDER = '0x1111111111111111111111111111111111111111';
 const TARGET = '0x2222222222222222222222222222222222222222';

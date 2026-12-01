@@ -16,14 +16,14 @@
 import { useEffect, useState } from 'react';
 import { parseAbi, type Address } from 'viem';
 
-import { createRpcClient } from '@/utils/realTimeData';
-import { createTtlLruCache } from '@/utils/ttlLruCache';
+import { createRpcClient } from '@/util/realTimeData';
+import { createTtlLruCache } from '@/util/ttlLruCache';
 // Shared JSON GET leaf (budget + non-2xx reject + parse).
-import { fetchJson as fetchJsonWithBudget } from '@/utils/fetchJson';
+import { fetchJson as fetchJsonWithBudget } from '@/util/fetchJson';
 // Canonical record-shape guard (rejects arrays) — import-free leaf.
-import { isRecord } from '@/utils/isRecord';
+import { isRecord } from '@/util/isRecord';
 // The Error-cause chain flattener (errorHandler's one copy).
-import { flattenErrorMessage } from '@/utils/errorHandler';
+import { flattenErrorMessage } from '@/util/errorHandler';
 import { IPFS_GATEWAY_STORAGE_KEY } from '@/util/storageKeys';
 import { readStorageItem, removeStorageItem, writeStorageItem } from '@/util/storageAccess';
 
@@ -283,7 +283,7 @@ const makeDefaultReadUri = (chainId: number): NftUriReader => {
 
 /**
  * Default metadata fetcher: delegates to the shared fetchJson leaf
- * (utils/fetchJson.ts) — 5s budget, non-2xx → reject. The historical
+ * (util/fetchJson.ts) — 5s budget, non-2xx → reject. The historical
  * per-site AbortSignal.timeout feature-detect (older jsdom) is absorbed
  * by the leaf's universal AbortController budget.
  */
@@ -296,7 +296,7 @@ const UNAVAILABLE_OUTCOME: NftMetadataOutcome = Object.freeze({
 });
 
 // `${gateway}|${chainId}:${lower contract}:${tokenId}` → cached outcome
-// (utils/ttlLruCache: TTL + bounded LRU, lazy expiry on read). The
+// (util/ttlLruCache: TTL + bounded LRU, lazy expiry on read). The
 // gateway rides in the key so switching the preference refetches
 // naturally. The bound only engages at inventory-scale item churn; an
 // eviction costs one refetch, never a wrong answer.

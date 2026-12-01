@@ -31,8 +31,8 @@ vi.mock('@/components/TopNavigation', () => ({
 // client exactly the way sibling RPC views do — via createRpcClient),
 // and only sendRawTransaction is replaced in viem/actions; the rest of
 // the action surface stays real for anything else in the graph.
-vi.mock('@/utils/realTimeData', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/realTimeData')>();
+vi.mock('@/util/realTimeData', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/realTimeData')>();
   return { ...actual, createRpcClient: mockCreateRpcClient };
 });
 

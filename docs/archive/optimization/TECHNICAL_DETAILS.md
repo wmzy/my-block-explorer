@@ -52,7 +52,7 @@ export class AddressService {
 ### 前端工具函数
 
 ```typescript
-// src/utils/realTimeData.ts
+// src/util/realTimeData.ts
 export const getRealTimeAddressData = async (
   chainId: number,
   address: string,
@@ -93,6 +93,6 @@ LIMIT 1;
 ## 🔧 关键文件
 
 - `src/services/AddressService.ts` - 持久化数据服务
-- `src/utils/realTimeData.ts` - 前端RPC工具
+- `src/util/realTimeData.ts` - 前端RPC工具
 - `src/api-app.ts` - API端点实现
 - `src/routes/addresses.ts` - 简化的路由模块

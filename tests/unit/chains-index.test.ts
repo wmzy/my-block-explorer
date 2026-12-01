@@ -20,7 +20,7 @@ import {
   searchChains,
   ensureBuiltInChainsLoaded,
 } from '@/config/chains';
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 
 // The parity corpus must be the FULL viem barrel (the >500-chain sanity
 // check below pins that): the lazy registry loads before any reference

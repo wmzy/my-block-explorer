@@ -19,11 +19,11 @@ import {
 } from '@/services/tokenTransfers';
 import { useTokenOverview } from '@/services/tokenMetadata';
 import { classifyTokenOverview } from '@/services/tokenClassification';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 // The scan-window ceiling the route reader and service clamp share
 // ("Search deeper" disables at this budget).
-import { MAX_WINDOW_BLOCKS } from '@/utils/scanLadder';
-import { checkAddressValidity } from '@/utils/addressValidity';
+import { MAX_WINDOW_BLOCKS } from '@/util/scanLadder';
+import { checkAddressValidity } from '@/util/addressValidity';
 import {
   addressSearchSchema,
   clampPage,
@@ -38,7 +38,7 @@ import {
   formatNumber,
   formatRawUnits,
   formatRelativeTime,
-} from '@/utils/format';
+} from '@/util/format';
 import { DataTable, Pagination, linkStyle } from '@/components/ui/DataTable';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState, EmptyState } from '@/components/ui/ErrorState';

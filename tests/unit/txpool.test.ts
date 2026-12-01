@@ -12,9 +12,9 @@ import {
   usePendingTransactions,
 } from '@/services/txpool';
 import { clearAllCaches } from '@/util/useQuery';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({ createRpcClient: vi.fn() }));
+vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const ONE_ETHER = 1_000_000_000_000_000_000n;
 const ONE_GWEI = 1_000_000_000n;

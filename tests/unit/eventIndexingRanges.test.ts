@@ -44,7 +44,7 @@ vi.mock('@/services/RpcManager', () => ({
 // getContractCreationBlockCached probes the chain through this helper; the
 // mock decides per test whether creation is known (resolves) or unknown
 // (rejects -> the cache returns null).
-vi.mock('@/utils/events', () => ({
+vi.mock('@/util/events', () => ({
   getContractCreationBlock: mocks.getContractCreationBlock,
 }));
 

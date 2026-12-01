@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData, getAddress, parseAbi, toFunctionSelector } from 'viem';
 
-import { decodeSafeExecTransaction } from '@/utils/safeDecode';
+import { decodeSafeExecTransaction } from '@/util/safeDecode';
 
 // The same fragment the decoder uses, redeclared for fixture encoding —
 // the decoder's own fragment is exercised through the module import.

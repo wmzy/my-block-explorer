@@ -10,7 +10,7 @@
  * refresh).
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
   const { createDuckDBAdapter } = await import('@/database/duckdb-postgres-adapter');
@@ -32,6 +32,16 @@ vi.mock('@/database/init', async importOriginal => {
 });
 vi.mock('@/services/ContractSourceService', () => ({ contractSourceService: {} }));
 
+import { resetProviderCeilingsForTests } from '@/services/providerCeilings';
+
+beforeEach(async () => {
+  // The learned stride store is process-wide by design; this file's
+  // earlier cases persist a balanceScan shrink that would legitimately
+  // change a later walk's first batch. Start each case from a clean slate.
+  await db.delete(providerLimitsByKind);
+  resetProviderCeilingsForTests();
+});
+
 const mocks = vi.hoisted(() => ({
   client: {},
 }));
@@ -46,6 +56,7 @@ import {
   addressScanJobs,
   addressScanFindings,
   addressScanInternalTxs,
+  providerLimitsByKind,
   type AddressScanFindingRecord,
 } from '@/database/schema';
 import {

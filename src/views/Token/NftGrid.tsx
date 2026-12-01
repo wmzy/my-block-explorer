@@ -24,7 +24,7 @@ import {
   type NftMetadataOutcome,
 } from '@/services/nftMetadata';
 import { useCopyFeedback, useCopyLabel } from '@/util/useCopyFeedback';
-import { formatNumber, shortTokenId } from '@/utils/format';
+import { formatNumber, shortTokenId } from '@/util/format';
 import { shimmerPulse } from '@/components/ui/skeleton';
 import { NFT_ITEMS_LIMIT, type NftItem } from './nftItems';
 

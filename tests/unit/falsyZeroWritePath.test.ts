@@ -28,7 +28,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { createTransactionService } from '@/services/TransactionService';
-import { formatTransactionForApi } from '@/utils/serialization';
+import { formatTransactionForApi } from '@/server/serialization';
 import type { Transaction } from 'viem';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -28,7 +28,6 @@ import {
   THEME_STORAGE_KEY,
   VALUE_UNIT_STORAGE_KEY,
   VIEWED_TOKENS_STORAGE_PREFIX,
-  WATCHLIST_STORAGE_KEY,
   type StorageKeyManifestEntry,
 } from '@/util/storageKeys';
 import {
@@ -45,7 +44,6 @@ const manifestById = (id: string): StorageKeyManifestEntry | undefined =>
 describe('storage key manifest hygiene', () => {
   it('keeps every canonical literal byte-identical — values written by older builds live under them', () => {
     expect(THEME_STORAGE_KEY).toBe('be:theme');
-    expect(WATCHLIST_STORAGE_KEY).toBe('be:watchlist');
     expect(SEARCH_HISTORY_STORAGE_KEY).toBe('be:searchHistory');
     expect(VALUE_UNIT_STORAGE_KEY).toBe('be:valueUnit');
     expect(IPFS_GATEWAY_STORAGE_KEY).toBe('be:ipfsGateway');
@@ -114,11 +112,6 @@ describe('export totality — the manifest drives what a backup carries', () => 
   // includeInBackup without a fixture here fails the tests below — that
   // is the "new keys cannot silently fall out of backups" pin.
   const FIXTURES: Record<string, { key: string; value: string; marker: string }> = {
-    watchlist: {
-      key: WATCHLIST_STORAGE_KEY,
-      value: JSON.stringify(['0x1234567890abcdef1234567890abcdef12345678']),
-      marker: '0x1234567890abcdef1234567890abcdef12345678',
-    },
     theme: { key: THEME_STORAGE_KEY, value: 'dark', marker: 'dark' },
     ipfsGateway: {
       key: IPFS_GATEWAY_STORAGE_KEY,
@@ -129,11 +122,6 @@ describe('export totality — the manifest drives what a backup carries', () => 
       key: 'custom-abi:1:0x1234567890abcdef1234567890abcdef12345678',
       value: '[{"type":"function","name":"fixtureCustomAbiFamily"}]',
       marker: 'fixtureCustomAbiFamily',
-    },
-    privateNote: {
-      key: 'be:privateNote:1:0x1234567890abcdef1234567890abcdef12345678',
-      value: 'fixture private note body',
-      marker: 'fixture private note body',
     },
   };
 
@@ -157,17 +145,13 @@ describe('export totality — the manifest drives what a backup carries', () => 
     // No honest-drop line fired: every flagged family landed somewhere.
     expect(notes).toEqual([]);
     // The structured sections keep their shapes (not just raw values).
-    expect(browser.watchlist).toEqual(['0x1234567890abcdef1234567890abcdef12345678']);
+    // Watchlist and notes are server-backed since the merge: always empty
+    // in a new export.
+    expect(browser.watchlist).toBeNull();
     expect(browser.theme).toBe('dark');
     expect(browser.ipfsGateway).toBe('https://fixture-gateway.example');
     expect(browser.customAbis).toEqual([{ key: FIXTURES.customAbi.key, abi: FIXTURES.customAbi.value }]);
-    expect(browser.privateNotes).toEqual([
-      {
-        chainId: 1,
-        address: getAddress('0x1234567890abcdef1234567890abcdef12345678'),
-        note: 'fixture private note body',
-      },
-    ]);
+    expect(browser.privateNotes).toEqual([]);
   });
 
   it('reads an empty browser as all-null sections with no notes', () => {

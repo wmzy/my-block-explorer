@@ -24,7 +24,7 @@ import { InfoItem } from '@/components/ui/InfoGrid';
 import { Badge } from '@/components/ui/Badge';
 import { linkStyle } from '@/components/ui/DataTable';
 import { shimmerPulse } from '@/components/ui/skeleton';
-import { cellText, formatBigInt, formatNumber, shortTokenId } from '@/utils/format';
+import { cellText, formatBigInt, formatNumber, shortTokenId } from '@/util/format';
 
 // One contract block: head line (link + standard badge + held count) and
 // a muted meta line beneath. Rows right-align into the InfoItem value

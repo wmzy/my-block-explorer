@@ -7,9 +7,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PublicClient } from 'viem';
 
 import { resolveEnsAddress } from '@/services/ensForward';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData');
+vi.mock('@/util/realTimeData');
 
 const mockedCreateRpcClient = vi.mocked(createRpcClient);
 

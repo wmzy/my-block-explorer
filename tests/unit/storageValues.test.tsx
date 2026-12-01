@@ -343,7 +343,7 @@ const { mockCreateRpcClient, mockGetStorageAt } = vi.hoisted(() => ({
   mockGetStorageAt: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({ createRpcClient: mockCreateRpcClient }));
+vi.mock('@/util/realTimeData', () => ({ createRpcClient: mockCreateRpcClient }));
 vi.mock('viem/actions', () => ({ getStorageAt: mockGetStorageAt }));
 
 describe('default reader', () => {

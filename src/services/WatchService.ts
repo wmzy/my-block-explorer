@@ -1,5 +1,6 @@
 // Server-side watch subscriptions — the backend twin of the browser
-// watchlist (util/watchlist.ts). Where the browser panel can only match
+// watchlist (the panel derives from these rows; there is no browser-local
+// list anymore). Where the browser panel can only match
 // blocks against the stream while its page is open, this service tails
 // every subscribed address on-chain from the LOCAL backend process: one
 // tick every 4s reads the chain head through the shared RpcManager client
@@ -29,9 +30,8 @@
 //   next tick retries the same range.
 import { and, eq } from 'drizzle-orm';
 import type { Log } from 'viem';
-// Relative imports on purpose: this module rides the api-app import
-// graph (also bundled into vite.config.ts's dev bridge via esbuild, which
-// does not resolve the '@/' alias for runtime imports).
+// Relative imports on purpose: this module rides the api-app import graph,
+// which is also loaded by the tsup server bundle and by tests.
 import { db, watchSubscriptions, type WatchSubscriptionRecord } from '../database/init';
 import { rpcManager } from './RpcManager';
 import { signatureService } from './SignatureService';
@@ -47,11 +47,11 @@ import {
   shortWebhookReason,
   wellKnownEventName,
   type WebhookSender,
-} from '../utils/webhooks';
+} from '../util/webhooks';
 import { createLogger } from '../server/logger';
-import { errorMessage } from '../utils/errorHandler';
+import { errorMessage } from '../util/errorHandler';
 // Shared-cursor bounded pool (import-free leaf) for the per-chain sweep.
-import { runBoundedPool } from '../utils/boundedPool';
+import { runBoundedPool } from '../util/boundedPool';
 
 const logger = createLogger('watch-service');
 
@@ -67,8 +67,8 @@ export const WATCH_GAP_BLOCK_CAP = 200;
 // newest of these, newest-first.
 export const WATCH_RING_CAPACITY = 100;
 
-// Per-chain subscription cap — mirrors the browser watchlist's
-// WATCHLIST_MAX_ENTRIES (util/watchlist.ts) so both halves of the feature
+// Per-chain subscription cap — one constant for the panel's add rejection
+// and the service's own guard, so the whole feature
 // promise the same budget.
 export const WATCH_MAX_SUBSCRIPTIONS_PER_CHAIN = 25;
 

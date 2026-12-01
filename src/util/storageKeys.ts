@@ -25,8 +25,6 @@
 
 export const THEME_STORAGE_KEY = 'be:theme';
 
-export const WATCHLIST_STORAGE_KEY = 'be:watchlist';
-
 export const SEARCH_HISTORY_STORAGE_KEY = 'be:searchHistory';
 
 export const VALUE_UNIT_STORAGE_KEY = 'be:valueUnit';
@@ -91,13 +89,6 @@ export type StorageKeyManifestEntry = StorageKeyShape & {
 export const STORAGE_KEY_MANIFEST: readonly StorageKeyManifestEntry[] = [
   // --- Backed up (exactly the pre-manifest export set) ---
   {
-    id: 'watchlist',
-    owner: 'src/util/watchlist.ts',
-    kind: 'exact',
-    key: WATCHLIST_STORAGE_KEY,
-    includeInBackup: true,
-  },
-  {
     id: 'theme',
     owner: 'src/themePreference.ts',
     kind: 'exact',
@@ -120,10 +111,12 @@ export const STORAGE_KEY_MANIFEST: readonly StorageKeyManifestEntry[] = [
   },
   {
     id: 'privateNote',
-    owner: 'src/util/privateNotes.ts',
+    owner: 'src/util/privateNotes.ts (legacy migration only)',
     kind: 'pattern',
     pattern: PRIVATE_NOTE_KEY_RE,
-    includeInBackup: true,
+    includeInBackup: false,
+    excludeReason:
+      'legacy browser-only notes: new writes live in backend address annotations; the Address page offers an explicit move, and old backups still restore their rows as annotations',
   },
   // --- Never exported ---
   {

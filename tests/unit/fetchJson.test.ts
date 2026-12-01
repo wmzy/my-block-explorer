@@ -1,4 +1,4 @@
-// Leaf tests for utils/fetchJson: the budget pair, the non-2xx reject
+// Leaf tests for util/fetchJson: the budget pair, the non-2xx reject
 // and the JSON parse. The budget is the AbortController + setTimeout
 // pair so fake timers can drive the abort — the exact reason the leaf
 // avoids AbortSignal.timeout (jsdom builds that have it run it on a
@@ -7,7 +7,7 @@
 // where AbortSignal.timeout does not exist at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchJson } from '@/utils/fetchJson';
+import { fetchJson } from '@/util/fetchJson';
 
 const fetchMock = vi.fn<typeof fetch>();
 

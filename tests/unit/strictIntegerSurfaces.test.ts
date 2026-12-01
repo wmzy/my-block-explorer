@@ -22,8 +22,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { defaultProbePorts } from '@/uninstall';
-import { testRpcConnection } from '@/utils/rpcConfigService';
-import { parseHexQuantity } from '@/utils/strictInteger';
+import { testRpcConnection } from '@/util/rpcConfigService';
+import { parseHexQuantity } from '@/util/strictInteger';
 import { walletChainId, type EIP1193Provider } from '@/util/wallet';
 import { LAST_CHAIN_STORAGE_KEY } from '@/util/storageKeys';
 import { parsePrivateNoteKey } from '@/util/privateNotes';
@@ -182,7 +182,7 @@ describe('testRpcConnection — a non-hex RPC answer is never coerced', () => {
   });
 });
 
-describe('parseHexQuantity — the canonical hex-quantity reader (utils/strictInteger)', () => {
+describe('parseHexQuantity — the canonical hex-quantity reader (util/strictInteger)', () => {
   it('parses well-formed quantities', () => {
     expect(parseHexQuantity('0x1')).toBe(1);
     expect(parseHexQuantity('0x7a69')).toBe(31337);

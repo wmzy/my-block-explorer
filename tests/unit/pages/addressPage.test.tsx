@@ -273,8 +273,8 @@ vi.mock('@/services/tokenTransfers', () => ({
 // Partial: the real formatters stay (the Balance-over-time card renders
 // settled fixture data through formatNumber once the summary-stats
 // harness seeds its page — see the BalanceHistory partial mock below).
-vi.mock('@/utils/format', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/utils/format')>()),
+vi.mock('@/util/format', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/util/format')>()),
   formatRelativeTime: () => '3 min ago',
 }));
 

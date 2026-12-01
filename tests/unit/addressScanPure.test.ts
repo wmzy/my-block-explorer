@@ -28,8 +28,8 @@ import {
   toScanJobDto,
   validateScanJobBody,
 } from '@/services/AddressScanService';
-import { normalizeCallTrace } from '@/utils/traceFormat';
-import type { CallTraceNode } from '@/utils/traceFormat';
+import { normalizeCallTrace } from '@/util/traceFormat';
+import type { CallTraceNode } from '@/util/traceFormat';
 import type { AddressScanJobRecord } from '@/database/schema';
 import { mergeDiscoveredTransactions } from '@/services/AddressService';
 import type { DiscoveredTransaction } from '@/services/AddressService';

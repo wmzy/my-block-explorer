@@ -9,7 +9,7 @@ import {
   parseChainAndAddressParams,
   parsePaginationParams,
   parseStrictInteger,
-} from '../utils/validation';
+} from '../util/validation';
 import {
   addIndexingRange,
   getIndexingRanges,
@@ -37,10 +37,17 @@ import {
   fetchFilteredEventsForExport,
   getFilteredEventCount,
 } from '../services/EventExportService';
-import { safeJsonResponse } from '../utils/serialization';
-import { csvAttachmentHeaders } from '../utils/csv';
-import { errorMessage } from '../utils/errorHandler';
-import { createApiError, invalidPageResponse, readJsonBody, readOptionalJsonBody, respondError } from '../utils/api-error';
+import { safeJsonResponse } from '../server/serialization';
+import { csvAttachmentHeaders } from '../util/csv';
+import { errorMessage } from '../util/errorHandler';
+import {
+  createApiError,
+  invalidLimitResponse,
+  invalidOffsetResponse,
+  readJsonBody,
+  readOptionalJsonBody,
+  respondError,
+} from '../util/api-error';
 import { contractSourceService } from '../services/ContractSourceService';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import type { BlockTagInput } from '@/types/events';
@@ -367,40 +374,35 @@ app.get('/chains/:chainId/contracts/:address/events', async c => {
 
   const { chainId, address } = result;
 
-  // Pagination params fail loudly with 400 on non-numeric input (same
-  // contract as addresses.ts): NaN would otherwise flow into the SQL
-  // offset and surface as a 500. Missing/empty keeps the defaults, pages
-  // below 1 keep the clamp-to-1 behavior, pageSize stays capped at 1000.
-  // The page slot rides parsePaginationParams' offset side (1-based
-  // default, floors at 1, a '-' spelling is junk) and pageSize its limit
-  // side — limitBelowOne 'clamp' keeps the legacy rule that a NUMERIC
-  // below-one pageSize clamps into [1, 1000] instead of 400ing (only
-  // non-numeric input 400s).
-  const { offset: page, limit: pageSize } = parsePaginationParams(
-    c.req.query('page'),
-    c.req.query('pageSize'),
+  // Unified list pagination: offset+limit (same contract as the address
+  // list). Junk would otherwise flow into the SQL offset and surface as a
+  // 500; a '-' spelling is junk. A NUMERIC below-one limit clamps to 1
+  // (only non-numeric input 400s), preserving the legacy pageSize rule.
+  const { offset, limit } = parsePaginationParams(
+    c.req.query('offset'),
+    c.req.query('limit'),
     {
-      defaultOffset: 1,
-      minOffset: 1,
+      defaultOffset: 0,
+      minOffset: 0,
       negativeOffset: 'reject',
       defaultLimit: 50,
       maxLimit: 1000,
       limitBelowOne: 'clamp',
     },
   );
-  if (page === null) {
-    return invalidPageResponse(c);
+  if (offset === null) {
+    return invalidOffsetResponse(c);
   }
-  if (pageSize === null) {
-    return respondError(c, 400, 'invalid_page_size', 'pageSize must be a positive integer');
+  if (limit === null) {
+    return invalidLimitResponse(c);
   }
   const parsedFilters = parseEventFilters(new URL(c.req.url).searchParams);
   if ('error' in parsedFilters) return c.json(parsedFilters.error, parsedFilters.status);
 
   try {
     const data = await getContractEvents(chainId, address, {
-      page,
-      pageSize,
+      offset,
+      limit,
       eventName: parsedFilters.eventName,
       fromBlock: parsedFilters.fromBlock,
       toBlock: parsedFilters.toBlock,

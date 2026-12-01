@@ -1,8 +1,7 @@
-// Private-notes store contract (util/privateNotes.ts): the key grammar
-// (checksummed, pattern-pinned), the two-tier address validation with
-// malformed-input-performs-no-write, the 280-char cap as an explicit
-// rejection (never a silent truncation), best-effort read degradation,
-// clear, and the injected-storage seam the backup layer shares.
+// Legacy private-note store contract (util/privateNotes.ts): the key
+// grammar (checksummed, pattern-pinned), two-tier address validation,
+// best-effort read degradation, and clear. The write path was removed
+// when notes merged into backend address annotations.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -14,7 +13,6 @@ import {
   PRIVATE_NOTE_KEY_RE,
   PRIVATE_NOTE_MAX_CHARS,
   readPrivateNote,
-  savePrivateNote,
   type PrivateNoteStorage,
 } from '@/util/privateNotes';
 
@@ -87,84 +85,6 @@ describe('key grammar', () => {
   });
 });
 
-describe('savePrivateNote', () => {
-  it('round-trips through the injected storage, trimmed', () => {
-    const storage = memoryStorage();
-    const result = savePrivateNote(1, CHECKSUMMED, '  treasury of the DAO  ', storage);
-    expect(result).toEqual({ ok: true, note: 'treasury of the DAO' });
-    expect(storage.map.get(`${PRIVATE_NOTE_KEY_PREFIX}1:${CHECKSUMMED}`)).toBe(
-      'treasury of the DAO',
-    );
-    expect(readPrivateNote(1, CHECKSUMMED, storage)).toBe('treasury of the DAO');
-  });
-
-  it('works against the real (jsdom) localStorage too', () => {
-    expect(savePrivateNote(137, OTHER, 'staking rewards wallet')).toEqual({
-      ok: true,
-      note: 'staking rewards wallet',
-    });
-    expect(localStorage.getItem(`${PRIVATE_NOTE_KEY_PREFIX}137:${OTHER}`)).toBe(
-      'staking rewards wallet',
-    );
-  });
-
-  it('rejects over-cap input WITHOUT writing — never silently truncates', () => {
-    const storage = memoryStorage();
-    const atCap = 'x'.repeat(PRIVATE_NOTE_MAX_CHARS);
-    const overCap = 'x'.repeat(PRIVATE_NOTE_MAX_CHARS + 1);
-    expect(savePrivateNote(1, CHECKSUMMED, atCap, storage)).toEqual({ ok: true, note: atCap });
-    expect(savePrivateNote(1, OTHER, overCap, storage)).toEqual({ ok: false, reason: 'too-long' });
-    expect(storage.map.has(`${PRIVATE_NOTE_KEY_PREFIX}1:${OTHER}`)).toBe(false);
-    // The cap counts the stored (trimmed) text, but raw length is what
-    // the editor shows — whitespace padding cannot smuggle past it.
-    expect(savePrivateNote(1, OTHER, ` ${'x'.repeat(PRIVATE_NOTE_MAX_CHARS)} `, storage)).toEqual({
-      ok: true,
-      note: 'x'.repeat(PRIVATE_NOTE_MAX_CHARS),
-    });
-  });
-
-  it('rejects empty/whitespace-only notes without touching storage', () => {
-    const storage = memoryStorage();
-    expect(savePrivateNote(1, CHECKSUMMED, '', storage)).toEqual({ ok: false, reason: 'empty' });
-    expect(savePrivateNote(1, CHECKSUMMED, '   \n\t ', storage)).toEqual({
-      ok: false,
-      reason: 'empty',
-    });
-    expect(storage.map.size).toBe(0);
-  });
-
-  it('performs NO write for a malformed address (both tiers)', () => {
-    const storage = memoryStorage();
-    for (const bad of [
-      'not-an-address',
-      '0x12',
-      `0x${'h'.repeat(40)}`,
-      '0x1234567890AbCdEf1234567890abCdEf12345678',
-    ]) {
-      expect(savePrivateNote(1, bad, 'note', storage)).toEqual({
-        ok: false,
-        reason: 'malformed-address',
-      });
-    }
-    expect(storage.map.size).toBe(0);
-    expect(localStorage.length).toBe(0);
-  });
-
-  it('reports storage-unavailable when the write throws (quota/private mode)', () => {
-    const throwing: PrivateNoteStorage = {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error('QuotaExceededError');
-      },
-      removeItem: () => undefined,
-    };
-    expect(savePrivateNote(1, CHECKSUMMED, 'note', throwing)).toEqual({
-      ok: false,
-      reason: 'storage-unavailable',
-    });
-  });
-});
-
 describe('readPrivateNote', () => {
   it('reads back only what the app itself would have written', () => {
     const storage = memoryStorage();
@@ -195,8 +115,9 @@ describe('readPrivateNote', () => {
 
 describe('clearPrivateNote', () => {
   it('removes exactly the (chainId, address) note and reports whether one existed', () => {
-    savePrivateNote(1, CHECKSUMMED, 'keep me');
-    savePrivateNote(137, CHECKSUMMED, 'other chain');
+    // Legacy writers are gone; seed the raw keys the old build wrote.
+    localStorage.setItem(`${PRIVATE_NOTE_KEY_PREFIX}1:${CHECKSUMMED}`, 'keep me');
+    localStorage.setItem(`${PRIVATE_NOTE_KEY_PREFIX}137:${CHECKSUMMED}`, 'other chain');
     expect(clearPrivateNote(1, CHECKSUMMED)).toBe(true);
     expect(localStorage.getItem(`${PRIVATE_NOTE_KEY_PREFIX}1:${CHECKSUMMED}`)).toBeNull();
     expect(readPrivateNote(137, CHECKSUMMED)).toBe('other chain');
@@ -206,19 +127,16 @@ describe('clearPrivateNote', () => {
   });
 });
 
-describe('written keys always match the pinned pattern', () => {
-  it('every key the store can produce is inside the be:privateNote: grammar', () => {
-    const storage = memoryStorage();
+describe('key builders always match the pinned pattern', () => {
+  it('every key the legacy store can build is inside the be:privateNote: grammar', () => {
     for (const [chainId, address] of [
       [1, CHECKSUMMED],
       [137, OTHER],
       [31337, BODY.toLowerCase()],
     ] as const) {
-      savePrivateNote(chainId, address, 'n', storage);
-    }
-    expect(storage.map.size).toBe(3);
-    for (const key of storage.map.keys()) {
-      expect(key).toMatch(PRIVATE_NOTE_KEY_RE);
+      const key = privateNoteStorageKey(chainId, address);
+      expect(key).not.toBeNull();
+      expect(key!).toMatch(PRIVATE_NOTE_KEY_RE);
     }
   });
 });

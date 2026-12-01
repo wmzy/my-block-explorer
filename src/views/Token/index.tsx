@@ -20,6 +20,7 @@ import TopNavigation from '@/components/TopNavigation';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import { linkStyle, monoStyle } from '@/components/ui/DataTable';
@@ -51,7 +52,7 @@ import {
   seriesExtent,
 } from '@/views/Charts/chartSvg';
 import { toDailyGappedSeries } from './priceHistorySeries';
-import { checkAddressValidity } from '@/utils/addressValidity';
+import { checkAddressValidity } from '@/util/addressValidity';
 import { InvalidAddressError } from '@/views/Address';
 import { isEip7702Designator } from '@/views/Address/addressType';
 import { addressSearchSchema } from '@/views/Address/search';
@@ -59,13 +60,13 @@ import { classifyTokenOverview } from '@/services/tokenClassification';
 import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
 import TokenTransfers, { TRANSFER_LIMIT } from '@/views/Address/TokenTransfers';
 import { getChainInfo, getChainName } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
-import { cellText, formatNumber, formatRawUnits } from '@/utils/format';
-import { codeVerdict } from '@/utils/address';
-import { isRecord } from '@/utils/isRecord';
+import { parseChainIdParam } from '@/util/chainParam';
+import { cellText, formatNumber, formatRawUnits } from '@/util/format';
+import { codeVerdict } from '@/util/address';
+import { isRecord } from '@/util/isRecord';
 import { useContractSource } from '@/services/contracts';
 import { recordViewedToken } from '@/services/tokenDirectory';
-import { scanAbiRisks, type AbiRiskFlag } from '@/utils/abiRiskScan';
+import { scanAbiRisks, type AbiRiskFlag } from '@/util/abiRiskScan';
 import { aggregateMintBurn, formatSharePct, rankHolderShares } from './tokenMath';
 import { deriveNftItems } from './nftItems';
 import NftGrid from './NftGrid';
@@ -750,7 +751,7 @@ export default function TokenPage() {
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
   const chainInfo = getChainInfo(currentChainId);
   const address = params.address ?? '';
-  // Two-tier URL-param guard (the address page's twin, @/utils/addressValidity):
+  // Two-tier URL-param guard (the address page's twin, @/util/addressValidity):
   // a shape error or a checksum error renders the guidance card — an
   // invalid-checksum address is NEVER rendered as a valid token page.
   const validity = checkAddressValidity(address);
@@ -1032,6 +1033,8 @@ export default function TokenPage() {
             View as address →
           </TypedLink>
         </div>
+
+        <PageCoverageBadge routePath="/chain/:chainId/token/:address" />
 
         {/* Overview: the address page's Token Overview card semantics —
             "ERC-20" only when decimals AND totalSupply responded; lines

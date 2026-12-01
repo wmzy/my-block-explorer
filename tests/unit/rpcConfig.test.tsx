@@ -27,7 +27,7 @@ const {
   mockHttpGet: vi.fn(),
 }));
 
-vi.mock('@/utils/rpcConfigService', () => ({
+vi.mock('@/util/rpcConfigService', () => ({
   getRpcConfigs: mockGetRpcConfigs,
   saveRpcConfig: mockSaveRpcConfig,
   deleteRpcConfig: mockDeleteRpcConfig,

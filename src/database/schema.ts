@@ -341,7 +341,11 @@ export const addressLabels = duckdbTable(
   'address_labels',
   {
     ...chainAddressColumns,
-    label: varchar({ length: 64 }).notNull(),
+    // Nullable since 0020: the annotation may be a NOTE-ONLY row (the
+    // former browser-private note merged into this record). The API
+    // requires at least one of label/note; an empty label is stored as
+    // NULL, never as ''. Builtin seeds always carry a label.
+    label: varchar({ length: 64 }),
     note: text(),
     // Provenance of the row: 'builtin' = planted from the curated dataset
     // shipped in the package (config/builtinLabels.ts, seeded on first
@@ -361,10 +365,11 @@ export const addressLabels = duckdbTable(
 export type AddressLabelRecord = typeof addressLabels.$inferSelect;
 export type NewAddressLabelRecord = typeof addressLabels.$inferInsert;
 
-// Watch subscriptions — the server-side twin of the browser watchlist
-// (util/watchlist.ts): addresses the LOCAL backend tails on-chain (one
-// getLogs sweep per interval, services/WatchService.ts), so watching
-// continues while the backend runs even when no explorer tab is open
+// Watch subscriptions — the watchlist's single source of truth (the
+// former browser-local list was removed): addresses the LOCAL backend
+// tails on-chain (one getLogs sweep per interval,
+// services/WatchService.ts), so watching continues while the backend runs
+// even when no explorer tab is open
 // (browser notifications still need an open tab — see src/index.tsx).
 // One row per (chain, address), PUT upsert semantics (routes/watch.ts).
 // Storage keys stay lowercase per the project-wide convention (C-3);
@@ -381,7 +386,7 @@ export const watchSubscriptions = duckdbTable(
     label: varchar({ length: 100 }),
     lastProcessedBlock: bignum(),
     // Optional per-event webhook delivery (services/WatchService.ts →
-    // utils/webhooks.ts): each NEW log event is POSTed once to this URL.
+    // util/webhooks.ts): each NEW log event is POSTed once to this URL.
     // Nullable-on-purpose (DuckDB cannot ADD COLUMN with constraints —
     // migration 0015): null = no webhook. When the URL is re-put or
     // cleared, the two status columns reset — they describe deliveries
@@ -513,11 +518,21 @@ export type NewAddressScanInternalTx = typeof addressScanInternalTxs.$inferInser
 // the adapter round-trips it as a string driver value). Written
 // fire-and-forget with upsert semantics; the in-memory map is the fast
 // path and DB unavailability degrades to in-memory-only.
-export const providerLimits = duckdbTable('provider_limits', {
-  chainId: integer().primaryKey(),
-  maxLogSpan: bignum().notNull(),
-  updatedAt: datetime().default(sql`now()`),
-});
+// Learned provider ceilings, one row per (chain, LIMIT KIND): the largest
+// span the provider ACCEPTED. Kinds: 'getLogs' (event-indexing and the
+// window scans share it) and 'balanceScan' (the address deep-scan
+// checkpoint stride). Migration 0021 creates this table and backfills the
+// legacy per-chain rows as 'getLogs'.
+export const providerLimitsByKind = duckdbTable(
+  'provider_limits_by_kind',
+  {
+    chainId: integer().notNull(),
+    kind: varchar({ length: 24 }).notNull(),
+    maxSpan: bignum().notNull(),
+    updatedAt: datetime().default(sql`now()`),
+  },
+  table => [primaryKey({ columns: [table.chainId, table.kind] })],
+);
 
-export type ProviderLimitRecord = typeof providerLimits.$inferSelect;
-export type NewProviderLimit = typeof providerLimits.$inferInsert;
+export type ProviderLimitRecord = typeof providerLimitsByKind.$inferSelect;
+export type NewProviderLimit = typeof providerLimitsByKind.$inferInsert;

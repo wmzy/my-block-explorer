@@ -4,102 +4,34 @@ import wyw from '@wyw-in-js/vite';
 import hazeCss from 'vite-plugin-haze-ui';
 import path from 'path';
 import type { Plugin } from 'vite';
-// Relative import of a dependency-free module — safe for esbuild's config
-// bundling (no @/ alias resolution needed; see cors-origins.ts header).
-import { allowedCorsOriginList, isLoopbackRemoteAddress } from './src/middleware/cors-origins';
-import { injectSameOriginMarker } from './src/utils/sameOriginMarker';
+// Relative imports of dependency-free modules — safe for esbuild's config
+// bundling (no @/ alias resolution; see cors-origins.ts header).
+import { allowedCorsOriginList } from './src/middleware/cors-origins';
+import { injectSameOriginMarker } from './src/util/sameOriginMarker';
 
-// Custom plugin to integrate Hono API app
-function honoApiPlugin(): Plugin {
+// Default dev API: the standalone server `scripts/dev.mjs` starts with
+// `pnpm dev` (same process shape as production). Override with
+// API_PROXY_TARGET when running the API yourself on another port.
+const DEV_API_TARGET = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8201';
+
+// Dev-only marker: Vite proxies /api to the standalone explorer server
+// (server.proxy below), so this document and its API share one origin.
+// The frontend then skips the localhost:8201–8205 scan and talks to its own
+// origin — the exact contract the production server establishes by serving
+// the built SPA itself. A built (Pages) bundle never carries the marker.
+//
+// There is deliberately NO in-process Hono bridge here anymore: it was a
+// second HTTP stack that buffered every response (`await response.text()`),
+// so SSE streams never delivered in dev (live blocks silently fell back to
+// polling), startup reconciliation never ran, and watch ticks started from
+// the route module's import. Dev now runs the real server, so streaming,
+// migrations, reconciliation and job lifecycle are the ones production runs.
+function devSameOriginMarker(): Plugin {
   return {
-    name: 'hono-api',
-    // Dev only: the bridged API exists only in the Vite server. A built
-    // (Pages) bundle must NOT claim it is API-served, or it would skip
-    // discovery and call a nonexistent same-origin /api.
+    name: 'dev-same-origin-marker',
     apply: 'serve',
-    // The bridged API is same-origin at the Vite server's own address —
-    // mark the document so the frontend uses it directly instead of
-    // scanning localhost:8201-8205 and falling back to RPC-only mode.
     transformIndexHtml(html) {
       return injectSameOriginMarker(html);
-    },
-    configureServer(server) {
-      server.middlewares.use('/api', async (req, res, next) => {
-        // CORS (including OPTIONS preflights) is NOT handled here: every
-        // request, preflight included, goes through the Hono app, whose
-        // corsMiddleware answers with the shared allowlist policy
-        // (cors-origins.ts) — the same one governing server.cors below.
-        try {
-          // Dynamically import the API app to support HMR
-          const { default: apiApp } = await import('./src/api-app');
-
-          // Convert Node.js request to Hono request
-          // Restore the full path including /api prefix
-          const fullPath = '/api' + (req.url || '');
-          const url = new URL(fullPath, `http://${req.headers.host}`);
-
-          // Handle request body for POST/PUT/PATCH requests
-          let body: string | undefined = undefined;
-          if (req.method !== 'GET' && req.method !== 'HEAD') {
-            body = await new Promise<string>((resolve, reject) => {
-              let data = '';
-              req.on('data', chunk => {
-                data += chunk;
-              });
-              req.on('end', () => {
-                resolve(data);
-              });
-              req.on('error', reject);
-            });
-          }
-
-          // Same-origin GET fetches omit the Origin header by spec, but the
-          // API's URL-redaction policy treats Origin-less requests as
-          // untrusted (fail-closed without socket info — this in-process
-          // bridge has none). The dev server's own page IS the same-origin
-          // reader, so synthesize the request's own host as Origin — but
-          // only when the connection comes from this machine: Host is
-          // client-controlled (a LAN peer can send `Host: localhost` at the
-          // `host: true` listener), and a forged loopback Origin would grant
-          // that peer full unredacted RPC URLs with embedded provider API
-          // keys. Remote Origin-less requests keep the fail-closed no-Origin
-          // behavior. Dev bridge only: the standalone server never runs
-          // this code.
-          const headers: Record<string, string> = {
-            ...(req.headers as Record<string, string>),
-          };
-          if (!headers.origin && headers.host && isLoopbackRemoteAddress(req.socket.remoteAddress)) {
-            headers.origin = `http://${headers.host}`;
-          }
-
-          const request = new Request(url.toString(), {
-            method: req.method,
-            headers: headers,
-            body: body,
-          });
-
-          // Get response from Hono app
-          const response = await apiApp.fetch(request);
-
-          // Convert Hono response to Node.js response. Headers come from the
-          // Hono app only — its corsMiddleware decides Access-Control-*.
-          res.statusCode = response.status;
-
-          // Set headers
-          response.headers.forEach((value, key) => {
-            res.setHeader(key, value);
-          });
-
-          // Send body
-          const responseBody = await response.text();
-          res.end(responseBody);
-        } catch (error) {
-          console.error('API Error:', error);
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'Internal Server Error' }));
-        }
-      });
     },
   };
 }
@@ -118,7 +50,7 @@ export default defineConfig({
       displayName: process.env.NODE_ENV !== 'production',
       exclude: ['node_modules/**'],
     }),
-    honoApiPlugin(),
+    devSameOriginMarker(),
   ],
   root: './',
   resolve: {
@@ -160,9 +92,17 @@ export default defineConfig({
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Admin-Token'],
       credentials: true,
     },
+    // One edge for the dev session: /api requests reach the real server
+    // (http-proxy streams response bodies, so SSE works). The browser sees
+    // a same-origin request; the API sees the browser's real socket
+    // (127.0.0.1) and Origin, so the URL-redaction and cross-site-write
+    // policies evaluate exactly as in production.
+    proxy: {
+      '/api': {
+        target: DEV_API_TARGET,
+        changeOrigin: false,
+      },
+    },
   },
   publicDir: path.resolve(__dirname, 'public'),
-  ssr: {
-    noExternal: ['hono'],
-  },
 });

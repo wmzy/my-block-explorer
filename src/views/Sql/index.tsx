@@ -28,7 +28,7 @@ import { adminGateFromError } from '@/util/adminGate';
 import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 import { SQL_CONSOLE_STORAGE_KEY } from '@/util/storageKeys';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 
 // --- Query history (localStorage, max 10, click to refill the editor) ---
 

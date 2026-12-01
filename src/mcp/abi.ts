@@ -6,14 +6,14 @@
 // walks the parsed ABI fragment's input types and converts each value,
 // failing with a field path (`args[1]`) so an agent can correct the exact
 // argument. It is the MCP-side counterpart of the shared form-string
-// parser (src/utils/paramParsing.ts, consumed by the Interact form) —
+// parser (src/util/paramParsing.ts, consumed by the Interact form) —
 // but operating on structured JSON values, not form strings, so no
 // comma-list/JSON-string grammar is needed here.
 
 import { parseAbiItem, type AbiFunction, type AbiParameter } from 'viem';
-import { errorMessage } from '@/utils/errorHandler';
-import { HEX_ADDRESS_RE } from '@/utils/address';
-import { ARRAY_SUFFIX_PATTERN } from '@/utils/paramParsing';
+import { errorMessage } from '@/util/errorHandler';
+import { HEX_ADDRESS_RE } from '@/util/address';
+import { ARRAY_SUFFIX_PATTERN } from '@/util/paramParsing';
 
 export class McpArgError extends Error {
   constructor(message: string) {

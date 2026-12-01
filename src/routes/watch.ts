@@ -19,28 +19,28 @@ import { createLogger } from '../server/logger';
 import { getValidatedChainId, parseChainAndAddressRequest } from '../server/validation';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { parsePaginationParams, parseHttpUrl } from '../utils/validation';
+import { parsePaginationParams, parseHttpUrl } from '../util/validation';
 import {
   watchService,
   WATCH_EVENTS_DEFAULT_LIMIT,
   WATCH_EVENTS_MAX_LIMIT,
 } from '../services/WatchService';
-import { LABEL_MAX_LENGTH } from '../utils/labelContract';
-import { readOptionalJsonBody } from '../utils/api-error';
+import { LABEL_MAX_LENGTH } from '../util/labelContract';
+import { invalidLimitResponse, readOptionalJsonBody, respondError } from '../util/api-error';
 
 const logger = createLogger('watch-routes');
 
 const app = new Hono();
 
-// Label budget: the canonical address-label cap (utils/labelContract,
+// Label budget: the canonical address-label cap (util/labelContract,
 // the same constant routes/labels.ts enforces) — tightened from the old
 // local 100, which only claimed to mirror it.
 
 // Webhook URL budget (the route's half of the contract; the sender side
-// lives in utils/webhooks.ts).
+// lives in util/webhooks.ts).
 const WEBHOOK_URL_MAX_LENGTH = 512;
 
-// http(s) only, via the ONE URL validator (utils/validation parseHttpUrl —
+// http(s) only, via the ONE URL validator (util/validation parseHttpUrl —
 // the same predicate the custom-chain and rpc-config routes enforce).
 const isValidHttpWebhookUrl = (candidate: string): boolean =>
   candidate.length <= WEBHOOK_URL_MAX_LENGTH && parseHttpUrl(candidate).ok;
@@ -126,21 +126,19 @@ const parseWatchBody = (
   return { label: parsedLabel, webhookUrl: parsedWebhookUrl };
 };
 
-// GET /chains/:chainId/watch — list this chain's subscriptions. Its
-// error bodies are deliberately bare {error, message} — the documented
-// watch-list contract (utils/api-error.ts names it) — unlike the events
-// endpoint below, which rides the shared validator + canonical envelope.
+// GET /chains/:chainId/watch — list this chain's subscriptions. Every
+// error body uses the canonical envelope (the bare-body legacy this route
+// once carried is gone; only labels' shared invalid_request stays bare).
 app.get('/chains/:chainId/watch', async c => {
   let chainId: number;
   try {
     chainId = getValidatedChainId(c.req.param('chainId'));
   } catch (error) {
-    return c.json(
-      {
-        error: 'invalid_request',
-        message: error instanceof HTTPException ? error.message : 'Invalid chain ID',
-      },
+    return respondError(
+      c,
       400,
+      'invalid_request',
+      error instanceof HTTPException ? error.message : 'Invalid chain ID',
     );
   }
   try {
@@ -149,7 +147,7 @@ app.get('/chains/:chainId/watch', async c => {
     return c.json({ subscriptions });
   } catch (error) {
     logger.error({ err: error, chainId }, 'Watch list failed');
-    return c.json({ error: 'internal_error', message: 'Failed to list watch subscriptions' }, 500);
+    return respondError(c, 500, 'internal_error', 'Failed to list watch subscriptions');
   }
 });
 
@@ -163,12 +161,12 @@ app.put(
   watchWriteLimiter,
   async c => {
     const parsed = parseChainAndAddressRequest(c.req.param('chainId'), c.req.param('address'));
-    if ('error' in parsed) return c.json(parsed, 400);
+    if ('error' in parsed) return respondError(c, 400, parsed.error, parsed.message);
 
     // An empty body is a valid "no label" upsert.
     const body = await readOptionalJsonBody(c);
     const parsedBody = parseWatchBody(body);
-    if ('error' in parsedBody) return c.json(parsedBody, 400);
+    if ('error' in parsedBody) return respondError(c, 400, parsedBody.error, parsedBody.message);
 
     try {
       const result = await watchService.upsertSubscription(
@@ -178,7 +176,7 @@ app.put(
         parsedBody.webhookUrl,
       );
       if (!result.ok) {
-        return c.json({ error: result.error, message: result.message }, 400);
+        return respondError(c, 400, result.error, result.message);
       }
       c.header('Cache-Control', 'no-store');
       return c.json({ subscription: result.subscription });
@@ -187,7 +185,7 @@ app.put(
         { err: error, chainId: parsed.chainId, address: parsed.address },
         'Watch upsert failed',
       );
-      return c.json({ error: 'internal_error', message: 'Failed to save watch subscription' }, 500);
+      return respondError(c, 500, 'internal_error', 'Failed to save watch subscription');
     }
   },
 );
@@ -199,12 +197,12 @@ app.delete(
   watchWriteLimiter,
   async c => {
     const parsed = parseChainAndAddressRequest(c.req.param('chainId'), c.req.param('address'));
-    if ('error' in parsed) return c.json(parsed, 400);
+    if ('error' in parsed) return respondError(c, 400, parsed.error, parsed.message);
 
     try {
       const removed = await watchService.removeSubscription(parsed.chainId, parsed.address);
       if (!removed) {
-        return c.json({ error: 'watch_not_found', message: 'No such watch subscription' }, 404);
+        return respondError(c, 404, 'watch_not_found', 'No such watch subscription');
       }
       return c.body(null, 204);
     } catch (error) {
@@ -212,10 +210,7 @@ app.delete(
         { err: error, chainId: parsed.chainId, address: parsed.address },
         'Watch delete failed',
       );
-      return c.json(
-        { error: 'internal_error', message: 'Failed to delete watch subscription' },
-        500,
-      );
+      return respondError(c, 500, 'internal_error', 'Failed to delete watch subscription');
     }
   },
 );
@@ -239,17 +234,15 @@ app.get('/chains/:chainId/watch/events', async c => {
     maxLimit: WATCH_EVENTS_MAX_LIMIT,
   });
   if (limit === null) {
-    return c.json({ error: 'invalid_limit', message: 'limit must be a positive integer' }, 400);
+    return invalidLimitResponse(c);
   }
 
   c.header('Cache-Control', 'no-store');
   return c.json({ events: watchService.recentEvents(chainId, limit) });
 });
 
-// Lifecycle: mounting this sub-app owns the watcher interval (the
-// EventIndexingService pattern — the service graph comes alive with the
-// app import). Idempotent; WatchService.stop() exists for tests and
-// shutdown.
-watchService.start();
+// Lifecycle: the standalone server starts this watcher (src/server.ts,
+// after startup reconciliation) and stops it on shutdown; importing this
+// route module must not spawn timers. See api-app.ts's lifecycle note.
 
 export default app;

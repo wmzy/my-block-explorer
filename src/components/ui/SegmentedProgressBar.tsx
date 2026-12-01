@@ -1,6 +1,6 @@
 import { css, cx } from '@linaria/core';
 
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 
 export type SegmentStatus = 'pending' | 'indexing' | 'paused' | 'completed' | 'error';
 

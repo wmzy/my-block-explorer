@@ -17,8 +17,8 @@
 //   curve. The card must then say the balance before the oldest
 //   discovered transaction is unknown.
 // - Every sum is BigInt-exact wei; floats only ever touch pixel mapping.
-import { parseDecimalBigInt } from '@/utils/strictInteger';
-import { formatNativeDisplay } from '@/utils/format';
+import { parseDecimalBigInt } from '@/util/strictInteger';
+import { formatNativeDisplay } from '@/util/format';
 
 /** Serialized discovered-tx row as the API returns it (numerics as strings). */
 export type BalanceTxInput = {

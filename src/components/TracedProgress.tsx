@@ -4,7 +4,7 @@
 // traced-transaction counts both owe the user while the on-demand sweep
 // settles. The surfaces' shared styles live in components/internalTxnsShared.
 import { LoadingState } from '@/components/ui/LoadingState';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 
 export function TracedProgress({ settled, total }: { settled: number; total: number }) {
   return (

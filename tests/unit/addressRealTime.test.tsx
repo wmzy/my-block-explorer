@@ -15,14 +15,14 @@ import {
   useRealTimeAddressData,
   type RealTimeAddressData,
 } from '@/services/addressRealTime';
-import { getContractCode, getRealTimeAddressData } from '@/utils/realTimeData';
+import { getContractCode, getRealTimeAddressData } from '@/util/realTimeData';
 import { useAddressInfo } from '@/services/addresses';
 import { classifyAddressType } from '@/views/Address/addressType';
 import { ApiError } from '@/util/apiError';
 
-// The service layer's only RPC dependency is utils/realTimeData; mocking it
+// The service layer's only RPC dependency is util/realTimeData; mocking it
 // keeps these tests on the query layer's observable behavior.
-vi.mock('@/utils/realTimeData');
+vi.mock('@/util/realTimeData');
 
 // The persistent channel's HTTP layer, mocked offline for the composition
 // tests below: every `get` rejects with the backend-unreachable ApiError

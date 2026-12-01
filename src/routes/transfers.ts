@@ -3,16 +3,16 @@ import { createLogger } from '../server/logger';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
 import { tokenTransferService } from '../services/TokenTransferService';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
-import { readStrictInt, refreshSchema, windowParam } from '../utils/scanParams';
+import { safeJsonResponse } from '../server/serialization';
+import { invalidLimitResponse, respondError } from '../util/api-error';
+import { readStrictInt, refreshSchema, windowParam } from '../util/scanParams';
 
 const logger = createLogger('transfers-routes');
 
 const app = new Hono();
 
 // Query params. Numeric fields parse STRICTLY (readStrictInt from
-// utils/scanParams.ts, the shared scan-route reader): a supplied-but-
+// util/scanParams.ts, the shared scan-route reader): a supplied-but-
 // invalid integer is a loud 400 (a wrong page is worse than an error —
 // the same policy the address-transactions route applies); an ABSENT
 // value still takes the documented default. The window rides the same
@@ -45,19 +45,13 @@ app.get('/chains/:chainId/addresses/:address/transfers', transfersRateLimiter, a
 
   const rawCursor = readStrictInt(c.req.query('cursor'));
   if (rawCursor.kind === 'invalid') {
-    return c.json(
-      { error: 'invalid_cursor', message: 'cursor must be a non-negative integer' },
-      400,
-    );
+    return respondError(c, 400, 'invalid_cursor', 'cursor must be a non-negative integer');
   }
   const cursor = rawCursor.kind === 'value' ? rawCursor.value : 0;
 
   const rawLimit = readStrictInt(c.req.query('limit'));
   if (rawLimit.kind === 'invalid' || (rawLimit.kind === 'value' && rawLimit.value < 1)) {
-    return c.json(
-      { error: 'invalid_limit', message: 'limit must be a positive integer' },
-      400,
-    );
+    return invalidLimitResponse(c);
   }
   const limit = rawLimit.kind === 'value' ? Math.min(rawLimit.value, 100) : 25;
 

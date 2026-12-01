@@ -9,7 +9,7 @@ import { and, count, desc, sql } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../database/init';
 import { contractEvents } from '../database/schema';
 import { buildEventFilterConditions, type EventQueryFilters } from './EventIndexingService';
-import { csvTimestamp, escapeCsvField } from '../utils/csv';
+import { csvTimestamp, escapeCsvField } from '../util/csv';
 
 // Export refuses (HTTP 400 in the route) rather than truncates when the
 // filtered set is larger: a silently capped CSV would masquerade as complete.
@@ -64,7 +64,7 @@ export type CsvEventRow = {
 };
 
 // Field quoting and timestamp rendering are the shared CSV primitives
-// from utils/csv.ts (one definition for both exporters; blockTimestamp
+// from util/csv.ts (one definition for both exporters; blockTimestamp
 // arrives as number | string | Date depending on the read path).
 
 /** Render filtered event rows as CSV with a fixed column order. */

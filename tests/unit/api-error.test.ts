@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createApiError } from '@/utils/api-error';
+import { createApiError } from '@/util/api-error';
 
 describe('api-error utilities', () => {
   let dateNowSpy: ReturnType<typeof vi.spyOn>;

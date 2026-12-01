@@ -16,8 +16,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fake = vi.hoisted(() => ({
-  // Rows a select of provider_limits resolves with.
-  rows: [] as Array<{ chainId: number; maxLogSpan: bigint; updatedAt: Date }>,
+  // Rows a select of provider_limits_by_kind_by_kind resolves with.
+  rows: [] as Array<{ chainId: number; kind: string; maxSpan: bigint; updatedAt: Date }>,
   selectCount: 0,
   selectError: null as Error | null,
   // Upserts recorded by the insert builder (values + onConflict set).
@@ -37,7 +37,7 @@ vi.mock('@/server/logger', () => ({
 }));
 
 vi.mock('@/database/drizzle', () => {
-  // No table-identity checks: the service touches only provider_limits,
+  // No table-identity checks: the service touches only provider_limits_by_kind,
   // and importing the schema module inside the factory would freeze the
   // FIRST module-registry instance while vi.resetModules hands the
   // service a fresh one (identity mismatch, flaky by test order).
@@ -98,63 +98,69 @@ beforeEach(() => {
   logMocks.warn.mockClear();
 });
 
-describe('getProviderLogSpanCeiling', () => {
-  it('seeds from provider_limits on first access, then caches the load', async () => {
+describe('getProviderSpanCeiling', () => {
+  it('seeds every kind from provider_limits_by_kind, then caches the load', async () => {
     fake.rows = [
-      { chainId: 1, maxLogSpan: 500n, updatedAt: new Date() },
-      { chainId: 10, maxLogSpan: 1000n, updatedAt: new Date() },
+      { chainId: 1, kind: 'getLogs', maxSpan: 500n, updatedAt: new Date() },
+      { chainId: 1, kind: 'balanceScan', maxSpan: 1_000n, updatedAt: new Date() },
+      { chainId: 10, kind: 'getLogs', maxSpan: 2_000n, updatedAt: new Date() },
     ];
-    const { getProviderLogSpanCeiling } = await freshService();
+    const { getProviderSpanCeiling } = await freshService();
 
-    expect(await getProviderLogSpanCeiling(1)).toBe(500n);
-    expect(await getProviderLogSpanCeiling(10)).toBe(1000n);
-    expect(await getProviderLogSpanCeiling(99)).toBeUndefined();
+    expect(await getProviderSpanCeiling(1, 'getLogs')).toBe(500n);
+    expect(await getProviderSpanCeiling(1, 'balanceScan')).toBe(1_000n);
+    expect(await getProviderSpanCeiling(10, 'getLogs')).toBe(2_000n);
+    expect(await getProviderSpanCeiling(99, 'getLogs')).toBeUndefined();
     // One lazy load served every getter — no per-get SELECT.
     expect(fake.selectCount).toBe(1);
-    await getProviderLogSpanCeiling(1);
+    await getProviderSpanCeiling(1, 'getLogs');
     expect(fake.selectCount).toBe(1);
   });
 
   it('degrades to in-memory-only when the load fails, warning once', async () => {
     fake.selectError = new Error('DuckDB file locked');
-    const { getProviderLogSpanCeiling, recordProviderLogSpanCeiling } = await freshService();
+    const { getProviderSpanCeiling, recordProviderSpanCeiling } = await freshService();
 
-    await expect(getProviderLogSpanCeiling(1)).resolves.toBeUndefined();
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBeUndefined();
     expect(logMocks.warn).toHaveBeenCalledTimes(1);
 
     // Memory still works after the failed load, and the cached failure is
     // not retried on later getters.
-    recordProviderLogSpanCeiling(1, 250n);
-    await expect(getProviderLogSpanCeiling(1)).resolves.toBe(250n);
+    recordProviderSpanCeiling(1, 'getLogs', 250n);
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(250n);
     expect(fake.selectCount).toBe(1);
   });
 });
 
-describe('recordProviderLogSpanCeiling', () => {
+describe('recordProviderSpanCeiling', () => {
   it('updates memory immediately and persists fire-and-forget via upsert', async () => {
-    const { getProviderLogSpanCeiling, recordProviderLogSpanCeiling } = await freshService();
+    const { getProviderSpanCeiling, recordProviderSpanCeiling } = await freshService();
 
-    recordProviderLogSpanCeiling(1, 250n);
+    recordProviderSpanCeiling(1, 'balanceScan', 250n);
 
     // Memory is synchronous: even before any await, the getter (which
     // short-circuits on the memory hit) sees the new ceiling.
-    await expect(getProviderLogSpanCeiling(1)).resolves.toBe(250n);
+    await expect(getProviderSpanCeiling(1, 'balanceScan')).resolves.toBe(250n);
     // The record did not trigger a load — memory answered first.
     expect(fake.selectCount).toBe(0);
 
     await vi.waitFor(() => expect(fake.persists).toHaveLength(1));
-    expect(fake.persists[0]?.values).toMatchObject({ chainId: 1, maxLogSpan: 250n });
-    expect(fake.persists[0]?.set).toMatchObject({ maxLogSpan: 250n });
+    expect(fake.persists[0]?.values).toMatchObject({
+      chainId: 1,
+      kind: 'balanceScan',
+      maxSpan: 250n,
+    });
+    expect(fake.persists[0]?.set).toMatchObject({ maxSpan: 250n });
   });
 
   it('a persist failure warns and never rejects into the caller', async () => {
     fake.insertError = new Error('disk full');
-    const { recordProviderLogSpanCeiling, getProviderLogSpanCeiling } = await freshService();
+    const { recordProviderSpanCeiling, getProviderSpanCeiling } = await freshService();
 
-    recordProviderLogSpanCeiling(1, 125n);
+    recordProviderSpanCeiling(1, 'getLogs', 125n);
 
     await vi.waitFor(() => expect(logMocks.warn).toHaveBeenCalledTimes(1));
     // The ceiling stays usable in memory — persistence is an optimization.
-    await expect(getProviderLogSpanCeiling(1)).resolves.toBe(125n);
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(125n);
   });
 });

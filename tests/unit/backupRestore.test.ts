@@ -8,7 +8,6 @@
 // Transport and the two write services are stubbed at their module
 // boundaries; the localStorage-visible behavior is real.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getAddress } from 'viem';
 import { ApiError } from '@/util/apiError';
 import type { RestorePlan } from '@/util/localBackup';
 
@@ -63,43 +62,19 @@ describe('collectBackupParts — honest degradation', () => {
 
     expect(parts.labels).toEqual([]);
     expect(parts.customChains).toEqual([]);
-    expect(parts.notes).toEqual(['server data skipped — backend unreachable']);
-    // The browser-local parts survive verbatim — null only for keys
-    // this browser never set. Private notes scan in like custom ABIs,
-    // their address checksum-normalized from the stored key.
+    // v3: the two legacy browser stores are attributed, never exported.
+    expect(parts.notes).toEqual([
+      'server data skipped — backend unreachable',
+      '1 legacy browser watchlist entry not exported — watching is server-backed now; re-add them in the Watchlist panel',
+      '1 legacy browser-only note not exported — notes now live in address annotations; move them from each Address page (old backups still restore note rows as annotations)',
+    ]);
     expect(parts.browser).toEqual({
-      watchlist: ['0x1234567890abcdef1234567890abcdef12345678'],
+      watchlist: null,
       theme: 'dark',
       ipfsGateway: 'https://pin.mydomain.dev',
       customAbis: [{ key: 'custom-abi:1:0x1234567890abcdef1234567890abcdef12345678', abi: '[]' }],
-      privateNotes: [
-        {
-          chainId: 137,
-          address: getAddress('0xabcdef0123456789012345678901234567890123'),
-          note: 'polygon hot wallet',
-        },
-      ],
+      privateNotes: [],
     });
-  });
-
-  it('skips corrupted private-note entries with an attribution line instead of exporting them broken', async () => {
-    mockGet.mockResolvedValueOnce({ labels: [] });
-    mockGet.mockResolvedValueOnce({ chains: [] });
-    // A grammar-matching key holding an over-cap (hand-corrupted) value.
-    localStorage.setItem(
-      'be:privateNote:1:0x1234567890abcdef1234567890abcdef12345678',
-      'x'.repeat(281),
-    );
-    // A grammar-matching key with a WRONG EIP-55 checksum spelling (the
-    // regex sees 40 hex chars; the two-tier check refuses it).
-    localStorage.setItem('be:privateNote:1:0x1234567890AbCdEf1234567890abCdEf12345678', 'x');
-
-    const parts = await collectBackupParts();
-
-    expect(parts.browser.privateNotes).toEqual([]);
-    expect(parts.notes).toEqual([
-      '2 private note(s) skipped — the stored entry is corrupted (unreadable key or over-length value)',
-    ]);
   });
 
   it('attributes a 403 label read to the admin gate', async () => {
@@ -215,6 +190,7 @@ describe('executeRestore — per-item reporting', () => {
           input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
         },
       ],
+      legacyWatchlistSkipped: 0,
     };
 
     const report = await executeRestore(plan);
@@ -257,6 +233,7 @@ describe('executeRestore — per-item reporting', () => {
         { chainId: 111, input: { rpcUrl: 'https://dead', name: 'Dead' } },
         { chainId: 222, input: { rpcUrl: 'https://ok', name: 'Ok' } },
       ],
+      legacyWatchlistSkipped: 0,
     });
 
     expect(report.chains.registered).toBe(1);

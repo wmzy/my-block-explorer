@@ -29,7 +29,7 @@ import {
   formatTokenAmount,
   formatValue,
   truncateMiddle,
-} from '@/utils/format';
+} from '@/util/format';
 import { formatValueByUnit } from '@/util/units';
 
 const ONE_ETH = 10n ** 18n;

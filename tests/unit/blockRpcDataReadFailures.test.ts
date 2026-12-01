@@ -22,10 +22,10 @@ import {
   getBlockTransactions,
   getLatestBlocks,
   getLatestTransactions,
-} from '@/utils/blockRpcData';
-import { createRpcClient } from '@/utils/realTimeData';
+} from '@/util/blockRpcData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({ createRpcClient: vi.fn() }));
+vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const HEAD = 102n;
 const TX_HASH = '0xaaa0000000000000000000000000000000000000000000000000000000000001';

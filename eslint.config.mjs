@@ -170,7 +170,7 @@ export default [
     // Test fixtures legitimately widen types to fake viem/drizzle surfaces;
     // `as any` stays visible as a warning there but never blocks CI. Source
     // code (src/**) is held to the strict no-any error.
-    files: ['tests/**', 'src/utils/__tests__/**'],
+    files: ['tests/**', 'src/util/__tests__/**'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
     },
@@ -181,13 +181,28 @@ export default [
   // browser RPC graph into the backend more than once. These rules make a
   // violation a lint error at the import site.
   {
+    // Browser/leaf modules. `services/[a-z]*` is the frontend-hook half of
+    // the mixed services directory (PascalCase services are backend-owned
+    // and listed in the backend zone below); `util/**` is the single shared
+    // helpers directory. Both must never reach a server module — including
+    // by RELATIVE path, which is how a former utils/serialization.ts once
+    // smuggled the pino logger in. The lowercase backend files in services/
+    // are excluded explicitly.
     files: [
       'src/views/**/*.{ts,tsx}',
       'src/components/**/*.{ts,tsx}',
       'src/util/**/*.{ts,tsx}',
       'src/hooks/**/*.{ts,tsx}',
+      'src/services/[a-z]*.ts',
+      'src/services/[a-z]*/**/*.{ts,tsx}',
       'src/index.tsx',
       'src/themePreference.ts',
+    ],
+    ignores: [
+      'src/services/providerCeilings.ts',
+      'src/services/selfDestruct.ts',
+      'src/services/browseCache.ts',
+      'src/util/__tests__/**',
     ],
     rules: {
       'no-restricted-imports': [
@@ -195,9 +210,20 @@ export default [
         {
           patterns: [
             {
-              group: ['@/database/*', '@/server/*', '@/routes/*', '@/mcp/*', '@/api-app'],
+              group: [
+                '@/database/*',
+                '@/server/*',
+                '@/routes/*',
+                '@/mcp/*',
+                '@/api-app',
+                '**/database/*',
+                '**/server/*',
+                '**/routes/*',
+                '**/mcp/*',
+                '**/api-app',
+              ],
               message:
-                'Browser code must not import server-only modules (database, logger, routes, MCP).',
+                'Browser/leaf code must not import server-only modules (database, logger, routes, MCP) — by alias or relative path.',
             },
           ],
         },
@@ -231,10 +257,10 @@ export default [
           patterns: [
             {
               group: [
-                '@/utils/realTimeData',
-                '@/utils/callTraceRpc',
-                '@/utils/contractInteraction',
-                '@/utils/rpcConfigService',
+                '@/util/realTimeData',
+                '@/util/callTraceRpc',
+                '@/util/contractInteraction',
+                '@/util/rpcConfigService',
                 '@/util/http',
                 '@/util/apiBase',
                 '@/hooks/*',
@@ -254,6 +280,7 @@ export default [
   },
   {
     ignores: [
+      'scripts/**',
       'dist/**',
       'build/**',
       'node_modules/**',

@@ -1,14 +1,14 @@
 // Client-side parser for the Interact state-override editor (foundry-style
 // eth_call state overrides). The textarea holds the exact JSON map the
-// backend accepts on the simulate endpoints (see @/utils/stateOverride for
+// backend accepts on the simulate endpoints (see @/util/stateOverride for
 // the wire contract), so structural validation delegates to that shared,
 // pure validator — one rulebook on both ends, verdicts cannot drift. This
 // module adds only the textarea-level concerns: JSON tokenization, the
 // empty-input no-op, and the conversion into viem's StateOverride shape
 // used by the client-side simulate transport.
 
-import { errorMessage } from '@/utils/errorHandler';
-import { parseStateOverride, type StateOverride } from '@/utils/stateOverride';
+import { errorMessage } from '@/util/errorHandler';
+import { parseStateOverride, type StateOverride } from '@/util/stateOverride';
 import type {
   Address,
   Hex,

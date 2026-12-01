@@ -22,15 +22,15 @@ import { noticeBarStyle } from '@/components/ui/noticeBar';
 import { TxStatusBadge } from '@/components/ui/TxStatusBadge';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo, getChainName, getChainSymbol } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { useLatestTransactions } from '@/services/chainRpc';
 import { useLiveHeadGap } from '@/services/homeFeed';
 import { useSignaturesBatched } from '@/services/signatures';
-import { txCursorFromBlock } from '@/utils/blockRpcData';
-import { formatHash, formatNumber, formatRelativeTime, formatValue } from '@/utils/format';
-import { errorMessage } from '@/utils/errorHandler';
+import { txCursorFromBlock } from '@/util/blockRpcData';
+import { formatHash, formatNumber, formatRelativeTime, formatValue } from '@/util/format';
+import { errorMessage } from '@/util/errorHandler';
 import {
   TxMethodCell,
   methodColumnStyle,

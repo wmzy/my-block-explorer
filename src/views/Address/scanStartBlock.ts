@@ -9,7 +9,7 @@
 // convention for exactly this input; 'earliest' remains the empty-field
 // default the POST body omits.
 
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 
 export type ScanStartBlock =
   | { ok: true; value: 'earliest' }

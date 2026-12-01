@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { post } from '@/util/http';
-import { formatFileSize } from '@/utils/format';
+import { formatFileSize } from '@/util/format';
 import { describeSubmitError, type PanelResult } from './verifyShared';
 import {
   noticeBoxError,

@@ -38,16 +38,16 @@ import { linkStyle, monoStyle } from '@/components/ui/DataTable';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo, getChainName } from '@/config/chains';
-import { formatGasPrice, formatNumber } from '@/utils/format';
-import { resolveMainnetDefaultChainId } from '@/utils/chainParam';
+import { formatGasPrice, formatNumber } from '@/util/format';
+import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { useDebouncedValue } from '@/util/useDebouncedQueryParam';
-import { errorMessage } from '@/utils/errorHandler';
-import { createRpcClient } from '@/utils/realTimeData';
+import { errorMessage } from '@/util/errorHandler';
+import { createRpcClient } from '@/util/realTimeData';
 import {
   decodeRawTransaction,
   type DecodedRawTransaction,
   type RawTransactionDecodeResult,
-} from '@/utils/rawTxDecode';
+} from '@/util/rawTxDecode';
 import { formatPoolValue } from '@/views/Transactions/Pending';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { chainRedirect } from '@/views/chainNav';

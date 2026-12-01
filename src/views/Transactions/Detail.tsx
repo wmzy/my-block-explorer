@@ -21,8 +21,8 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { RawJsonCard, type RawJsonFetcher } from '@/components/ui/RawJson';
 import { UnitToggle } from '@/components/ui/UnitToggle';
 import { POPULAR_CHAINS, getChainInfo, getChainName, getChainSymbol, getNativeDecimals } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
-import { errorMessage } from '@/utils/errorHandler';
+import { parseChainIdParam } from '@/util/chainParam';
+import { errorMessage } from '@/util/errorHandler';
 import { getExternalTxLinks } from '@/config/externalTools';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
@@ -33,9 +33,9 @@ import { useTokenMetadata } from '@/services/tokenMetadata';
 import { nativeAmountToUsd, useNativeUsdPrice } from '@/services/prices';
 import { useLatestBlocksFeed } from '@/services/homeFeed';
 import { useSignatures, type SignatureOutcome } from '@/services/signatures';
-import type { DecodedTokenTransfer } from '@/utils/tokenTransferDecode';
-import type { RpcLogEntry, RpcTxAuthorization } from '@/utils/blockRpcData';
-import { decodeSafeExecTransaction, type DecodedSafeExecTransaction } from '@/utils/safeDecode';
+import type { DecodedTokenTransfer } from '@/util/tokenTransferDecode';
+import type { RpcLogEntry, RpcTxAuthorization } from '@/util/blockRpcData';
+import { decodeSafeExecTransaction, type DecodedSafeExecTransaction } from '@/util/safeDecode';
 import {
   decodeHandleOps,
   decodeUserOperationEvents,
@@ -45,8 +45,8 @@ import {
   type DecodedUserOperationEvent,
   type UserOpEventResult,
   type UserOpVersion,
-} from '@/utils/userOpDecode';
-import { createRpcClient } from '@/utils/realTimeData';
+} from '@/util/userOpDecode';
+import { createRpcClient } from '@/util/realTimeData';
 import {
   decodeFunctionCall,
   describeRevertData,
@@ -54,8 +54,8 @@ import {
   formatCallArgs,
   formatRevertDescription,
   selectorOf,
-} from '@/utils/txDecode';
-import { formatDateTime, formatGasPrice, formatGasString, formatNumber, formatTokenAmount, formatValue } from '@/utils/format';
+} from '@/util/txDecode';
+import { formatDateTime, formatGasPrice, formatGasString, formatNumber, formatTokenAmount, formatValue } from '@/util/format';
 import { formatValueByUnit, getValueUnit, subscribeValueUnit } from '@/util/units';
 import { UsdValue } from '@/components/ui/UsdValue';
 
@@ -950,7 +950,7 @@ function TransferAmount({
   );
 }
 
-// Token movements decoded from the receipt (see utils/tokenTransferDecode):
+// Token movements decoded from the receipt (see util/tokenTransferDecode):
 // one row per Transfer event — From → To plus the human-readable amount.
 // The token metadata hook is a network edge; while it is in flight (or when
 // it honestly fails) rows fall back to raw values and refine in place.

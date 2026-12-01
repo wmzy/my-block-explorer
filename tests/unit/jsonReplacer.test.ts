@@ -2,7 +2,7 @@
 // server, mcp) can adopt it; bigint → decimal string, everything else
 // passes through untouched (key excluded).
 import { describe, it, expect } from 'vitest';
-import { bigintJsonReplacer } from '@/utils/jsonReplacer';
+import { bigintJsonReplacer } from '@/util/jsonReplacer';
 
 describe('bigintJsonReplacer', () => {
   it('stringifies bigint values as decimal strings', () => {

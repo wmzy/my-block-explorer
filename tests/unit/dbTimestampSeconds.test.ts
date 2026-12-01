@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { createBlockService } from '@/services/BlockService';
 import { createTransactionService } from '@/services/TransactionService';
-import { formatBlockForApi, formatTransactionForApi } from '@/utils/serialization';
+import { formatBlockForApi, formatTransactionForApi } from '@/server/serialization';
 
 // 2025-10-01T13:20:23Z — a seconds value no ms/s confusion can fake.
 const SECONDS = 1759324823;

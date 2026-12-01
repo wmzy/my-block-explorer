@@ -28,7 +28,7 @@ import TransactionDetail from '@/views/Transactions/Detail';
 import { resetPricesForTests } from '@/services/prices';
 import { useContractSource } from '@/services/contracts';
 import { useTransactionByHash } from '@/services/chainRpc';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { VALUE_UNIT_STORAGE_KEY, setValueUnit } from '@/util/units';
 
 vi.mock('@/services/contracts', () => ({
@@ -45,7 +45,7 @@ vi.mock('@/services/chainRpc', () => ({
   useTransactionByHash: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

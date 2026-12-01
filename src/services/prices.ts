@@ -21,13 +21,13 @@
 
 import { useEffect, useState } from 'react';
 import { getAddress } from 'viem';
-import { fetchJson } from '@/utils/fetchJson';
+import { fetchJson } from '@/util/fetchJson';
 import { GWEI } from '@/util/units';
-import { createTtlLruCache } from '@/utils/ttlLruCache';
-import { chunk } from '@/utils/chunk';
-import { errorMessage } from '@/utils/errorHandler';
+import { createTtlLruCache } from '@/util/ttlLruCache';
+import { chunk } from '@/util/chunk';
+import { errorMessage } from '@/util/errorHandler';
 // Canonical record-shape guard (rejects arrays) — import-free leaf.
-import { isRecord } from '@/utils/isRecord';
+import { isRecord } from '@/util/isRecord';
 
 /** One usable price observation: the USD value and when we fetched it. */
 export type UsdPriceSnapshot = { usd: number; fetchedAt: number };
@@ -101,7 +101,7 @@ export function tokenPriceId(chainId: number, address: string): string | null {
   }
 }
 
-// coin id → cached snapshot (utils/ttlLruCache: TTL + bounded LRU). A
+// coin id → cached snapshot (util/ttlLruCache: TTL + bounded LRU). A
 // null snapshot is an honest negative: the API answered (or failed)
 // within this TTL window and that verdict stands until expiry — one
 // attempt per window per subject. The bound only engages at page-scale
@@ -469,7 +469,7 @@ const SECONDS_PER_DAY = 86_400;
 
 const CHART_API_URL = 'https://coins.llama.fi/chart/';
 
-// cache key (chain|token|window) → settled outcome (utils/ttlLruCache:
+// cache key (chain|token|window) → settled outcome (util/ttlLruCache:
 // TTL + bounded LRU). An unavailable outcome is an honest negative
 // exactly like the spot layer's null snapshot: the verdict stands for
 // one TTL window — one attempt per window, no retry storms.

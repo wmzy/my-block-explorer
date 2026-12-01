@@ -10,7 +10,7 @@
 // per-browser (searchHistory/watchlist precedent — reads degrade to [],
 // writes are swallowed in private mode), row enrichment is ONE Multicall3
 // batch of name()/symbol()/decimals()/totalSupply() (the shared
-// utils/multicall helpers; a transport-level failure REJECTS so the query hook
+// util/multicall helpers; a transport-level failure REJECTS so the query hook
 // surfaces a retryable error — knownTokenBalances' convention), and prices
 // resolve in the view through the existing prices.ts spot batch. The
 // "ERC-20" claim reuses classifyTokenOverview's rule verbatim: decimals()
@@ -20,9 +20,9 @@ import { parseAbi, getAddress, type Address, type ContractFunctionParameters } f
 
 import { knownTokensForChain, type KnownToken } from '@/config/knownTokens';
 import { classifyTokenOverview } from '@/services/tokenClassification';
-import { createRpcClient } from '@/utils/realTimeData';
-import { MULTICALL3_ADDRESS, readMulticallBigint, readMulticallValue } from '@/utils/multicall';
-import { HEX_ADDRESS_RE } from '@/utils/address';
+import { createRpcClient } from '@/util/realTimeData';
+import { MULTICALL3_ADDRESS, readMulticallBigint, readMulticallValue } from '@/util/multicall';
+import { HEX_ADDRESS_RE } from '@/util/address';
 import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 import { VIEWED_TOKENS_STORAGE_PREFIX } from '@/util/storageKeys';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
@@ -261,7 +261,7 @@ export function directoryRowsForChain(chainId: number): TokenDirectoryRow[] {
 }
 
 // ---------------------------------------------------------------------------
-// Row enrichment (ONE Multicall3 batch — utils/multicall helpers)
+// Row enrichment (ONE Multicall3 batch — util/multicall helpers)
 // ---------------------------------------------------------------------------
 
 const nameAbi = parseAbi(['function name() view returns (string)']);

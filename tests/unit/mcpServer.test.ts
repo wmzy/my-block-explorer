@@ -193,7 +193,7 @@ describe('MCP server over the real protocol path', () => {
     // The address tools used to cast `address as Address` unguarded, so a
     // mixed-case address with a broken EIP-55 checksum was silently
     // checksum-corrected and queried. Now every address param runs the
-    // shared two-tier guard (utils/address.ts) and surfaces a thrown
+    // shared two-tier guard (util/address.ts) and surfaces a thrown
     // caller-ready Error as an isError result.
     stubFetch(() => null);
     const handle = await connect(stubRpc());

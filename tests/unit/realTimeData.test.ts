@@ -8,7 +8,7 @@ import {
   invalidateRpcClients,
   resolveBrowserRpc,
   absorbCustomChainRpcUrls,
-} from '@/utils/realTimeData';
+} from '@/util/realTimeData';
 
 // Mock viem
 vi.mock('viem', () => ({

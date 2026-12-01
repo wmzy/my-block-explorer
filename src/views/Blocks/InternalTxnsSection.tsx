@@ -46,9 +46,9 @@ import {
 } from '@/components/internalTxnsShared';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
 import { useLazyExpand } from '@/util/useLazyExpand';
-import { rpcRequest } from '@/utils/callTraceRpc';
-import { cellText, formatHash, formatNumber, formatValue } from '@/utils/format';
-import { runTracePool, TRACE_CONCURRENCY } from '@/utils/internalTxScan';
+import { rpcRequest } from '@/util/callTraceRpc';
+import { cellText, formatHash, formatNumber, formatValue } from '@/util/format';
+import { runTracePool, TRACE_CONCURRENCY } from '@/util/internalTxScan';
 import {
   blockInternalTxnsSummary,
   blockTraceTruncationLabel,
@@ -117,7 +117,7 @@ const txGroupMeta = css`
 `;
 
 // The block's transaction list: eth_getBlockByHash against the shared
-// browser RPC client (utils/callTraceRpc's untyped-request seam) — the
+// browser RPC client (util/callTraceRpc's untyped-request seam) — the
 // block detail's own data holds only the count, and full tx objects are
 // ephemeral node data (data-separation rule). By HASH (not number) so
 // the sweep always covers the block the page rendered, even across a

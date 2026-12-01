@@ -11,11 +11,11 @@ import type { PublicClient } from 'viem';
 import { clearAllCaches } from '@/util/useQuery';
 import { fetchEnsName, useEnsName } from '@/services/ens';
 import { resolveEnsAddress } from '@/services/ensForward';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
 // The service's only RPC dependency is the shared client factory; mocking
 // it keeps these tests on the query layer's observable behavior.
-vi.mock('@/utils/realTimeData');
+vi.mock('@/util/realTimeData');
 
 const mockedCreateRpcClient = vi.mocked(createRpcClient);
 

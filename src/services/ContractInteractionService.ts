@@ -1,5 +1,5 @@
 import { rpcManager } from './RpcManager';
-import { createRetryableRpcCall } from '../utils/errorHandler';
+import { createRetryableRpcCall } from '../util/errorHandler';
 import { ContractSourceService } from './ContractSourceService';
 import { createLogger } from '../server/logger';
 import type {
@@ -8,7 +8,7 @@ import type {
   StateMapping as ViemStateMapping,
   StateOverride as ViemStateOverride,
 } from 'viem';
-import type { StateOverride } from '../utils/stateOverride';
+import type { StateOverride } from '../util/stateOverride';
 
 const logger = createLogger('contract-interaction-service');
 
@@ -57,7 +57,7 @@ const toViemStateMapping = (map: Record<`0x${string}`, `0x${string}`>): ViemStat
     value: slotValue,
   }));
 
-// Converts the parsed hex-string wire form (src/utils/stateOverride.ts)
+// Converts the parsed hex-string wire form (src/util/stateOverride.ts)
 // into the array-of-overrides shape viem's simulateContract /
 // estimateContractGas accept. Numeric coercion lives here and only here:
 // balance becomes bigint, nonce a number. Returns undefined untouched so

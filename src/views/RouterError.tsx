@@ -7,7 +7,7 @@ import { BackendOfflineState } from '@/components/ui/ErrorState';
 import { useReconnectRefetch } from '@/util/useReconnectRefetch';
 import { ApiError } from '@/util/apiError';
 import { isBackendUnreachable } from '@/util/http';
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 import { getChainInfo, isChainSupported } from '@/config/chains';
 import { readRememberedChainId } from '@/views/Home/Landing';
 

@@ -66,7 +66,7 @@ const mocks = vi.hoisted((): NftHoldingsMocks => {
   };
 });
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({
     readContract: async (call: { address: string; functionName: string }) => {
       mocks.readCalls.push(`${call.address}:${call.functionName}`);

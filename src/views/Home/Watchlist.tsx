@@ -1,19 +1,18 @@
-// Watchlist panel (Home): two sections with one honesty story.
+// Watchlist panel (Home): ONE source of truth — the backend's watch
+// subscriptions (routes/watch.ts + services/WatchService.ts). The former
+// browser-local list is gone: it split the mental model (two lists, two
+// persistence planes) and mirrored writes silently.
 //
-// 1. Browser watchlist (below): addresses this browser tracks against
-//    live blocks. Storage lives in util/watchlist.ts (localStorage, per
-//    browser); matching runs only while THIS page is open against blocks
-//    pushed by the live SSE stream — the copy in that section says so.
+// 1. Live matches: derived from the same subscription rows. Matching runs
+//    only while THIS page is open against blocks pushed by the live SSE
+//    stream — the copy says so. The backend keeps watching (and webhook
+//    delivery running) while it runs; browser notifications still need an
+//    open tab.
+// 2. Subscriptions: add/remove + webhook status, all through the API. A
+//    backend-less session renders the honest offline card instead of a
+//    dead form.
 //
-// 2. Server-side watching (backend): the panel backed by the explorer's
-//    own watch service (routes/watch.ts + services/WatchService.ts) —
-//    watching continues while the LOCAL backend runs, browser
-//    notifications arrive while any explorer tab is open, and gaps wider
-//    than 200 blocks are skipped and reported as gap markers. Never a
-//    dead form: without a backend the section renders the honest offline
-//    card instead.
-//
-// Cost control (a full-block fetch is the expensive part) for section 1:
+// Cost control (a full-block fetch is the expensive part) for matches:
 // - the fetch happens ONLY while the watchlist is non-empty;
 // - at most ONE fetch per block event (the stream manager already
 //   de-duplicates blocks, and a per-chain scanned marker here makes the
@@ -26,15 +25,9 @@ import { TypedLink } from '@native-router/react';
 import { Input } from 'haze-ui';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { formatAddress, formatHash, formatNumber, formatRelativeTime } from '@/utils/format';
-import { isDiscordWebhookUrl } from '@/utils/webhooks';
-import { createRpcClient } from '@/utils/realTimeData';
-import {
-  addWatchlistEntry,
-  readWatchlist,
-  removeWatchlistEntry,
-  WATCHLIST_MAX_ENTRIES,
-} from '@/util/watchlist';
+import { formatAddress, formatHash, formatNumber, formatRelativeTime } from '@/util/format';
+import { isDiscordWebhookUrl } from '@/util/webhooks';
+import { createRpcClient } from '@/util/realTimeData';
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
 import { isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
@@ -57,13 +50,6 @@ const MAX_TXS_SCANNED = 500;
 // Both a browser-notification storm guard and the in-page list length:
 // newest matches first, older ones fall off.
 const MAX_MATCHES_KEPT = 5;
-
-const ADD_REJECTION_COPY = {
-  format: 'Not a valid address — expected 0x followed by 40 hex characters.',
-  checksum: 'Address checksum mismatch — use the all-lowercase form or copy a checksummed address.',
-  duplicate: 'Already on the watchlist.',
-  full: `Watchlist is full (${WATCHLIST_MAX_ENTRIES} addresses).`,
-} as const;
 
 // Minimal structural view of a viem full-block transaction — matching
 // needs exactly from/to/hash.
@@ -126,12 +112,6 @@ const formRow = css`
       width: 100%;
     }
   }
-`;
-
-const addErrorStyle = css`
-  color: var(--haze-color-danger);
-  font-size: var(--haze-text-xs);
-  margin-top: var(--haze-space-2);
 `;
 
 const entryRow = css`
@@ -262,16 +242,9 @@ const gapRow = css`
   }
 `;
 
-// --- component: browser watchlist (section 1) ---
+// --- component: live matches (derived from the server subscriptions) ---
 
 export default function Watchlist({ chainId, live }: { chainId: number; live: boolean }) {
-  const [entries, setEntries] = useState<string[]>(() => readWatchlist());
-  const [input, setInput] = useState('');
-  // Optional server-side extras, saved with the auto-mirrored subscription
-  // (the ONE add path — the former second form is gone).
-  const [labelInput, setLabelInput] = useState('');
-  const [webhookInput, setWebhookInput] = useState('');
-  const [addError, setAddError] = useState<string | null>(null);
   const [matches, setMatches] = useState<WatchlistMatch[]>([]);
   // 'unsupported' is our own tier for browsers without the Notification
   // API (matching still runs; only the OS-level alert is missing).
@@ -285,68 +258,34 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
   // switch cannot collide on block numbers.
   const scannedRef = useRef<{ chainId: number; number: string } | null>(null);
 
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
   const permissionRef = useRef(permission);
   permissionRef.current = permission;
 
-  // Approved merge behavior: the browser list is the primary record, and
-  // when a backend is connected each add/remove is MIRRORED to the server
-  // subscription so the address keeps being watched while the backend
-  // runs. Mirror failures stay silent here — the explicit server side
-  // shows its own status — and an unconfigured chain RPC (400) must not
-  // block the local entry.
-  const handleAdd = () => {
-    const result = addWatchlistEntry(input);
-    setEntries(result.entries);
-    if (!result.ok) {
-      setAddError(ADD_REJECTION_COPY[result.reason]);
-      return;
-    }
-    setInput('');
-    setAddError(null);
-    const added = result.entries.find(
-      entry => entry.toLowerCase() === input.trim().toLowerCase(),
-    );
-    if (added !== undefined && getApiBase() !== '') {
-      // Deep-link the label/webhook the operator typed into the same
-      // subscription the mirror creates. An empty webhook is sent as
-      // absent (unchanged on re-put), never as an accidental clear.
-      const label = labelInput.trim();
-      const webhook = webhookInput.trim();
-      void saveWatchSubscription(
-        chainId,
-        added,
-        label === '' ? null : label,
-        webhook === '' ? undefined : webhook,
-      ).catch(() => undefined);
-      setLabelInput('');
-      setWebhookInput('');
-    }
-  };
-
-  const handleRemove = (address: string) => {
-    setEntries(removeWatchlistEntry(address));
-    if (getApiBase() !== '') {
-      void deleteWatchSubscription(chainId, address).catch(() => undefined);
-    }
-  };
+  // The subscription list IS the watchlist. `useWatchSubscriptions` is
+  // the same query the management card below renders, so both halves can
+  // never disagree (the single-source contract).
+  const subs = useWatchSubscriptions(chainId);
+  const watched = (subs.data ?? [])
+    .filter(row => row.chainId === chainId)
+    .map(row => row.address);
+  const watchedRef = useRef<string[]>([]);
+  watchedRef.current = watched;
 
   const handleEnableNotifications = () => {
     if (typeof Notification === 'undefined') return;
     void Notification.requestPermission().then(setPermission);
   };
 
-  // Per-live-block matching. Runs only when the watchlist is non-empty
-  // (cost control) and only while the stream actually delivers blocks —
+  // Per-live-block matching. Runs only when subscriptions exist (cost
+  // control) and only while the stream actually delivers blocks —
   // useLiveBlockEvents never fires in polling mode.
   useLiveBlockEvents(chainId, block => {
-    const watched = entriesRef.current;
-    if (watched.length === 0) return;
+    const watchedNow = watchedRef.current;
+    if (watchedNow.length === 0) return;
     const scanned = scannedRef.current;
     if (scanned !== null && scanned.chainId === chainId && scanned.number === block.number) return;
     scannedRef.current = { chainId, number: block.number };
-    void scanLiveBlock(chainId, block, new Set(watched.map(entry => entry.toLowerCase())));
+    void scanLiveBlock(chainId, block, new Set(watchedNow.map(entry => entry.toLowerCase())));
   });
 
   // The scan itself. Never touches component state on failure — a failed
@@ -412,97 +351,57 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
 
   return (
     <div data-testid="watchlist" className={panelCard}>
-      <Card>
-        <CardHeader>
-          <CardTitle>Watchlist</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form
-            className={formRow}
-            onSubmit={e => {
-              e.preventDefault();
-              if (input.trim()) handleAdd();
-            }}
-          >
-            <Input
-              placeholder="0x… address to watch"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-            />
-            <Input
-              className={labelField}
-              placeholder="Label (optional)"
-              value={labelInput}
-              onChange={e => setLabelInput(e.target.value)}
-            />
-            <Input
-              className={webhookField}
-              placeholder="Webhook URL (optional, Discord supported)"
-              value={webhookInput}
-              onChange={e => setWebhookInput(e.target.value)}
-            />
-            <Button variant="outline" disabled={!input.trim()} onClick={handleAdd}>
-              Add
-            </Button>
-          </form>
-          {isDiscordWebhookUrl(webhookInput.trim()) && (
-            <div className={discordHint}>Discord webhook detected — sends an embed</div>
-          )}
-          {addError !== null && <div className={addErrorStyle}>{addError}</div>}
-
-          {entries.length > 0 && (
-            <div className={entryList}>
-              {entries.map(entry => (
-                <div key={entry.toLowerCase()} className={entryRow}>
-                  <TypedLink to={`/chain/${chainId}/address/${entry}`} title={entry}>
-                    {formatAddress(entry)}
-                  </TypedLink>
-                  <Button variant="outline" size="sm" onClick={() => handleRemove(entry)}>
-                    Remove
-                  </Button>
-                </div>
-              ))}
+      {watched.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Watchlist — live matches</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className={permissionRow}>
+              {permission === 'default' && (
+                <Button variant="outline" size="sm" onClick={handleEnableNotifications}>
+                  Enable notifications
+                </Button>
+              )}
+              <span>{permissionCopy[permission]}</span>
             </div>
-          )}
 
-          <div className={permissionRow}>
-            {permission === 'default' && (
-              <Button variant="outline" size="sm" onClick={handleEnableNotifications}>
-                Enable notifications
-              </Button>
+            {matches.length > 0 && (
+              <div>
+                {matches.map(match => (
+                  <div
+                    key={`${match.chainId}-${match.txHash}-${match.address}`}
+                    className={matchRow}
+                  >
+                    <TypedLink to={`/chain/${match.chainId}/address/${match.address}`}>
+                      {formatAddress(match.address)}
+                    </TypedLink>{' '}
+                    in block {formatNumber(match.blockNumber)} · tx{' '}
+                    <TypedLink to={`/chain/${match.chainId}/tx/${match.txHash}`}>
+                      {formatHash(match.txHash)}
+                    </TypedLink>
+                  </div>
+                ))}
+              </div>
             )}
-            <span>{permissionCopy[permission]}</span>
-          </div>
 
-          {matches.length > 0 && (
-            <div>
-              {matches.map(match => (
-                <div key={`${match.chainId}-${match.txHash}-${match.address}`} className={matchRow}>
-                  <TypedLink to={`/chain/${match.chainId}/address/${match.address}`}>
-                    {formatAddress(match.address)}
-                  </TypedLink>{' '}
-                  in block {formatNumber(match.blockNumber)} · tx{' '}
-                  <TypedLink to={`/chain/${match.chainId}/tx/${match.txHash}`}>
-                    {formatHash(match.txHash)}
-                  </TypedLink>
-                </div>
-              ))}
+            <div className={note}>
+              Addresses come from the backend subscriptions below — one source of truth for both
+              halves. Matching runs only while this page is open, against live blocks pushed by the
+              SSE stream, looking at the from/to of each transaction in the newest blocks (first{' '}
+              {MAX_TXS_SCANNED} per block). The backend keeps watching while it runs, whether or not
+              a tab is open.
+              {!live &&
+                ' Live stream not connected — matching is inactive while the list updates by polling.'}
             </div>
-          )}
-
-          <div className={note}>
-            Addresses are checked against live blocks while this page is open — not a background
-            service. Matching looks at the from/to of each transaction in the newest blocks (first{' '}
-            {MAX_TXS_SCANNED} per block).
-            {!live &&
-              ' Live stream not connected — matching is inactive while the list updates by polling.'}
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Section 2: the backend's own watch service (DB-backed
-          subscriptions + live feed). Owns its backend-presence guard so
-          this panel never renders a dead form. */}
+          subscriptions + live feed) and the only add/remove surface. Owns
+          its backend-presence guard so this panel never renders a dead
+          form. */}
       <ServerWatchPanel chainId={chainId} />
     </div>
   );
@@ -538,13 +437,13 @@ function ServerWatchPanel({ chainId }: { chainId: number }) {
     return (
       <Card className={serverSection}>
         <CardHeader>
-          <CardTitle>Server-side watching (backend)</CardTitle>
+          <CardTitle>Watching (local backend)</CardTitle>
         </CardHeader>
         <CardContent>
           <div className={offlineCard}>
-            Server-side watching needs the local backend, which is not connected. The browser
-            watchlist above keeps working against RPC directly — start the backend (or fix its
-            address in ⚙ RPC settings) to subscribe addresses the backend watches for you.
+            Watching needs the local backend, which is not connected. Start the backend (or fix
+            its address in ⚙ RPC settings) to subscribe addresses; the backend keeps watching
+            while it runs, and this panel tails its feed.
           </div>
         </CardContent>
       </Card>
@@ -558,6 +457,10 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [events, setEvents] = useState<WatchEventView[]>([]);
+  const [addressInput, setAddressInput] = useState('');
+  const [labelInput, setLabelInput] = useState('');
+  const [webhookInput, setWebhookInput] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
 
   // Seed the feed with the ring buffer's newest entries; live updates
   // arrive through the SSE watch frames below. A failed seed leaves the
@@ -583,6 +486,31 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       ),
     );
   });
+
+  const handleAdd = async () => {
+    const address = addressInput.trim();
+    if (address === '') return;
+    setBusy(true);
+    setAddError(null);
+    try {
+      const label = labelInput.trim();
+      const webhook = webhookInput.trim();
+      await saveWatchSubscription(
+        chainId,
+        address,
+        label === '' ? null : label,
+        webhook === '' ? undefined : webhook,
+      );
+      setAddressInput('');
+      setLabelInput('');
+      setWebhookInput('');
+      void subs.refetch();
+    } catch (error) {
+      setAddError(describeServerError(error, 'Failed to add the subscription.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Per-row webhook clear: the API's "empty string = clear" channel.
   // The label rides along unchanged so the row keeps its annotation.
@@ -622,13 +550,12 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
     return (
       <Card className={serverSection}>
         <CardHeader>
-          <CardTitle>Server-side watching (backend)</CardTitle>
+          <CardTitle>Watching (local backend)</CardTitle>
         </CardHeader>
         <CardContent>
           <div className={offlineCard}>
-            The backend became unreachable — server-side watching is unavailable until it comes back
-            (the browser watchlist above is unaffected). Check the backend process or its address in
-            ⚙ RPC settings.
+            The backend became unreachable — watching is unavailable until it comes back. Check
+            the backend process or its address in ⚙ RPC settings.
           </div>
         </CardContent>
       </Card>
@@ -643,7 +570,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   return (
     <Card className={serverSection}>
       <CardHeader>
-        <CardTitle>Server-side watching (backend)</CardTitle>
+        <CardTitle>Watching (local backend)</CardTitle>
       </CardHeader>
       <CardContent>
         {subs.error !== undefined && (
@@ -652,6 +579,42 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
           </div>
         )}
         {removeError !== null && <div className={serverErrorRow}>{removeError}</div>}
+        {addError !== null && <div className={serverErrorRow}>{addError}</div>}
+
+        <form
+          className={formRow}
+          onSubmit={e => {
+            e.preventDefault();
+            void handleAdd();
+          }}
+        >
+          <Input
+            placeholder="0x… address to watch"
+            value={addressInput}
+            onChange={e => setAddressInput(e.target.value)}
+            aria-label="Address to watch"
+          />
+          <Input
+            className={labelField}
+            placeholder="Label (optional)"
+            value={labelInput}
+            onChange={e => setLabelInput(e.target.value)}
+            aria-label="Watch label"
+          />
+          <Input
+            className={webhookField}
+            placeholder="Webhook URL (optional, Discord supported)"
+            value={webhookInput}
+            onChange={e => setWebhookInput(e.target.value)}
+            aria-label="Webhook URL"
+          />
+          <Button variant="outline" disabled={busy || addressInput.trim() === ''} onClick={() => void handleAdd()}>
+            Add
+          </Button>
+        </form>
+        {isDiscordWebhookUrl(webhookInput.trim()) && (
+          <div className={discordHint}>Discord webhook detected — sends an embed</div>
+        )}
 
         {subscriptionRows !== undefined && subscriptionRows.length > 0 && (
           <div className={entryList}>

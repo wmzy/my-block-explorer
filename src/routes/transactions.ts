@@ -5,8 +5,8 @@ import { getChainName } from '../config/chains';
 
 const logger = createLogger('transactions-routes');
 import { getValidatedChainId } from '../server/validation';
-import { formatTransactionForApi, safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
+import { formatTransactionForApi, safeJsonResponse } from '../server/serialization';
+import { respondError } from '../util/api-error';
 
 const app = new Hono();
 

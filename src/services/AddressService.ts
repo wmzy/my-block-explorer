@@ -3,13 +3,13 @@ import { eq, and } from 'drizzle-orm';
 import { rpcManager } from './RpcManager';
 import { contractSourceService } from './ContractSourceService';
 import type { Address, PublicClient } from 'viem';
-import { selectorOf } from '../utils/txDecode';
-import { withOneRetry } from '../utils/rpcReadRetry';
-import { errorMessage } from '../utils/errorHandler';
-import { createTtlLruCache } from '../utils/ttlLruCache';
-import { codeVerdict } from '../utils/address';
-import { withTimeout } from '../utils/withTimeout';
-import { MAX_WINDOW_BLOCKS } from '../utils/scanLadder';
+import { selectorOf } from '../util/txDecode';
+import { withOneRetry } from '../util/rpcReadRetry';
+import { errorMessage } from '../util/errorHandler';
+import { createTtlLruCache } from '../util/ttlLruCache';
+import { codeVerdict } from '../util/address';
+import { withTimeout } from '../util/withTimeout';
+import { MAX_WINDOW_BLOCKS } from '../util/scanLadder';
 import { createLogger } from '../server/logger';
 import { indexedTxSourceFor } from '../config/indexedSources';
 import { fetchIndexedTransactions } from './IndexedTxService';
@@ -365,7 +365,7 @@ export const scanBlockForAddressTransactions = (
  * transaction of that block vanished from the discovered set, the cursor
  * paged past the hole for good, and the short list was cached for 60s —
  * all under the same `coverage: 'partial'` a healthy search carries.
- * Reads are now retried once (utils/rpcReadRetry) and a failure that
+ * Reads are now retried once (util/rpcReadRetry) and a failure that
  * survives the retry propagates: `getAddressTransactions` already maps a
  * thrown search to its honest `coverage:'none' / reason:'search-failed'`
  * verdict instead of serving a plausible shorter list.
@@ -502,7 +502,7 @@ const createAddressService = (deps: AddressServiceDeps) => {
   const { db, indexedAddresses, rpcManager, contractSourceService } = deps;
   const now = deps.now ?? Date.now;
 
-  // Deterministic response cache (utils/ttlLruCache): one canonical
+  // Deterministic response cache (util/ttlLruCache): one canonical
   // search per (chain, address, window) for ~60s, bounded to 20 entries.
   // The hit-validity predicate on top (budget vs requested slice) stays
   // local — it is this service's contract, not the cache's.

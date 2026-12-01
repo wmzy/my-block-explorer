@@ -138,8 +138,8 @@ describe('GET /chains/:chainId/addresses/:address/transactions — window param'
     );
   });
 
-  it('forwards window together with page/limit pagination', async () => {
-    await requestTx('?page=2&limit=10&window=5000000');
+  it('forwards window together with offset/limit pagination', async () => {
+    await requestTx('?offset=10&limit=10&window=5000000');
 
     expect(addressService.getAddressTransactions).toHaveBeenCalledWith(
       1,

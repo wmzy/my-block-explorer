@@ -13,7 +13,7 @@ import TransactionDetail from '@/views/Transactions/Detail';
 import { useContractSource } from '@/services/contracts';
 import { useTransactionByHash } from '@/services/chainRpc';
 import { useTokenMetadata, type TokenMetadata } from '@/services/tokenMetadata';
-import type { DecodedTokenTransfer } from '@/utils/tokenTransferDecode';
+import type { DecodedTokenTransfer } from '@/util/tokenTransferDecode';
 
 vi.mock('@/services/contracts', () => ({
   useContractSource: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('@/services/tokenMetadata', () => ({
   useTokenMetadata: vi.fn(),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

@@ -14,7 +14,7 @@
 // manager below owns connection lifetime with a refcount.
 import { useEffect, useRef, useState } from 'react';
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
-import type { RpcBlock } from '@/utils/blockRpcData';
+import type { RpcBlock } from '@/util/blockRpcData';
 
 // One SSE `block` event's data payload — mirrors the route's
 // BlockStreamPayload (src/routes/stream.ts) and the RpcBlock field

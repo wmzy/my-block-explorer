@@ -99,7 +99,7 @@ cd my-block-explorer
 
 pnpm install
 
-# Development — Vite on :3000 with the Hono API bridged in-process:
+# Development — the real API on :8201 first, then Vite on :3000 proxying /api:
 pnpm dev
 
 # Or run the API standalone (:8201):
@@ -141,9 +141,10 @@ curl http://localhost:8201/api/health
 # { "status": "ok", "adminTokenConfigured": false, "debugApiEnabled": false, "version": "...", "timestamp": "..." }
 ```
 
-Then open the frontend (`http://localhost:3000` in dev). It auto-discovers the
-backend by scanning `localhost:8201-8205`; a hosted frontend needs the backend
-URL entered manually once.
+Then open the frontend: `http://localhost:8201` for the one-origin server,
+`http://localhost:3000` in dev (Vite proxies `/api` to the server and injects
+the same-origin marker, so nothing is scanned). A static-hosted page is the
+exception: it auto-discovers a local backend or asks for the URL once.
 
 ## Data management
 
@@ -188,9 +189,11 @@ or run the CLI command above.
 Removing the package itself is your package manager's job (`npm rm -g
 my-block-explorer` for global installs; npx keeps nothing beyond npm's download
 cache; a source clone is just a directory to delete). Browser-side settings
-(watchlist, private notes, custom ABIs, theme, custom chains) live in the
-browser's localStorage, not on this machine's disk — export them from the
-app's Settings → Backup & restore panel first if you want to keep them.
+(theme, IPFS gateway, custom ABIs, search history) live in the browser's
+localStorage, not on this machine's disk — export them from the app's
+Settings → Backup & restore panel first if you want to keep them. The
+watchlist and address annotations are server data in DuckDB, included in the
+data/ directory copy.
 
 ## Running it as a service (optional)
 

@@ -208,7 +208,7 @@ vi.mock('@/services/contracts', () => ({
   }),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   // Row-enrichment stand-in: every token resolves symbol + decimals so the
   // shared-signature rows render as ERC-20 amounts.
   createRpcClient: vi.fn(async () => ({

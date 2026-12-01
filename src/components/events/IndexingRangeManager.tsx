@@ -5,8 +5,8 @@ import { LoadingState } from '../ui/LoadingState';
 import { toast } from 'haze-ui';
 import { get, post, del } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { formatNumber } from '@/utils/format';
-import { parseStrictInteger } from '@/utils/validation';
+import { formatNumber } from '@/util/format';
+import { parseStrictInteger } from '@/util/validation';
 import { useEventRanges, type EventRangeRow } from '@/services/eventsRanges';
 import { useGenerationGuard } from '@/util/useGenerationGuard';
 

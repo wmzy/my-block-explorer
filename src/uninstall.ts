@@ -25,9 +25,9 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseMainDbPath } from './database/dbPath';
 import { DEFAULT_PROBE_PORTS } from './config/discovery';
-import { parseStrictInteger } from './utils/strictInteger';
-import { formatFileSize } from './utils/format';
-import { errorMessage } from './utils/errorHandler';
+import { parseStrictInteger } from './util/strictInteger';
+import { formatFileSize } from './util/format';
+import { errorMessage } from './util/errorHandler';
 
 export type UninstallTargetKind =
   | 'data-dir'
@@ -281,7 +281,7 @@ export async function probeRunningServers(options?: {
   return probed.filter((port): port is number => port !== null);
 }
 
-// Byte sizes in the uninstall summary: the shared utils/format
+// Byte sizes in the uninstall summary: the shared util/format
 // formatFileSize (2-decimal units, PB-extending, non-finite guard) — the
 // same figure the in-app ops card and services/selfDestruct.ts show.
 

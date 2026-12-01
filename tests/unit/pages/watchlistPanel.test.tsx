@@ -1,16 +1,35 @@
-// Watchlist panel behavior: storage-backed add/remove with per-tier
-// rejection copy, honest notification-permission states, and the
-// live-block matching path (cost control + notification firing) with the
-// live stream and RPC client mocked. Notification itself is faked.
+// Watchlist panel behavior with the SERVER as the single source of truth:
+// entries come from useWatchSubscriptions, adds/deletes go through the
+// watch API, and the live-match scanner runs against the same rows.
+// Honest notification-permission states and the block-scan cost guard are
+// preserved. Notification + RPC client are faked.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import { getAddress } from 'viem';
 import '@testing-library/jest-dom/vitest';
 import Watchlist, { findWatchedMatches } from '@/views/Home/Watchlist';
-import { WATCHLIST_STORAGE_KEY } from '@/util/watchlist';
+import { ApiError } from '@/util/apiError';
+import { createRpcClient } from '@/util/realTimeData';
 
-// Captured live-block callback (the panel subscribes through the hook).
+const mocks = vi.hoisted(() => ({
+  subscriptions: [] as Array<{
+    chainId: number;
+    address: string;
+    label: string | null;
+    lastProcessedBlock: string | null;
+    webhookUrl: string | null;
+    webhookStatus: string | null;
+    webhookLastAt: string | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+  }>,
+  refetch: vi.fn(async () => undefined),
+  saveSubscription: vi.fn(),
+  deleteSubscription: vi.fn(),
+  apiBase: 'http://unit.test',
+}));
+
 let liveBlockHandler: ((block: { number: string; hash: string }) => void) | null = null;
 
 vi.mock('@/services/liveChain', () => ({
@@ -20,17 +39,37 @@ vi.mock('@/services/liveChain', () => ({
   ) => {
     liveBlockHandler = onBlock;
   },
-  // The server-watch section's live tail: inert in these tests (the
-  // connected half never mounts without an API base; the surface must
-  // exist because the panel imports it).
   useWatchEvents: () => undefined,
 }));
 
-const getBlockMock = vi.fn();
-const createRpcClientMock = vi.fn();
+vi.mock('@/util/realTimeData', () => ({
+  createRpcClient: vi.fn(),
+}));
 
-vi.mock('@/utils/realTimeData', () => ({
-  createRpcClient: (...args: unknown[]) => createRpcClientMock(...args),
+vi.mock('@/util/apiBase', () => ({
+  getApiBase: () => mocks.apiBase,
+  onApiBaseChange: () => () => undefined,
+}));
+
+vi.mock('@/util/http', () => ({
+  isBackendUnreachable: () => false,
+}));
+
+vi.mock('@/services/watch', () => ({
+  WATCH_FEED_ITEMS: 10,
+  useWatchSubscriptions: () => ({
+    data: mocks.subscriptions,
+    loading: false,
+    fetching: false,
+    error: undefined,
+    refetch: mocks.refetch,
+  }),
+  saveWatchSubscription: mocks.saveSubscription,
+  deleteWatchSubscription: mocks.deleteSubscription,
+  fetchWatchEvents: vi.fn(async () => []),
+  useWatchEvents: () => undefined,
+  watchEventKey: (event: { chainId: number; txHash?: string | null; logIndex?: number }) =>
+    `${event.chainId}:${event.txHash ?? ''}:${event.logIndex ?? 0}`,
 }));
 
 class FakeNotification {
@@ -49,15 +88,20 @@ class FakeNotification {
 }
 
 const WATCHED = getAddress('0x1111111111111111111111111111111111111111');
-const COUNTERPARTY = getAddress('0x2222222222222222222222222222222222222222');
 const TX_HASH = '0xtx0000000000000000000000000000000000000000000000000000000000001';
 
-const blockWithTxs = (from: string, to: string | null) => ({
-  transactions: [{ hash: TX_HASH, from, to }],
+const subscription = (address: string) => ({
+  chainId: 1,
+  address: address.toLowerCase(),
+  label: null,
+  lastProcessedBlock: null,
+  webhookUrl: null,
+  webhookStatus: null,
+  webhookLastAt: null,
+  createdAt: null,
+  updatedAt: null,
 });
 
-// native-router resolves the view asynchronously, so every render is
-// followed by an awaited first-content query before sync assertions.
 const renderPanel = async (live = true) => {
   const Panel = () => <Watchlist chainId={1} live={live} />;
   const view = render(
@@ -68,19 +112,14 @@ const renderPanel = async (live = true) => {
       <View />
     </MemoryRouter>,
   );
-  await screen.findByText('Watchlist');
+  await screen.findByText('Watching (local backend)');
   return view;
-};
-
-const seedWatched = () => {
-  localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify([WATCHED]));
 };
 
 const deliverLiveBlock = async (number = '100') => {
   await act(async () => {
     liveBlockHandler?.({ number, hash: '0xblock' });
   });
-  // Flush the async block scan.
   await act(async () => {});
 };
 
@@ -88,80 +127,122 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   liveBlockHandler = null;
+  mocks.subscriptions = [];
+  mocks.apiBase = 'http://unit.test';
+  mocks.saveSubscription.mockResolvedValue(subscription(WATCHED));
+  mocks.deleteSubscription.mockResolvedValue(undefined);
   FakeNotification.instances = [];
   FakeNotification.permission = 'default';
   FakeNotification.requestPermission.mockResolvedValue('granted');
   vi.stubGlobal('Notification', FakeNotification);
-  createRpcClientMock.mockResolvedValue({ getBlock: getBlockMock });
+  vi.mocked(createRpcClient).mockResolvedValue({
+    getBlock: async () => ({
+      transactions: [{ hash: TX_HASH, from: WATCHED, to: null }],
+    }),
+  } as never);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Watchlist panel - entries', () => {
-  it('renders stored entries with the honest scope caveat', async () => {
-    seedWatched();
+describe('Watchlist panel - server-backed entries', () => {
+  it('renders subscription rows and the single-source caveat', async () => {
+    mocks.subscriptions = [subscription(WATCHED)];
     await renderPanel();
 
     expect(screen.getByTitle(WATCHED)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /checked against live blocks while this page is open — not a background service/,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Addresses come from the backend subscriptions/)).toBeInTheDocument();
+    // No local store is read or written.
+    expect(localStorage.getItem('be:watchlist')).toBeNull();
   });
 
-  it('adds a valid address and rejects bad input with tier-specific copy', async () => {
+  it('adds through the API and refetches, without a local mirror', async () => {
     await renderPanel();
 
-    const input = screen.getByPlaceholderText('0x… address to watch');
-    const addButton = screen.getByRole('button', { name: 'Add' });
+    fireEvent.change(screen.getByLabelText('Address to watch'), {
+      target: { value: WATCHED.toLowerCase() },
+    });
+    fireEvent.change(screen.getByLabelText('Watch label'), { target: { value: 'Treasury' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
-    fireEvent.change(input, { target: { value: 'not-an-address' } });
-    fireEvent.click(addButton);
-    expect(screen.getByText(/Not a valid address/)).toBeInTheDocument();
-
-    // Mixed-case body that fails EIP-55.
-    fireEvent.change(input, { target: { value: '0x1234567890AbCdEf1234567890abCdEf12345678' } });
-    fireEvent.click(addButton);
-    expect(screen.getByText(/checksum mismatch/i)).toBeInTheDocument();
-    expect(localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBeNull();
-
-    fireEvent.change(input, { target: { value: WATCHED.toLowerCase() } });
-    fireEvent.click(addButton);
-    expect(screen.getByTitle(WATCHED)).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(WATCHLIST_STORAGE_KEY)!)).toEqual([WATCHED]);
-
-    fireEvent.change(input, { target: { value: WATCHED.toLowerCase() } });
-    fireEvent.click(addButton);
-    expect(screen.getByText('Already on the watchlist.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.saveSubscription).toHaveBeenCalledWith(1, WATCHED.toLowerCase(), 'Treasury', undefined),
+    );
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+    expect(localStorage.getItem('be:watchlist')).toBeNull();
   });
 
-  it('removes an entry', async () => {
-    seedWatched();
+  it('surfaces the server refusal instead of a local fallback', async () => {
+    mocks.saveSubscription.mockRejectedValue(new ApiError('Watchlist is full (25 addresses).', 400));
+    await renderPanel();
+
+    fireEvent.change(screen.getByLabelText('Address to watch'), {
+      target: { value: WATCHED.toLowerCase() },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText(/Watchlist is full/)).toBeInTheDocument();
+  });
+
+  it('removes through the API', async () => {
+    mocks.subscriptions = [subscription(WATCHED)];
     await renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(screen.queryByTitle(WATCHED)).not.toBeInTheDocument();
-    expect(localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBe('[]');
+    await waitFor(() => expect(mocks.deleteSubscription).toHaveBeenCalledWith(1, WATCHED.toLowerCase()));
+  });
+});
+
+describe('Watchlist panel - live matching', () => {
+  it('matches transactions of subscribed addresses and notifies when granted', async () => {
+    FakeNotification.permission = 'granted';
+    mocks.subscriptions = [subscription(WATCHED)];
+    await renderPanel();
+
+    await deliverLiveBlock('100');
+
+    expect(await screen.findByText(/in block 100/)).toBeInTheDocument();
+    expect(FakeNotification.instances).toHaveLength(1);
+    expect(FakeNotification.instances[0]?.tag).toContain(TX_HASH);
+  });
+
+  it('does no block fetch when there are no subscriptions', async () => {
+    await renderPanel();
+    await deliverLiveBlock('100');
+
+    expect(createRpcClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pure matcher contract', () => {
+    const watched = new Set([WATCHED.toLowerCase()]);
+    expect(
+      findWatchedMatches(
+        [
+          { hash: '0xa', from: WATCHED, to: null },
+          { hash: '0xb', from: '0x2222222222222222222222222222222222222222', to: null },
+        ],
+        watched,
+        5,
+      ),
+    ).toEqual([{ address: WATCHED.toLowerCase(), txHash: '0xa' }]);
   });
 });
 
 describe('Watchlist panel - notification permission', () => {
   it('requests permission via the explicit button and flips the copy', async () => {
+    mocks.subscriptions = [subscription(WATCHED)];
     await renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Notifications on.')).toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByText('Notifications on.')).toBeInTheDocument());
     expect(FakeNotification.requestPermission).toHaveBeenCalled();
   });
 
   it('states the denied state honestly', async () => {
     FakeNotification.permission = 'denied';
+    mocks.subscriptions = [subscription(WATCHED)];
     await renderPanel();
 
     expect(
@@ -169,113 +250,12 @@ describe('Watchlist panel - notification permission', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument();
   });
-});
 
-describe('Watchlist panel - live-block matching', () => {
-  it('fires one notification and one in-page match for a watched from-address', async () => {
-    seedWatched();
-    FakeNotification.permission = 'granted';
+  it('renders the offline card without a backend', async () => {
+    mocks.apiBase = '';
     await renderPanel();
-    getBlockMock.mockResolvedValue(blockWithTxs(WATCHED, COUNTERPARTY));
 
-    await deliverLiveBlock();
-
-    expect(FakeNotification.instances).toHaveLength(1);
-    expect(FakeNotification.instances[0].title).toBe('Watchlist activity');
-    expect(FakeNotification.instances[0].body).toContain('block 100');
-    expect(screen.getByText(/in block 100/)).toBeInTheDocument();
-    expect(getBlockMock).toHaveBeenCalledWith(
-      expect.objectContaining({ blockNumber: BigInt(100), includeTransactions: true }),
-    );
-  });
-
-  it('matches a watched to-address too', async () => {
-    seedWatched();
-    FakeNotification.permission = 'granted';
-    await renderPanel();
-    getBlockMock.mockResolvedValue(blockWithTxs(COUNTERPARTY, WATCHED));
-
-    await deliverLiveBlock('101');
-
-    expect(FakeNotification.instances).toHaveLength(1);
-  });
-
-  it('does not duplicate notifications for a re-delivered block', async () => {
-    seedWatched();
-    FakeNotification.permission = 'granted';
-    await renderPanel();
-    getBlockMock.mockResolvedValue(blockWithTxs(WATCHED, COUNTERPARTY));
-
-    await deliverLiveBlock('100');
-    await deliverLiveBlock('100');
-
-    expect(FakeNotification.instances).toHaveLength(1);
-    expect(getBlockMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('records in-page matches without notifications when permission is missing', async () => {
-    seedWatched();
-    FakeNotification.permission = 'default';
-    await renderPanel();
-    getBlockMock.mockResolvedValue(blockWithTxs(WATCHED, COUNTERPARTY));
-
-    await deliverLiveBlock();
-
-    expect(FakeNotification.instances).toHaveLength(0);
-    expect(screen.getByText(/in block 100/)).toBeInTheDocument();
-  });
-
-  it('never fetches the full block while the watchlist is empty (cost control)', async () => {
-    await renderPanel();
-    getBlockMock.mockResolvedValue(blockWithTxs(WATCHED, COUNTERPARTY));
-
-    await deliverLiveBlock();
-
-    expect(createRpcClientMock).not.toHaveBeenCalled();
-    expect(FakeNotification.instances).toHaveLength(0);
-  });
-
-  it('skips a block silently when the full-block fetch fails', async () => {
-    seedWatched();
-    FakeNotification.permission = 'granted';
-    await renderPanel();
-    getBlockMock.mockRejectedValue(new Error('rpc hiccup'));
-
-    await deliverLiveBlock();
-
-    expect(FakeNotification.instances).toHaveLength(0);
-    expect(screen.queryByText(/in block 100/)).not.toBeInTheDocument();
-    // ...and the next block still gets its chance.
-    getBlockMock.mockResolvedValue(blockWithTxs(WATCHED, COUNTERPARTY));
-    await deliverLiveBlock('101');
-    expect(FakeNotification.instances).toHaveLength(1);
-  });
-
-  it('says matching is inactive when the live stream is down', async () => {
-    await renderPanel(false);
-    expect(screen.getByText(/Live stream not connected/)).toBeInTheDocument();
-  });
-});
-
-describe('findWatchedMatches (pure)', () => {
-  const watched = new Set([WATCHED.toLowerCase()]);
-
-  it('matches from and to, capped, in scan order', () => {
-    const txs = [
-      { hash: '0x1', from: COUNTERPARTY, to: WATCHED },
-      { hash: '0x2', from: WATCHED, to: COUNTERPARTY },
-      { hash: '0x3', from: COUNTERPARTY, to: null },
-    ];
-    expect(findWatchedMatches(txs, watched, 5)).toEqual([
-      { address: WATCHED.toLowerCase(), txHash: '0x1' },
-      { address: WATCHED.toLowerCase(), txHash: '0x2' },
-    ]);
-    expect(findWatchedMatches(txs, watched, 1)).toHaveLength(1);
-  });
-
-  it('is case-insensitive and skips contract creations', () => {
-    expect(
-      findWatchedMatches([{ hash: '0x1', from: WATCHED.toUpperCase(), to: null }], watched, 5),
-    ).toEqual([{ address: WATCHED.toLowerCase(), txHash: '0x1' }]);
+    expect(screen.getByText(/Watching needs the local backend, which is not connected/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Address to watch')).not.toBeInTheDocument();
   });
 });

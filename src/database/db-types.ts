@@ -1,4 +1,4 @@
-import { toIsoTimestamp } from '../utils/dbTime';
+import { toIsoTimestamp } from '../util/dbTime';
 import { customType } from 'drizzle-orm/pg-core';
 
 // ✅ DuckDB-compatible base types - re-exported directly for compatibility

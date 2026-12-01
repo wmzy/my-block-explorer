@@ -10,9 +10,9 @@ import { MemoryRouter, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom';
 
 import { CallTraceCard } from '@/views/Transactions/CallTrace';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

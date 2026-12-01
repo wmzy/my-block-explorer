@@ -12,12 +12,10 @@
 // per-item outcomes instead of aborting on the first failure.
 import { get, isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { readWatchlist } from '@/util/watchlist';
 import { readThemePreference } from '@/themePreference';
 import { getIpfsGateway } from '@/services/nftMetadata';
 import { saveAddressLabel } from '@/services/labels';
 import { addCustomChain } from '@/services/customChains';
-import { parsePrivateNoteKey, parseStoredPrivateNote } from '@/util/privateNotes';
 import {
   BACKUP_SECTION_ENTRY_IDS,
   parseBackupChainRow,
@@ -29,11 +27,33 @@ import {
   type BackupParts,
   type RestorePlan,
 } from '@/util/localBackup';
-import { STORAGE_KEY_MANIFEST, type StorageKeyManifestEntry } from '@/util/storageKeys';
+import {
+  PRIVATE_NOTE_KEY_RE,
+  STORAGE_KEY_MANIFEST,
+  type StorageKeyManifestEntry,
+} from '@/util/storageKeys';
 import { readStorageItem } from '@/util/storageAccess';
-import { errorMessage, sleep } from '@/utils/errorHandler';
+import { errorMessage, sleep } from '@/util/errorHandler';
 
 export const BACKUP_FILENAME = 'explorer-backup.json';
+
+// Legacy browser-only watchlist (v1/v2 exports; the store was removed when
+// the server watchlist became the single source of truth). Read only to
+// attribute what a NEW export no longer carries.
+const LEGACY_WATCHLIST_STORAGE_KEY = 'be:watchlist';
+
+const countLegacyPrivateNotes = (): number => {
+  let count = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key !== null && PRIVATE_NOTE_KEY_RE.test(key)) count += 1;
+    }
+  } catch {
+    // Storage unavailable — nothing to count.
+  }
+  return count;
+};
 
 // The custom-chain register route allows 5/min with burst 2 (each POST
 // probes the RPC server-side). A restore POSTs one chain at a time, so a
@@ -218,20 +238,29 @@ export function collectBrowserParts(
     const abi = readStorageItem(key);
     if (abi !== null) customAbis.push({ key, abi });
   }
-  const privateNotes: BackupBrowserParts['privateNotes'] = [];
-  let corruptedNotes = 0;
-  for (const key of scannedKeys(families, 'privateNote')) {
-    const parsedKey = parsePrivateNoteKey(key);
-    const note = parsedKey === null ? null : parseStoredPrivateNote(readStorageItem(key));
-    if (parsedKey === null || note === null) {
-      corruptedNotes += 1;
-      continue;
+  // Legacy browser-only stores: the watchlist and private notes are
+  // server data now, so a new export does not carry them. Say so instead
+  // of dropping them silently — old backup files still restore note rows
+  // as annotations (and cannot restore a chain-less watchlist).
+  let legacyWatchlistCount = 0;
+  const legacyWatchlistRaw = readStorageItem(LEGACY_WATCHLIST_STORAGE_KEY);
+  if (legacyWatchlistRaw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(legacyWatchlistRaw);
+      if (Array.isArray(parsed)) legacyWatchlistCount = parsed.length;
+    } catch {
+      // Corrupt legacy value: nothing exportable, nothing counted.
     }
-    privateNotes.push({ chainId: parsedKey.chainId, address: parsedKey.address, note });
   }
-  if (corruptedNotes > 0) {
+  if (legacyWatchlistCount > 0) {
     notes.push(
-      `${corruptedNotes} private note(s) skipped — the stored entry is corrupted (unreadable key or over-length value)`,
+      `${legacyWatchlistCount} legacy browser watchlist entr${legacyWatchlistCount === 1 ? 'y' : 'ies'} not exported — watching is server-backed now; re-add them in the Watchlist panel`,
+    );
+  }
+  const legacyNoteCount = countLegacyPrivateNotes();
+  if (legacyNoteCount > 0) {
+    notes.push(
+      `${legacyNoteCount} legacy browser-only note${legacyNoteCount === 1 ? '' : 's'} not exported — notes now live in address annotations; move them from each Address page (old backups still restore note rows as annotations)`,
     );
   }
 
@@ -258,11 +287,12 @@ export function collectBrowserParts(
   }
 
   return {
-    watchlist: exactValue(families, 'watchlist') === null ? null : readWatchlist(),
+    // v3: both legacy browser sections are empty in new exports.
+    watchlist: null,
     theme: exactValue(families, 'theme') === null ? null : readThemePreference(),
     ipfsGateway: exactValue(families, 'ipfsGateway') === null ? null : getIpfsGateway(),
     customAbis,
-    privateNotes,
+    privateNotes: [],
   };
 }
 
@@ -298,6 +328,8 @@ export type RestoreReport = {
     adminDenied: boolean;
     failures: Array<{ name: string; message: string }>;
   };
+  /** v1/v2 entries with no chain association — reported, never guessed. */
+  legacyWatchlistSkipped: number;
 };
 
 /**
@@ -313,6 +345,7 @@ export async function executeRestore(plan: RestorePlan): Promise<RestoreReport> 
     storage: { written: 0, failures: [] },
     labels: { attempted: plan.labelPuts.length, restored: 0, adminDenied: false, failures: [] },
     chains: { attempted: plan.chainPosts.length, registered: 0, adminDenied: false, failures: [] },
+    legacyWatchlistSkipped: plan.legacyWatchlistSkipped,
   };
 
   for (const write of plan.storageWrites) {

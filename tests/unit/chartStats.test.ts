@@ -31,9 +31,9 @@ import {
   type BlockHeaderLike,
   type DayBoundary,
 } from '@/services/chartStats';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({ createRpcClient: vi.fn() }));
+vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const mockCreateRpcClient = vi.mocked(createRpcClient);
 

@@ -35,7 +35,7 @@ import {
   getChainName,
 } from '@/config/chains';
 import { ensureCustomChainsLoaded } from '@/services/customChains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 import { getPreferredChainId, redirectReplace } from './Landing';
 
 const ctaRow = css`

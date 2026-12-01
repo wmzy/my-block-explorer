@@ -10,7 +10,7 @@
 // failure, unregistered/expired forward record, address mismatch),
 // unregistered reverse records, and any RPC failure settle as data null —
 // the hook never throws and never invents a name.
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 // ENS records only exist on mainnet; both forward and reverse resolution
 // always target chain 1 — the pin's one home is the forward resolver.

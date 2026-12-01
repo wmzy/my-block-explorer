@@ -48,7 +48,7 @@ vi.mock('@/components/TopNavigation', () => ({
   ),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({ call: vi.fn() })),
 }));
 

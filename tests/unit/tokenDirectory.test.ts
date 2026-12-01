@@ -3,7 +3,7 @@
 // cap, corrupt-payload degradation, best-effort writes), the pure
 // merge/filter helpers, and the ONE-Multicall3 enrichment fetch (honest
 // nulls for reverted calls, a rejecting transport failure, the disabled
-// key). The only network edge — the viem client from utils/realTimeData —
+// key). The only network edge — the viem client from util/realTimeData —
 // is mocked; the service code under test is real.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAddress } from 'viem';
@@ -24,9 +24,9 @@ import {
   type ViewedTokenStorage,
 } from '@/services/tokenDirectory';
 import type { KnownToken } from '@/config/knownTokens';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

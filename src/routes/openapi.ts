@@ -13,7 +13,9 @@
 // src/version.ts — the same source /api/health reports) and serialized
 // once; the handler does zero per-request work.
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { appVersion } from '../version';
+import { listPaginationSchema } from '../util/validation';
 
 // ---------------------------------------------------------------------------
 // Minimal local document types — OpenAPI 3.1-shaped, intentionally loose.
@@ -27,6 +29,9 @@ type SchemaObject = {
   items?: SchemaObject;
   /** Documented default for query params (display-only; the code clamps). */
   default?: string | number | boolean;
+  /** Numeric bounds emitted by the zod→JSON-Schema generator. */
+  minimum?: number;
+  maximum?: number;
   /** Restricted value set (e.g. the literal-'1' opt-in flags). */
   enum?: string[];
   /** Regular expression the value must match (e.g. selector shapes). */
@@ -168,6 +173,32 @@ const q = (name: string, description: string, schema?: SchemaObject): ParameterO
   schema: schema ?? str(),
 });
 
+/**
+ * Pagination query params GENERATED from the zod-owned list contract
+ * (util/validation listPaginationSchema) — the parser and this spec share
+ * one definition. Per-route caps/defaults extend the same schema, so the
+ * documented minimums/defaults cannot drift from the code.
+ */
+const generatedPaginationParams = (
+  defaultLimit: number,
+  maxLimit: number,
+): ParameterObject[] => {
+  const schema = listPaginationSchema.extend({
+    limit: z.number().int().min(1).max(maxLimit).default(defaultLimit),
+  });
+  const { properties } = z.toJSONSchema(schema) as {
+    properties?: Record<string, SchemaObject>;
+  };
+  return [
+    q('offset', 'Zero-based row offset (default 0).', properties?.offset ?? int()),
+    q(
+      'limit',
+      `Page size (default ${defaultLimit}, max ${maxLimit}).`,
+      properties?.limit ?? int(),
+    ),
+  ];
+};
+
 // Auth tier notes (mirrors the 🔓/🔐/🔒 legend in docs/API.md).
 const AUTH_OPEN = '🔓 Open — no authentication required.';
 const AUTH_OPT_IN =
@@ -231,7 +262,7 @@ export const openApiDocument: OpenApiDocument = {
       url: '/api',
       description:
         'Relative form — resolves against whatever host serves this explorer ' +
-        '(standalone server :8201, or the Vite dev bridge :3000).',
+        '(the standalone server, or the Vite dev server proxying /api to it).',
     },
     {
       url: '/',
@@ -583,14 +614,7 @@ export const openApiDocument: OpenApiDocument = {
         parameters: [
           chainIdParam(),
           addressParam(),
-          q('limit', 'Page size (clamped to 50). Non-numeric/non-positive → 400 invalid_limit.', {
-            type: 'integer',
-            default: 20,
-          }),
-          q('page', '1-based page (clamped to ≥1). Non-numeric → 400 invalid_page.', {
-            type: 'integer',
-            default: 1,
-          }),
+          ...generatedPaginationParams(20, 50),
           q(
             'window',
             'Search window in blocks (plain decimal 1–50,000,000 only; junk, empty or out-of-range falls back to the tiered default).',
@@ -661,7 +685,7 @@ export const openApiDocument: OpenApiDocument = {
           ),
           400: error(
             '400',
-            'invalid_limit / invalid_page / invalid_address / invalid_value / invalid_method.',
+            'invalid_limit / invalid_offset / invalid_address / invalid_value / invalid_method.',
           ),
         },
       },
@@ -1495,8 +1519,7 @@ export const openApiDocument: OpenApiDocument = {
         parameters: [
           chainIdParam(),
           addressParam(),
-          q('page', '1-based page.', { type: 'integer', default: 1 }),
-          q('pageSize', 'Page size (clamped to 1,000).', { type: 'integer', default: 50 }),
+          ...generatedPaginationParams(50, 1000),
           q('eventName', 'Exact event name filter.'),
           q('fromBlock', 'Inclusive lower block bound.', int()),
           q('toBlock', 'Inclusive upper block bound.', int()),
@@ -2378,10 +2401,11 @@ export const openApiDocument: OpenApiDocument = {
     '/chains/{chainId}/cached-data': {
       delete: {
         tags: ['Chains'],
-        summary: 'Clear a chain\'s immutable fetch caches',
+        summary: 'Clear a chain\'s cached data (dev-chain reset recovery)',
         description:
-          `Drops cached contract sources and storage layouts only — they refetch on ` +
-          `demand. Event index databases, ranges, labels and watches are untouched. ${AUTH_OPT_IN}`,
+          `Drops cached contract sources, storage layouts and the browse cache ` +
+          `(blocks, transactions) only — every row refetches on demand. Event index ` +
+          `databases, ranges, labels and watches are untouched. ${AUTH_OPT_IN}`,
         operationId: 'clearChainCachedData',
         parameters: [chainIdParam()],
         responses: {

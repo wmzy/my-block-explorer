@@ -1,4 +1,4 @@
-// Pure mempool-analysis tests (utils/mempoolAnalysis): the conflict
+// Pure mempool-analysis tests (util/mempoolAnalysis): the conflict
 // grouping ((from, nonce), case-insensitive), the likely-winner heuristic
 // (effective cap with the 1559 tip tie-break, legacy gasPrice, mixed
 // groups, fee-less entries), the BigInt-exact index-pick percentiles
@@ -6,7 +6,7 @@
 // and the render plan the grouped view consumes.
 import { describe, it, expect } from 'vitest';
 
-import { analyzeMempool } from '@/utils/mempoolAnalysis';
+import { analyzeMempool } from '@/util/mempoolAnalysis';
 import type { PoolEntry } from '@/services/txpool';
 
 const GWEI = 1_000_000_000n;

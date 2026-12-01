@@ -6,11 +6,11 @@ import { erc20Abi } from 'viem';
 import type { ContractFunctionParameters } from 'viem';
 import { Alert } from 'haze-ui';
 import { getChainInfo, getChainName, getChainSymbol } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 // Hard ceiling of the address-tx search window (blocks) — the scanLadder
 // MAX_WINDOW_BLOCKS canonical the backend clamp uses, imported so the
 // "Search deeper" cap can never drift from it.
-import { MAX_WINDOW_BLOCKS } from '@/utils/scanLadder';
+import { MAX_WINDOW_BLOCKS } from '@/util/scanLadder';
 import TopNavigation from '@/components/TopNavigation';
 import TokenTransfers, {
   TRANSFER_LIMIT,
@@ -27,7 +27,7 @@ import { classifyTokenOverview } from '@/services/tokenClassification';
 import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
 import { computeDiscoveredHolders } from '@/views/Address/tokenOverview';
 import { classifyAddressType, delegationTarget } from '@/views/Address/addressType';
-import { checkAddressValidity } from '@/utils/addressValidity';
+import { checkAddressValidity } from '@/util/addressValidity';
 import {
   addressSearchSchema,
   clampPage,
@@ -89,7 +89,7 @@ import {
 } from '@/views/Address/sectionAnchors';
 import { knownTokensForChain } from '@/config/knownTokens';
 import { useKnownTokenBalances } from '@/services/knownTokenBalances';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { useEnsName } from '@/services/ens';
 import {
   cellText,
@@ -101,9 +101,9 @@ import {
   formatNumber,
   formatRawUnits,
   formatRelativeTime,
-} from '@/utils/format';
-import { codeVerdict } from '@/utils/address';
-import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/utils/multicall';
+} from '@/util/format';
+import { codeVerdict } from '@/util/address';
+import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
 import { getExternalToolLinks } from '@/config/externalTools';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
@@ -118,8 +118,8 @@ import { Badge } from '@/components/ui/Badge';
 import { CoverageBadge } from '@/components/ui/CoverageBadge';
 import { Button } from '@/components/ui/Button';
 import { CopyableHash } from '@/components/ui/CopyableHash';
+import { clearPrivateNote, readPrivateNote } from '@/util/privateNotes';
 import { ExternalLinks } from '@/components/ui/ExternalLinks';
-import { PrivateNoteChip } from '@/components/ui/PrivateNoteChip';
 import { AddressQr } from '@/components/ui/AddressQr';
 
 const headerRow = css`
@@ -494,7 +494,7 @@ type AddressTxPage = {
   searchWindowBlocks?: number;
 };
 
-// The address-page two-tier validity verdict lives in @/utils/addressValidity
+// The address-page two-tier validity verdict lives in @/util/addressValidity
 // (shape error vs checksum error — the frontend twin of the server's
 // getValidatedAddress). The ADDRESS STRING is the ground truth: the page
 // branches on it directly, never on a server error message, so an invalid
@@ -519,7 +519,7 @@ const activityTabs: ReadonlyArray<{ id: ActivityTabId; label: string }> = [
 // transaction list and the tx detail page cannot disagree.
 
 // The two-tier invalid-address guidance card, rendered page-level for any
-// address the local validity check rejects (see @/utils/addressValidity). The
+// address the local validity check rejects (see @/util/addressValidity). The
 // tier comes from the address string itself, so the card is query-error
 // agnostic — the queries' 400s are a symptom of the same verdict, not
 // additional information worth surfacing.
@@ -654,7 +654,7 @@ function HoldingsList({
             args: [address],
           });
         }
-        // The viem client built by utils/realTimeData is not tied to one
+        // The viem client built by util/realTimeData is not tied to one
         // chain type, so the multicall address (the canonical
         // MULTICALL3_ADDRESS import) cannot be inferred from chain
         // config — it is passed explicitly.
@@ -843,7 +843,10 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
 
   const trimmedLabel = labelDraft.trim();
   const trimmedNote = noteDraft.trim();
-  const labelValid = trimmedLabel.length >= 1 && trimmedLabel.length <= LABEL_MAX_CHARS;
+  // One annotation record: a note-only row is valid, so emptiness is
+  // "neither field", never "no label".
+  const hasContent = trimmedLabel.length > 0 || trimmedNote.length > 0;
+  const labelValid = trimmedLabel.length <= LABEL_MAX_CHARS;
   const noteValid = trimmedNote.length <= NOTE_MAX_CHARS;
 
   const startEditing = () => {
@@ -872,7 +875,7 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
       await saveAddressLabel(
         chainId,
         address,
-        trimmedLabel,
+        trimmedLabel === '' ? null : trimmedLabel,
         trimmedNote === '' ? null : trimmedNote,
       );
       await labelQuery.refetch();
@@ -905,12 +908,12 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
   };
 
   if (editing) {
-    const saveDisabled = saving || !labelValid || !noteValid;
-    const saveDisabledReason = !labelValid
-      ? `Label must be 1-${LABEL_MAX_CHARS} characters after trimming`
-      : !noteValid
-          ? `Note must be at most ${NOTE_MAX_CHARS} characters`
-          : undefined;
+    const saveDisabled = saving || !hasContent || !labelValid || !noteValid;
+    let saveDisabledReason: string | undefined;
+    if (!hasContent) saveDisabledReason = 'Enter a label or a note';
+    else if (!labelValid) saveDisabledReason = `Label must be at most ${LABEL_MAX_CHARS} characters after trimming`;
+    else if (!noteValid) saveDisabledReason = `Note must be at most ${NOTE_MAX_CHARS} characters`;
+    else saveDisabledReason = undefined;
     return (
       <div className={labelEditor}>
         <div className={labelEditorRow}>
@@ -918,7 +921,7 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
             className={labelInput}
             value={labelDraft}
             onChange={e => setLabelDraft(e.target.value)}
-            placeholder="Label (required)"
+            placeholder="Label (optional)"
             aria-label="Address label"
             maxLength={LABEL_MAX_CHARS + 10}
             disabled={saving}
@@ -965,7 +968,7 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
               size="sm"
               onClick={() => void remove()}
               disabled={saving}
-              title="Remove the saved label"
+              title="Remove the saved annotation"
             >
               Remove
             </Button>
@@ -991,23 +994,53 @@ function AddressLabelRow({ chainId, address }: { chainId: number; address: strin
     // flight the affordance waits — an absent label and an unsettled one
     // must not flash between states.
     if (labelQuery.loading) return <span className={labelHint}>…</span>;
+    // Legacy browser-only note (the pre-merge store): offer an explicit,
+    // user-triggered move into this same annotation row. Never a silent
+    // write, and the local copy is cleared only after the PUT succeeds.
+    const legacyNote = readPrivateNote(chainId, address);
     return (
-      <button
-        type="button"
-        className={labelAddButton}
-        onClick={startEditing}
-        data-testid="label-add"
-      >
-        + add label
-      </button>
+      <>
+        <button
+          type="button"
+          className={labelAddButton}
+          onClick={startEditing}
+          data-testid="label-add"
+        >
+          + add label or note
+        </button>
+        {legacyNote !== null && (
+          <button
+            type="button"
+            className={labelAddButton}
+            data-testid="label-import-legacy-note"
+            title="Move the browser-only note into this explorer's annotation row"
+            disabled={saving}
+            onClick={() => {
+              setSaving(true);
+              setEditorHint(null);
+              void saveAddressLabel(chainId, address, null, legacyNote)
+                .then(() => {
+                  clearPrivateNote(chainId, address);
+                  return labelQuery.refetch();
+                })
+                .catch((error: unknown) => {
+                  setEditorHint(classifySaveError(error));
+                })
+                .finally(() => setSaving(false));
+            }}
+          >
+            Move browser-only note here
+          </button>
+        )}
+      </>
     );
   }
 
   return (
     <>
       <span className={labelChip} title={saved.note ?? undefined} data-testid="label-chip">
-        {saved.label}
-        {saved.note !== null && <span aria-label="This label has a note">ⓘ</span>}
+        {saved.label ?? (saved.note !== null ? saved.note.slice(0, 40) : '')}
+        {saved.note !== null && <span aria-label="This annotation has a note">ⓘ</span>}
       </span>
       {saved.source === 'builtin' && (
         <span
@@ -1262,7 +1295,7 @@ export default function Address() {
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
   const chainInfo = getChainInfo(currentChainId);
   const address = params.address ?? '';
-  // Page-level two-tier verdict (@/utils/addressValidity): an invalid address
+  // Page-level two-tier verdict (@/util/addressValidity): an invalid address
   // renders the guidance card instead of the data cards below — the
   // queries may even succeed against a forgiving RPC, but their results
   // are meaningless for an address the explorer cannot accept.
@@ -1969,19 +2002,11 @@ export default function Address() {
                   <InfoGrid>
                     <InfoItem label="Address">{address}</InfoItem>
 
-                    {/* Personal annotation (backend-persisted, per chain):
-                      chip + edit when set, "+ add label" when not. Always
-                      offered — this is a single-user tool. */}
+                    {/* The ONE annotation row (backend-persisted, per
+                      chain): label and note edited together; a note-only
+                      row is valid. Always offered — single-user tool. */}
                     <InfoItem label="Label">
                       <AddressLabelRow chainId={currentChainId} address={address} />
-                    </InfoItem>
-
-                    {/* Browser-only annotation (localStorage, per chain):
-                      same single-user invitation as the Label row, but the
-                      data never leaves this browser — the editor's caveat
-                      says so at the moment of typing. */}
-                    <InfoItem label="Private Note">
-                      <PrivateNoteChip chainId={currentChainId} address={address} />
                     </InfoItem>
 
                     <InfoItem label="Balance">

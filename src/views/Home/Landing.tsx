@@ -4,8 +4,8 @@
 // preferred chain from the sorted chain config, else /chain/1 as the
 // dead-last fallback (mainnet is always in the supported set).
 //
-// First-run exception: while discovery has settled with NO backend and the
-// persistent onboarding flag is unset, the redirect is held and the
+// First-run exception: on the first settled visit (backend found or not)
+// with the persistent onboarding flag unset, the redirect is held and the
 // GettingStarted guide renders instead (see ./GettingStarted.tsx).
 //
 // The remembered-chain resolution is deliberately scoped to this '/' entry
@@ -25,7 +25,7 @@ import { useServiceDiscovery } from '@/hooks/ServiceDiscoveryContext';
 import { getSortedChains, isChainSupported } from '@/config/chains';
 import { LAST_CHAIN_STORAGE_KEY } from '@/util/storageKeys';
 import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 import {
   GettingStarted,
   backendConnectedFromStatus,
@@ -105,11 +105,10 @@ export default function Landing() {
   const showGuide = shouldShowGettingStarted({ backendConnected, dismissed });
 
   useEffect(() => {
-    // First-run guide hold: while the card is showing (discovery settled
-    // with no backend + not dismissed) the entry redirect waits so the
-    // guide is actually readable. Any dismissal — or a backend connecting
-    // mid-session, matching the setup panel's auto-detect promise —
-    // releases the redirect via this effect's dependency.
+    // First-run guide hold: while the card is showing (discovery settled,
+    // not dismissed) the entry redirect waits so the guide is actually
+    // readable. Dismissal releases the redirect via this effect's
+    // dependency.
     if (showGuide) return;
     redirectReplace(router, resolveLandingChainPath()).catch(() => undefined);
   }, [router, showGuide]);
@@ -120,7 +119,7 @@ export default function Landing() {
   }, []);
 
   if (showGuide) {
-    return <GettingStarted onDismiss={handleDismiss} />;
+    return <GettingStarted onDismiss={handleDismiss} backendConnected={backendConnected === true} />;
   }
 
   // Otherwise redirect-only view: nothing to paint while the replace

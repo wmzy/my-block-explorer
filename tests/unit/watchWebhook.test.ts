@@ -1,4 +1,4 @@
-// Webhook helpers contract (utils/webhooks.ts): the generic payload
+// Webhook helpers contract (util/webhooks.ts): the generic payload
 // builder (exact key set, honest eventName/args for known vs unknown
 // topic0 — including the caller-resolved name map for non-canonical
 // events — bigint→decimal-string args, chain:txHash:logIndex id), the
@@ -21,7 +21,7 @@ import {
   webhookEventId,
   wellKnownEventName,
   WATCH_WEBHOOK_TIMEOUT_MS,
-} from '@/utils/webhooks';
+} from '@/util/webhooks';
 
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 const COUNTERPARTY = '0x2222222222222222222222222222222222222222';

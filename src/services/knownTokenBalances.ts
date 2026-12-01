@@ -21,8 +21,8 @@
 import { parseAbi, type ContractFunctionParameters } from 'viem';
 
 import { knownTokensForChain } from '@/config/knownTokens';
-import { createRpcClient } from '@/utils/realTimeData';
-import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/utils/multicall';
+import { createRpcClient } from '@/util/realTimeData';
+import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 
 const balanceOfAbi = parseAbi(['function balanceOf(address) view returns (uint256)']);

@@ -27,8 +27,8 @@ vi.mock('@/config/chains', () => ({
   POPULAR_CHAINS: [{ id: 1, name: 'Ethereum' }],
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '2 min ago' };
 });
 

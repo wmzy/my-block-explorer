@@ -28,8 +28,8 @@ vi.mock('@/config/chains', () => ({
   POPULAR_CHAINS: [{ id: 1, name: 'Ethereum' }],
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '2 min ago' };
 });
 
@@ -154,6 +154,8 @@ describe('Home live-mode integration', () => {
 
     expect(await screen.findByTestId('watchlist')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('0x… address to watch')).toBeInTheDocument();
-    expect(screen.getByText(/not a background service/)).toBeInTheDocument();
+    // No subscriptions are seeded here: the panel renders its management
+    // card (the add form) and the matches card only appears with rows.
+    expect(screen.getByText('Watching (local backend)')).toBeInTheDocument();
   });
 });

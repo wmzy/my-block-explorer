@@ -87,7 +87,10 @@ describe('shouldShowGettingStarted visibility matrix', () => {
   });
 
   it('hides the card once a backend is connected', () => {
-    expect(shouldShowGettingStarted({ backendConnected: true, dismissed: false })).toBe(false);
+    // The recommended one-origin session gets the same first-run
+    // orientation as the degraded one (the old gate showed it only when
+    // NO backend was found).
+    expect(shouldShowGettingStarted({ backendConnected: true, dismissed: false })).toBe(true);
   });
 
   it('shows the card when discovery settled with no backend and it was not dismissed', () => {
@@ -165,13 +168,13 @@ describe('GettingStarted card', () => {
   // The card's step links are TypedLinks, so bare renders need a router
   // context (the same MemoryRouter style as the Landing mount below).
   const BlankPage = () => null;
-  const renderCard = (onDismiss = vi.fn()) =>
+  const renderCard = (onDismiss = vi.fn(), backendConnected = false) =>
     render(
       <MemoryRouter
         routes={createRoutes([{ path: '/', component: () => BlankPage }])}
         initialEntries={['/']}
       >
-        <GettingStarted onDismiss={onDismiss} />
+        <GettingStarted onDismiss={onDismiss} backendConnected={backendConnected} />
       </MemoryRouter>,
     );
 
@@ -187,6 +190,12 @@ describe('GettingStarted card', () => {
     expect(
       screen.getByRole('heading', { name: 'Three ways to run this explorer' }),
     ).toBeInTheDocument();
+  });
+
+  it('does not claim a backend is missing inside a connected session', () => {
+    renderCard(vi.fn(), true);
+    expect(screen.queryByText(/No local backend detected yet/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Connected to your local backend/i)).toBeInTheDocument();
   });
 
   it('teaches the coverage vocabulary with a legend link in step 3', () => {
@@ -289,14 +298,20 @@ describe('Landing first-run mount', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('goes straight to the chain page when a backend is connected', async () => {
+  it('shows the same orientation (with honest connected copy) when a backend is connected', async () => {
     discovery.status = 'found';
     renderLanding();
 
+    // The recommended one-origin session gets the guide too — it used to
+    // land straight on Home with no orientation while the degraded path
+    // got the onboarding.
+    expect(await screen.findByRole('heading', { name: 'Three ways to run this explorer' })).toBeInTheDocument();
+    expect(screen.getByText(/Connected to your local backend/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No local backend detected yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chain-page')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Don't show again/i }));
     expect(await screen.findByTestId('chain-page')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { name: 'Three ways to run this explorer' }),
-    ).not.toBeInTheDocument();
   });
 
   it('goes straight to the chain page when the guide was dismissed earlier', async () => {

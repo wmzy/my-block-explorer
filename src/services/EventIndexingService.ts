@@ -5,34 +5,34 @@ import { db, sqlCountTotal } from '../database/init';
 import { isUniqueViolation } from '../database/duckdb-postgres-adapter';
 import { contractEvents, contractCreationInfo, indexingRanges } from '../database/schema';
 import { rpcManager } from './RpcManager';
-import { createJobSlots, yieldToEventLoop } from './jobRuntime';
+import { createJobSlots, registerJob, yieldToEventLoop } from './jobRuntime';
 import { decodeEventLog, TransactionReceiptNotFoundError, type Abi, type Log } from 'viem';
-import { getContractCreationBlock } from '../utils/events';
-import { inputToStoredValue, resolveToBlock } from '../utils/blockTagUtils';
-import { errorMessage, sleep } from '../utils/errorHandler';
-import { chunk } from '../utils/chunk';
-import { formatNumber } from '../utils/format';
-import { withTimeoutOrNull } from '../utils/withTimeout';
+import { getContractCreationBlock } from '../util/events';
+import { inputToStoredValue, resolveToBlock } from '../util/blockTagUtils';
+import { errorMessage, sleep } from '../util/errorHandler';
+import { chunk } from '../util/chunk';
+import { formatNumber } from '../util/format';
+import { withTimeoutOrNull } from '../util/withTimeout';
 // Relative path on purpose: vite.config.ts bundles the api-app backend graph
 // with esbuild, which does not resolve the '@/' alias for runtime imports.
 import { createLogger } from '../server/logger';
 import type { BlockTagInput } from '@/types/events';
 // Shared shrinkable-provider-error classification (formerly a conscious
-// copy of AddressScanService's regex — see utils/providerErrors).
-import { isShrinkableProviderError } from '../utils/providerErrors';
+// copy of AddressScanService's regex — see util/providerErrors).
+import { isShrinkableProviderError } from '../util/providerErrors';
 // Persisted per-chain getLogs span ceilings (provider_limits table).
 import {
-  getProviderLogSpanCeiling,
-  recordProviderLogSpanCeiling,
+  getProviderSpanCeiling,
+  recordProviderSpanCeiling,
 } from './providerCeilings';
 // Shared-cursor bounded pool (import-free leaf) for the parallel fan-outs.
-import { runBoundedPool } from '../utils/boundedPool';
+import { runBoundedPool } from '../util/boundedPool';
 // Shared startup-reconciliation staleness window + resume-hint message
-// (utils/interruptedRow) — the one home for both.
+// (util/interruptedRow) — the one home for both.
 import {
   INTERRUPTED_BY_RESTART_MESSAGE,
   INTERRUPTED_ROW_STALE_MS,
-} from '../utils/interruptedRow';
+} from '../util/interruptedRow';
 
 const logger = createLogger('event-indexing-service');
 
@@ -108,7 +108,7 @@ const fetchLogsWithRetry = async (
   // remembered ceiling (persisted across restarts — see
   // providerCeilings). Non-shrinkable errors keep the bounded
   // identical-retry policy (MAX_RETRY attempts with linear backoff).
-  const remembered = await getProviderLogSpanCeiling(chainId);
+  const remembered = await getProviderSpanCeiling(chainId, 'getLogs');
   let span = toBlock - fromBlock + 1n;
   if (remembered !== undefined && remembered < span) span = remembered;
 
@@ -127,7 +127,7 @@ const fetchLogsWithRetry = async (
       if (isShrinkableProviderError(err) && span > MIN_LOG_SPAN_BLOCKS) {
         const halved = span / 2n;
         span = halved < MIN_LOG_SPAN_BLOCKS ? MIN_LOG_SPAN_BLOCKS : halved;
-        recordProviderLogSpanCeiling(chainId, span);
+        recordProviderSpanCeiling(chainId, 'getLogs', span);
         logger.warn(
           { chainId, fromBlock: cursor, span, err },
           'getLogs rejected the block span (provider range cap); retrying a smaller span',
@@ -861,8 +861,8 @@ export const getContractEvents = async (
   chainId: number,
   address: `0x${string}`,
   options: {
-    page?: number;
-    pageSize?: number;
+    offset?: number;
+    limit?: number;
     eventName?: string;
     fromBlock?: number;
     toBlock?: number;
@@ -870,8 +870,11 @@ export const getContractEvents = async (
     topics?: EventTopicFilters;
   } = {},
 ) => {
-  const { page = 1, pageSize = 50, ...filters } = options;
-  const offset = (page - 1) * pageSize;
+  // Unified API pagination: offset+limit. `page`/`pageSize` in the
+  // RESPONSE are derived view fields for the page-oriented events table —
+  // never accepted as request params.
+  const { offset = 0, limit = 50, ...filters } = options;
+  const page = Math.floor(offset / limit) + 1;
 
   const conditions = buildEventFilterConditions(chainId, address, filters);
 
@@ -881,7 +884,7 @@ export const getContractEvents = async (
       .from(contractEvents)
       .where(and(...conditions))
       .orderBy(desc(contractEvents.blockNumber), desc(contractEvents.logIndex))
-      .limit(pageSize)
+      .limit(limit)
       .offset(offset),
     db
       .select({ value: count() })
@@ -894,9 +897,12 @@ export const getContractEvents = async (
   return {
     events,
     total,
+    offset,
+    limit,
+    // Derived view fields (events table compatibility).
     page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    pageSize: limit,
+    totalPages: Math.ceil(total / limit),
   };
 };
 
@@ -1294,6 +1300,28 @@ export const startIndexingRange = async (
   const job = { abort: false };
   activeJobs.set(key, job);
 
+  // Cooperative shutdown: register the live handle so SIGTERM can flag the
+  // walk and await its close-out checkpoint before DuckDB closes. The
+  // deferred `done` resolves in releaseReservation below — which every
+  // early return and the finally block go through.
+  let markJobDone: () => void = () => {};
+  const jobDone = new Promise<void>(resolve => {
+    markJobDone = resolve;
+  });
+  const unregisterJob = registerJob({
+    kind: 'event-range',
+    id: key,
+    abort: () => {
+      job.abort = true;
+    },
+    done: jobDone,
+  });
+  const releaseReservation = (): void => {
+    activeJobs.delete(key);
+    unregisterJob();
+    markJobDone();
+  };
+
   const existing = await db
     .select()
     .from(indexingRanges)
@@ -1307,14 +1335,14 @@ export const startIndexingRange = async (
     .limit(1);
 
   if (existing.length === 0) {
-    activeJobs.delete(key);
+    releaseReservation();
     return { success: false, error: 'Range not found' };
   }
 
   const range = existing[0];
 
   if (range.status === 'completed') {
-    activeJobs.delete(key);
+    releaseReservation();
     return { success: false, error: 'Range is already completed' };
   }
 
@@ -1489,7 +1517,7 @@ export const startIndexingRange = async (
     return { success: false, error: msg };
   } finally {
     rangeJobSlots.release();
-    activeJobs.delete(key);
+    releaseReservation();
   }
 };
 
@@ -1603,7 +1631,7 @@ export const updateRangeStatus = async (
 // at least once per batch, so a fresh updated_at means "probably still
 // walking". A NULL updated_at (legacy rows) cannot be proven fresh and is
 // treated as stale. AddressScanService.reconcileInterruptedAddressScans
-// applies the same shared rule and message (utils/interruptedRow).
+// applies the same shared rule and message (util/interruptedRow).
 
 // The same startup hook also runs the reorg reconciliation sweep: unfinalized
 // rows below the finalized head get receipt-verified, promoted, or deleted

@@ -8,7 +8,7 @@
 // the intended semantics explicit and shared.) Service-level pins live
 // in signatureService and storageLayoutService tests.
 import { describe, it, expect } from 'vitest';
-import { ageHours, negativeEntryFresh } from '@/utils/negativeCache';
+import { ageHours, negativeEntryFresh } from '@/util/negativeCache';
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
 

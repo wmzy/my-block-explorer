@@ -3,9 +3,9 @@ import { createLogger } from '../server/logger';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
 import { approvalScanService } from '../services/ApprovalScanService';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { safeJsonResponse } from '../utils/serialization';
-import { respondError } from '../utils/api-error';
-import { refreshSchema, windowParam } from '../utils/scanParams';
+import { safeJsonResponse } from '../server/serialization';
+import { respondError } from '../util/api-error';
+import { refreshSchema, windowParam } from '../util/scanParams';
 
 const logger = createLogger('approvals-routes');
 

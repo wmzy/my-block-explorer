@@ -101,7 +101,7 @@ vi.mock('@/services/contracts', () => ({
   }),
 }));
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({
     readContract: async () => 'MCK',
   })),

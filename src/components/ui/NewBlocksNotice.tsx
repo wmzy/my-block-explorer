@@ -7,7 +7,7 @@
 // at or below the anchor is not stale news.
 import { Button } from './Button';
 import { noticeBarStyle } from './noticeBar';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 
 type NewBlocksNoticeProps = {
   /** Blocks the live head is ahead of the page's anchor; null hides the notice. */

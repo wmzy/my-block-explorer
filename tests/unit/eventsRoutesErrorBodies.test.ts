@@ -6,8 +6,8 @@
  * - GET .../indexing-status must answer 503 with an error envelope instead
  *   of fabricating a zeroed status object ("indexed nothing") the database
  *   never reported.
- * - GET .../events pagination: non-numeric page/pageSize must 400 with
- *   invalid_page/invalid_page_size (addresses.ts contract), never leak NaN
+ * - GET .../events pagination: non-numeric offset/limit must 400 with
+ *   invalid_offset/invalid_limit (the unified list contract), never leak NaN
  *   into SQL offsets; numeric input keeps the legacy clamp behavior.
  * - GET .../events argFilters: non-object JSON and non-scalar values
  *   (arrays/objects/null — a typo like {a: [1,2]}) must 400 with
@@ -134,58 +134,58 @@ describe('GET .../events failure shape', () => {
 });
 
 describe('GET .../events pagination validation', () => {
-  it('answers 400 invalid_page for a non-numeric page instead of a 500 from NaN SQL offsets', async () => {
-    const res = await request(`${BASE}?page=abc`);
+  it('answers 400 invalid_offset for a non-numeric offset instead of a 500 from NaN SQL offsets', async () => {
+    const res = await request(`${BASE}?offset=abc`);
 
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({
-      error: 'invalid_page',
-      message: 'page must be a positive integer',
+      error: 'invalid_offset',
+      message: 'offset must be a non-negative integer',
     });
     expect(mocks.getContractEvents).not.toHaveBeenCalled();
   });
 
-  it('answers 400 invalid_page_size for a non-numeric pageSize', async () => {
-    const res = await request(`${BASE}?pageSize=abc`);
+  it('answers 400 invalid_limit for a non-numeric limit', async () => {
+    const res = await request(`${BASE}?limit=abc`);
 
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({
-      error: 'invalid_page_size',
-      message: 'pageSize must be a positive integer',
+      error: 'invalid_limit',
+      message: 'limit must be a positive integer',
     });
     expect(mocks.getContractEvents).not.toHaveBeenCalled();
   });
 
-  it('keeps the legacy clamps for numeric input: page floors at 1, pageSize caps at 1000', async () => {
-    await request(`${BASE}?page=0&pageSize=5000`);
+  it('caps a numeric limit at 1000', async () => {
+    await request(`${BASE}?offset=0&limit=5000`);
 
     expect(mocks.getContractEvents).toHaveBeenCalledTimes(1);
     expect(mocks.getContractEvents).toHaveBeenCalledWith(
       CHAIN_ID,
       ADDRESS,
-      expect.objectContaining({ page: 1, pageSize: 1000 }),
+      expect.objectContaining({ offset: 0, limit: 1000 }),
     );
   });
 
-  it('clamps a numeric below-one pageSize to 1 instead of 400ing (only non-numeric input 400s)', async () => {
-    const res = await request(`${BASE}?pageSize=0`);
+  it('clamps a numeric below-one limit to 1 instead of 400ing (only non-numeric input 400s)', async () => {
+    const res = await request(`${BASE}?limit=0`);
 
     expect(res.status).toBe(200);
     expect(mocks.getContractEvents).toHaveBeenCalledWith(
       CHAIN_ID,
       ADDRESS,
-      expect.objectContaining({ page: 1, pageSize: 1 }),
+      expect.objectContaining({ offset: 0, limit: 1 }),
     );
   });
 
-  it('treats empty pagination params as absent (defaults 1/50)', async () => {
-    const res = await request(`${BASE}?page=&pageSize=`);
+  it('treats empty pagination params as absent (defaults 0/50)', async () => {
+    const res = await request(`${BASE}?offset=&limit=`);
 
     expect(res.status).toBe(200);
     expect(mocks.getContractEvents).toHaveBeenCalledWith(
       CHAIN_ID,
       ADDRESS,
-      expect.objectContaining({ page: 1, pageSize: 50 }),
+      expect.objectContaining({ offset: 0, limit: 50 }),
     );
   });
 });
@@ -311,7 +311,7 @@ describe('GET .../events/indexing-status failure shape', () => {
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toMatchObject({
       error: 'indexing_status_unavailable',
-      // The shared errorMessage() renderer (utils/errorHandler) keeps a
+      // The shared errorMessage() renderer (util/errorHandler) keeps a
       // truthy non-Error's own string form instead of the fallback — the
       // documented semantics delta of the 2026-11 errorMessage adoption.
       message: 'raw string rejection',

@@ -1,82 +1,99 @@
 /**
- * Persisted provider log-span ceilings — the DuckDB-backed twin of the
- * per-chain in-memory ceiling map EventIndexingService's getLogs ladder
- * learns by halving spans on provider range-cap errors (provider_limits
- * table, migration 0016).
+ * Persisted provider span ceilings — ONE store for every walk kind.
  *
- * Semantics:
- * - load-once: the first getter on a cold process seeds the in-memory map
- *   from the table (one SELECT). The load promise is cached — including a
- *   failed one: a DB hiccup at boot must not turn every getter into a
- *   retry loop. Failures warn and continue in-memory-only.
- * - record: updates the in-memory map IMMEDIATELY (the walk must start
- *   using the smaller span on its very next sub-span, not after a write
- *   round-trip) and persists fire-and-forget; a persist failure warns and
- *   is otherwise dropped — the ceiling is an optimization, and indexing
- *   must never break because a limits table is unavailable.
+ * Kinds:
+ * - 'getLogs': the largest eth_getLogs block span a provider accepted.
+ *   EventIndexingService uses it to bound each batch; TokenTransferService
+ *   and ApprovalScanService seed their adaptive ladder from it and record
+ *   every shrink. One learned ceiling therefore helps all three walks on
+ *   the same chain (migration 0021 backfilled the legacy per-chain rows
+ *   into this kind).
+ * - 'balanceScan': the checkpoint stride the address deep scan last
+ *   shrank to (AddressScanService).
  *
- * Only EventIndexingService consumes this module (its ceiling halves and
- * converges downward); the transfer/approval services keep their own
- * ladder semantics.
+ * Semantics unchanged from the original module:
+ * - load-once: the first getter seeds an in-memory map from the table
+ *   (one SELECT). The load promise is cached — including a failed one —
+ *   so a DB hiccup at boot cannot turn every getter into a retry loop.
+ * - record: memory updates IMMEDIATELY (the walk's next sub-span must use
+ *   the smaller value without a write round-trip) and the DB write is
+ *   fire-and-forget; a failure warns and is dropped. The ceiling is an
+ *   optimization — no walk may break because the limits table is
+ *   unavailable.
  */
-
 import { db } from '../database/init';
-import { providerLimits } from '../database/schema';
-// Relative path on purpose: same rule as the other services — the
-// vite.config esbuild bundle of the api-app graph must not need the '@/'
-// alias.
+import { providerLimitsByKind } from '../database/schema';
+// Relative path on purpose: backend service modules use relative imports.
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('provider-ceilings');
 
+export type ProviderLimitKind = 'getLogs' | 'balanceScan';
+
 // In-memory mirror: the authoritative fast path once seeded.
-const memory = new Map<number, bigint>();
+const memory = new Map<string, bigint>();
 
 // Cached load-once promise (failure included — see module doc).
 let loaded: Promise<void> | null = null;
 
+/** Test isolation: clear the in-memory mirror so a fresh load re-seeds. */
+export const resetProviderCeilingsForTests = (): void => {
+  memory.clear();
+  loaded = null;
+};
+
+const keyOf = (chainId: number, kind: ProviderLimitKind): string => `${chainId}:${kind}`;
+
 const loadOnce = (): Promise<void> => {
   loaded ??= (async () => {
     try {
-      const rows = await db.select().from(providerLimits);
+      const rows = await db.select().from(providerLimitsByKind);
       for (const row of rows) {
+        const key = keyOf(row.chainId, row.kind as ProviderLimitKind);
         // First seed wins: a walk that already shrank mid-process holds a
         // tighter (more recent) verdict than a stale persisted row.
-        if (row.maxLogSpan != null && !memory.has(row.chainId)) {
-          memory.set(row.chainId, row.maxLogSpan);
+        if (row.maxSpan != null && !memory.has(key)) {
+          memory.set(key, row.maxSpan);
         }
       }
     } catch (err) {
-      logger.warn({ err }, 'Failed to load provider_limits; continuing in-memory-only');
+      logger.warn({ err }, 'Failed to load provider_limits_by_kind; continuing in-memory-only');
     }
   })();
   return loaded;
 };
 
-const persist = async (chainId: number, span: bigint): Promise<void> => {
+const persist = async (chainId: number, kind: ProviderLimitKind, span: bigint): Promise<void> => {
   try {
     await db
-      .insert(providerLimits)
-      .values({ chainId, maxLogSpan: span, updatedAt: new Date() })
+      .insert(providerLimitsByKind)
+      .values({ chainId, kind, maxSpan: span, updatedAt: new Date() })
       .onConflictDoUpdate({
-        target: providerLimits.chainId,
-        set: { maxLogSpan: span, updatedAt: new Date() },
+        target: [providerLimitsByKind.chainId, providerLimitsByKind.kind],
+        set: { maxSpan: span, updatedAt: new Date() },
       });
   } catch (err) {
-    logger.warn({ err, chainId, span }, 'Failed to persist provider log-span ceiling');
+    logger.warn({ err, chainId, kind, span }, 'Failed to persist provider span ceiling');
   }
 };
 
-/** Learned max eth_getLogs block span for a chain, undefined when unknown. */
-export const getProviderLogSpanCeiling = async (chainId: number): Promise<bigint | undefined> => {
-  const cached = memory.get(chainId);
+/** Learned max span for (chain, kind), undefined when unknown. */
+export const getProviderSpanCeiling = async (
+  chainId: number,
+  kind: ProviderLimitKind,
+): Promise<bigint | undefined> => {
+  const cached = memory.get(keyOf(chainId, kind));
   if (cached !== undefined) return cached;
   await loadOnce();
-  return memory.get(chainId);
+  return memory.get(keyOf(chainId, kind));
 };
 
 /** Remember a provider-accepted span: memory now, DB fire-and-forget. */
-export const recordProviderLogSpanCeiling = (chainId: number, span: bigint): void => {
-  memory.set(chainId, span);
-  void persist(chainId, span);
+export const recordProviderSpanCeiling = (
+  chainId: number,
+  kind: ProviderLimitKind,
+  span: bigint,
+): void => {
+  memory.set(keyOf(chainId, kind), span);
+  void persist(chainId, kind, span);
 };

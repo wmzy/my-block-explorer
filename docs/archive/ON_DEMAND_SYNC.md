@@ -120,7 +120,7 @@ export { blocks as blocksRouter };
 ```typescript
 // src/server/services/OnDemandSyncService.ts
 import { DatabaseConnection } from '../database/connection.js';
-import { EthereumClient } from '../utils/ethereum.js';
+import { EthereumClient } from '../util/ethereum.js';
 
 export class OnDemandSyncService {
   private db: DatabaseConnection;

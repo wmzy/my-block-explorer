@@ -48,8 +48,8 @@ export function isAllowedCorsOrigin(origin: string | undefined | null): boolean 
 // `socket.remoteAddress`): 127.0.0.0/8, ::1, and the ::ffff:-mapped IPv4
 // form Node reports on dual-stack listeners. This is the unforgeable trust
 // signal for Origin-less requests — Host headers are client-controlled, so
-// the Vite dev bridge only synthesizes an Origin when the connection itself
-// comes from this machine. Consumed by middleware/rpc-url-visibility.ts
+// socket trust (not the Host header) is what decides whether an Origin-less
+// request is local. Consumed by middleware/rpc-url-visibility.ts
 // (socket trust for unredacted RPC endpoint URLs — routes/rpc-config.ts
 // and routes/chains.ts both route through it) and startupChecks.ts (the
 // HOST bind check). Anything unparsable or absent fails closed.

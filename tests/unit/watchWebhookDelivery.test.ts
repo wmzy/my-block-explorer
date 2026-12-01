@@ -52,7 +52,7 @@ vi.mock('@/services/RpcManager', () => ({
 }));
 
 import { WatchService } from '@/services/WatchService';
-import type { WebhookSender } from '@/utils/webhooks';
+import type { WebhookSender } from '@/util/webhooks';
 
 const ADDRESS = '0x1234567890abcdef1234567890abcdef12345678';
 const TX_HASH = '0xabc0000000000000000000000000000000000000000000000000000000000def';

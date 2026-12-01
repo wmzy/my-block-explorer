@@ -1,6 +1,6 @@
 // Block reads inside the address-transaction discovery walk must never
 // turn a per-block RPC failure into DATA. The repo already fixed this
-// class in one walker (utils/blockRpcData.ts: withOneRetry, whose comment
+// class in one walker (util/blockRpcData.ts: withOneRetry, whose comment
 // names `.catch(() => null)` as the cause of "the paginated transaction
 // walk then paged past (losing those transactions for good)"); the address
 // heuristic scan kept the same shape and stayed broken.

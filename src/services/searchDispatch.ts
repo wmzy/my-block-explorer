@@ -9,9 +9,9 @@
 // and the only one that resolves ENS names for search; side-effect ports
 // (navigation, notice presentation, history refresh) stay injected so the
 // header can render inline notices while the page renders its own states.
-import { detectSearchType, sanitizeInput } from '@/utils/validation';
+import { detectSearchType, sanitizeInput } from '@/util/validation';
 import { isBackendUnreachable } from '@/util/http';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { fetchChainSearch } from '@/services/search';
 import { resolveEnsAddress, ensDestinations, type EnsDestinations } from '@/services/ensForward';
 import { recordSearchHistoryEntry, type SearchHistoryEntry } from '@/services/searchHistory';
@@ -206,7 +206,7 @@ export type SearchDispatchPorts = {
 
 // Shared query dispatcher for the topbar's search box and its history
 // items. It uses the same sanitize/detect pair as every other surface
-// (utils/validation is the single source of truth): addresses deep-link
+// (util/validation is the single source of truth): addresses deep-link
 // straight to the target chain's page; block numbers and hashes are facts
 // of exactly one chain (and chains differ in height / tx sets), so they
 // are verified through the per-chain search API before anything navigates

@@ -5,7 +5,7 @@
 import { Hono } from 'hono';
 import { createLogger } from '../server/logger';
 import { signatureService, type SelectorLookup } from '../services/SignatureService';
-import { respondError } from '../utils/api-error';
+import { respondError } from '../util/api-error';
 
 const logger = createLogger('signatures-routes');
 

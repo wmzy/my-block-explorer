@@ -145,13 +145,13 @@ describe('getContractEvents server-side arg filtering (DuckDB)', () => {
     await insertEvent({ blockNumber: 2000n, decodedArgs: '{"owner":"0xdef"}' });
 
     const page1 = await getContractEvents(CHAIN_ID, ADDRESS, {
-      page: 1,
-      pageSize: 2,
+      offset: 0,
+      limit: 2,
       argFilters: { owner: '0xabc' },
     });
     const page2 = await getContractEvents(CHAIN_ID, ADDRESS, {
-      page: 2,
-      pageSize: 2,
+      offset: 2,
+      limit: 2,
       argFilters: { owner: '0xabc' },
     });
 

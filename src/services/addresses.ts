@@ -122,8 +122,8 @@ export function fetchAddressTransactions(
   signal?: AbortSignal,
 ): Promise<AddressTransactionPage | undefined> {
   if (!(chainId > 0) || address.length === 0) return Promise.resolve(undefined);
-  // Backend route paginates by `page` (derives offset itself) and ignores
-  // an `offset` query param — translate or every page returns page 1.
+  // The one API pagination convention is offset+limit (the UI's ?page=
+  // is a view concern translated by the caller before this call).
   // `window` widens the heuristic binary-search range (blocks, clamped
   // server-side); omitted → backend default window. Filter entries with
   // undefined values are dropped by `get`, so absent filters stay out of
@@ -135,7 +135,7 @@ export function fetchAddressTransactions(
     `/api/chains/${chainId}/addresses/${address}/transactions`,
     {
       limit,
-      page: Math.floor(offset / limit) + 1,
+      offset,
       window: searchWindow,
       ...(filters ?? {}),
     },

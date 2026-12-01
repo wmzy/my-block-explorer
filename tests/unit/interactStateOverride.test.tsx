@@ -12,11 +12,11 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
 
 import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
-import { simulateContract } from '@/utils/contractInteraction';
-import { createRpcClient } from '@/utils/realTimeData';
+import { simulateContract } from '@/util/contractInteraction';
+import { createRpcClient } from '@/util/realTimeData';
 import { parseStateOverrideInput, toViemStateOverride } from '@/views/Contract/stateOverrideInput';
 import type { EIP1193Provider } from '@/util/wallet';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/utils/contractInteraction';
+import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
 
 const ADDR = '0x1111111111111111111111111111111111111111';
 const SENDER = '0x3333333333333333333333333333333333333333';
@@ -38,8 +38,8 @@ const VALID_OVERRIDE_VIEM = [
 // The Interact panel talks to the chain through viem clients from
 // createRpcClient; swap just that factory so the request composition
 // stays real while the transport is a spy.
-vi.mock('@/utils/realTimeData', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/realTimeData')>();
+vi.mock('@/util/realTimeData', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/realTimeData')>();
   return { ...actual, createRpcClient: vi.fn() };
 });
 

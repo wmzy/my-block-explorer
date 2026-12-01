@@ -1,5 +1,5 @@
 import { eq, and, sql } from 'drizzle-orm';
-import { secondsToDate } from '../utils/dbTime';
+import { secondsToDate } from '../util/dbTime';
 
 /**
  * Block data types
@@ -31,9 +31,9 @@ type BlockServiceDeps = {
   blocks: typeof import('../database/init').blocks;
   rpcManager: typeof import('./RpcManager').rpcManager;
   blockCache: TtlLruCache<Block>;
-  createRetryableRpcCall: typeof import('../utils/errorHandler').createRetryableRpcCall;
-  createRetryableDbCall: typeof import('../utils/errorHandler').createRetryableDbCall;
-  logError: typeof import('../utils/errorHandler').logError;
+  createRetryableRpcCall: typeof import('../util/errorHandler').createRetryableRpcCall;
+  createRetryableDbCall: typeof import('../util/errorHandler').createRetryableDbCall;
+  logError: typeof import('../util/errorHandler').logError;
 };
 
 const createBlockService = (deps: BlockServiceDeps) => {
@@ -164,6 +164,10 @@ const createBlockService = (deps: BlockServiceDeps) => {
         target: [blocks.chainId, blocks.number],
         set: values,
       });
+
+    // Retention: the browse cache is count-bounded per chain (fire-and-
+    // forget; the answer above does not depend on it).
+    maybePruneBrowseCache(chainId);
 
     const inserted = await db
       .select()
@@ -320,12 +324,13 @@ export type BlockService = ReturnType<typeof createBlockService>;
 export { createBlockService };
 
 import { db, blocks } from '../database/init';
+import { maybePruneBrowseCache } from './browseCache';
 import { rpcManager } from './RpcManager';
-import { createTtlLruCache, type TtlLruCache } from '../utils/ttlLruCache';
-import { createRetryableRpcCall, createRetryableDbCall, logError } from '../utils/errorHandler';
+import { createTtlLruCache, type TtlLruCache } from '../util/ttlLruCache';
+import { createRetryableRpcCall, createRetryableDbCall, logError } from '../util/errorHandler';
 
 // The single block cache: 15s TTL (the freshness window every set site
-// used), 500 entries — the former bespoke LRUCache (utils/cache.ts, deleted
+// used), 500 entries — the former bespoke LRUCache (util/cache.ts, deleted
 // 2026-11-09) lived on the same numbers with a hybrid count+seconds eviction
 // score; this is the canonical plain-LRU cache every other service shares.
 const blockCache: TtlLruCache<Block> = createTtlLruCache<Block>({

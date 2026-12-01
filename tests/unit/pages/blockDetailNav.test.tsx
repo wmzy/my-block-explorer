@@ -30,8 +30,8 @@ vi.mock('@/config/chains', () => ({
   getNativeDecimals: () => 18,
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '2 min ago' };
 });
 
@@ -68,7 +68,7 @@ vi.mock('@/services/blocks', async importOriginal => {
   };
 });
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: async () => ({ getBlockNumber: mockGetBlockNumber }),
 }));
 

@@ -6,7 +6,7 @@
 // Navigation model:
 //   'm' drills a struct member by label; a mapping member resolves to a
 //      single-row struct node (the mapping shell) that 'k' then consumes
-//   'k' types a mapping key (encoded via @/utils/storageSlots) and
+//   'k' types a mapping key (encoded via @/util/storageSlots) and
 //      resolves the VALUE's node (struct/array/leaf/mapping shell)
 //   'i' picks an array element (packed placement via arrayElementPlacement)
 //   'a' re-ranges the current array column view (same node data)
@@ -30,8 +30,8 @@ import {
   normalizeSlot,
   parseSlotNumber,
   slotAdd,
-} from '@/utils/storageSlots';
-import { exprAdd, exprKeccakConcat, exprPad, type SlotExpr } from '@/utils/storageSlotCode';
+} from '@/util/storageSlots';
+import { exprAdd, exprKeccakConcat, exprPad, type SlotExpr } from '@/util/storageSlotCode';
 import { toHex, type Hex } from 'viem';
 
 export type Segment =
@@ -64,7 +64,7 @@ export function clampRange(from: number, to: number, length: number): { from: nu
  * Slot-label truncation shared by the column header chip and the member
  * row slot chips: 8 lead + 4 tail around a single '…' glyph, the whole
  * value kept at 14 chars or fewer. Deliberately local to the storage
- * family — utils/format's truncateMiddle uses a 3-dot '...' separator
+ * family — util/format's truncateMiddle uses a 3-dot '...' separator
  * and a lead+tail+3 threshold, and this rendering pins the '…' glyph
  * and the 14 cutoff byte-for-byte.
  */

@@ -7,7 +7,7 @@ import { corsMiddleware } from './middleware/cors';
 import { rejectCrossSiteWrites } from './middleware/cross-site-writes';
 import { createLogger } from './server/logger';
 import { appVersion } from './version';
-import { createApiError } from './utils/api-error';
+import { createApiError } from './util/api-error';
 import blocksRoutes from './routes/blocks';
 import transactionsRoutes from './routes/transactions';
 import addressesRoutes from './routes/addresses';
@@ -203,11 +203,8 @@ if (process.env.ENABLE_DEBUG_API === '1') {
 // BEFORE listen (src/server.ts) instead of firing at module load: the
 // blanket UPDATE ... WHERE status='running' must land before this process
 // can accept a request that starts a new job, or it may flip that fresh
-// job to 'error'. The vite dev bridge imports this module without
-// server.ts and deliberately does NOT reconcile — a dev boot reconciles
-// nothing; stranded rows are picked up by the next standalone start.
-// Failures are logged here, never thrown: a failed reconciliation must
-// not block the server from booting.
+// job to 'error'. Failures are logged here, never thrown: a failed
+// reconciliation must not block the server from booting.
 export async function reconcileStartupState(): Promise<void> {
   await Promise.all([
     // Full viem chain registry before listen: the custom-chain 409 gate
@@ -225,14 +222,11 @@ export async function reconcileStartupState(): Promise<void> {
   ]);
 }
 
-// Full viem chain registry for the vite dev bridge: src/server.ts awaits
-// ensureBuiltInChainsLoaded() pre-listen (reconcileStartupState above),
-// but the dev bridge loads this module WITHOUT server.ts — without this
-// kick its chain-id validation and the custom-chain 409 gate would serve
-// the curated subset indefinitely. Fire-and-forget: requests answered in
-// the milliseconds the barrel takes to import see the subset, exactly
-// like the frontend's first paint.
-void ensureBuiltInChainsLoaded();
+// Lifecycle: mounting the watch routes used to start the tick interval at
+// import (routes/watch.ts), so any module importer — test file or dev
+// bridge — silently ran ticks. The standalone server now owns the start
+// (src/server.ts, after reconciliation and before listen) and the stop
+// (shutdown), so importing the API app has no background side effects.
 
 app.notFound(c => {
   return c.json(

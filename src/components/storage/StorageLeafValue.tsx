@@ -13,7 +13,7 @@ import {
   decodeBytesWord,
   slotAdd,
   type BytesWordLayout,
-} from '@/utils/storageSlots';
+} from '@/util/storageSlots';
 
 // Display truncation before the Show-all toggle kicks in.
 const DISPLAY_CHAR_LIMIT = 512;

@@ -27,7 +27,7 @@ export type TokenTransfer = {
   token: string;
   standard: TokenTransferStandard;
   // Log-shape evidence from the backend row mapping (topic0 whitelist +
-  // indexed-topic count — see utils/tokenTransferDecode
+  // indexed-topic count — see util/tokenTransferDecode
   // .transferStandardFromTopics): 'erc20'/'erc721' split the shared
   // Transfer selector by topic count, 'erc1155' covers single+batch.
   // Distinct from `standard` on purpose: the event-family enum stays

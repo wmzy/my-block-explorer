@@ -1,18 +1,21 @@
+import {
+  getProviderSpanCeiling,
+  recordProviderSpanCeiling,
+} from './providerCeilings';
 import { decodeEventLog, parseAbi, type AbiEvent, type Address, type Hex } from 'viem';
 import { rpcManager } from './RpcManager';
 import { createLogger } from '../server/logger';
-import { transferStandardFromTopics, type TokenStandardId } from '../utils/tokenTransferDecode';
-import { errorMessage } from '../utils/errorHandler';
+import { transferStandardFromTopics, type TokenStandardId } from '../util/tokenTransferDecode';
+import { errorMessage } from '../util/errorHandler';
 import {
   DEFAULT_MAX_SCAN_CALLS,
   DEFAULT_SCAN_TIMEOUT_MS,
-  INITIAL_CHUNK_BLOCKS,
   SCAN_TIMEOUT_GRACE_MS,
   clampWindowBlocks,
-  createProviderCeilingMemory,
-} from '../utils/scanLadder';
-import { createTtlLruCache } from '../utils/ttlLruCache';
-import { TimeoutError, withTimeout } from '../utils/withTimeout';
+  walkNewestFirstChunks,
+} from '../util/scanLadder';
+import { createTtlLruCache } from '../util/ttlLruCache';
+import { TimeoutError, withTimeout } from '../util/withTimeout';
 
 const logger = createLogger('token-transfer-service');
 
@@ -31,7 +34,7 @@ export type TokenTransfer = {
   token: string;
   standard: TokenTransferStandard;
   // Log-shape evidence, derived from the same topic0 whitelist + indexed
-  // topic count the tx-detail decoder applies (utils/
+  // topic count the tx-detail decoder applies (util/
   // tokenTransferDecode.transferStandardFromTopics): shared Transfer
   // selector with three topics → 'erc20', four → 'erc721' (the indexed
   // tokenId), ERC-1155 single/batch selectors → 'erc1155'. Deliberately
@@ -117,7 +120,7 @@ export type TransferScanClient = {
 };
 
 // Window/chunk ladder + honesty budgets: single-sourced in
-// utils/scanLadder (shared with ApprovalScanService — tune both there).
+// util/scanLadder (shared with ApprovalScanService — tune both there).
 // Grace for the hard race guard: SCAN_TIMEOUT_GRACE_MS (scanLadder) — the
 // cooperative elapsed check inside the scan loop fires first whenever
 // time actually progresses; the race only catches a provider call that
@@ -343,7 +346,7 @@ const createTokenTransferService = (deps: TokenTransferServiceDeps) => {
   const maxScanCalls = deps.maxScanCalls ?? DEFAULT_MAX_SCAN_CALLS;
   const scanTimeoutMs = deps.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
 
-  // Deterministic response cache (utils/ttlLruCache): one canonical
+  // Deterministic response cache (util/ttlLruCache): one canonical
   // scan per (chain, address, window, mode) for ~60s, bounded to 20
   // entries — hit-validity here is pure freshness, so the shared cache
   // IS the read path.
@@ -389,27 +392,32 @@ const createTokenTransferService = (deps: TokenTransferServiceDeps) => {
     const queries = scanQueriesFor(address, mode);
     const discovered = new Map<string, TokenTransfer>();
     const startedAt = now();
-    let upper = latest;
-    let chunkSize = INITIAL_CHUNK_BLOCKS;
-    // Provider ceiling memory (utils/scanLadder): growth after a clean
-    // chunk stays below the highest size this provider is known to
-    // reject, so a capped provider does not oscillate
-    // fail→halve→succeed→double→fail burning the call budget.
-    const ladder = createProviderCeilingMemory();
+    // One persisted ceiling per chain serves indexing and BOTH window
+    // scans (provider_limits_by_kind, kind 'getLogs'); every shrink is
+    // recorded so the next process/chunk starts from the learned span.
+    const learnedCeiling = await getProviderSpanCeiling(chainId, 'getLogs');
     let calls = 0;
-    let covered = false;
 
-    while (!covered) {
-      if (calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs) break;
-      const lower =
-        upper - BigInt(chunkSize) + 1n > oldest ? upper - BigInt(chunkSize) + 1n : oldest;
-      // Per-iteration snapshots: the getLogs closures below must not
-      // capture loop-mutated bindings (eslint no-loop-func), and the call
-      // budget is counted before dispatch so in-flight calls are included.
-      const fromBlock = lower;
-      const toBlock = upper;
-      calls += queries.length;
-      try {
+    const walk = await walkNewestFirstChunks({
+      latest,
+      oldest,
+      initialCeiling: learnedCeiling !== undefined ? Number(learnedCeiling) : undefined,
+      exceedsBudget: () => calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs,
+      isRetryable: isRetryableChunkError,
+      onShrink: chunkSize => {
+        recordProviderSpanCeiling(chainId, 'getLogs', BigInt(chunkSize));
+      },
+      onRetry: (error, chunkSize) => {
+        logger.warn(
+          `Transfer scan chunk for ${address} on chain ${chainId} rejected ` +
+          `(${errorMessage(error)}); halving to ${chunkSize} blocks`,
+        );
+      },
+      step: async (fromBlock, toBlock) => {
+        // Per-iteration snapshots: the getLogs closures below must not
+        // capture loop-mutated bindings (eslint no-loop-func), and the call
+        // budget is counted before dispatch so in-flight calls are included.
+        calls += queries.length;
         const results = await Promise.all(
           queries.map(({ event, args, address: emitter }) =>
             // Participant queries keep the exact pre-token-mode call shape
@@ -446,24 +454,10 @@ const createTokenTransferService = (deps: TokenTransferServiceDeps) => {
             discovered.set(dedupeKey, transfer);
           }
         });
-      } catch (error) {
-        if (!isRetryableChunkError(error)) throw error;
-        ladder.noteRejected(chunkSize);
-        chunkSize = ladder.halve(chunkSize);
-        const detail = errorMessage(error);
-        logger.warn(
-          `Transfer scan chunk for ${address} on chain ${chainId} rejected ` +
-          `(${detail}); halving to ${chunkSize} blocks`,
-        );
-        continue;
-      }
-      if (lower <= oldest) {
-        covered = true;
-        break;
-      }
-      upper = lower - 1n;
-      chunkSize = ladder.grow(chunkSize);
-    }
+        return true;
+      },
+    });
+    const covered = walk.covered;
 
     const transfers = [...discovered.values()].sort(
       (a, b) => b.blockNumber - a.blockNumber || b.logIndex - a.logIndex,

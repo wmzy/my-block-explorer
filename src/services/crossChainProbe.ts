@@ -3,7 +3,7 @@
 // also alive on other networks?" check: one balance read plus one code
 // read per chain, over a FIXED candidate set (the popular-chain head plus
 // user-registered custom chains, capped), through the same cached viem
-// clients every other RPC surface uses (utils/realTimeData).
+// clients every other RPC surface uses (util/realTimeData).
 //
 // Honesty contract: this is a presence PROBE, never an aggregation
 // claim. Every chain settles independently to ok or failed-with-reason —
@@ -16,11 +16,11 @@ import { POPULAR_CHAINS } from '@/config/chains';
 import { listCustomChains } from '@/config/customChains';
 import type { CustomChain } from '@/config/customChains';
 import { ensureCustomChainsLoaded } from '@/services/customChains';
-import { createRpcClient } from '@/utils/realTimeData';
-import { codeVerdict } from '@/utils/address';
-import { errorMessage } from '@/utils/errorHandler';
-import { withTimeout } from '@/utils/withTimeout';
-import { runBoundedPool } from '@/utils/boundedPool';
+import { createRpcClient } from '@/util/realTimeData';
+import { codeVerdict } from '@/util/address';
+import { errorMessage } from '@/util/errorHandler';
+import { withTimeout } from '@/util/withTimeout';
+import { runBoundedPool } from '@/util/boundedPool';
 
 /** How many popular chains the probe targets (always excluding the viewed one). */
 export const PROBE_POPULAR_CHAIN_COUNT = 5;
@@ -82,7 +82,7 @@ export function selectProbeChains(
   return selected;
 }
 
-// Race one call against the probe budget (utils/withTimeout). The losing
+// Race one call against the probe budget (util/withTimeout). The losing
 // side is always handled: Promise.race attaches handlers to both
 // competitors, so a call that rejects AFTER the budget expired surfaces
 // nowhere.
@@ -108,7 +108,7 @@ export async function probeAddressOnChain(
     ]);
     // viem folds a successful '0x' getCode (a plain EOA) into undefined —
     // restore the sentinel before classifying so the viem quirk stays
-    // visible at the call site (utils/address codeVerdict maps both
+    // visible at the call site (util/address codeVerdict maps both
     // undefined and '0x' to 'eoa', so behavior is identical either way).
     // An EIP-7702 delegated EOA (0xef0100<delegate> designator) genuinely
     // HAS code, so it honestly classifies as contract here (codeVerdict

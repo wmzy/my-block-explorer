@@ -16,9 +16,9 @@
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sql } from 'drizzle-orm';
-// Relative imports on purpose: this module rides the api-app import graph
-// (also bundled into vite.config.ts's dev bridge via esbuild, which does
-// not resolve the '@/' alias for runtime imports).
+// Relative imports on purpose: this module rides the api-app import graph,
+// which is also loaded by the tsup server bundle and by tests — the repo's
+// backend modules use relative specifiers as a convention.
 import { addressScanJobs, db, indexingRanges } from '../database/init';
 import { parseMainDbPath } from '../database/dbPath';
 import { appVersion } from '../version';

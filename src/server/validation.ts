@@ -3,12 +3,12 @@ import {
   isValidTransactionHash,
   isValidBlockNumber,
   parseChainAndAddressParams,
-} from '../utils/validation';
-import { addressVerdict } from '../utils/address';
+} from '../util/validation';
+import { addressVerdict } from '../util/address';
 import { isChainSupported } from '../config/chains';
 
 export function getValidatedAddress(address: string) {
-  // The shared two-tier verdict (utils/address.ts) expressed as the
+  // The shared two-tier verdict (util/address.ts) expressed as the
   // route layer's contract: tier 1 — shape (wrong length or non-hex
   // characters); tier 2 — EIP-55 checksum mismatch.
   const verdict = addressVerdict(address);

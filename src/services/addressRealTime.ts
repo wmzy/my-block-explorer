@@ -1,13 +1,13 @@
 // Address realtime service: the direct-RPC (viem) channel of the data
 // separation architecture — live balance/nonce/block reads and raw contract
 // code. The indexer-backed persistent channel lives in addresses.ts; this
-// module wraps src/utils/realTimeData.ts on the query layer
+// module wraps src/util/realTimeData.ts on the query layer
 // (createQueryCache + bindQueryFn + createQueryHook), so args-keyed caches
 // give the old useAddressData hook's race-safety for free: a param change
 // is a new cache key, and a late resolve for the old key cannot overwrite
 // the newer entry. The hand-rolled cancellation/reset logic of the old
 // hook is gone with it.
-import { getContractCode, getRealTimeAddressData } from '@/utils/realTimeData';
+import { getContractCode, getRealTimeAddressData } from '@/util/realTimeData';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 
 import { IMMUTABLE_CACHE_TIME } from './contracts';

@@ -22,7 +22,8 @@ export type AddressLabelResult = {
   chainId: number;
   /** lowercase address key the label belongs to */
   address: string;
-  label: string;
+  /** null = a note-only annotation (at least one of label/note is set) */
+  label: string | null;
   note: string | null;
   /**
    * Row provenance: 'builtin' = bundled seed, 'user' = operator-authored.
@@ -33,21 +34,26 @@ export type AddressLabelResult = {
 
 type LabelResponse = { label?: unknown; note?: unknown; source?: unknown };
 
-// Shape guard for the API body: label is a non-empty string, note is a
-// string or null. Anything else degrades to a thrown ApiError instead of
-// rendering fabricated data. The source field is optional on the wire —
-// anything but 'builtin' reads as 'user' (forward/backward compatible).
+// Shape guard for the API body: label is a non-empty string or null, note
+// is a string or null, and at least one is present. Anything else degrades
+// to a thrown ApiError instead of rendering fabricated data. The source
+// field is optional on the wire — anything but 'builtin' reads as 'user'.
 const parseLabelResponse = (
   body: LabelResponse,
   chainId: number,
   address: string,
 ): AddressLabelResult => {
-  if (typeof body.label !== 'string' || body.label === '') {
+  const rawLabel = body.label;
+  if (rawLabel !== undefined && rawLabel !== null && typeof rawLabel !== 'string') {
     throw new ApiError('Malformed label response', 0);
   }
+  const label = typeof rawLabel === 'string' && rawLabel !== '' ? rawLabel : null;
   const note = typeof body.note === 'string' ? body.note : null;
+  if (label === null && note === null) {
+    throw new ApiError('Malformed label response: empty annotation', 0);
+  }
   const source = body.source === 'builtin' ? 'builtin' : 'user';
-  return { chainId, address, label: body.label, note, source };
+  return { chainId, address, label, note, source };
 };
 
 /**
@@ -98,7 +104,7 @@ export function useAddressLabel(chainId: number, address: string) {
 export async function saveAddressLabel(
   chainId: number,
   address: string,
-  label: string,
+  label: string | null,
   note: string | null,
 ): Promise<AddressLabelResult> {
   const lower = address.toLowerCase();

@@ -10,7 +10,7 @@ import {
 import {
   decodeTokenTransfersFromLogs,
   transferStandardFromTopics,
-} from '@/utils/tokenTransferDecode';
+} from '@/util/tokenTransferDecode';
 
 // Addresses are derived through getAddress so the expected checksummed
 // forms below are viem's, not hand-transcribed ones.

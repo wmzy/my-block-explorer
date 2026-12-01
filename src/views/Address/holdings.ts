@@ -15,15 +15,15 @@ export type TokenHolding =
 
 // Strict decimal-integer parsing: rejects empty strings, signs, and 0x
 // hex (no trim — the sibling token aggregators rely on that strictness).
-// The ONE implementation is utils/strictInteger's parseDecimalBigInt,
+// The ONE implementation is util/strictInteger's parseDecimalBigInt,
 // imported directly here and by every sibling aggregator.
-import { parseDecimalBigInt } from '@/utils/strictInteger';
+import { parseDecimalBigInt } from '@/util/strictInteger';
 
 /**
  * Ascending token-id order: numeric ids compare by value (BigInt-exact)
  * and sort before everything else; the remainder compare lexicographically.
  * Numericness is the shared strict decimal shape (parseDecimalBigInt in
- * utils/strictInteger), so the value and the classification come from
+ * util/strictInteger), so the value and the classification come from
  * the same ONE definition. Exported for the sibling nftHoldings module —
  * this file is the views/Address family's shared home.
  */

@@ -19,7 +19,7 @@
 // - The capped list says "showing first 200 of N" with the full counts;
 //   the truncation is visible, never silent. The analysis strip derives
 //   from the entries actually shown and says so when the cap bit.
-// - Conflict analysis (utils/mempoolAnalysis): same-(from, nonce)
+// - Conflict analysis (util/mempoolAnalysis): same-(from, nonce)
 //   replacements are flagged Replaceable per row — including the current
 //   likely winner, which the badge title names. The "winner" is the
 //   highest effective gas cap, a heuristic the node is free to overrule;
@@ -48,11 +48,12 @@ import {
   type AnalyzedPoolEntry,
   type MempoolAnalysis,
   type MempoolRenderUnit,
-} from '@/utils/mempoolAnalysis';
-import { cellText, formatHash, formatNativeDisplay, formatNumber } from '@/utils/format';
+} from '@/util/mempoolAnalysis';
+import { cellText, formatHash, formatNativeDisplay, formatNumber } from '@/util/format';
 import { ownResult } from '@/util/useQuery';
-import { resolveMainnetDefaultChainId } from '@/utils/chainParam';
+import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { chainRedirect } from '@/views/chainNav';
 
 // Search params: ?group=1 switches the listing to conflict-grouped
@@ -256,6 +257,8 @@ export default function PendingTransactionsPage() {
             Broadcast a signed transaction →
           </TypedLink>
         </p>
+
+        <PageCoverageBadge routePath="/chain/:chainId/pending" />
 
         <PendingBody chainId={currentChainId} />
       </PageContainer>

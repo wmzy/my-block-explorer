@@ -4,7 +4,7 @@ import { StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { panelEnterBase } from '@/components/ui/motion';
 import { getApiBase } from '@/util/apiBase';
-import { fetchWithTimeout } from '@/utils/fetchWithTimeout';
+import { fetchWithTimeout } from '@/util/fetchWithTimeout';
 import { useClickOutside } from '@/util/useClickOutside';
 import { useServiceDiscovery } from '@/hooks/ServiceDiscoveryContext';
 
@@ -148,7 +148,7 @@ export function ConnectionStatus() {
         if (!base) return;
 
         // fetchWithTimeout, not AbortSignal.timeout: the repo-wide timer
-        // mechanism (see utils/fetchWithTimeout's header for the fake-timer
+        // mechanism (see util/fetchWithTimeout's header for the fake-timer
         // rationale) — the same wrapper useAutoDiscovery probes with.
         const response = await fetchWithTimeout(`${base}/api/health`, {}, 5000);
         if (!response.ok) throw new Error('unhealthy');

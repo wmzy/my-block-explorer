@@ -41,7 +41,7 @@ vi.mock('@/services/ensForward', async importOriginal => {
 
 // The offline fallback's direct chain probes; the real util/http
 // isBackendUnreachable stays in play (a pure predicate over ApiError).
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: mockCreateRpcClient,
 }));
 

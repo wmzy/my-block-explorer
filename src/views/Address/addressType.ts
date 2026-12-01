@@ -8,12 +8,12 @@
 // persistent verdict; everything else keeps the view's original
 // precedence (persistent record wins, RPC code read as the fallback).
 import { getAddress } from 'viem';
-import { codeVerdict } from '@/utils/address';
+import { codeVerdict } from '@/util/address';
 
 export type AddressType = 'eoa' | 'contract' | 'delegated-eoa' | 'unknown';
 
 // EIP-7702 delegation designator check — the view-side spelling of the
-// raw-code verdict's 'delegated' tier. utils/address owns the matching
+// raw-code verdict's 'delegated' tier. util/address owns the matching
 // (exactly 0xef0100 + the 20-byte delegate address; 0xef is an invalid
 // opcode, so deployed bytecode can never collide with the prefix).
 export function isEip7702Designator(code: string | undefined): boolean {

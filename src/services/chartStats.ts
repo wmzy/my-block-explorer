@@ -21,13 +21,13 @@
 // and only a new UTC day makes the key stale. Failed or insufficient
 // computations never occupy the day slot — the next poll retries instead
 // of serving a dead RPC's verdict until midnight.
-import { createRpcClient } from '@/utils/realTimeData';
-import { formatNumber } from '@/utils/format';
+import { createRpcClient } from '@/util/realTimeData';
+import { formatNumber } from '@/util/format';
 // Error-cause flattener + the shared method-unsupported classifier
 // (errorHandler's one copy).
-import { flattenErrorMessage, isMethodUnsupportedMessage, isMethodUnsupportedText } from '@/utils/errorHandler';
+import { flattenErrorMessage, isMethodUnsupportedMessage, isMethodUnsupportedText } from '@/util/errorHandler';
 // The one "one day" constant — import-free leaf.
-import { MS_PER_DAY } from '@/utils/time';
+import { MS_PER_DAY } from '@/util/time';
 
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 // The gwei divisor's one home (util/units, beside its BigInt twin).

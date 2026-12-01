@@ -15,7 +15,7 @@ import {
   DEFAULT_INTERNAL_TX_DEPTH,
   MAX_INTERNAL_TX_DEPTH,
   MIN_INTERNAL_TX_DEPTH,
-} from '@/utils/internalTxScan';
+} from '@/util/internalTxScan';
 
 // Same input shape the router feeds the schema (parseSearchInput): a
 // plain object of string values from the query string.

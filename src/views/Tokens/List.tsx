@@ -23,8 +23,9 @@ import { DataTable, linkStyle } from '@/components/ui/DataTable';
 import { EmptyState, ErrorState } from '@/components/ui/ErrorState';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { getChainInfo, getChainName } from '@/config/chains';
-import { parseChainIdParam } from '@/utils/chainParam';
+import { parseChainIdParam } from '@/util/chainParam';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import {
@@ -203,6 +204,8 @@ export default function TokensList() {
         {/* Honesty line under the toolbar — rendered in EVERY state
             (loading, error, empty, table); the copy is DIRECTORY_CAVEAT. */}
         <div className={sourceNote}>{DIRECTORY_CAVEAT}</div>
+
+        <PageCoverageBadge routePath="/chain/:chainId/tokens" />
 
         {showSkeleton && <TableSkeleton rows={8} cols={4} />}
 

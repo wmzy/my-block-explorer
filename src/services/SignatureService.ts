@@ -15,11 +15,11 @@
 // Multiple candidates keep openchain's order (most popular first).
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, signatureCache } from '../database/init';
-import { negativeEntryFresh, NOT_FOUND_CACHE_TTL_HOURS } from '../utils/negativeCache';
+import { negativeEntryFresh, NOT_FOUND_CACHE_TTL_HOURS } from '../util/negativeCache';
 // Canonical record-shape guard (rejects arrays) + the shared fetch budget
 // wrapper — both import-free leaves.
-import { isRecord } from '../utils/isRecord';
-import { fetchWithTimeout } from '../utils/fetchWithTimeout';
+import { isRecord } from '../util/isRecord';
+import { fetchWithTimeout } from '../util/fetchWithTimeout';
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('signature-service');
@@ -27,7 +27,7 @@ const logger = createLogger('signature-service');
 const OPENCHAIN_LOOKUP_URL = 'https://api.openchain.xyz/signature-database/v1/lookup';
 const FETCH_TIMEOUT_MS = 5_000;
 
-// Negative-entry TTL: NOT_FOUND_CACHE_TTL_HOURS (utils/negativeCache) —
+// Negative-entry TTL: NOT_FOUND_CACHE_TTL_HOURS (util/negativeCache) —
 // shared with the storage-layout NOT_FOUND tier so the two negative
 // caches can never drift apart.
 
@@ -180,7 +180,7 @@ export class SignatureService {
       }
       // Negative row: only trust it inside the TTL window. An expired one
       // is refetched (and the upsert below refreshes fetchedAt either way).
-      // A null fetchedAt reads as expired (utils/negativeCache), so a row
+      // A null fetchedAt reads as expired (util/negativeCache), so a row
       // without a timestamp can never pin its miss in the cache.
       if (negativeEntryFresh(cached.fetchedAt, NOT_FOUND_CACHE_TTL_HOURS)) {
         entry.resolve({ kind: entry.request.kind, signatures: [], notFound: true });

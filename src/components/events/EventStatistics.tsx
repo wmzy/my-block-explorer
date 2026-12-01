@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { css, cx } from '@linaria/core';
 import type { Address } from 'viem';
 import { get } from '@/util/http';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 import {
   EVENT_RANGES_POLL_INTERVAL,
   useEventRanges,

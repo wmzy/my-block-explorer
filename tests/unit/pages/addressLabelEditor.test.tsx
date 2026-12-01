@@ -11,6 +11,7 @@ import { navigate } from '@native-router/core';
 import '@testing-library/jest-dom/vitest';
 import AddressView from '@/views/Address';
 import { ApiError } from '@/util/apiError';
+import { getAddress } from 'viem';
 
 const mocks = vi.hoisted(() => {
   const testAddress = '0x1234567890abcdef1234567890abcdef12345678';
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => {
       | {
         chainId: number;
         address: string;
-        label: string;
+        label: string | null;
         note: string | null;
         source: 'builtin' | 'user';
       }
@@ -141,8 +142,8 @@ vi.mock('@/services/tokenMetadata', () => ({
   useTokenMetadata: () => undefined,
 }));
 
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '3 min ago' };
 });
 
@@ -361,13 +362,59 @@ describe('Address label row', () => {
     expect(screen.getByTestId('label-input')).toHaveValue('Retry me');
   });
 
-  it('disable-me: empty/whitespace label keeps Save disabled with the reason', async () => {
+  it('disable-me: an empty record keeps Save disabled; a note alone enables it', async () => {
     renderPage();
     fireEvent.click(await screen.findByTestId('label-add'));
     const save = screen.getByTestId('label-save');
     expect(save).toBeDisabled();
-    expect(save).toHaveAttribute('title', 'Label must be 1-64 characters after trimming');
+    expect(save).toHaveAttribute('title', 'Enter a label or a note');
     expect(mocks.saveLabel).not.toHaveBeenCalled();
+
+    // Merged semantics: the former private note is this row's note — a
+    // note-only annotation is valid (label saved as null).
+    fireEvent.change(screen.getByTestId('label-note-input'), {
+      target: { value: '  note only  ' },
+    });
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(mocks.saveLabel).toHaveBeenCalledWith(1, mocks.testAddress, null, 'note only'),
+    );
+  });
+
+  it('offers an explicit move for a legacy browser-only note', async () => {
+    localStorage.setItem(
+      `be:privateNote:1:${getAddress(mocks.testAddress)}`,
+      'legacy hardware note',
+    );
+    mocks.saveLabel.mockImplementation(async () => {
+      mocks.labelQuery.data = {
+        chainId: 1,
+        address: mocks.testAddress,
+        label: null,
+        note: 'legacy hardware note',
+        source: 'user',
+      };
+      return mocks.labelQuery.data;
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId('label-import-legacy-note'));
+
+    await waitFor(() =>
+      expect(mocks.saveLabel).toHaveBeenCalledWith(
+        1,
+        mocks.testAddress,
+        null,
+        'legacy hardware note',
+      ),
+    );
+    // Local copy clears only after the PUT succeeded; the refetched chip
+    // shows the note (label null).
+    await waitFor(() =>
+      expect(localStorage.getItem(`be:privateNote:1:${getAddress(mocks.testAddress)}`)).toBeNull(),
+    );
+    expect(await screen.findByTestId('label-chip')).toHaveTextContent('legacy hardware note');
   });
 
   it('remove: deletes through the service and refetches', async () => {

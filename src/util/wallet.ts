@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import type { Chain } from 'viem';
 
-import { parseHexQuantity } from '@/utils/strictInteger';
+import { parseHexQuantity } from '@/util/strictInteger';
 
 // The request/event surface of an injected provider (EIP-1193). `on`/
 // `removeListener` carry the two liveness events this module consumes:
@@ -94,7 +94,7 @@ export function useInjectedProvider(): EIP1193Provider | null {
 export async function walletChainId(provider: EIP1193Provider): Promise<number | null> {
   try {
     const result = await provider.request({ method: 'eth_chainId' });
-    // Canonical strict hex-quantity reader (utils/strictInteger — the
+    // Canonical strict hex-quantity reader (util/strictInteger — the
     // same leaf the RPC tester and the custom-chain probe use): the old
     // parseInt(result, 16) accepted a valid prefix and ignored the rest,
     // so '0x1zz' read as chain 1 and '137abc' as chain 1276604 — a

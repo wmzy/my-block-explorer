@@ -10,9 +10,9 @@
 import { useEffect, useState } from 'react';
 import { parseAbi, type Address, type ContractFunctionParameters } from 'viem';
 
-import { createRpcClient } from '@/utils/realTimeData';
-import { MULTICALL3_ADDRESS, readMulticallBigint, readMulticallValue } from '@/utils/multicall';
-import { createTtlLruCache } from '@/utils/ttlLruCache';
+import { createRpcClient } from '@/util/realTimeData';
+import { MULTICALL3_ADDRESS, readMulticallBigint, readMulticallValue } from '@/util/multicall';
+import { createTtlLruCache } from '@/util/ttlLruCache';
 
 /** Human-readable labels for one token, or honest nulls when unknown. */
 export type TokenMetadata = { symbol: string | null; decimals: number | null };
@@ -30,7 +30,7 @@ const totalSupplyAbi = parseAbi(['function totalSupply() view returns (uint256)'
 const NULL_METADATA: TokenMetadata = { symbol: null, decimals: null };
 
 // `${chainId}:${lowercase address}:${includeDecimals ? 1 : 0}` → cached
-// metadata (utils/ttlLruCache: TTL + bounded LRU, lazy expiry on read).
+// metadata (util/ttlLruCache: TTL + bounded LRU, lazy expiry on read).
 // includeDecimals is part of the key because it changes the ANSWER, not
 // just the call shape: decimals() is only requested when the caller sets
 // it, so a decimals-less entry is a genuinely different (and much
@@ -298,7 +298,7 @@ export type TokenOverviewReads = {
   totalSupply: bigint | null;
 };
 
-// `${chainId}:${lowercase address}` → cached reads (utils/ttlLruCache:
+// `${chainId}:${lowercase address}` → cached reads (util/ttlLruCache:
 // TTL + bounded LRU), exactly like metadataCache above.
 const TOKEN_OVERVIEW_CACHE_MAX_ENTRIES = 1_000;
 const overviewCache = createTtlLruCache<TokenOverviewReads>({

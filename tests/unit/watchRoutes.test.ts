@@ -1,5 +1,5 @@
 // Watch route contract: address/chain validation, PUT body validation
-// (label ≤64 — the shared address-label budget from utils/labelContract,
+// (label ≤64 — the shared address-label budget from util/labelContract,
 // cleared by absence/null/empty), the honest 400s mapped
 // from the service (rpc_unavailable / watch_full), the events limit
 // (default 25, capped at 100, non-positive → 400), the admin gate and

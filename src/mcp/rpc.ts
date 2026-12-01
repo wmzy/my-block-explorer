@@ -14,8 +14,9 @@
 // depends on a small structural interface (RpcReader) that tests can stub
 // without a network.
 
-import { createPublicClient, http, toHex, TransactionReceiptNotFoundError, type Abi, type AbiFunction, type Address, type Chain, type PublicClient } from 'viem';
+import { createPublicClient, fallback, http, toHex, TransactionReceiptNotFoundError, type Abi, type AbiFunction, type Address, type Chain, type PublicClient } from 'viem';
 import { getChainInfo } from '@/config/chains';
+import { planRpcTransport } from '@/config/rpcTransport';
 import { listCustomChainIds, registerCustomChain, removeCustomChain, type CustomChain } from '@/config/customChains';
 import type { ExplorerApi } from './rest';
 import type { BlockTag as ExplorerBlockTag } from '@/types/events';
@@ -44,6 +45,8 @@ export type ChainMeta = {
   name: string;
   symbol: string;
   rpcUrl: string;
+  /** Keyless failovers behind a DEFAULT endpoint (empty for explicit choices). */
+  fallbackUrls?: readonly string[];
   rpcSource: RpcSource;
 };
 
@@ -167,37 +170,32 @@ export class RpcGateway implements RpcReader {
 
   async chainMeta(chainId: number): Promise<ChainMeta> {
     await this.refreshRemote();
-    const configured = this.remote?.configs.get(chainId);
-    // Name/symbol resolution goes through the ONE shared custom→builtin
-    // resolver (getChainInfo): a registration may shadow viem's dev
-    // placeholders (the anvil 31337 family), and this MCP process mirrors
-    // the fetched registrations into that same registry on refresh. A
-    // user-config url on an id NO registry knows still answers (the Chain
-    // is optional for dialing), with an honest fallback name.
     const chain = getChainInfo(chainId);
-    if (configured) {
-      return {
-        chainId,
-        name: chain?.name ?? `chain ${chainId}`,
-        symbol: chain?.nativeCurrency.symbol ?? 'ETH',
-        rpcUrl: configured,
-        rpcSource: 'user-config',
-      };
+    // The SAME precedence rule as the browser and backend
+    // (config/rpcTransport): user config > custom-chain registration >
+    // default + keyless failovers. Redacted entries were filtered out
+    // during refresh, so every candidate here is callable.
+    const plan = planRpcTransport({
+      chainId,
+      userConfiguredUrl: this.remote?.configs.get(chainId),
+      customChainRpcUrl: this.remote?.customs.get(chainId)?.rpcUrl,
+    });
+    // A default plan for an id no registry knows has nothing to dial.
+    if (chain == null && plan.source === 'default') {
+      throw new Error(
+        `Unsupported chain id ${chainId} — viem does not ship it and no custom chain is registered${
+          this.remote === null ? ' (backend unreachable; start it to load registered custom chains)' : ''
+        }. Call list_chains for known ids.`,
+      );
     }
-    if (chain) {
-      return {
-        chainId,
-        name: chain.name,
-        symbol: chain.nativeCurrency.symbol,
-        rpcUrl: chain.rpcUrls.default.http[0],
-        rpcSource: this.remote?.customs.get(chainId) !== undefined ? 'custom-chain' : 'viem-default',
-      };
-    }
-    throw new Error(
-      `Unsupported chain id ${chainId} — viem does not ship it and no custom chain is registered${
-        this.remote === null ? ' (backend unreachable; start it to load registered custom chains)' : ''
-      }. Call list_chains for known ids.`,
-    );
+    return {
+      chainId,
+      name: chain?.name ?? `chain ${chainId}`,
+      symbol: chain?.nativeCurrency.symbol ?? 'ETH',
+      rpcUrl: plan.primaryUrl,
+      fallbackUrls: plan.fallbackUrls,
+      rpcSource: plan.source === 'default' ? 'viem-default' : plan.source,
+    };
   }
 
   private async clientFor(chainId: number): Promise<{ client: PublicClient; chain?: Chain }> {
@@ -210,11 +208,15 @@ export class RpcGateway implements RpcReader {
     // transport.
     const chain = getChainInfo(chainId) ?? undefined;
     if (cached) return { client: cached, chain };
+    const primary = http(meta.rpcUrl);
     const client = createPublicClient({
       // A Chain is optional for the actions used here; unknown ids with
       // only a user-config url still get a working transport.
       ...(chain ? { chain } : {}),
-      transport: http(meta.rpcUrl),
+      transport:
+        meta.fallbackUrls !== undefined && meta.fallbackUrls.length > 0
+          ? fallback([primary, ...meta.fallbackUrls.map(url => http(url))], { rank: false })
+          : primary,
     });
     this.clients.set(cacheKey, client);
     return { client, chain };
@@ -301,7 +303,7 @@ export class RpcGateway implements RpcReader {
           ? { blockNumber: BigInt(params.ref.blockNumber) }
           : { blockTag: params.ref.blockTag };
     // Broad `Abi` (not the literal-inferred kind) is the repo's established
-    // pattern for runtime-parsed fragments — see utils/contractInteraction.readContract.
+    // pattern for runtime-parsed fragments — see util/contractInteraction.readContract.
     const abi = [params.fragment] as Abi;
     return client.readContract({
       address: params.to,

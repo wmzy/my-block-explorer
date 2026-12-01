@@ -64,45 +64,47 @@ import {
   type NewAddressScanInternalTx,
 } from '../database/schema';
 import { rpcManager } from './RpcManager';
+import { registerJob } from './jobRuntime';
+import { getProviderSpanCeiling, recordProviderSpanCeiling } from './providerCeilings';
 // Reuses the heuristic discovery's own primitives — never a reimplementation.
 import {
   getBalanceAt,
   scanBlockForAddressTransactions,
   type DiscoveredTransaction,
 } from './AddressService';
-import { selectorOf } from '../utils/txDecode';
+import { selectorOf } from '../util/txDecode';
 // Backend graph rule: clientRequest comes from the dependency-free leaf
-// (traceFormat), never from utils/callTraceRpc — that module builds on the
+// (traceFormat), never from util/callTraceRpc — that module builds on the
 // BROWSER per-chain client factory (realTimeData), which has no place in a
 // server-side walk (and would drag the browser graph through the vite
 // config bundle).
-import { errorMessage, sleep } from '../utils/errorHandler';
+import { errorMessage, sleep } from '../util/errorHandler';
 // DuckDB datetime rows reach the DTO layer as naive-UTC strings on raw
 // read paths — dbTime is the one offset-aware parser.
-import { toIsoTimestamp } from '../utils/dbTime';
+import { toIsoTimestamp } from '../util/dbTime';
 // Shared shrinkable-provider-error classification (formerly a conscious
-// copy of EventIndexingService's regex — see utils/providerErrors).
-import { isShrinkableProviderError } from '../utils/providerErrors';
+// copy of EventIndexingService's regex — see util/providerErrors).
+import { isShrinkableProviderError } from '../util/providerErrors';
 // The same TTL+LRU core the other scan services use for their response
 // caches; here with a never-expiring TTL (envelopes are immutable).
-import { createTtlLruCache } from '../utils/ttlLruCache';
+import { createTtlLruCache } from '../util/ttlLruCache';
 import { createLogger } from '../server/logger';
 // Trace reuse: the same pure normalizer the frontend Call Trace card and
-// internal-tx tab use (utils/traceFormat) — never a reimplementation.
+// internal-tx tab use (util/traceFormat) — never a reimplementation.
 import {
   clientRequest,
   isTraceUnsupportedError,
   normalizeCallTrace,
   type CallTraceNode,
-} from '../utils/traceFormat';
+} from '../util/traceFormat';
 // Shared-cursor bounded pool (import-free leaf) for the trace fan-out.
-import { runBoundedPool } from '../utils/boundedPool';
+import { runBoundedPool } from '../util/boundedPool';
 // Shared startup-reconciliation staleness window + resume-hint message
-// (utils/interruptedRow) — the one home for both.
+// (util/interruptedRow) — the one home for both.
 import {
   INTERRUPTED_BY_RESTART_MESSAGE,
   INTERRUPTED_ROW_STALE_MS,
-} from '../utils/interruptedRow';
+} from '../util/interruptedRow';
 import type { Address, PublicClient } from 'viem';
 
 const logger = createLogger('address-scan-service');
@@ -806,7 +808,7 @@ const isPermanentProviderError = (err: unknown): boolean =>
 // Range/throttle-style errors plausibly yield to a smaller checkpoint
 // stride (the transfers chunk-ladder/providerCeiling lesson): halve the
 // batch and retry the same segment — classification shared with
-// EventIndexingService via utils/providerErrors (see the import above).
+// EventIndexingService via util/providerErrors (see the import above).
 
 // ============================================
 // The walk loop
@@ -904,7 +906,7 @@ const traceBlockInternalTransactions = async (
     async (tx, index) => {
       try {
         // viem's typed client.request has no debug namespace; the narrow
-        // cast lives in utils/callTraceRpc (clientRequest) — same route
+        // cast lives in util/callTraceRpc (clientRequest) — same route
         // as the Call Trace card, over this walk's already-held client.
         const raw = await clientRequest(client, {
           method: 'debug_traceTransaction',
@@ -967,14 +969,28 @@ const startScanLoop = (chainId: number, address: string): ScanJobHandle => {
   const handle: ScanJobHandle = { abort: false, done: Promise.resolve() };
   // Register synchronously: two racing starts must not both run the walk.
   runningScanJobs.set(key, handle);
+  // Cooperative shutdown: registered once the walk promise exists so the
+  // server can await this loop's own 'paused' close-out before closing
+  // DuckDB. Assigned through a mutable binding because the promise's
+  // finally callback may run before this const initializes its unregister.
+  let unregisterJob: () => void = () => {};
   handle.done = runScanWalk(chainId, address, handle)
     .catch(err => {
       logger.error({ err, chainId, address }, 'Address scan walk failed');
     })
     .finally(() => {
       runningScanJobs.delete(key);
+      unregisterJob();
       pumpScanQueue();
     });
+  unregisterJob = registerJob({
+    kind: 'address-scan',
+    id: key,
+    abort: () => {
+      handle.abort = true;
+    },
+    done: handle.done,
+  });
   return handle;
 };
 
@@ -1053,7 +1069,14 @@ const runScanWalk = async (
 
   let cursor = snapshot.cursorBlock;
   const to = snapshot.toBlock;
-  let batch = INITIAL_CHECKPOINT_BATCH_BLOCKS;
+  // The address scan shares the ONE ceiling store (kind 'balanceScan'):
+  // a stride this provider rejected last run starts smaller instead of
+  // re-burning the same failed segment.
+  const learnedBalanceStride = await getProviderSpanCeiling(chainId, 'balanceScan');
+  let batch =
+    learnedBalanceStride !== undefined && learnedBalanceStride > MIN_CHECKPOINT_BATCH_BLOCKS
+      ? learnedBalanceStride
+      : INITIAL_CHECKPOINT_BATCH_BLOCKS;
   let transientRetries = 0;
 
   // Baseline balance at the cursor. Block -1 (the initial cursor of a
@@ -1151,6 +1174,7 @@ const runScanWalk = async (
         // retry the same segment (chunk-ladder lesson).
         if (isShrinkableProviderError(err)) {
           batch = batch / 2n;
+          recordProviderSpanCeiling(chainId, 'balanceScan', batch);
           continue;
         }
         await failJob(err);
@@ -1490,7 +1514,7 @@ export const deleteScanJob = async (chainId: number, address: string): Promise<v
  *
  * STALENESS: only rows whose last checkpoint write is older than
  * INTERRUPTED_ROW_STALE_MS flip (shared with
- * reconcileInterruptedRanges — see utils/interruptedRow). A blanket
+ * reconcileInterruptedRanges — see util/interruptedRow). A blanket
  * flip would break the documented
  * dual-process dev topology (vite bridge + standalone server share the
  * DB): process B would error a scan process A is actively walking — a

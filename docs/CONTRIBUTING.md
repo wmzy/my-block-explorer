@@ -18,7 +18,7 @@ Hono + Node 22 backend, DuckDB storage. Two documents govern this repo:
 
 ```bash
 pnpm install
-pnpm dev        # Vite dev server on http://localhost:3000, Hono API bridged at /api
+pnpm dev        # real API on :8201 + Vite on :3000 proxying /api
 ```
 
 The app has three run modes (RPC-only / local backend / shared deployment) — see
@@ -39,7 +39,7 @@ The app has three run modes (RPC-only / local backend / shared deployment) — s
 
 | Command                                                        | Purpose                                                         |
 | -------------------------------------------------------------- | --------------------------------------------------------------- |
-| `pnpm dev`                                                     | Vite dev server on :3000 (Hono API bridged in-process)          |
+| `pnpm dev`                                                     | API on :8201 + Vite on :3000 proxying `/api` (one HTTP stack)   |
 | `pnpm dev:server`                                              | Standalone API on :8201 (`tsx watch src/cli.ts`)                |
 | `pnpm build`                                                   | Build client (`dist/client`) + server (`dist/server`)           |
 | `pnpm build:client` / `pnpm build:server` / `pnpm build:pages` | Build pieces; `build:pages` sets `VITE_BASE` for the Pages demo |

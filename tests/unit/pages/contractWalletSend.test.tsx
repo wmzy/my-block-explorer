@@ -23,7 +23,7 @@ import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
 import { ContractInteract } from '@/views/Contract/ContractInteract';
 import type { EIP1193Provider } from '@/util/wallet';
 import type { ContractSource } from '@/views/Contract/types';
-import type { EnhancedContractFunction } from '@/utils/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractInteraction';
 
 const SENDER = '0x7777000000000000000000000000000000000001';
 const RECIPIENT = '0x1111111111111111111111111111111111111111';
@@ -166,7 +166,7 @@ const transferAbi = (inputs: Array<{ name: string; type: string }>): AbiFunction
 
 // The calldata a successful send must carry: identical bytes to what the
 // simulate path would submit (single-entry ABI + viem encoder, the same
-// construction src/utils/castCommand.ts uses).
+// construction src/util/castCommand.ts uses).
 const expectedTransferCalldata = (to: string, amount: string) =>
   encodeFunctionData({
     abi: transferAbi([

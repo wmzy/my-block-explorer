@@ -44,7 +44,7 @@ vi.mock('@/services/TransactionService', () => ({ transactionService: {} }));
 vi.mock('@/services/AddressService', () => ({ addressService: {} }));
 
 import app from '@/routes/contracts';
-import { parseStateOverride } from '@/utils/stateOverride';
+import { parseStateOverride } from '@/util/stateOverride';
 
 const CONTRACT = '0xabc0000000000000000000000000000000000001';
 const OVERRIDE_ADDR = '0xdef0000000000000000000000000000000000002';

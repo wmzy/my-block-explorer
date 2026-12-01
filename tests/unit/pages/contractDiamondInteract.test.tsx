@@ -6,11 +6,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 import { ContractInteract, mergeFacetAbis } from '@/views/Contract/ContractInteract';
-import { readContract } from '@/utils/contractInteraction';
+import { readContract } from '@/util/contractInteraction';
 import type { ContractSource } from '@/views/Contract/types';
 
-vi.mock('@/utils/contractInteraction', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/contractInteraction')>();
+vi.mock('@/util/contractInteraction', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/contractInteraction')>();
   return {
     ...actual,
     readContract: vi.fn(),

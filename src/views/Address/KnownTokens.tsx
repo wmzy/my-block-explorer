@@ -27,7 +27,7 @@ import {
 } from '@/services/knownTokenBalances';
 import { tokenAmountToUsd, useTokenUsdPrices, type UsdPriceSnapshot } from '@/services/prices';
 import { ownResult } from '@/util/useQuery';
-import { formatRawUnits } from '@/utils/format';
+import { formatRawUnits } from '@/util/format';
 import { useTokenMetas, type TokenMeta } from '@/views/Address/TokenTransfers';
 
 // One held-token row: linked symbol on the left (CopyableHash conventions

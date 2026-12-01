@@ -9,7 +9,7 @@ import {
   exprAdd,
   exprKeccakConcat,
   exprPad,
-} from '@/utils/storageSlotCode';
+} from '@/util/storageSlotCode';
 import type { Hex } from 'viem';
 
 const ADDR = '0x1111111111111111111111111111111111111111';

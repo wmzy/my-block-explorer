@@ -51,8 +51,8 @@ vi.mock('@/config/chains', () => ({
 // Real formatters are pure functions; keep them all instead
 // of a hand-listed factory that silently breaks when the view imports more.
 // Only relative time is pinned for determinism.
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '5 min ago' };
 });
 

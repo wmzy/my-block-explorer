@@ -22,7 +22,7 @@ import { getChainInfo } from '@/config/chains';
 import { ApiError } from '@/util/apiError';
 import { get, longRunningApi, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook, ownResult } from '@/util/useQuery';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 import {
   buildBalanceChartGeometry,
   computeBalancePoints,

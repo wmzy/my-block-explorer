@@ -35,14 +35,12 @@ describe('service fetch functions', () => {
     mockedGet.mockReset().mockResolvedValue(undefined);
   });
 
-  it('fetchAddressTransactions converts offset to the page param', async () => {
+  it('fetchAddressTransactions forwards the unified offset param', async () => {
     mockedGet.mockResolvedValue({ transactions: [], total: 0 });
     await fetchAddressTransactions(1, '0xabc', 25, 50);
-    // The endpoint reads `page` only — an `offset` param here would
-    // silently pin every call to page 1.
     expect(mockedGet).toHaveBeenCalledWith(
       '/api/chains/1/addresses/0xabc/transactions',
-      { limit: 25, page: 3 },
+      { limit: 25, offset: 50 },
       expect.anything(),
     );
   });

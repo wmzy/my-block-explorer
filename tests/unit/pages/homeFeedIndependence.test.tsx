@@ -33,8 +33,8 @@ vi.mock('@/config/chains', () => ({
 
 // Real formatters are pure; keep them. Only relative time is pinned for
 // determinism (the stale banner embeds it).
-vi.mock('@/utils/format', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/format')>();
+vi.mock('@/util/format', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/format')>();
   return { ...actual, formatRelativeTime: () => '2 min ago' };
 });
 

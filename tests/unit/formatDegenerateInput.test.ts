@@ -18,7 +18,7 @@ import {
   formatFileSize,
   formatPercentage,
   formatRelativeTime,
-} from '@/utils/format';
+} from '@/util/format';
 
 afterEach(() => {
   vi.useRealTimers();

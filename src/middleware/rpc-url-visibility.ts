@@ -29,8 +29,8 @@ export function redactUrl(url: string): string {
 // unforgeable signal left is the socket: only loopback callers
 // (127.0.0.0/8, ::1, including the ::ffff:-mapped IPv4 form Node reports
 // on dual-stack listeners — the shared cors-origins predicate) keep
-// seeing full URLs. Runtimes without socket info (the in-process Vite
-// dev bridge) and any parse surprise fail closed.
+// seeing full URLs. Runtimes without socket info (an embedder calling
+// app.fetch() directly) and any parse surprise fail closed.
 function isLoopbackRemote(c: Context): boolean {
   try {
     return isLoopbackRemoteAddress(getConnInfo(c).remote.address);

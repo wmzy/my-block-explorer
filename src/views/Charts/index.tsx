@@ -17,10 +17,11 @@ import TopNavigation from '@/components/TopNavigation';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { chainRedirect } from '@/views/chainNav';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
+import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
-import { resolveMainnetDefaultChainId } from '@/utils/chainParam';
+import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { ownResult } from '@/util/useQuery';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 import { chartSkeletonShape, shimmerPulse } from '@/components/ui/skeleton';
 import { formatGwei } from '@/services/gasHistory';
 import {
@@ -605,6 +606,8 @@ export default function ChartsPage() {
         />
 
         <p className={samplingNote}>{PAGE_SAMPLING_NOTE}</p>
+
+        <PageCoverageBadge routePath="/chain/:chainId/charts" />
 
         <ChartsBody chainId={currentChainId} />
       </PageContainer>

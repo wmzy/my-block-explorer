@@ -23,14 +23,14 @@
 //   true size and `truncated` says whether the cap bit. queuedCount is
 //   never capped — it is a count, not a listing.
 // - txpool payloads carry no timestamps; nothing here invents one.
-import { rpcRequest } from '@/utils/callTraceRpc';
-import { withTimeout } from '@/utils/withTimeout';
+import { rpcRequest } from '@/util/callTraceRpc';
+import { withTimeout } from '@/util/withTimeout';
 // Canonical record-shape guard (rejects arrays) and the record-shape
 // cause-chain walk (message + code per hop, traceFormat's one copy).
-import { isRecord } from '@/utils/isRecord';
-// The one quantity reader (bigint-exact) — shared with utils/traceFormat.
-import { parseQuantity } from '@/utils/strictInteger';
-import { errorChainText } from '@/utils/traceFormat';
+import { isRecord } from '@/util/isRecord';
+// The one quantity reader (bigint-exact) — shared with util/traceFormat.
+import { parseQuantity } from '@/util/strictInteger';
+import { errorChainText } from '@/util/traceFormat';
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 import { createPolledQueryHook, type PolledQueryResult } from './polledQuery';
 
@@ -227,7 +227,7 @@ export function isTxPoolUnsupportedError(error: unknown): boolean {
 // A node that never answers txpool_content (some providers black-hole the
 // namespace instead of rejecting it) must not hold the page in a
 // first-load skeleton forever: race the request against a fixed budget
-// (utils/withTimeout) and settle the honest failed state with Retry.
+// (util/withTimeout) and settle the honest failed state with Retry.
 const TXPOOL_REQUEST_BUDGET_MS = 8_000;
 
 /**
@@ -244,7 +244,7 @@ export async function fetchPendingTransactions(chainId: number): Promise<TxPoolR
   }
   try {
     // txpool_content is outside viem's typed RPC schema, so the request
-    // rides the shared untyped cast (utils/callTraceRpc rpcRequest — same
+    // rides the shared untyped cast (util/callTraceRpc rpcRequest — same
     // route the Call Trace card's debug_traceTransaction takes). The
     // budget race covers providers that accept the POST but never answer
     // it (and now client creation too, which rides the same promise).

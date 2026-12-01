@@ -38,11 +38,11 @@ beforeEach(() => {
   });
 });
 
-describe('GET /chains/:chainId/addresses/:address/transactions — page/limit params', () => {
+describe('GET /chains/:chainId/addresses/:address/transactions — offset/limit params', () => {
   const requestTx = (query: string) =>
     addressesApp.request(`/chains/1/addresses/${ADDRESS}/transactions${query}`);
 
-  it('keeps the defaults (limit 20, page 1) when params are absent', async () => {
+  it('keeps the defaults (limit 20, offset 0) when params are absent', async () => {
     const res = await requestTx('');
     expect(res.status).toBe(200);
     expect(addressService.getAddressTransactions).toHaveBeenCalledWith(
@@ -63,10 +63,10 @@ describe('GET /chains/:chainId/addresses/:address/transactions — page/limit pa
     expect(addressService.getAddressTransactions).not.toHaveBeenCalled();
   });
 
-  it('rejects non-numeric page with 400 invalid_page', async () => {
-    const res = await requestTx('?page=abc');
+  it('rejects non-numeric offset with 400 invalid_offset', async () => {
+    const res = await requestTx('?offset=abc');
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'invalid_page' });
+    expect(await res.json()).toMatchObject({ error: 'invalid_offset' });
     expect(addressService.getAddressTransactions).not.toHaveBeenCalled();
   });
 
@@ -77,28 +77,21 @@ describe('GET /chains/:chainId/addresses/:address/transactions — page/limit pa
   });
 
   it('clamps oversized limits to the existing cap of 50', async () => {
-    const res = await requestTx('?limit=9999&page=2');
+    const res = await requestTx('?limit=9999&offset=2');
     expect(res.status).toBe(200);
     expect(addressService.getAddressTransactions).toHaveBeenCalledWith(
       1,
       ADDRESS,
       50,
-      50,
+      2,
       undefined,
       { includeBalancePoints: false },
     );
   });
 
-  it('keeps the existing clamp of pages below 1 to page 1', async () => {
-    const res = await requestTx('?page=0&limit=10');
-    expect(res.status).toBe(200);
-    expect(addressService.getAddressTransactions).toHaveBeenCalledWith(
-      1,
-      ADDRESS,
-      10,
-      0,
-      undefined,
-      { includeBalancePoints: false },
-    );
+  it('rejects a negative offset (address endpoints never clamp)', async () => {
+    const res = await requestTx('?offset=-5&limit=10');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_offset' });
   });
 });

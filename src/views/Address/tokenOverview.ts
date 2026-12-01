@@ -10,8 +10,8 @@
 // that were scanned (coverage may be partial) — callers must render the
 // incompleteness caveat.
 import type { TokenTransfer } from '@/services/tokenTransfers';
-import { formatRawUnits } from '@/utils/format';
-import { parseDecimalBigInt } from '@/utils/strictInteger';
+import { formatRawUnits } from '@/util/format';
+import { parseDecimalBigInt } from '@/util/strictInteger';
 
 /**
  * Format a total supply BigInt-exactly with the TOKEN's own decimals —

@@ -14,7 +14,7 @@
 
 import { parseAbi } from 'viem';
 
-import { HEX_ADDRESS_RE } from '@/utils/address';
+import { HEX_ADDRESS_RE } from '@/util/address';
 
 export type RevokeKind = 'erc20' | 'erc721' | 'erc1155';
 

@@ -11,8 +11,8 @@ import {
   lazyHeaderTitleRowStyle,
 } from '@/components/ui/LazyCollapsibleHeader';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
-import { fetchCallTraceTree } from '@/utils/callTraceRpc';
-import { formatNumber, formatPercentage, formatValue } from '@/utils/format';
+import { fetchCallTraceTree } from '@/util/callTraceRpc';
+import { formatNumber, formatPercentage, formatValue } from '@/util/format';
 import { useLazyExpand } from '@/util/useLazyExpand';
 import {
   countFailedCalls,
@@ -20,7 +20,7 @@ import {
   isTraceUnsupportedError,
   maxDepth,
   type CallTraceNode,
-} from '@/utils/traceFormat';
+} from '@/util/traceFormat';
 // The family's shared address truncation (methodColumn is its one home).
 import { truncatedAddress } from '@/views/Transactions/methodColumn';
 

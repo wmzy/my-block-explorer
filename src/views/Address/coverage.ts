@@ -8,7 +8,7 @@ import {
   type CoverageSource,
   type CoverageSummary,
 } from '@/components/ui/CoverageBadge';
-import { formatNumber } from '@/utils/format';
+import { formatNumber } from '@/util/format';
 
 export type AddressCoverageInputs = {
   /** Live RPC balance/nonce read (services/addressRealTime). */

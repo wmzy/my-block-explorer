@@ -20,7 +20,7 @@
 // can attribute backend-offline precisely.
 import { api, get, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
-import { chunk } from '@/utils/chunk';
+import { chunk } from '@/util/chunk';
 
 export type SignatureKind = 'function' | 'event';
 

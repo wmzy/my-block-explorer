@@ -9,8 +9,8 @@ import { getChainInfo } from '../config/chains';
 import { getValidatedChainId } from '../server/validation';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { redactUrl, requestSeesFullUrl } from '../middleware/rpc-url-visibility';
-import { readJsonBody, respondError } from '../utils/api-error';
-import { parseHttpUrl } from '../utils/validation';
+import { readJsonBody, respondError } from '../util/api-error';
+import { parseHttpUrl } from '../util/validation';
 import { createRateLimiter } from '../middleware/rate-limit';
 
 const app = new Hono();

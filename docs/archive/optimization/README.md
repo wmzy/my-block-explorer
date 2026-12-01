@@ -36,7 +36,7 @@ const persistent = await fetch(
 ### 前端
 
 ```typescript
-import { getRealTimeAddressData } from '@/utils/realTimeData';
+import { getRealTimeAddressData } from '@/util/realTimeData';
 
 // 实时数据
 const realTime = await getRealTimeAddressData(chainId, address);

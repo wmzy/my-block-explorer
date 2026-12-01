@@ -6,15 +6,15 @@ const logger = createLogger('contracts-routes');
 import { contractInteractionService } from '../services/ContractInteractionService';
 import { getChainName } from '../config/chains';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
-import { parsePaginationParams } from '../utils/validation';
-import { safeJsonResponse } from '../utils/serialization';
+import { parsePaginationParams } from '../util/validation';
+import { safeJsonResponse } from '../server/serialization';
 import {
   createApiError,
   invalidOffsetResponse,
   readJsonBody,
   respondError,
-} from '../utils/api-error';
-import { parseStateOverride, type StateOverride } from '../utils/stateOverride';
+} from '../util/api-error';
+import { parseStateOverride, type StateOverride } from '../util/stateOverride';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
 import {

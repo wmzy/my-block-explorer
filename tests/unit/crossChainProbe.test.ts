@@ -1,6 +1,6 @@
 // crossChainProbe unit tests: the pure selection/ordering logic against
 // the real chain config, and the probe/fan-out against a mocked
-// utils/realTimeData client (the repo's standard service-test seam) plus
+// util/realTimeData client (the repo's standard service-test seam) plus
 // a mocked custom-chain registry service. Pinned contracts: candidate
 // selection (exclusion, custom append, cap, dedupe), the code ?? '0x'
 // EOA/contract classification incl. the EIP-7702 designator, per-call
@@ -18,10 +18,10 @@ import {
   selectProbeChains,
   type ProbeOutcome,
 } from '@/services/crossChainProbe';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import { listCustomChains } from '@/config/customChains';
 
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

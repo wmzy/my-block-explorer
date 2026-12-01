@@ -130,6 +130,16 @@ app.get('/chains/:chainId/blocks/stream', c => {
   const signal = c.req.raw.signal;
 
   return streamSSE(c, async stream => {
+    // Immediate comment frame: SSE responses carry no Content-Length, and a
+    // quiet chain can go many seconds before the first `block` event. Node
+    // (and therefore any streaming proxy in front of it — the Vite dev
+    // proxy included) buffers response HEADERS until the first body byte,
+    // so without this the client sees no open connection at all and
+    // EventSource appears dead. Browsers ignore comment lines by spec.
+    // NOT awaited: the write settles only once the consumer reads, and the
+    // live loop (including the watch subscription) must start immediately.
+    void stream.write(': connected\n\n');
+
     let client: PublicClient;
     try {
       client = await rpcManager.getClient(chainId);

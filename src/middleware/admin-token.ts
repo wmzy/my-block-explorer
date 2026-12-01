@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
-import { respondError } from '../utils/api-error';
+import { respondError } from '../util/api-error';
 
 const DISABLED_MESSAGE =
   'Admin operations are disabled. Set ADMIN_TOKEN on the server to enable them.';

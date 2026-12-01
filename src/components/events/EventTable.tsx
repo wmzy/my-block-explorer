@@ -23,14 +23,14 @@ import {
   formatFixedDecimals,
   formatHash,
   formatNumber,
-} from '@/utils/format';
-import { errorMessage } from '@/utils/errorHandler';
+} from '@/util/format';
+import { errorMessage } from '@/util/errorHandler';
 import { useGenerationGuard } from '@/util/useGenerationGuard';
 import { EventFilterPanel, type EventFilterState } from './EventFilterPanel';
 import { get } from '@/util/http';
 import { getApiBase } from '@/util/apiBase';
 import { CopyButton, copyButtonBase } from '@/components/ui/CopyButton';
-import { parseStrictInteger } from '@/utils/validation';
+import { parseStrictInteger } from '@/util/validation';
 
 // Types
 type EventData = {
@@ -806,7 +806,7 @@ const formatAddressCell = (address: string): string =>
 
 const formatTransactionHash = (hash: string): string => (hash ? formatHash(hash, 8) : 'N/A');
 
-// Local name deliberately distinct from utils/format's formatValue: this
+// Local name deliberately distinct from util/format's formatValue: this
 // cell contract is 6 fixed decimals with a '<0.000001 ETH' floor and an
 // 'N/A' fallback — a same-name twin of the 4-decimal canonical silently
 // invites the wrong import (the round-8 same-name-different-semantics
@@ -830,9 +830,9 @@ const formatEthCell = (value?: string): string => {
   }
 };
 
-// Stable multi-key sort (utils/sorting-optimization) behind the table's
+// Stable multi-key sort (util/sorting-optimization) behind the table's
 // client-side sorting.
-import { multiKeySort, type SortConfig, type SortMetrics } from '../../utils/sorting-optimization';
+import { multiKeySort, type SortConfig, type SortMetrics } from '../../util/sorting-optimization';
 
 const clientSideSort = (
   data: EventData[],
@@ -1314,8 +1314,10 @@ export const EventTable: React.FC<EventTableProps> = ({
           ? Math.min(Math.max(pagination.total, 1), EVENT_CLIENT_SORT_MAX_PAGE_SIZE)
           : pagination.limit);
         const queryParams = new URLSearchParams({
-          page: currentPage.toString(),
-          pageSize: pageSize.toString(),
+          // API pagination is offset+limit; the table keeps its 1-based
+          // page state and translates at the transport boundary.
+          offset: ((currentPage - 1) * pageSize).toString(),
+          limit: pageSize.toString(),
           sort: sort.direction,
           sortBy: sort.field,
         });

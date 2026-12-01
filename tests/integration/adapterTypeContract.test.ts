@@ -11,7 +11,7 @@ import { db } from '@/database/init';
 import {
   addressLabels,
   blocks,
-  providerLimits,
+  providerLimitsByKind,
   storageLayouts,
 } from '@/database/schema';
 
@@ -22,7 +22,7 @@ const BLOCK_HASH: `0x${string}` = `0x${'ab'.repeat(32)}`;
 const cleanup = async () => {
   await db.delete(addressLabels).where(eq(addressLabels.chainId, CHAIN));
   await db.delete(storageLayouts).where(eq(storageLayouts.chainId, CHAIN));
-  await db.delete(providerLimits).where(eq(providerLimits.chainId, CHAIN));
+  await db.delete(providerLimitsByKind).where(eq(providerLimitsByKind.chainId, CHAIN));
   await db.delete(blocks).where(eq(blocks.chainId, CHAIN));
 };
 
@@ -30,9 +30,10 @@ describe('DuckDB adapter column-type round-trip', () => {
   it('preserves bignum / integer / varchar / text / boolean / datetime / seconds-timestamp', async () => {
     await cleanup();
     try {
-      await db.insert(providerLimits).values({
+      await db.insert(providerLimitsByKind).values({
         chainId: CHAIN,
-        maxLogSpan: 12_345n,
+        kind: 'getLogs',
+        maxSpan: 12_345n,
         updatedAt: new Date('2026-01-01T00:00:00Z'),
       });
       await db.insert(addressLabels).values({
@@ -63,9 +64,13 @@ describe('DuckDB adapter column-type round-trip', () => {
         indexedAt: new Date('2026-01-01T00:00:00Z'),
       });
 
-      const [limit] = await db.select().from(providerLimits).where(eq(providerLimits.chainId, CHAIN));
-      expect(typeof limit.maxLogSpan).toBe('bigint');
-      expect(limit.maxLogSpan).toBe(12_345n);
+      const [limit] = await db
+        .select()
+        .from(providerLimitsByKind)
+        .where(eq(providerLimitsByKind.chainId, CHAIN));
+      expect(typeof limit.maxSpan).toBe('bigint');
+      expect(limit.maxSpan).toBe(12_345n);
+      expect(limit.kind).toBe('getLogs');
 
       const [label] = await db.select().from(addressLabels).where(eq(addressLabels.chainId, CHAIN));
       expect(typeof label.chainId).toBe('number');

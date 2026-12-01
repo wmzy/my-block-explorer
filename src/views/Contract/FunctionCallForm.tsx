@@ -5,12 +5,12 @@ import { numberToHex, parseEther, type Abi, type StateOverride as ViemStateOverr
 import { getChainInfo, getChainName, getChainSymbol, getDefaultRpcUrl } from '@/config/chains';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { CopyableHash } from '@/components/ui/CopyableHash';
-import { getFunctionSelector } from '@/utils/functionSelector';
-import { buildCastCommand } from '@/utils/castCommand';
-import { buildViemScript } from '@/utils/viemScript';
+import { getFunctionSelector } from '@/util/functionSelector';
+import { buildCastCommand } from '@/util/castCommand';
+import { buildViemScript } from '@/util/viemScript';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
-import { formatResultWithLinks } from '@/utils/addressTypeDetection';
-import { functionSignature, type EnhancedContractFunction } from '@/utils/contractInteraction';
+import { formatResultWithLinks } from '@/components/ui/addressTypeDetection';
+import { functionSignature, type EnhancedContractFunction } from '@/util/contractInteraction';
 import {
   ensureWalletChain,
   isUserRejected,
@@ -25,7 +25,7 @@ import {
   parseFunctionArgs,
   sameNameInputCounts,
   ADDRESS_PATTERN,
-} from '@/utils/paramParsing';
+} from '@/util/paramParsing';
 import { parseStateOverrideInput, toViemStateOverride } from './stateOverrideInput';
 import { argsKey } from './types';
 import { noticeBoxError, noticeBoxOk } from './styles';

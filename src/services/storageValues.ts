@@ -11,8 +11,8 @@ import {
 } from 'react';
 import { toHex, type Address, type Hex } from 'viem';
 import { getStorageAt } from 'viem/actions';
-import { createRpcClient } from '@/utils/realTimeData';
-import { errorMessage } from '@/utils/errorHandler';
+import { createRpcClient } from '@/util/realTimeData';
+import { errorMessage } from '@/util/errorHandler';
 
 export type SlotValueState = {
   status: 'idle' | 'loading' | 'ok' | 'error';

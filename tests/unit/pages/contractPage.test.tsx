@@ -13,8 +13,8 @@ import { MemoryRouter, View, createRoutes, useSearchParams } from '@native-route
 import Contract from '@/views/Contract';
 import { post } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { createRpcClient } from '@/utils/realTimeData';
-import { EIP1967_BEACON_SLOT, EIP1967_IMPLEMENTATION_SLOT } from '@/utils/proxyDetection';
+import { createRpcClient } from '@/util/realTimeData';
+import { EIP1967_BEACON_SLOT, EIP1967_IMPLEMENTATION_SLOT } from '@/util/proxyDetection';
 import type { PublicClient } from 'viem';
 import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
 
@@ -34,7 +34,7 @@ vi.mock('@/services/contracts', () => ({
 // storage slots + the beacon's implementation() static call). The factory
 // mock keeps the real module (and its RPC config loading) out of jsdom;
 // per-test mocks below shape the probe's answers.
-vi.mock('@/utils/realTimeData', () => ({
+vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 

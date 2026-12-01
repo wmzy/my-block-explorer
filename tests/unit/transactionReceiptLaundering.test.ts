@@ -1,7 +1,7 @@
 // A FAILED receipt read was persisted as a set of FACTS and then served
 // from the cache forever — the same class the RPC path already fixed
-// (utils/rpcReadRetry.ts: retry an idempotent read once, never launder a
-// surviving failure into a plausible value; utils/blockRpcData.readReceipt:
+// (util/rpcReadRetry.ts: retry an idempotent read once, never launder a
+// surviving failure into a plausible value; util/blockRpcData.readReceipt:
 // viem's TransactionReceiptNotFoundError is DATA, every other failure is
 // a transport failure). services/TransactionService.ts was the instance
 // that stayed behind:

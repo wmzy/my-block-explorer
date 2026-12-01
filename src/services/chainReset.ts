@@ -117,6 +117,8 @@ export function acknowledgeChainReset(chainId: number, currentBlockNumber: numbe
 export type ClearedChainCacheData = {
   contractSources: number;
   storageLayouts: number;
+  blocks: number;
+  transactions: number;
 };
 
 /**
@@ -135,11 +137,19 @@ export async function clearChainCachedData(chainId: number): Promise<ClearedChai
   if (typeof cleared !== 'object' || cleared === null) {
     throw new Error('The cache-clear endpoint answered without a cleared-counts object.');
   }
-  const { contractSources, storageLayouts } = cleared as Record<string, unknown>;
-  if (typeof contractSources !== 'number' || typeof storageLayouts !== 'number') {
+  const { contractSources, storageLayouts, blocks, transactions } = cleared as Record<
+    string,
+    unknown
+  >;
+  if (
+    typeof contractSources !== 'number' ||
+    typeof storageLayouts !== 'number' ||
+    typeof blocks !== 'number' ||
+    typeof transactions !== 'number'
+  ) {
     throw new Error('The cache-clear endpoint answered without honest numeric counts.');
   }
-  return { contractSources, storageLayouts };
+  return { contractSources, storageLayouts, blocks, transactions };
 }
 
 /** What useChainResetDetection reports for the observed head. */

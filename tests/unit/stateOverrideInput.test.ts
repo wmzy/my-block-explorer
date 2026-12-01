@@ -5,7 +5,7 @@
 // lockstep with the shared server-side validator on the same inputs.
 import { describe, it, expect } from 'vitest';
 
-import { parseStateOverride, type StateOverride } from '@/utils/stateOverride';
+import { parseStateOverride, type StateOverride } from '@/util/stateOverride';
 import { parseStateOverrideInput, toViemStateOverride } from '@/views/Contract/stateOverrideInput';
 
 const ADDR = '0x1111111111111111111111111111111111111111';

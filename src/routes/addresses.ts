@@ -19,21 +19,20 @@ import {
 } from '../services/AddressScanService';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { getChainName } from '../config/chains';
-import { windowParam } from '../utils/scanParams';
+import { windowParam } from '../util/scanParams';
 
 const logger = createLogger('addresses-routes');
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
-import { parsePaginationParams } from '../utils/validation';
-import { csvAttachmentHeaders } from '../utils/csv';
-import { formatNumber } from '../utils/format';
-import { formatTransactionForApi, safeJsonResponse } from '../utils/serialization';
+import { parsePaginationParams } from '../util/validation';
+import { csvAttachmentHeaders } from '../util/csv';
+import { formatNumber } from '../util/format';
+import { formatTransactionForApi, safeJsonResponse } from '../server/serialization';
 import {
   invalidLimitResponse,
   invalidOffsetResponse,
-  invalidPageResponse,
   readOptionalJsonBody,
   respondError,
-} from '../utils/api-error';
+} from '../util/api-error';
 import { createRateLimiter } from '../middleware/rate-limit';
 import {
   ADDRESS_EXPORT_MAX_ROWS,
@@ -59,7 +58,7 @@ const parseWeiFilterParam = (raw: string | undefined): bigint | undefined => {
 const METHOD_SELECTOR_RE = /^0x[0-9a-fA-F]{8}$/;
 
 // Optional ?window= search-window override in blocks, shared by the list
-// and export endpoints: windowParam (utils/scanParams.ts, strict decimal
+// and export endpoints: windowParam (util/scanParams.ts, strict decimal
 // 1..50_000_000) — undefined, junk, empty, out-of-range all fall back to
 // the txCount-tiered default (echoed in `searchWindowBlocks`). Delta from
 // the old local reader: 0 and oversized values now degrade to the default
@@ -132,27 +131,21 @@ app.get(
     const chainId = getValidatedChainId(c.req.param('chainId'));
     const address = getValidatedAddress(c.req.param('address'));
 
-    // Pagination params fail loudly with 400 on non-numeric input instead of
-    // silently degrading to NaN arithmetic (same philosophy as the offset
-    // validation in transactions.ts). Non-positive limits are rejected too;
-    // pages below 1 keep the existing clamp-to-1 behavior. The page slot
-    // rides parsePaginationParams' offset side: 1-based default, floors at
-    // 1, and a '-' spelling is junk here (unlike the transactions-list
-    // offset, pages never clamp a negative).
-    const { offset: page, limit } = parsePaginationParams(
-      c.req.query('page'),
+    // The unified list pagination (offset+limit; the API-wide convention
+    // since the page/offset merge). A '-' spelling is junk here — the
+    // address endpoints reject negatives rather than clamping them.
+    const { offset, limit } = parsePaginationParams(
+      c.req.query('offset'),
       c.req.query('limit'),
-      { maxLimit: 50, defaultOffset: 1, minOffset: 1, negativeOffset: 'reject' },
+      { maxLimit: 50, defaultOffset: 0, minOffset: 0, negativeOffset: 'reject' },
     );
 
     if (limit === null) {
       return invalidLimitResponse(c);
     }
-    if (page === null) {
-      return invalidPageResponse(c);
+    if (offset === null) {
+      return invalidOffsetResponse(c);
     }
-
-    const offset = (page - 1) * limit;
 
     // Optional search-window override in blocks (shared windowParam
     // above: strict decimal 1..50_000_000, anything else keeps the
@@ -302,7 +295,7 @@ app.get(
         transactions: result.transactions.map(formatTransactionForApi),
         total: result.total,
         pagination: {
-          page,
+          offset,
           limit,
           totalPages,
           total: result.total,

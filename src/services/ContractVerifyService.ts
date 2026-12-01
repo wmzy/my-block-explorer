@@ -26,9 +26,9 @@
 //   (the route maps that to 502 sourcify_unreachable; everything above is
 //   a domain outcome answered with HTTP 200).
 import { createLogger } from '../server/logger';
-import { errorMessage } from '../utils/errorHandler';
+import { errorMessage } from '../util/errorHandler';
 // Canonical record-shape guard (rejects arrays) — import-free leaf.
-import { isRecord } from '../utils/isRecord';
+import { isRecord } from '../util/isRecord';
 import type { Address } from 'viem';
 
 const logger = createLogger('contract-verify-service');

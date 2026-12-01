@@ -13,7 +13,7 @@
 // custom-chains redaction policy treats as a loopback-class reader, so
 // this server receives FULL (unredacted) configured RPC urls.
 
-import { errorMessage } from '@/utils/errorHandler';
+import { errorMessage } from '@/util/errorHandler';
 
 /** Fetch failed before any HTTP status existed — backend not running. */
 export class McpBackendUnreachableError extends Error {

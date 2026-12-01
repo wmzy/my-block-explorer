@@ -10,7 +10,7 @@
 // Honest by construction: every aggregate reflects only the scanned rows
 // (coverage may be partial) — callers must render the discovered caveat.
 import type { TokenTransfer } from '@/services/tokenTransfers';
-import { parseDecimalBigInt } from '@/utils/strictInteger';
+import { parseDecimalBigInt } from '@/util/strictInteger';
 import { computeDiscoveredHolders } from '@/views/Address/tokenOverview';
 
 // Mint/burn sentinel (same constant as views/Address/tokenOverview.ts):

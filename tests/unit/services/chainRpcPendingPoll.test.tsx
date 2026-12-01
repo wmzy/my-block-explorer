@@ -11,12 +11,12 @@ import { useTransactionByHash } from '@/services/chainRpc';
 
 const mockGetTransactionByHash = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 
-// The RPC walk in utils/blockRpcData is the only network edge here; keeping
+// The RPC walk in util/blockRpcData is the only network edge here; keeping
 // the rest of the module real exercises the real fetch guard + query layer.
 // The indirection keeps the mock reference lazy (the factory runs during
 // module resolution, before test-body constants initialize).
-vi.mock('@/utils/blockRpcData', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/blockRpcData')>();
+vi.mock('@/util/blockRpcData', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/util/blockRpcData')>();
   return {
     ...actual,
     getTransactionByHash: (...args: unknown[]) => mockGetTransactionByHash(...args),

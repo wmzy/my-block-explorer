@@ -1,13 +1,14 @@
 import { createPublicClient, fallback, http, PublicClient } from 'viem';
+import { getChainInfo, getEffectiveRpcUrl, type UserRpcConfig } from '../config/chains';
 import {
-  getChainInfo,
-  getEffectiveRpcUrl,
-  type UserRpcConfig,
-} from '../config/chains';
-import { listCustomChainIds, registerCustomChain, removeCustomChain } from '../config/customChains';
-import { rpcFailoverUrls } from '../config/rpcFallbacks';
+  getCustomChain,
+  listCustomChainIds,
+  registerCustomChain,
+  removeCustomChain,
+} from '../config/customChains';
+import { planRpcTransport } from '../config/rpcTransport';
 import { createLogger } from '../server/logger';
-import { errorMessage } from '../utils/errorHandler';
+import { errorMessage } from '../util/errorHandler';
 
 const logger = createLogger('rpc-manager');
 
@@ -33,7 +34,7 @@ const rpcHostForLog = (url: string): string => {
 };
 import { db, userRpcConfigs, customChains } from '../database/init';
 import { seedBuiltinLabels } from '../database/seedBuiltinLabels';
-import { createRetryableDbCall, RpcError, logError } from '../utils/errorHandler';
+import { createRetryableDbCall, RpcError, logError } from '../util/errorHandler';
 
 /**
  * RPC client manager
@@ -138,9 +139,9 @@ export class RpcManager {
 
     // Built-in label seeds: plant the curated dataset (config/
     // builtinLabels.ts) into address_labels on first startup. This lives
-    // here because loadUserConfigs is the one bootstrap both lifecycles
-    // share — the standalone server and the vite dev bridge — so a fresh
-    // local instance gets the bundled names regardless of how it was
+    // here because loadUserConfigs is the one bootstrap every server
+    // lifecycle shares (CLI, Vite-proxied dev, tests), so a fresh local
+    // instance gets the bundled names regardless of how it was
     // The seeder is first-startup-only, never overwrites
     // existing rows, and swallows its own failures.
     await seedBuiltinLabels(db);
@@ -211,18 +212,23 @@ export class RpcManager {
       throw new Error(`Unsupported chain: ${chainId}`);
     }
 
-    // Get the effective RPC URL (user config first, otherwise the viem
-    // default) via the canonical helper — no re-implementation of the
-    // custom-??-default fallback.
+    // ONE precedence rule (config/rpcTransport): user config > registered
+    // custom chain > the chain's default + keyless failovers. An explicit
+    // endpoint is never mixed with failovers.
     const userConfig = this.userConfigs.get(chainId);
-    const customRpcUrl = userConfig?.customRpcUrl;
-    const rpcUrl = getEffectiveRpcUrl(chainId, userConfig);
+    const plan = planRpcTransport({
+      chainId,
+      userConfiguredUrl: userConfig?.customRpcUrl,
+      customChainRpcUrl: getCustomChain(chainId)?.rpcUrl,
+    });
+    const rpcUrl = plan.primaryUrl;
 
     // Host + discriminator only: user URLs embed provider API keys and
     // even defaults are unnecessary detail — chainId identifies the client.
     logger.info(
       {
-        rpcSource: customRpcUrl !== undefined ? 'user-config' : 'viem-default',
+        // Keep the established log vocabulary ('viem-default').
+        rpcSource: plan.source === 'default' ? 'viem-default' : plan.source,
         rpcHost: rpcHostForLog(rpcUrl),
       },
       'Creating client with RPC URL',
@@ -232,18 +238,16 @@ export class RpcManager {
       timeout: userConfig?.timeout ?? DEFAULT_RPC_OPTIONS.timeout,
       retryCount: userConfig?.retryCount ?? DEFAULT_RPC_OPTIONS.retryCount,
     };
-    // Explicit endpoint choice (user RPC config or a custom-chain
-    // registration) is honored verbatim; a viem default gets the keyless
-    // failover list behind it, so one dead public endpoint no longer turns
-    // indexing/scans into hard failures. Same rule as the browser client.
+    // The plan already decided: explicit endpoint alone, or the default
+    // with the keyless failover list behind it. Same rule as the browser
+    // client and the MCP gateway.
     const primary = http(rpcUrl, transportOptions);
-    const fallbackUrls = rpcFailoverUrls(chainId, customRpcUrl);
     return createPublicClient({
       chain: viemChain,
       transport:
-        fallbackUrls.length > 0
+        plan.fallbackUrls.length > 0
           ? fallback(
-              [primary, ...fallbackUrls.map(url => http(url, transportOptions))],
+              [primary, ...plan.fallbackUrls.map(url => http(url, transportOptions))],
               { rank: false },
             )
           : primary,

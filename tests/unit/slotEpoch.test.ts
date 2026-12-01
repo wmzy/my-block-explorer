@@ -7,7 +7,7 @@
 // unparseable input) must collapse to undefined, never a fabricated slot.
 import { describe, it, expect } from 'vitest';
 
-import { deriveSlotEpoch, deriveSlotEpochFromIso } from '@/utils/slotEpoch';
+import { deriveSlotEpoch, deriveSlotEpochFromIso } from '@/util/slotEpoch';
 
 // Ethereum mainnet (chainId 1) — the only mapped schedule.
 const MAINNET_GENESIS = 1_606_824_023; // 2020-12-01 12:00:23 UTC

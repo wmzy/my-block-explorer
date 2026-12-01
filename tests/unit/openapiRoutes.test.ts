@@ -150,8 +150,8 @@ const SPOT_ROWS: SpotRow[] = [
     file: 'addresses.ts',
     path: '/chains/{chainId}/addresses/{address}/transactions',
     method: 'get',
-    param: 'page',
-    needles: ['query(\'page\')'],
+    param: 'offset',
+    needles: ['query(\'offset\')'],
   },
   {
     file: 'addresses.ts',
@@ -206,8 +206,8 @@ const SPOT_ROWS: SpotRow[] = [
     file: 'events.ts',
     path: '/chains/{chainId}/contracts/{address}/events',
     method: 'get',
-    param: 'pageSize',
-    needles: ['query(\'pageSize\')'],
+    param: 'offset',
+    needles: ['query(\'offset\')'],
   },
   {
     file: 'events.ts',

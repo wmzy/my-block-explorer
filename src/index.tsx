@@ -18,7 +18,7 @@ import { ServiceDiscoveryProvider } from '@/hooks/ServiceDiscoveryContext';
 import { useServiceDiscovery } from '@/hooks/ServiceDiscoveryContext';
 import { readThemePreference, setDocumentThemeAttribute } from '@/themePreference';
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
-import { formatAddress, formatNumber } from '@/utils/format';
+import { formatAddress, formatNumber } from '@/util/format';
 import { getPreferredChainId, readRememberedChainId } from '@/views/Home/Landing';
 import { subscribeWatchEvents, type LiveWatchEvent } from '@/services/liveChain';
 import { watchEventKey } from '@/services/watch';

@@ -41,7 +41,7 @@ import {
   zksync,
 } from 'viem/chains';
 import { getCustomChain, toViemChain } from './customChains';
-import { parseStrictInteger } from '../utils/strictInteger';
+import { parseStrictInteger } from '../util/strictInteger';
 
 // The curated subset. Every entry is justified by a concrete consumer:
 // - the ten POPULAR_CHAINS members (UI recovery grid, cross-chain probe

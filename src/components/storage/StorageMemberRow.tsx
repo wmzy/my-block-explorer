@@ -9,13 +9,13 @@ import type { Hex } from 'viem';
 import { CopyButton } from '@/components/ui/CopyButton';
 import type { StorageMapping, StorageType } from '@/types/storage';
 import { shortSlot, type StructRow } from './columnModel';
-import { buildViemReadSnippet } from '@/utils/storageSlotCode';
+import { buildViemReadSnippet } from '@/util/storageSlotCode';
 import {
   encodeMappingKey,
   formatSlotDecimal,
   mappingValueSlot,
   validateMappingKey,
-} from '@/utils/storageSlots';
+} from '@/util/storageSlots';
 import { StorageLeafValue } from './StorageLeafValue';
 
 const rowStyle = css`

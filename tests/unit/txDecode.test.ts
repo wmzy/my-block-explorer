@@ -16,7 +16,7 @@ import {
   formatRevertDescription,
   selectorOf,
   type RevertDescription,
-} from '@/utils/txDecode';
+} from '@/util/txDecode';
 
 const TRANSFER_SELECTOR = '0xa9059cbb'; // transfer(address,uint256)
 const APPROVE_SELECTOR = '0x095ea7b3'; // approve(address,uint256)

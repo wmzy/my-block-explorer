@@ -148,12 +148,19 @@ describe('clearChainCachedData client', () => {
 
   it('DELETEs the chain-scoped endpoint and returns the honest counts', async () => {
     fetchMock.mockResolvedValue(
-      mockResponse({ cleared: { contractSources: 3, storageLayouts: 1 } }),
+      mockResponse({
+        cleared: { contractSources: 3, storageLayouts: 1, blocks: 12, transactions: 34 },
+      }),
     );
 
     const counts = await clearChainCachedData(CHAIN);
 
-    expect(counts).toEqual({ contractSources: 3, storageLayouts: 1 });
+    expect(counts).toEqual({
+      contractSources: 3,
+      storageLayouts: 1,
+      blocks: 12,
+      transactions: 34,
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       `http://unit.test:1/api/chains/${CHAIN}/cached-data`,
       expect.objectContaining({ method: 'delete' }),
@@ -176,8 +183,8 @@ describe('clearChainCachedData client', () => {
       {},
       { cleared: null },
       { cleared: {} },
-      { cleared: { contractSources: '3', storageLayouts: 1 } },
-      { cleared: { contractSources: 3 } },
+      { cleared: { contractSources: '3', storageLayouts: 1, blocks: 1, transactions: 1 } },
+      { cleared: { contractSources: 3, storageLayouts: 1, blocks: 1 } },
     ];
     for (const body of bad) {
       fetchMock.mockResolvedValue(mockResponse(body));

@@ -20,7 +20,7 @@
 // decides what an untrusted reader may see.
 import type { MiddlewareHandler } from 'hono';
 import { isAllowedCorsOrigin } from './cors-origins';
-import { respondError } from '../utils/api-error';
+import { respondError } from '../util/api-error';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

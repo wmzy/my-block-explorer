@@ -5,8 +5,6 @@ import type { UninstallOutcome } from './uninstall';
 import { appVersion } from './version';
 import { parseCliArgs } from './cliArgs';
 
-const DEFAULT_FRONTEND_URL = 'https://wmzy.github.io/my-block-explorer/';
-
 const HELP_TEXT = `my-block-explorer - Multi-chain blockchain explorer backend
 
 Usage: my-block-explorer [options] [command]
@@ -25,7 +23,9 @@ Options:
 
 Environment:
   PORT                 Server port (overridden by --port)
-  FRONTEND_URL         URL to open in browser (default: ${DEFAULT_FRONTEND_URL})
+  FRONTEND_URL         URL to open in browser (default: this server's UI
+                       when the packaged client is present; nothing is
+                       opened in API-only mode)
   DATABASE_URL         Main DuckDB file (default: duckdb://data/blockchain.db)
 `;
 
@@ -36,10 +36,12 @@ To remove the package itself:
   - global install: npm rm -g my-block-explorer (or pnpm rm -g)
   - from source: delete the cloned directory
 
-Browser-side settings (watchlist, private notes, custom ABIs, theme, custom
-chains) live in your browser's localStorage, not on this machine's disk —
-export or inspect them from the app's Settings -> Backup & restore panel,
-and remove them with the browser's own site-data controls.`;
+Browser-side settings (theme, IPFS gateway, custom ABIs and search history)
+live in your browser's localStorage, not on this machine's disk — export or
+inspect them from the app's Settings -> Backup & restore panel, and remove
+them with the browser's own site-data controls. The watchlist and address
+annotations (label + note) are server data: they live in the DuckDB file
+and are removed by the uninstall step above.`;
 
 function openBrowser(url: string): void {
   // Windows: `start` treats a quoted FIRST argument as the new window's
@@ -132,8 +134,11 @@ async function main(): Promise<void> {
   // the whole hosted-UI → localhost hop, which browsers block (local
   // network policy) or gate behind a permission prompt, and which then
   // also needs a CORS allowlist entry. FRONTEND_URL still wins when set
-  // (development pointing at the Vite server, or a deliberate hosted UI);
-  // without a build the CLI stays API-only and opens the hosted demo.
+  // (development pointing at the Vite server, or a deliberate hosted UI).
+  // Without a build the CLI stays API-only and opens NOTHING: opening the
+  // hosted demo would put the user on the one topology this product does
+  // not support (a remote page cannot discover a local backend), so the
+  // honest answer is a printed instruction instead of a broken pairing.
   const { resolveBundledClientDir } = await import('./staticAssets');
   const clientDir =
     process.env.SERVE_STATIC_DIR ??
@@ -145,10 +150,16 @@ async function main(): Promise<void> {
   const { port } = await createServer({ port: result.port, serveStaticDir: clientDir });
 
   if (result.open) {
-    const url =
-      process.env.FRONTEND_URL ??
-      (clientDir !== null ? `http://localhost:${port}/` : DEFAULT_FRONTEND_URL);
-    setTimeout(() => openBrowser(url), 1000);
+    const localUi = clientDir !== null ? `http://localhost:${port}/` : null;
+    const url = process.env.FRONTEND_URL ?? localUi;
+    if (url !== null) {
+      setTimeout(() => openBrowser(url), 1000);
+    } else {
+      console.log(
+        `No packaged frontend found (API-only). API: http://localhost:${port}/api — ` +
+        'for the UI run `pnpm dev` (Vite + this server) or `pnpm build:client` and restart.',
+      );
+    }
   }
 }
 

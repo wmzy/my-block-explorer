@@ -12,7 +12,7 @@
 // every aggregate reflects the scanned window only. BigInt-exact
 // throughout; values past 2^53 stay exact.
 import type { TokenTransfer } from '@/services/tokenTransfers';
-import { parseDecimalBigInt } from '@/utils/strictInteger';
+import { parseDecimalBigInt } from '@/util/strictInteger';
 
 // Mint/burn sentinel (same constant as tokenMath/tokenOverview): the
 // zero address participates in supply changes but holds nothing.

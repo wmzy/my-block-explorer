@@ -19,7 +19,7 @@ import { linkStyle } from '@/components/ui/DataTable';
 import { NO_ON_CHAIN_CODE_CAVEAT } from '@/components/ui/wrongRouteCopy';
 import { SourceCodeViewer } from '@/components/SourceCodeViewer';
 import { post, isBackendUnreachable } from '@/util/http';
-import { formatBigInt, formatDateTime } from '@/utils/format';
+import { formatBigInt, formatDateTime } from '@/util/format';
 import { ApiError } from '@/util/apiError';
 import {
   readSessionItem,
@@ -32,10 +32,10 @@ import { CUSTOM_ABI_STORAGE_PREFIX } from '@/util/storageKeys';
 import { useReconnectRefetch } from '@/util/useReconnectRefetch';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
-import { resolveMainnetDefaultChainId } from '@/utils/chainParam';
-import { isAddressShape } from '@/utils/address';
+import { resolveMainnetDefaultChainId } from '@/util/chainParam';
+import { isAddressShape } from '@/util/address';
 import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
-import { createRpcClient } from '@/utils/realTimeData';
+import { createRpcClient } from '@/util/realTimeData';
 import {
   EIP1822_PROXIABLE_SLOT,
   EIP1967_BEACON_SLOT,
@@ -44,7 +44,7 @@ import {
   decodeMinimalProxy,
   slotValueToAddress,
   type DetectedProxy,
-} from '@/utils/proxyDetection';
+} from '@/util/proxyDetection';
 import { EventsPanel } from './EventsPanel';
 import { AbiListPanel } from './AbiListPanel';
 import { parseAbiEntries } from './abiList';
@@ -616,7 +616,7 @@ const isNonZeroAddress = (value: unknown): value is Address =>
 
 // On-chain proxy detection for contracts the verification services could
 // not resolve (unverified payloads with no implementation data). The pure
-// bytecode/slot classification lives in @/utils/proxyDetection; this
+// bytecode/slot classification lives in @/util/proxyDetection; this
 // resolver owns the RPC dance: code first (EIP-1167 clones answer from
 // bytecode alone), then the EIP-1967 implementation slot, the EIP-1822
 // proxiable slot, and finally the EIP-1967 beacon slot — whose beacon is

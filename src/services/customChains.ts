@@ -16,7 +16,7 @@ import { api, get, post, withSignal } from '@/util/http';
 import { ApiError } from '@/util/apiError';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 import { registerCustomChain, type CustomChain } from '@/config/customChains';
-import { invalidateRpcClients, absorbCustomChainRpcUrls } from '@/utils/realTimeData';
+import { invalidateRpcClients, absorbCustomChainRpcUrls } from '@/util/realTimeData';
 
 /** One custom chain as the list endpoint serves it (urlRedacted says which form rpcUrl is in). */
 export type CustomChainView = {

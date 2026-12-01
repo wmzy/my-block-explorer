@@ -15,7 +15,7 @@ import PendingPage, {
   conflictBadgeTitle,
   pendingSearchSchema,
 } from '@/views/Transactions/Pending';
-import { analyzeMempool } from '@/utils/mempoolAnalysis';
+import { analyzeMempool } from '@/util/mempoolAnalysis';
 import type { PoolEntry, TxPoolResult } from '@/services/txpool';
 
 vi.mock('@/components/TopNavigation', () => ({

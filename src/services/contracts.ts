@@ -6,7 +6,7 @@ import { isChainSupported } from '@/config/chains';
 import { api, get, longRunningApi, post, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 // The one "one day" constant — import-free leaf.
-import { MS_PER_DAY } from '@/utils/time';
+import { MS_PER_DAY } from '@/util/time';
 
 // Immutable data never changes once the indexer has it; 24h is effectively
 // "for the lifetime of a session" while still reclaiming memory eventually.
