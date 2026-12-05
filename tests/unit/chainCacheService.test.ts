@@ -7,7 +7,17 @@
 // schema tables, so the captured predicates carry genuine drizzle
 // columns and bind values.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { blocks, contractSources, storageLayouts, transactions } from '@/database/schema';
+import {
+  addressScanFindings,
+  addressScanInternalTxs,
+  addressScanJobs,
+  blocks,
+  contractEvents,
+  contractSources,
+  indexingRanges,
+  storageLayouts,
+  transactions,
+} from '@/database/schema';
 
 const state = vi.hoisted(() => {
   // rows per table as drizzle's count() reports them ({ value } with a
@@ -18,6 +28,11 @@ const state = vi.hoisted(() => {
     storage_layouts: 2,
     blocks: 5,
     transactions: 7,
+    contract_events: 11,
+    indexing_ranges: 4,
+    address_scan_jobs: 2,
+    address_scan_findings: 6,
+    address_scan_internal_txs: 9,
   };
   return {
     counts,
@@ -35,6 +50,11 @@ const tableNameOf = (table: unknown): string => {
   if (table === storageLayouts) return 'storage_layouts';
   if (table === blocks) return 'blocks';
   if (table === transactions) return 'transactions';
+  if (table === contractEvents) return 'contract_events';
+  if (table === indexingRanges) return 'indexing_ranges';
+  if (table === addressScanJobs) return 'address_scan_jobs';
+  if (table === addressScanFindings) return 'address_scan_findings';
+  if (table === addressScanInternalTxs) return 'address_scan_internal_txs';
   return String(table);
 };
 
@@ -86,7 +106,12 @@ function predicateParts(condition: unknown): { column: unknown; value: unknown }
       chunk === contractSources.chainId ||
       chunk === storageLayouts.chainId ||
       chunk === blocks.chainId ||
-      chunk === transactions.chainId
+      chunk === transactions.chainId ||
+      chunk === contractEvents.chainId ||
+      chunk === indexingRanges.chainId ||
+      chunk === addressScanJobs.chainId ||
+      chunk === addressScanFindings.chainId ||
+      chunk === addressScanInternalTxs.chainId
     ) {
       column = chunk;
     }
@@ -99,7 +124,17 @@ function predicateParts(condition: unknown): { column: unknown; value: unknown }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.counts = { contract_sources: 3, storage_layouts: 2, blocks: 5, transactions: 7 };
+  state.counts = {
+    contract_sources: 3,
+    storage_layouts: 2,
+    blocks: 5,
+    transactions: 7,
+    contract_events: 11,
+    indexing_ranges: 4,
+    address_scan_jobs: 2,
+    address_scan_findings: 6,
+    address_scan_internal_txs: 9,
+  };
   state.ops.length = 0;
   state.conditions.length = 0;
   state.deleteError = null;
@@ -118,13 +153,24 @@ describe('clearChainCachedData', () => {
       'count:transactions',
       'delete:blocks',
       'delete:transactions',
+      'count:contract_events',
+      'delete:contract_events',
+      'count:address_scan_findings',
+      'delete:address_scan_findings',
+      'count:address_scan_internal_txs',
+      'delete:address_scan_internal_txs',
+      'count:indexing_ranges',
+      'delete:indexing_ranges',
+      'count:address_scan_jobs',
+      'delete:address_scan_jobs',
     ]);
   });
 
   it('scopes every predicate (count and delete) to exactly this chain', async () => {
     await chainCacheService.clearChainCachedData(CHAIN);
 
-    expect(state.conditions).toHaveLength(8);
+    // 4 cache families + 5 indexed families, count+delete each.
+    expect(state.conditions).toHaveLength(18);
     for (const condition of state.conditions) {
       const { column, value } = predicateParts(condition);
       expect(value).toBe(CHAIN);
@@ -133,6 +179,11 @@ describe('clearChainCachedData', () => {
         storageLayouts.chainId,
         blocks.chainId,
         transactions.chainId,
+        contractEvents.chainId,
+        indexingRanges.chainId,
+        addressScanJobs.chainId,
+        addressScanFindings.chainId,
+        addressScanInternalTxs.chainId,
       ]).toContain(column);
     }
   });
@@ -145,6 +196,13 @@ describe('clearChainCachedData', () => {
       storageLayouts: 2,
       blocks: 5,
       transactions: 7,
+      indexed: {
+        events: 11,
+        ranges: 4,
+        scans: 2,
+        scanFindings: 6,
+        scanInternalTxs: 9,
+      },
     });
   });
 
@@ -163,6 +221,7 @@ describe('clearChainCachedData', () => {
       storageLayouts: 0,
       blocks: 0,
       transactions: 0,
+      indexed: { events: 0, ranges: 0, scans: 0, scanFindings: 0, scanInternalTxs: 0 },
     });
   });
 

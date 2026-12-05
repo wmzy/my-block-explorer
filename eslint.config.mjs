@@ -202,6 +202,7 @@ export default [
       'src/services/providerCeilings.ts',
       'src/services/selfDestruct.ts',
       'src/services/browseCache.ts',
+      'src/services/reorgReconciler.ts',
       'src/util/__tests__/**',
     ],
     rules: {
@@ -243,6 +244,7 @@ export default [
       'src/services/RpcManager.ts',
       'src/services/providerCeilings.ts',
       'src/services/selfDestruct.ts',
+      'src/services/reorgReconciler.ts',
       'src/cli.ts',
       'src/cliArgs.ts',
       'src/startupChecks.ts',

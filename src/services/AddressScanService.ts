@@ -53,7 +53,7 @@
  * process to 'error' with a resume hint.
  */
 
-import { and, count, desc, eq, lt } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../database/init';
 import {
   addressScanJobs,
@@ -65,7 +65,11 @@ import {
 } from '../database/schema';
 import { rpcManager } from './RpcManager';
 import { registerJob } from './jobRuntime';
-import { getProviderSpanCeiling, recordProviderSpanCeiling } from './providerCeilings';
+import {
+  getProviderSpanCeiling,
+  recordProviderSpanCeiling,
+  recordProviderSpanSuccess,
+} from './providerCeilings';
 // Reuses the heuristic discovery's own primitives — never a reimplementation.
 import {
   getBalanceAt,
@@ -99,12 +103,8 @@ import {
 } from '../util/traceFormat';
 // Shared-cursor bounded pool (import-free leaf) for the trace fan-out.
 import { runBoundedPool } from '../util/boundedPool';
-// Shared startup-reconciliation staleness window + resume-hint message
-// (util/interruptedRow) — the one home for both.
-import {
-  INTERRUPTED_BY_RESTART_MESSAGE,
-  INTERRUPTED_ROW_STALE_MS,
-} from '../util/interruptedRow';
+// Shared startup-reconciliation resume-hint message (util/interruptedRow).
+import { INTERRUPTED_BY_RESTART_MESSAGE } from '../util/interruptedRow';
 import type { Address, PublicClient } from 'viem';
 
 const logger = createLogger('address-scan-service');
@@ -1164,6 +1164,9 @@ const runScanWalk = async (
         },
         { onlyIfRunning: true },
       );
+      // Segment completed at this stride — a full-ceiling stride feeds the
+      // shared recovery streak (providerCeilings).
+      recordProviderSpanSuccess(chainId, 'balanceScan', batch);
     } catch (err) {
       if (isPermanentProviderError(err)) {
         await failJob(err);
@@ -1512,18 +1515,13 @@ export const deleteScanJob = async (chainId: number, address: string): Promise<v
  * EventIndexingService.reconcileInterruptedRanges. Idempotent by
  * construction. Startup wiring lives in api-app.ts.
  *
- * STALENESS: only rows whose last checkpoint write is older than
- * INTERRUPTED_ROW_STALE_MS flip (shared with
- * reconcileInterruptedRanges — see util/interruptedRow). A blanket
- * flip would break the documented
- * dual-process dev topology (vite bridge + standalone server share the
- * DB): process B would error a scan process A is actively walking — a
- * resume in B then runs a second loop over the same address. A live walk
- * checkpoints after every segment, so a fresh updated_at means "probably
- * still walking".
+ * EVERY 'running' row flips (the same rule as
+ * reconcileInterruptedRanges — see util/interruptedRow): the booting
+ * process holds DuckDB's single-writer lock, so no peer can be walking a
+ * row it finds at boot. The old freshness window existed for the removed
+ * Vite-bridge topology and only stranded rows across fast restarts.
  */
 export const reconcileInterruptedAddressScans = async (): Promise<void> => {
-  const staleBefore = new Date(Date.now() - INTERRUPTED_ROW_STALE_MS);
   await db
     .update(addressScanJobs)
     .set({
@@ -1531,5 +1529,7 @@ export const reconcileInterruptedAddressScans = async (): Promise<void> => {
       errorMessage: INTERRUPTED_BY_RESTART_MESSAGE,
       updatedAt: new Date(),
     })
-    .where(and(eq(addressScanJobs.status, 'running'), lt(addressScanJobs.updatedAt, staleBefore)));
+    // Unconditional: a row still 'running' at boot cannot belong to this
+    // process (the single-writer lock is held for the whole boot).
+    .where(eq(addressScanJobs.status, 'running'));
 };

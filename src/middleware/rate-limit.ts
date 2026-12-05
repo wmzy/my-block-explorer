@@ -50,6 +50,27 @@ const BUCKET_IDLE_TTL_MS = 300_000;
 
 let lastSweepMs = 0;
 
+// Enforcement posture, set once at boot by src/server.ts.
+// - 'exposed': a non-loopback Host can reach the API (ALLOWED_HOSTS / a
+//   literal non-loopback HOST bind). Keep the documented public-API limits.
+// - 'local': the Host guard admits loopback names only, so the single local
+//   user is the only possible client. The buckets are scaled 10x: still
+//   bounded (a runaway effect loop cannot hammer an RPC), no longer a
+//   self-DoS on the Address page's two transfer scans plus pagination.
+// Tests and embedded app.use keep the default 'exposed' (documented limits).
+export type RateLimitPosture = 'local' | 'exposed';
+let posture: RateLimitPosture = 'exposed';
+
+export function setRateLimitPosture(next: RateLimitPosture): void {
+  posture = next;
+}
+
+export function getRateLimitPosture(): RateLimitPosture {
+  return posture;
+}
+
+const postureMultiplier = (): number => (posture === 'local' ? 10 : 1);
+
 // Drop buckets that have been idle past the TTL. Sweeping piggybacks on
 // request handling (checked once per SWEEP_INTERVAL_MS) instead of a
 // setInterval: no timer keeps the process alive, and the sweep stays
@@ -101,8 +122,9 @@ export function getRateLimitStats(): RateLimitBucketStats[] {
       const totals = limiterStats.get(name);
       return {
         name,
-        capacity: config.burst,
-        requestsPerMinute: config.requestsPerMinute,
+        // Effective values: what the next request will actually meet.
+        capacity: config.burst * postureMultiplier(),
+        requestsPerMinute: config.requestsPerMinute * postureMultiplier(),
         hits: totals?.hits ?? 0,
         rejected: totals?.rejected ?? 0,
       };
@@ -156,20 +178,22 @@ export function createRateLimiter(config: RateLimiterConfig): MiddlewareHandler 
   // this limiter, so the dashboard can list it before any traffic arrives.
   limiterConfigs.set(name, config);
 
-  const refillPerMs = requestsPerMinute / 60_000;
-
   const evaluate = (client: string, now: number): { allowed: boolean; retryAfterMs: number } => {
+    // Read the posture per evaluation (like RATE_LIMIT_DISABLED): a
+    // deployment decides it once at boot, tests toggle it.
+    const capacity = burst * postureMultiplier();
+    const refillPerMs = (requestsPerMinute * postureMultiplier()) / 60_000;
     const key = `${name}|${client}`;
     const bucket = buckets.get(key);
 
     if (!bucket) {
       // First hit starts at a full bucket minus this request's token.
-      buckets.set(key, { tokens: burst - 1, lastRefillMs: now });
+      buckets.set(key, { tokens: capacity - 1, lastRefillMs: now });
       return { allowed: true, retryAfterMs: 0 };
     }
 
     const elapsed = Math.max(0, now - bucket.lastRefillMs);
-    const tokens = Math.min(burst, bucket.tokens + elapsed * refillPerMs);
+    const tokens = Math.min(capacity, bucket.tokens + elapsed * refillPerMs);
 
     // The epsilon absorbs float dust: elapsed * refillPerMs can land a few
     // ulps under an exact whole token, which must not delay an on-time

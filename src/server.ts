@@ -6,8 +6,11 @@ import apiApp, { API_ENDPOINT_DIRECTORY, reconcileStartupState } from './api-app
 import { db } from './database/init';
 import { abortAllJobs } from './services/jobRuntime';
 import { watchService } from './services/WatchService';
+import { startReorgReconciler, stopReorgReconciler } from './services/reorgReconciler';
 import { registerSelfDestructCloser } from './services/selfDestruct';
 import { runStartupSecurityChecks } from './startupChecks';
+import { setRateLimitPosture } from './middleware/rate-limit';
+import { allowsNonLoopbackHost } from './middleware/host-check';
 import { createStaticFrontendHandler } from './middleware/og-meta';
 import { parseStrictInteger } from './util/strictInteger';
 
@@ -73,6 +76,13 @@ export async function createServer(options: ServerOptions = {}) {
   // and warn when mutating endpoints run without ADMIN_TOKEN.
   runStartupSecurityChecks();
 
+  // Rate limits bound a REMOTE client's cost. When the Host guard admits only
+  // loopback names the only possible client is the single local user, so the
+  // public-API buckets (10/min · burst 3) would self-DoS normal browsing:
+  // relax 10x for that posture, keep documented limits once the allowlist
+  // widens reachability. See middleware/host-check.ts + rate-limit.ts.
+  setRateLimitPosture(allowsNonLoopbackHost() ? 'exposed' : 'local');
+
   const proxyOptions = proxyDispatcherOptions();
 
   if (proxyOptions) {
@@ -121,6 +131,10 @@ export async function createServer(options: ServerOptions = {}) {
   // below stops it before DuckDB closes. Importing the API app — a test,
   // a type-level script — must have no background side effects.
   watchService.start();
+  // Finality trails the head, so the boot sweep alone leaves reorged rows
+  // behind for however long the process runs. Single-flight, unref'd, and
+  // no RPC when nothing is unfinalized.
+  startReorgReconciler();
 
   const server = serve(
     {
@@ -167,6 +181,7 @@ export async function createServer(options: ServerOptions = {}) {
       // The 5s force-exit timer below bounds the whole sequence — a walk
       // stuck in a provider timeout cannot hold shutdown open.
       watchService.stop();
+      await stopReorgReconciler();
       await abortAllJobs();
     } catch (error) {
       console.warn('Shutdown job drain failed:', error);

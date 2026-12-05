@@ -539,10 +539,12 @@ function BackupCard() {
           hours of compute: stop the server and copy the data/ directory for a cold backup.
         </p>
         <p className={gateText}>
-          <strong>Browser-local data</strong> lives in this browser only: watchlist, private
-          notes, theme, value unit, custom ABIs, search history and chain bookkeeping. It exports
-          from Settings → Backup &amp; restore. The dev-chain reset flow clears the chain’s cached
-          rows (sources, layouts, browse cache) and refetches them on demand.
+          <strong>Browser-local data</strong> lives in this browser only: theme, value unit, IPFS
+          gateway, custom ABIs, search history and chain bookkeeping. It exports — together with
+          server labels, custom chains and RPC endpoint overrides — from Settings → Backup &amp;
+          restore. The dev-chain reset flow clears the chain’s cached
+          rows (sources, layouts, browse cache) AND its index (events, ranges, deep-scan rows);
+          caches refetch and the index rebuilds by re-indexing.
         </p>
       </CardContent>
     </Card>

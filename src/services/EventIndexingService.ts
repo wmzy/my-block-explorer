@@ -1,4 +1,4 @@
-import { eq, and, or, sql, gte, lte, lt, isNull, desc, ne, count, type SQL } from 'drizzle-orm';
+import { eq, and, or, sql, gte, lte, desc, ne, count, type SQL } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../database/init';
 // Shared unique-violation predicate: the adapter owns the pg-code mapping,
 // so the 23505 classification lives with it (duckdb-postgres-adapter.ts).
@@ -24,15 +24,12 @@ import { isShrinkableProviderError } from '../util/providerErrors';
 import {
   getProviderSpanCeiling,
   recordProviderSpanCeiling,
+  recordProviderSpanSuccess,
 } from './providerCeilings';
 // Shared-cursor bounded pool (import-free leaf) for the parallel fan-outs.
 import { runBoundedPool } from '../util/boundedPool';
-// Shared startup-reconciliation staleness window + resume-hint message
-// (util/interruptedRow) — the one home for both.
-import {
-  INTERRUPTED_BY_RESTART_MESSAGE,
-  INTERRUPTED_ROW_STALE_MS,
-} from '../util/interruptedRow';
+// Shared startup-reconciliation resume-hint message (util/interruptedRow).
+import { INTERRUPTED_BY_RESTART_MESSAGE } from '../util/interruptedRow';
 
 const logger = createLogger('event-indexing-service');
 
@@ -120,6 +117,9 @@ const fetchLogsWithRetry = async (
     if (spanTo > toBlock) spanTo = toBlock;
     try {
       const part = await client.getLogs({ address, fromBlock: cursor, toBlock: spanTo });
+      // A full attempt-span success is the only recovery signal: a partial
+      // tail (window smaller than the ceiling) teaches nothing.
+      recordProviderSpanSuccess(chainId, 'getLogs', span);
       logs.push(...part);
       cursor = spanTo + 1n;
       attempt = 0;
@@ -1620,24 +1620,19 @@ export const updateRangeStatus = async (
 // resumeIndexingRange only accepts paused/error, and the range UI exposes no
 // action for a range that claims to be indexing. Flip them to 'error' with a
 // resume hint so the user can continue. Idempotent by construction (a second
-// run finds no stale 'indexing' rows), so the vite-bridge instance and a
-// standalone server can both run it against the same database.
+// run after the boot sweep finds nothing active).
 //
-// STALENESS: a blanket flip is wrong in the dual-process dev topology
-// (vite bridge + standalone server share the DB): process B would flip a
-// range process A is actively walking — a resume in B then runs a second
-// loop over the same range. Only rows whose last write is older than
-// INTERRUPTED_ROW_STALE_MS are provably stranded: a live loop checkpoints
-// at least once per batch, so a fresh updated_at means "probably still
-// walking". A NULL updated_at (legacy rows) cannot be proven fresh and is
-// treated as stale. AddressScanService.reconcileInterruptedAddressScans
-// applies the same shared rule and message (util/interruptedRow).
+// EVERY 'indexing' row flips, regardless of updated_at: this process holds
+// DuckDB's single-writer lock, so no peer can be walking a row it finds at
+// boot. (The old freshness window existed for the removed Vite-bridge
+// topology and only stranded rows across fast restarts.)
+// AddressScanService.reconcileInterruptedAddressScans applies the same rule
+// and message (util/interruptedRow).
 
 // The same startup hook also runs the reorg reconciliation sweep: unfinalized
 // rows below the finalized head get receipt-verified, promoted, or deleted
 // without waiting for the next range job on that contract.
 export const reconcileInterruptedRanges = async (): Promise<void> => {
-  const staleBefore = new Date(Date.now() - INTERRUPTED_ROW_STALE_MS);
   await db
     .update(indexingRanges)
     .set({
@@ -1645,12 +1640,9 @@ export const reconcileInterruptedRanges = async (): Promise<void> => {
       errorMessage: INTERRUPTED_BY_RESTART_MESSAGE,
       updatedAt: new Date(),
     })
-    .where(
-      and(
-        eq(indexingRanges.status, 'indexing'),
-        or(isNull(indexingRanges.updatedAt), lt(indexingRanges.updatedAt, staleBefore)),
-      ),
-    );
+    // Unconditional: DuckDB's single-writer lock means any row still
+    // 'indexing' at boot was left by a process that no longer exists.
+    .where(eq(indexingRanges.status, 'indexing'));
 
   await reconcileAllReorgedEvents();
 };

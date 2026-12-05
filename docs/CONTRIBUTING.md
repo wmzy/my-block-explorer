@@ -1,7 +1,7 @@
 # Contributing
 
 A lightweight, local-first EVM block explorer: React 19 + Vite 8 frontend,
-Hono + Node 22 backend, DuckDB storage. Two documents govern this repo:
+Hono + Node 26 backend, DuckDB storage. Two documents govern this repo:
 
 - [AGENTS.md](../AGENTS.md) — the project knowledge base. Authoritative for
   structure, conventions, and per-feature behavior. Mine it before designing.
@@ -26,14 +26,17 @@ The app has three run modes (RPC-only / local backend / shared deployment) — s
 
 ### Dev topology warnings
 
-- **Never run `pnpm dev` and `pnpm dev:server` together.** Both open the same
-  DuckDB files; DuckDB allows a single writer per file. The bridge wins, the
-  standalone runs table-less and has been observed "deleting a corrupted WAL".
-- **Browser-smoke topology:** run Vite only, and point the app at a manual API
-  base (setup screen / settings; persisted in localStorage under
-  `my-block-explorer-api-url`) instead of stacking a second backend.
-- Backend edits do **not** hot-reload through the Vite bridge — restart
-  `pnpm dev` after touching backend files.
+- **Never run `pnpm dev` and `pnpm dev:server` together**, or two servers at
+  all: both open the same DuckDB file, which allows a single writer. The
+  second opener now refuses the database and leaves the WAL untouched
+  (`recoverWal` treats a lock conflict as a lock conflict, not corruption),
+  but the first server keeps the lock.
+- **Browser-smoke topology:** start one backend and one Vite dev server and
+  let the page use the same-origin marker (dev injects it); never stack a
+  second backend for the smoke.
+- Backend edits hot-reload through `tsx watch` in `pnpm dev`; the API restarts
+  (reopening DuckDB) while Vite keeps serving. Only `vite.config.ts` changes
+  need a Vite restart.
 
 ## Commands
 

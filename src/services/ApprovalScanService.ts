@@ -28,7 +28,11 @@
 // query table, so the loop is re-stated here against the shared ladder.
 import { getEventSelector, parseAbi, type AbiEvent, type Address, type Hex } from 'viem';
 import { rpcManager } from './RpcManager';
-import { getProviderSpanCeiling, recordProviderSpanCeiling } from './providerCeilings';
+import {
+  getProviderSpanCeiling,
+  recordProviderSpanCeiling,
+  recordProviderSpanSuccess,
+} from './providerCeilings';
 import { isRetryableChunkError, type ScanLog } from './TokenTransferService';
 import { createLogger } from '../server/logger';
 import {
@@ -505,6 +509,9 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
       isRetryable: isRetryableChunkError,
       onShrink: chunkSize => {
         recordProviderSpanCeiling(chainId, 'getLogs', BigInt(chunkSize));
+      },
+      onChunkSuccess: chunkSize => {
+        recordProviderSpanSuccess(chainId, 'getLogs', BigInt(chunkSize));
       },
       onRetry: (error, chunkSize) => {
         logger.warn(

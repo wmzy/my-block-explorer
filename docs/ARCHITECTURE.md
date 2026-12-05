@@ -188,7 +188,8 @@ explorer API itself, it carries
 `<meta name="explorer-api" content="same-origin">` (`util/sameOriginMarker.ts`)
 and the client uses its own origin — no port scan, no setup screen. Both the
 CLI (`SERVE_STATIC_DIR` resolved from the packaged `dist/client`) and the Vite
-dev bridge (injected in dev only) serve such documents.
+dev server (which injects the marker and proxies `/api` to the real API) serve
+such documents.
 
 What this means per run mode:
 

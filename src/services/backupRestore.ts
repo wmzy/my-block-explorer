@@ -16,10 +16,13 @@ import { readThemePreference } from '@/themePreference';
 import { getIpfsGateway } from '@/services/nftMetadata';
 import { saveAddressLabel } from '@/services/labels';
 import { addCustomChain } from '@/services/customChains';
+import { saveRpcConfig } from '@/util/rpcConfigService';
 import {
   BACKUP_SECTION_ENTRY_IDS,
   parseBackupChainRow,
   parseBackupLabelRow,
+  parseBackupRpcConfigRow,
+  type BackupRpcConfigRow,
   serializeBackup,
   type BackupBrowserParts,
   type BackupCustomChainRow,
@@ -55,11 +58,11 @@ const countLegacyPrivateNotes = (): number => {
   return count;
 };
 
-// The custom-chain register route allows 5/min with burst 2 (each POST
-// probes the RPC server-side). A restore POSTs one chain at a time, so a
-// 429 mid-restore waits one refill period and retries that chain once
-// before its failure is reported.
-const CHAIN_POST_RETRY_MS = 12_000;
+// The custom-chain register route AND the rpc-config write route both
+// allow 5/min with burst 2 (each POST probes the RPC server-side). A
+// restore POSTs one item at a time, so a 429 mid-restore waits one refill
+// period and retries that item once before its failure is reported.
+const WRITE_POST_RETRY_MS = 12_000;
 
 /**
  * Gather every exportable part. Expected failures land in notes (honest
@@ -152,10 +155,70 @@ export async function collectBackupParts(): Promise<BackupParts> {
     }
   }
 
+  const rpcConfigs: BackupRpcConfigRow[] = [];
+  try {
+    const body = await get<unknown>('/api/rpc-configs');
+    const rows =
+      typeof body === 'object' &&
+      body !== null &&
+      Array.isArray((body as Record<string, unknown>).configs)
+        ? ((body as Record<string, unknown>).configs as unknown[])
+        : null;
+    if (rows === null) {
+      note('RPC endpoint overrides skipped — the backend returned a malformed body');
+    } else {
+      // Same rule as custom chains: a redacted URL cannot be restored (it
+      // would point the explorer at scheme+host with the secret stripped),
+      // so skip the row and attribute it instead of exporting it broken.
+      let redacted = 0;
+      let malformedRows = 0;
+      for (const row of rows) {
+        const urlRedacted =
+          typeof row === 'object' &&
+          row !== null &&
+          (row as Record<string, unknown>).urlRedacted === true;
+        if (urlRedacted) {
+          redacted += 1;
+          continue;
+        }
+        const parsed = parseBackupRpcConfigRow(row);
+        if (parsed === null) {
+          malformedRows += 1;
+          continue;
+        }
+        rpcConfigs.push(parsed);
+      }
+      if (redacted > 0) {
+        note(
+          `${redacted} RPC endpoint override(s) skipped — RPC URL redacted for this browser (open the explorer via localhost or a trusted origin to include them)`,
+        );
+      }
+      if (malformedRows > 0) {
+        note(`${malformedRows} RPC endpoint override row(s) skipped — malformed backend response`);
+      }
+    }
+  } catch (error) {
+    if (isBackendUnreachable(error)) {
+      note('server data skipped — backend unreachable');
+    } else if (error instanceof ApiError && error.status === 403) {
+      note(
+        'RPC endpoint overrides skipped — admin token required (save it under "Admin token", then retry the export)',
+      );
+    } else {
+      note(`RPC endpoint overrides skipped — ${errorMessage(error, 'unknown error')}`);
+    }
+  }
+
   // The shared notes array: a corrupted-note skip line lands here before
   // the spread below runs, so it reaches the file with the other skips.
   const browser = collectBrowserParts(notes);
-  return { labels, customChains, browser, ...(notes.length > 0 ? { notes } : {}) };
+  return {
+    labels,
+    customChains,
+    rpcConfigs,
+    browser,
+    ...(notes.length > 0 ? { notes } : {}),
+  };
 }
 
 /** What one manifest family collected from this browser (see scanStorageByManifest). */
@@ -328,6 +391,13 @@ export type RestoreReport = {
     adminDenied: boolean;
     failures: Array<{ name: string; message: string }>;
   };
+  /** v4: RPC endpoint overrides (upsert per chain). */
+  rpcConfigs: {
+    attempted: number;
+    restored: number;
+    adminDenied: boolean;
+    failures: Array<{ name: string; message: string }>;
+  };
   /** v1/v2 entries with no chain association — reported, never guessed. */
   legacyWatchlistSkipped: number;
 };
@@ -345,6 +415,12 @@ export async function executeRestore(plan: RestorePlan): Promise<RestoreReport> 
     storage: { written: 0, failures: [] },
     labels: { attempted: plan.labelPuts.length, restored: 0, adminDenied: false, failures: [] },
     chains: { attempted: plan.chainPosts.length, registered: 0, adminDenied: false, failures: [] },
+    rpcConfigs: {
+      attempted: plan.rpcConfigPosts.length,
+      restored: 0,
+      adminDenied: false,
+      failures: [],
+    },
     legacyWatchlistSkipped: plan.legacyWatchlistSkipped,
   };
 
@@ -382,7 +458,7 @@ export async function executeRestore(plan: RestorePlan): Promise<RestoreReport> 
       if (error instanceof ApiError && error.status === 429) {
         // Wait one refill period and retry once — the register limiter
         // (5/min, burst 2) cannot admit a many-chain restore in a burst.
-        await sleep(CHAIN_POST_RETRY_MS);
+        await sleep(WRITE_POST_RETRY_MS);
         try {
           await addCustomChain(item.input);
           report.chains.registered += 1;
@@ -395,6 +471,35 @@ export async function executeRestore(plan: RestorePlan): Promise<RestoreReport> 
         report.chains.adminDenied = true;
       } else {
         report.chains.failures.push({ name, message: errorMessage(error, 'unknown error') });
+      }
+    }
+  }
+
+  for (const item of plan.rpcConfigPosts) {
+    const name = `${item.input.name} (chain ${item.input.chainId})`;
+    try {
+      await saveRpcConfig(item.input);
+      report.rpcConfigs.restored += 1;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        // Same 5/min · burst-2 write bucket as the chain register: wait one
+        // refill period, retry once, then report the original failure.
+        await sleep(WRITE_POST_RETRY_MS);
+        try {
+          await saveRpcConfig(item.input);
+          report.rpcConfigs.restored += 1;
+          continue;
+        } catch {
+          // Fall through and report the original failure.
+        }
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        report.rpcConfigs.adminDenied = true;
+      } else {
+        report.rpcConfigs.failures.push({
+          name,
+          message: errorMessage(error, 'unknown error'),
+        });
       }
     }
   }

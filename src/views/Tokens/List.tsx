@@ -205,7 +205,30 @@ export default function TokensList() {
             (loading, error, empty, table); the copy is DIRECTORY_CAVEAT. */}
         <div className={sourceNote}>{DIRECTORY_CAVEAT}</div>
 
-        <PageCoverageBadge routePath="/chain/:chainId/tokens" />
+        <PageCoverageBadge
+          routePath="/chain/:chainId/tokens"
+          sources={[
+            {
+              level: 'discovered',
+              detail:
+                'A curated list plus tokens opened in this browser; not a complete on-chain registry.',
+            },
+            readsQuery.error !== undefined
+              ? {
+                  level: 'partial',
+                  detail:
+                    'Runtime enrichment failed — symbol/decimals/supply values for this render are unavailable or fall back to curation hints.',
+                }
+              : {
+                  level: 'cached-immutable',
+                  detail: 'Runtime symbol/name/decimals/supply read via one Multicall3 batch.',
+                },
+            {
+              level: 'sampled',
+              detail: 'USD values are DefiLlama spot samples, not historical truth.',
+            },
+          ]}
+        />
 
         {showSkeleton && <TableSkeleton rows={8} cols={4} />}
 

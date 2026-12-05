@@ -136,8 +136,9 @@ const liveStreamUrl = (chainId: number): string =>
 
 // Whether a stream may be attempted at all right now. The degraded-mode
 // guard mirrors util/http.ts: with no discovered backend the URL would go
-// same-origin and (in dev) hit the vite bridge, whose response buffering
-// breaks SSE — better to stay honestly on polling than to hang a request.
+// same-origin and resolve to whatever the dev proxy (or static host) answers
+// with — a non-streaming 404 or the SPA HTML — so staying honestly on
+// polling beats hanging a request.
 const streamPossible = (): boolean => getApiBase() !== '' && typeof EventSource !== 'undefined';
 
 const broadcastState = (entry: LiveStreamEntry): void => {

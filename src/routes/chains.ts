@@ -320,10 +320,11 @@ app.delete(
 // storage layouts AND the browse-cached blocks/transactions for that id
 // describe a chain that no longer exists). Opt-in admin gate (clearing
 // DuckDB caches is non-destructive: every row refetches on demand) plus a
-// tight limiter, matching the register/delete budget above. Scope is the
-// three caches; indexed events and ranges are NOT touched (open DuckDB
-// handles — event data and indexing ranges have their own management on
-// the Events page) and the response says so.
+// tight limiter, matching the register/delete budget above. Scope is every
+// chain-scoped cache AND index (events, ranges, deep-scan rows): all of it
+// describes the pre-reset chain and rebuilds on demand. Labels, watches,
+// custom chains and RPC configs are user configuration and stay; the
+// response says so in `scope`.
 const chainCacheClearRateLimiter = createRateLimiter({
   name: 'chain-cache-clear',
   requestsPerMinute: 5,
@@ -345,9 +346,16 @@ app.delete(
       return c.json({
         cleared,
         scope: {
-          cleared: ['contract sources', 'storage layouts', 'browse cache (blocks, transactions)'],
+          cleared: [
+            'contract sources',
+            'storage layouts',
+            'browse cache (blocks, transactions)',
+            'indexed events',
+            'indexing ranges',
+            'address deep-scan jobs, findings and internal txs',
+          ],
           untouched:
-            'indexed events and ranges, labels, watches and everything else — only the three caches above were deleted; they refetch on demand',
+            'labels, watches, custom chains and RPC configs — user-owned configuration, not chain data. Caches refetch on demand; indexed rows rebuild by re-indexing/re-scanning',
         },
       });
     } catch (error) {

@@ -1,6 +1,7 @@
 import {
   getProviderSpanCeiling,
   recordProviderSpanCeiling,
+  recordProviderSpanSuccess,
 } from './providerCeilings';
 import { decodeEventLog, parseAbi, type AbiEvent, type Address, type Hex } from 'viem';
 import { rpcManager } from './RpcManager';
@@ -406,6 +407,9 @@ const createTokenTransferService = (deps: TokenTransferServiceDeps) => {
       isRetryable: isRetryableChunkError,
       onShrink: chunkSize => {
         recordProviderSpanCeiling(chainId, 'getLogs', BigInt(chunkSize));
+      },
+      onChunkSuccess: chunkSize => {
+        recordProviderSpanSuccess(chainId, 'getLogs', BigInt(chunkSize));
       },
       onRetry: (error, chunkSize) => {
         logger.warn(

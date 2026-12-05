@@ -101,6 +101,8 @@ export type NewestFirstChunkWalkOptions = {
   initialCeiling?: number;
   /** Called with the NEW chunk size after a retryable rejection. */
   onShrink?: (chunkSize: number) => void;
+  /** Called with the chunk size after a chunk's step completed cleanly. */
+  onChunkSuccess?: (chunkSize: number) => void;
   /** Logging seam for the caller (message + new size). */
   onRetry?: (error: unknown, chunkSize: number) => void;
 };
@@ -128,6 +130,7 @@ export async function walkNewestFirstChunks(
     try {
       const outcome = await options.step(fromBlock, toBlock);
       if (outcome === false) break;
+      options.onChunkSuccess?.(chunkSize);
     } catch (error) {
       if (!options.isRetryable(error)) throw error;
       ladder.noteRejected(chunkSize);

@@ -109,8 +109,10 @@ describe('API routes', () => {
     // createApiError envelope as every other error path, because the
     // frontend (util/http.ts toApiError) only reads JSON bodies — a
     // plain-text 400 degraded to a bare "HTTP 400" with the reason lost.
-    it('wraps an unsupported-chain throw (blocks route)', async () => {
-      const response = await app.request('/api/chains/999999/blocks/latest');
+    it('wraps an unsupported-chain throw (addresses route)', async () => {
+      const response = await app.request(
+        '/api/chains/999999/addresses/0x1111111111111111111111111111111111111111',
+      );
 
       expect(response.status).toBe(400);
       expect(response.headers.get('content-type')).toContain('application/json');

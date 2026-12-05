@@ -18,6 +18,7 @@ import { HTTPException } from 'hono/http-exception';
 import { createLogger } from '../server/logger';
 import { getValidatedChainId, parseChainAndAddressRequest } from '../server/validation';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
+import { redactUrl, requestSeesFullUrl } from '../middleware/rpc-url-visibility';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { parsePaginationParams, parseHttpUrl } from '../util/validation';
 import {
@@ -143,8 +144,18 @@ app.get('/chains/:chainId/watch', async c => {
   }
   try {
     const subscriptions = await watchService.listSubscriptions(chainId);
+    // A webhook URL is a bearer secret (Discord-style). Serve the full value
+    // only to readers the CORS policy already trusts, mirroring the
+    // rpc-configs/custom-chains rule; everyone else gets scheme + host.
+    const visible = requestSeesFullUrl(c)
+      ? subscriptions
+      : subscriptions.map(sub => ({
+          ...sub,
+          webhookUrl:
+            typeof sub.webhookUrl === 'string' ? redactUrl(sub.webhookUrl) : (sub.webhookUrl ?? null),
+        }));
     c.header('Cache-Control', 'no-store');
-    return c.json({ subscriptions });
+    return c.json({ subscriptions: visible });
   } catch (error) {
     logger.error({ err: error, chainId }, 'Watch list failed');
     return respondError(c, 500, 'internal_error', 'Failed to list watch subscriptions');

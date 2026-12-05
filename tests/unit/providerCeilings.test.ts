@@ -153,6 +153,73 @@ describe('recordProviderSpanCeiling', () => {
     expect(fake.persists[0]?.set).toMatchObject({ maxSpan: 250n });
   });
 
+  it('doubles the ceiling after a clean success streak and persists it', async () => {
+    fake.rows = [{ chainId: 1, kind: 'getLogs', maxSpan: 100n, updatedAt: new Date() }];
+    const {
+      getProviderSpanCeiling,
+      recordProviderSpanSuccess,
+      PROVIDER_CEILING_GROWTH_STREAK,
+    } = await freshService();
+    await getProviderSpanCeiling(1, 'getLogs');
+
+    for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK - 1; i += 1) {
+      recordProviderSpanSuccess(1, 'getLogs', 100n);
+    }
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(100n);
+
+    recordProviderSpanSuccess(1, 'getLogs', 100n);
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(200n);
+    await vi.waitFor(() => expect(fake.persists.at(-1)?.set).toMatchObject({ maxSpan: 200n }));
+  });
+
+  it('ignores successes below the ceiling (partial window) and unknown ceilings', async () => {
+    const {
+      getProviderSpanCeiling,
+      recordProviderSpanCeiling,
+      recordProviderSpanSuccess,
+      PROVIDER_CEILING_GROWTH_STREAK,
+    } = await freshService();
+
+    // Unknown ceiling: nothing learned, nothing to grow.
+    for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK; i += 1) {
+      recordProviderSpanSuccess(1, 'getLogs', 100n);
+    }
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBeUndefined();
+
+    // Learned ceiling 100: successes at 50 never count toward growth.
+    recordProviderSpanCeiling(1, 'getLogs', 100n);
+    for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK * 2; i += 1) {
+      recordProviderSpanSuccess(1, 'getLogs', 50n);
+    }
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(100n);
+  });
+
+  it('a rejection resets the streak before recovery can climb again', async () => {
+    fake.rows = [{ chainId: 1, kind: 'getLogs', maxSpan: 100n, updatedAt: new Date() }];
+    const {
+      getProviderSpanCeiling,
+      recordProviderSpanCeiling,
+      recordProviderSpanSuccess,
+      PROVIDER_CEILING_GROWTH_STREAK,
+    } = await freshService();
+    await getProviderSpanCeiling(1, 'getLogs');
+
+    // Almost a full streak, then one rejection at the same ceiling.
+    for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK - 1; i += 1) {
+      recordProviderSpanSuccess(1, 'getLogs', 100n);
+    }
+    recordProviderSpanCeiling(1, 'getLogs', 50n);
+
+    // A fresh near-streak at the NEW ceiling must not add to the old one.
+    for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK - 1; i += 1) {
+      recordProviderSpanSuccess(1, 'getLogs', 50n);
+    }
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(50n);
+
+    recordProviderSpanSuccess(1, 'getLogs', 50n);
+    await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(100n);
+  });
+
   it('a persist failure warns and never rejects into the caller', async () => {
     fake.insertError = new Error('disk full');
     const { recordProviderSpanCeiling, getProviderSpanCeiling } = await freshService();

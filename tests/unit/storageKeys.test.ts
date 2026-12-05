@@ -232,8 +232,10 @@ describe('export totality — the manifest drives what a backup carries', () => 
         },
       ],
     };
-    const writes = planRestore(serializeBackup({ labels: [], customChains: [], browser }), () => null)
-      .storageWrites;
+    const writes = planRestore(
+      serializeBackup({ labels: [], customChains: [], rpcConfigs: [], browser }),
+      () => null,
+    ).storageWrites;
     expect(writes.length).toBeGreaterThan(0);
     const flagged = STORAGE_KEY_MANIFEST.filter(e => e.includeInBackup);
     const covered = (key: string): boolean =>

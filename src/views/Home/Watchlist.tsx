@@ -288,9 +288,13 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     void scanLiveBlock(chainId, block, new Set(watchedNow.map(entry => entry.toLowerCase())));
   });
 
-  // The scan itself. Never touches component state on failure — a failed
-  // block fetch skips that block silently, exactly once (scannedRef has
-  // already moved on).
+  // Failure of the per-block scan is a state, not silence (AGENTS.md
+  // invariant 9: query failures are not data). The next live block retries;
+  // the copy says so instead of implying "no matches in that block".
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  // The scan itself. A failed block fetch records the failure (once per
+  // failure streak) and skips that block; scannedRef has already moved on.
   const scanLiveBlock = async (
     chainId: number,
     block: LiveBlockPayload,
@@ -305,8 +309,12 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
       });
       transactions = full.transactions;
     } catch {
+      setScanError(
+        'Live matching could not read the newest block — no match claim for it. The next block retries automatically.',
+      );
       return;
     }
+    setScanError(null);
     const found = findWatchedMatches(
       transactions.slice(0, MAX_TXS_SCANNED),
       watchedLower,
@@ -365,6 +373,12 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
               )}
               <span>{permissionCopy[permission]}</span>
             </div>
+
+            {scanError !== null && (
+              <div className={note} role="status">
+                {scanError}
+              </div>
+            )}
 
             {matches.length > 0 && (
               <div>

@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 
 import { routes } from '@/views';
 import { ROUTE_COVERAGE, dataCoverageProps } from '@/views/dataCoverage';
+import { deriveContractCoverage } from '@/views/Contract/coverage';
 
 const routePaths = ((routes.children ?? []) as Array<{ path?: string }>)
   .map(route => route.path)
@@ -43,6 +44,24 @@ describe('data coverage manifest', () => {
         expect(declaration.badge, `${path} (${declaration.level}) must render a badge`).toBe(true);
       }
     }
+  });
+
+  it('matches the level the Contract page actually derives (manifest = fixture)', () => {
+    // A healthy surface: verified source, storage not opened yet, events
+    // channel always discovered. The static declaration must not read better
+    // (or worse) than the rendered worst-of aggregate.
+    const rendered = deriveContractCoverage({
+      source: { loading: false, failed: false, verificationStatus: 'verified' },
+      storage: { visited: false, loading: false, failed: false, found: false, inferred: false },
+    });
+    expect(dataCoverageProps('/chain/:chainId/contract/:address').level).toBe(rendered.level);
+    expect(dataCoverageProps('/chain/:chainId/contract/:address/events').level).toBe(
+      rendered.level,
+    );
+  });
+
+  it('declares the tokens page at the sampled level its prices impose', () => {
+    expect(dataCoverageProps('/chain/:chainId/tokens').level).toBe('sampled');
   });
 
   it('builds badge props for data routes and refuses static ones', () => {

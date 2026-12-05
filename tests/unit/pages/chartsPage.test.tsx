@@ -198,11 +198,6 @@ describe('Charts page', () => {
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(90);
     // Both fee series drew line segments.
     expect(screen.getAllByTestId('chart-line').length).toBeGreaterThanOrEqual(2);
-
-    // The honest burnt-fees refusal note.
-    expect(screen.getByTestId('charts-burnt-note')).toHaveTextContent(
-      'not available without full indexing',
-    );
   });
 
   it('draws every mark inside the frame its axis is drawn in', async () => {

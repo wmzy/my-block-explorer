@@ -147,7 +147,22 @@ export default function ContractsList() {
           Cached contract sources on this explorer — open a contract page to cache more.
         </div>
 
-        <PageCoverageBadge routePath="/chain/:chainId/contracts" />
+        <PageCoverageBadge
+          routePath="/chain/:chainId/contracts"
+          sources={[
+            error !== undefined
+              ? {
+                  level: 'unavailable',
+                  detail:
+                    'Contract directory: the backend read failed for this render — the cached-contract list is not shown and nothing is claimed about it.',
+                }
+              : {
+                  level: 'cached-immutable',
+                  detail:
+                    'Lists the contract sources this explorer has cached — not an enumeration of the chain’s verified set.',
+                },
+          ]}
+        />
 
         {showSkeleton && <TableSkeleton rows={8} cols={4} />}
 

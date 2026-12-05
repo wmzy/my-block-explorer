@@ -214,6 +214,41 @@ describe('Watchlist panel - live matching', () => {
     expect(createRpcClient).not.toHaveBeenCalled();
   });
 
+  it('surfaces a failed block read instead of implying "no matches"', async () => {
+    mocks.subscriptions = [subscription(WATCHED)];
+    vi.mocked(createRpcClient).mockResolvedValue({
+      getBlock: async () => {
+        throw new Error('rpc down');
+      },
+    } as never);
+    await renderPanel();
+
+    await deliverLiveBlock('100');
+
+    expect(
+      await screen.findByText(/Live matching could not read the newest block/),
+    ).toBeInTheDocument();
+  });
+
+  it('clears the failure notice after the next block reads successfully', async () => {
+    mocks.subscriptions = [subscription(WATCHED)];
+    vi.mocked(createRpcClient).mockResolvedValueOnce({
+      getBlock: async () => {
+        throw new Error('rpc down');
+      },
+    } as never);
+    await renderPanel();
+    await deliverLiveBlock('100');
+    await screen.findByText(/could not read the newest block/);
+
+    await deliverLiveBlock('101');
+
+    await waitFor(() =>
+      expect(screen.queryByText(/could not read the newest block/)).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText(/in block 101/)).toBeInTheDocument();
+  });
+
   it('keeps the pure matcher contract', () => {
     const watched = new Set([WATCHED.toLowerCase()]);
     expect(

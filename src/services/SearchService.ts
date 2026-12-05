@@ -1,13 +1,14 @@
 import { createLogger } from '../server/logger';
+import { redactUrlsInText } from '../util/redactUrlText';
 import { blockService, type Block } from './BlockService';
 
 const logger = createLogger('search-service');
 import { transactionService, type Transaction } from './TransactionService';
 import { addressService, type AddressInfo } from './AddressService';
 // Single source of truth for search-input detection, shared with the frontend.
-// Relative import: this module is bundled into the Hono API graph, which the
-// Vite config also bundles (honoApiPlugin dynamic import); that esbuild pass
-// does not resolve the '@/' alias, so runtime value imports must stay relative.
+// Relative import: backend value imports stay relative by convention — the
+// modules vite.config.ts shares (cors-origins, sameOriginMarker) are bundled
+// by esbuild without '@/' resolution, and one rule beats two.
 import { detectSearchType, sanitizeInput } from '../util/validation';
 // Same relative-import rule as above applies to the shared address
 // verdict (runtime value import into the backend graph).
@@ -150,7 +151,7 @@ const createSearchService = (deps: SearchServiceDeps) => {
         query,
         chainId,
         found: false,
-        error: errorMessage(error, 'Block search failed'),
+        error: redactUrlsInText(errorMessage(error, 'Block search failed')),
         degraded: true,
         degradedReasons: ['block-lookup-failed'],
       };
@@ -198,7 +199,7 @@ const createSearchService = (deps: SearchServiceDeps) => {
         query,
         chainId,
         found: false,
-        error: errorMessage(error, 'Transaction search failed'),
+        error: redactUrlsInText(errorMessage(error, 'Transaction search failed')),
         degraded: true,
         degradedReasons: ['transaction-lookup-failed'],
       };
@@ -248,7 +249,7 @@ const createSearchService = (deps: SearchServiceDeps) => {
         query,
         chainId,
         found: false,
-        error: errorMessage(error, 'Address search failed'),
+        error: redactUrlsInText(errorMessage(error, 'Address search failed')),
         degraded: true,
         degradedReasons: ['address-lookup-failed'],
       };
@@ -378,7 +379,7 @@ const createSearchService = (deps: SearchServiceDeps) => {
           query: trimmedQuery,
           chainId,
           found: false,
-          error: errorMessage(error, 'Search failed'),
+          error: redactUrlsInText(errorMessage(error, 'Search failed')),
           degraded: true,
           degradedReasons: ['search-failed'],
         };

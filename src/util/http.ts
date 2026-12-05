@@ -92,10 +92,10 @@ export function withSignal<T extends ff.Options>(o: T, signal?: AbortSignal): T 
 }
 
 // Degraded-mode guard: when service discovery found no backend, the API
-// base is '' and a "relative" request would go same-origin — in dev that
-// silently hits the vite honoApiPlugin bridge (a second backend instance
-// fighting over the DuckDB single-writer lock), in prod it 404s or returns
-// SPA HTML. Both are slow and misleading; reject fast with a clear message
+// base is '' and a "relative" request would go same-origin — in dev the Vite
+// proxy answers it from whatever backend it points at (possibly none), in
+// prod it 404s or returns SPA HTML. Both are slow and misleading; reject
+// fast with a clear message
 // instead. Per-surface error states already render ApiError messages.
 // Rejected-promise form (not a sync throw) so `.catch()` chained directly
 // on a helper's return value still observes it.

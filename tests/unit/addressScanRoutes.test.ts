@@ -759,6 +759,31 @@ describe('GET transactions — additive deepScan contract', () => {
     expect(body2.reason).toBeUndefined();
   });
 
+  it('does not lift coverage when a finished genesis scan fails to hydrate', async () => {
+    mocks.getScanJobRow.mockResolvedValue(
+      jobRow({ status: 'complete', cursorBlock: 1000n, fromBlock: 0n, toBlock: 1000n }),
+    );
+    mocks.getScanFindings.mockResolvedValue([
+      {
+        chainId: 1,
+        address: ROUTE_ADDRESS,
+        txHash: `0x${'f1'.repeat(32)}`,
+        blockNumber: 700n,
+      },
+    ]);
+    mocks.hydrateFindings.mockRejectedValue(new Error('rpc reorged tx hash'));
+    mocks.getAddressTransactions.mockResolvedValue(txResult({ coverage: 'partial' }));
+
+    const res = await app.request(txPath());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // The scan row says complete, but its rows are NOT in this response:
+    // the heuristic verdict must stand (ADR-0002).
+    expect(body.coverage).toBe('partial');
+    expect(body.reason).toBeUndefined();
+    expect(body.deepScan.coverage).toBe('complete');
+  });
+
   it('degrades to the heuristic-only list when findings hydration fails', async () => {
     mocks.getScanJobRow.mockResolvedValue(jobRow({ status: 'running' }));
     mocks.getScanFindings.mockResolvedValue([

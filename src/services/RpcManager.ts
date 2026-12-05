@@ -47,10 +47,15 @@ export class RpcManager {
   // (and silently discarding) duplicate clients.
   private creatingClients = new Map<number, Promise<PublicClient>>();
   private userConfigs = new Map<number, UserRpcConfig>();
-  private configsReady: Promise<void>;
+  // Lazily started: constructing the singleton (which happens at module
+  // import through the route graph) must not open DuckDB. The first read
+  // starts the load; tests that import api-app without a mock stay
+  // side-effect-free, matching services/AGENTS.md.
+  private configsReady: Promise<void> | null = null;
 
-  constructor() {
-    this.configsReady = this.loadUserConfigs();
+  private ensureConfigs(): Promise<void> {
+    this.configsReady ??= this.loadUserConfigs();
+    return this.configsReady;
   }
 
   // Reload RPC configurations. The swap is atomic with the load: the old
@@ -154,7 +159,7 @@ export class RpcManager {
   // each build their own client and the losers' clients are silently
   // discarded while their requests still hold them.
   async getClient(chainId: number): Promise<PublicClient> {
-    await this.configsReady;
+    await this.ensureConfigs();
 
     const existing = this.clients.get(chainId);
     if (existing) return existing;

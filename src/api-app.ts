@@ -4,12 +4,11 @@ import { bodyLimit } from 'hono/body-limit';
 import { timing } from 'hono/timing';
 import { loggerMiddleware } from './middleware/logger';
 import { corsMiddleware } from './middleware/cors';
+import { hostGuard } from './middleware/host-check';
 import { rejectCrossSiteWrites } from './middleware/cross-site-writes';
 import { createLogger } from './server/logger';
 import { appVersion } from './version';
 import { createApiError } from './util/api-error';
-import blocksRoutes from './routes/blocks';
-import transactionsRoutes from './routes/transactions';
 import addressesRoutes from './routes/addresses';
 import transfersRoutes from './routes/transfers';
 import searchRoutes from './routes/search';
@@ -55,6 +54,10 @@ export const API_ENDPOINT_DIRECTORY: readonly string[] = [
   '/api/chains/{chainId}/contracts/{address}/events',
 ];
 
+// DNS-rebinding guard first: a page that resolves its hostname at 127.0.0.1
+// sends Origin-less same-origin reads that CORS never inspects. See
+// middleware/host-check.ts for the allowlist and the ALLOWED_HOSTS escape.
+app.use('*', hostGuard);
 app.use('*', corsMiddleware);
 // Before anything else mutates state: a cross-site simple request never
 // reaches a handler (see the middleware header — CORS alone does not stop
@@ -151,8 +154,9 @@ app.route('/api', chainsRoutes);
 // forever — the "Live" badge never lit). The sub-app self-manages its
 // response lifecycle (streamSSE + heartbeat + abort handling inside).
 app.route('/api', streamRoutes);
-app.route('/api', blocksRoutes);
-app.route('/api', transactionsRoutes);
+// NOTE: block/tx single-entity REST reads were removed with the browse-cache
+// surface — the browser reads them directly from RPC (ADR-0001) and no
+// caller remained. Search still reads the services internally.
 app.route('/api', addressesRoutes);
 app.route('/api', transfersRoutes);
 app.route('/api', searchRoutes);

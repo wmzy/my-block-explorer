@@ -58,7 +58,7 @@ own server): https://wmzy.github.io/my-block-explorer/
   prices over ~30 days, sampled client-side from RPC with per-chart source
   labels (never presented as full-chain indexer truth)
 - **Live blocks + watchlist** — SSE push of new blocks with silent fallback to
-  polling; watch addresses (browser-local) get in-page + browser-notification
+  polling; server-side watch subscriptions get in-page + browser-notification
   matches against live blocks while the page is open
 - **Signature decoding** — unknown function selectors and event topic0s resolve
   through the openchain signature database (DuckDB-cached, 24h negative TTL) on
@@ -85,8 +85,9 @@ own server): https://wmzy.github.io/my-block-explorer/
 - **Data separation** — ephemeral data (balances, latest blocks) is fetched in
   the browser directly from RPC; persistent data (sources, events, labels) is
   cached in DuckDB behind the local API
-- **Auto-discovery** — the frontend finds a local backend by scanning
-  `localhost:8201-8205`, with a manual URL fallback
+- **Auto-discovery** — only for a static-hosted page: it scans
+  `localhost:8201-8205`, with a manual URL fallback. Documents the API serves
+  itself are same-origin and skip discovery entirely
 
 ## Tech stack
 
@@ -94,11 +95,11 @@ Exact versions in `package.json`.
 
 | Area         | Choice                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| UI           | React 19, `@native-router/react` (flat typed route table — not React Router), haze-ui component library + Linaria (`@wyw-in-js/vite`) styling, ECharts |
+| UI           | React 19, `@native-router/react` (flat typed route table — not React Router), haze-ui component library + Linaria (`@wyw-in-js/vite`) styling |
 | Build        | Vite 8 (`@vitejs/plugin-react`, `vite-plugin-haze-ui` for on-demand CSS)                                                                               |
 | Server state | `react-toolroom` query layer (`src/util/useQuery.ts`)                                                                                                  |
 | HTTP         | `fetch-fun` (`src/util/http.ts`), API base resolved at runtime by service discovery                                                                    |
-| API          | Hono 4 on Node.js 26 (embedded in the Vite dev server, or standalone)                                                                                  |
+| API          | Hono 4 on Node.js 26 (one process serves the SPA and the API; Vite dev proxies /api)                                                                                  |
 | Storage      | DuckDB (`@duckdb/node-api`) via a custom PostgreSQL-compatible adapter for Drizzle ORM                                                                 |
 | Chain access | viem 2 (both frontend and backend create per-chain clients)                                                                                            |
 
@@ -198,7 +199,8 @@ pnpm lint            # ESLint
   real socket and Origin.
 - **Standalone:** `pnpm dev:server` / `pnpm start` listen on **8201** (`PORT`
   env override; the CLI also accepts `--port`).
-- **Discovery:** on load the frontend scans `localhost:8201-8205`, probing
+- **Discovery (static-hosted pages only):** on load the page scans
+  `localhost:8201-8205`, probing
   `GET /api/health` on each (`src/hooks/useAutoDiscovery.ts`). If none respond
   it shows a setup screen (which keeps re-probing automatically every ~4 s)
   where you can enter a backend URL manually; the choice persists in

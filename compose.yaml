@@ -4,13 +4,15 @@
 # standalone nginx image for CDN/static hosting; that topology needs
 # CORS_ALLOWED_ORIGINS and every visitor enters the API URL once.
 #
-# Exposure note: like every compose port mapping this binds the host side
-# on ALL interfaces, and the api image sets HOST=0.0.0.0 — so anyone on
-# your LAN can reach it. Set ADMIN_TOKEN before exposing the stack beyond
-# your own machine (until you do, the server logs a loud startup warning
-# about ungated mutating endpoints — src/startupChecks.ts). The cross-site
-# write guard still rejects browser requests from foreign origins, but it
-# is not an authentication layer.
+# Exposure: the port is published on 127.0.0.1 only — the container sets
+# HOST=0.0.0.0 to accept the mapping, but the Host guard rejects any
+# hostname that is not loopback/ALLOWED_HOSTS, so this stack is reachable
+# from this machine only by default. To share it on a LAN you must BOTH
+# widen the mapping (e.g. "8201:8201") AND list the hostname/IP in
+# ALLOWED_HOSTS; set ADMIN_TOKEN too — until you do, the server logs a loud
+# startup warning about ungated mutating endpoints (src/startupChecks.ts).
+# The cross-site write guard rejects browser requests from foreign origins,
+# but it is not an authentication layer.
 services:
   explorer:
     build:
@@ -18,7 +20,7 @@ services:
       dockerfile: Dockerfile
       target: api
     ports:
-      - "8201:8201"
+      - "127.0.0.1:8201:8201"
     volumes:
       # :Z relabels the host dir for container access on SELinux distros
       # (Fedora/RHEL); it is a harmless no-op elsewhere

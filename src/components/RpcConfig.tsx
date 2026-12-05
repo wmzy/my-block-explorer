@@ -1102,6 +1102,9 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 is probed server-side)
               </li>
               <li>
+                {pendingRestore.rpcConfigPosts.length} RPC endpoint override(s) will be saved
+              </li>
+              <li>
                 {pendingRestore.storageWrites.length} browser preference key(s) will be written
                 {pendingRestore.storageWrites.some(w => w.overwrites)
                   ? ` (${pendingRestore.storageWrites.filter(w => w.overwrites).length} overwriting current values)`
@@ -1110,6 +1113,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             </ul>
             {pendingRestore.labelPuts.length === 0 &&
               pendingRestore.chainPosts.length === 0 &&
+              pendingRestore.rpcConfigPosts.length === 0 &&
               pendingRestore.storageWrites.length === 0 && (
               <div className="note">
                 Nothing to change — this browser already matches the backup.
@@ -1129,6 +1133,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                   restoring ||
                   (pendingRestore.labelPuts.length === 0 &&
                     pendingRestore.chainPosts.length === 0 &&
+                    pendingRestore.rpcConfigPosts.length === 0 &&
                     pendingRestore.storageWrites.length === 0)
                 }
               >
@@ -1193,6 +1198,18 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 <li>⚠️ Admin token required — custom chains were not registered.</li>
               )}
               {restoreReport.chains.failures.map(failure => (
+                <li key={failure.name}>
+                  ⚠️ {failure.name}: {failure.message}
+                </li>
+              ))}
+              <li>
+                RPC endpoints: {restoreReport.rpcConfigs.restored} of{' '}
+                {restoreReport.rpcConfigs.attempted} saved
+              </li>
+              {restoreReport.rpcConfigs.adminDenied && (
+                <li>⚠️ Admin token required — RPC endpoint overrides were not saved.</li>
+              )}
+              {restoreReport.rpcConfigs.failures.map(failure => (
                 <li key={failure.name}>
                   ⚠️ {failure.name}: {failure.message}
                 </li>

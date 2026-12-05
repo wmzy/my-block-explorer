@@ -19,11 +19,12 @@ through your backend at all: the browser talks to RPC providers directly.
 ### 1. Local development (default)
 
 ```bash
-pnpm dev            # Vite on http://localhost:3000, /api/* handled in-process by the Hono app
+pnpm dev            # API on :8201, then Vite on http://localhost:3000 proxying /api
 ```
 
-`honoApiPlugin` (`vite.config.ts`) mounts the API inside the Vite dev server.
-One process, one port, zero discovery.
+`scripts/dev.mjs` starts the REAL API first (DuckDB, migrations, job lifecycle)
+and waits for `/api/health` before Vite starts; Vite only proxies `/api`, so
+dev and production share one HTTP stack and SSE streams correctly.
 
 Alternative: `pnpm dev:server` runs the API standalone on 8201
 (`tsx watch src/cli.ts --port 8201 --no-open`); the frontend at `localhost:3000`

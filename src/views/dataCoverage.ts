@@ -76,7 +76,10 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
   },
   '/chain/:chainId/tokens': {
     kind: 'data',
-    level: 'discovered',
+    // The directory itself is discovered; the page also renders DefiLlama
+    // spot prices, which are sampled by definition — the page-level badge
+    // takes the worst source, so sampled is the honest declaration.
+    level: 'sampled',
     detail:
       'A curated list plus tokens opened in this browser; not a complete on-chain registry, and prices are sampled.',
     badge: true,
@@ -118,14 +121,17 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
   },
   '/chain/:chainId/contract/:address': {
     kind: 'data',
-    level: 'cached-immutable',
+    // Rendered badge = aggregateCoverage(source, events, storage); the
+    // events channel is always 'discovered' (range-limited local index),
+    // so the page never reads better than discovered even on the Source tab.
+    level: 'discovered',
     detail:
       'Verified source is cached immutably when found; interactive reads, simulations and traces run live.',
     badge: true,
   },
   '/chain/:chainId/contract/:address/events': {
     kind: 'data',
-    level: 'cached-immutable',
+    level: 'discovered',
     detail:
       'Decoded events come only from the block ranges you indexed — coverage is your configured ranges, not the contract’s lifetime.',
     badge: true,

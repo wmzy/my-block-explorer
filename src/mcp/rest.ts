@@ -14,6 +14,7 @@
 // this server receives FULL (unredacted) configured RPC urls.
 
 import { errorMessage } from '@/util/errorHandler';
+import { redactUrlsInText } from '@/util/redactUrlText';
 
 /** Fetch failed before any HTTP status existed — backend not running. */
 export class McpBackendUnreachableError extends Error {
@@ -24,7 +25,7 @@ export class McpBackendUnreachableError extends Error {
     super(
       `Explorer backend unreachable at ${base} — start it with \`npx my-block-explorer\` ` +
       `(or \`pnpm dev:server\` in the repo), or point EXPLORER_API_URL at a running instance. ` +
-      `Detail: ${errorMessage(cause_)}`,
+      `Detail: ${redactUrlsInText(errorMessage(cause_))}`,
     );
     this.name = 'McpBackendUnreachableError';
   }

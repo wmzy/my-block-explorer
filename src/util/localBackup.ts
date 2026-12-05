@@ -5,9 +5,11 @@
 // through the same write APIs at restore) plus this browser's localStorage
 // preferences (theme, IPFS gateway, per-contract custom ABIs).
 //
+// v4 semantics: server-side RPC endpoint overrides travel with the file
+// (GET /api/rpc-configs at export, POST /api/rpc-configs at restore).
 // v3 semantics: the watchlist and browser-private notes moved to the
 // backend (watch subscriptions + address annotations), so new files export
-// those browser sections empty. v1/v2 files stay importable: their note
+// those browser sections empty. v1/v2/v3 files stay importable: their note
 // rows restore as label rows with a null label; their watchlist CANNOT be
 // restored (the legacy list carried no chain id) and the restore summary
 // reports the skipped count honestly.
@@ -42,6 +44,8 @@ import { LABEL_MAX_LENGTH, NOTE_MAX_LENGTH } from '@/util/labelContract';
 import { HEX_ADDRESS_RE } from '@/util/address';
 // Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from '@/util/isRecord';
+// http(s) URL predicate — the same one POST /api/rpc-configs enforces.
+import { parseHttpUrl } from '@/util/validation';
 import {
   CUSTOM_ABI_KEY_RE,
   IPFS_GATEWAY_STORAGE_KEY,
@@ -50,14 +54,14 @@ import {
 import { PRIVATE_NOTE_MAX_CHARS } from '@/util/privateNotes';
 import { checksummedAddressOrNull } from '@/util/addressValidity';
 
-// v3: watchlist/private notes are server-backed; their browser sections
-// are empty in new files. v2 and v1 files stay importable.
-export const BACKUP_VERSION = 3;
+// v4: RPC endpoint overrides joined the server sections. v3: watchlist and
+// private notes are server-backed; v1/v2/v3 files stay importable.
+export const BACKUP_VERSION = 4;
 
 // Every format version this explorer restores. Anything older or newer is
 // rejected whole (the unknown_version contract below) — sections are never
 // partially salvaged from an unknown layout.
-const SUPPORTED_BACKUP_VERSIONS: readonly number[] = [1, 2, 3];
+const SUPPORTED_BACKUP_VERSIONS: readonly number[] = [1, 2, 3, 4];
 
 // Legacy watchlist cap (be:watchlist v1/v2 files); the store itself was
 // removed when the server watchlist became the single source of truth.
@@ -81,6 +85,19 @@ export type BackupCustomChainRow = {
   symbol: string;
   decimals: number;
   rpcUrl: string;
+};
+
+/**
+ * One RPC endpoint override exactly as GET /api/rpc-configs serves it,
+ * full-URL form (a redacted row is never exported — the collector skips it
+ * with a note, the same rule as custom chains).
+ */
+export type BackupRpcConfigRow = {
+  chainId: number;
+  name: string;
+  url: string;
+  supportsHistory: boolean | null;
+  maxEventRange: number | null;
 };
 
 /** One per-contract custom ABI localStorage entry. */
@@ -122,12 +139,14 @@ export const BACKUP_SECTION_ENTRY_IDS: readonly string[] = [
   'customAbi',
 ];
 
-/** The v3 backup file (what gets serialized to disk). */
+/** The v4 backup file (what gets serialized to disk). */
 export type BackupFile = {
-  version: 3;
+  version: 4;
   exportedAt: string;
   labels: BackupLabelRow[];
   customChains: BackupCustomChainRow[];
+  /** v4: server-side RPC endpoint overrides (empty in upgraded v1-v3 files). */
+  rpcConfigs: BackupRpcConfigRow[];
   browser: BackupBrowserParts;
   /** Honest attribution for anything the export skipped (e.g. backend unreachable). */
   notes?: string[];
@@ -137,6 +156,7 @@ export type BackupFile = {
 export type BackupParts = {
   labels: BackupLabelRow[];
   customChains: BackupCustomChainRow[];
+  rpcConfigs: BackupRpcConfigRow[];
   browser: BackupBrowserParts;
   notes?: string[];
 };
@@ -151,6 +171,7 @@ export function serializeBackup(parts: BackupParts, now: Date = new Date()): Bac
     exportedAt: now.toISOString(),
     labels: parts.labels,
     customChains: parts.customChains,
+    rpcConfigs: parts.rpcConfigs,
     browser: parts.browser,
     ...(parts.notes !== undefined && parts.notes.length > 0 ? { notes: parts.notes } : {}),
   };
@@ -201,6 +222,40 @@ export function parseBackupChainRow(row: unknown): BackupCustomChainRow | null {
   if (typeof decimals !== 'number' || !Number.isInteger(decimals) || decimals < 0) return null;
   if (typeof rpcUrl !== 'string' || rpcUrl.length === 0) return null;
   return { chainId, name, symbol, decimals, rpcUrl };
+}
+
+/**
+ * Shape guard for one RPC-config row (also used by the export collector to
+ * guard GET /api/rpc-configs bodies — the backup row IS the API row, minus
+ * the reader-specific `urlRedacted` flag). The URL is validated with the
+ * same http(s) predicate POST /api/rpc-configs enforces, so a hand-edited
+ * file dies at parse time instead of producing a 400 mid-restore.
+ */
+export function parseBackupRpcConfigRow(row: unknown): BackupRpcConfigRow | null {
+  if (!isRecord(row)) return null;
+  const { chainId, name, url, supportsHistory, maxEventRange } = row;
+  if (typeof chainId !== 'number' || !Number.isInteger(chainId) || chainId <= 0) return null;
+  if (typeof name !== 'string' || name.trim().length === 0 || name.length > 255) return null;
+  // varchar(500) in user_rpc_configs.
+  if (typeof url !== 'string' || url.length === 0 || url.length > 500) return null;
+  if (!parseHttpUrl(url).ok) return null;
+  if (supportsHistory !== null && supportsHistory !== undefined && typeof supportsHistory !== 'boolean') {
+    return null;
+  }
+  if (
+    maxEventRange !== null &&
+    maxEventRange !== undefined &&
+    (typeof maxEventRange !== 'number' || !Number.isInteger(maxEventRange) || maxEventRange <= 0)
+  ) {
+    return null;
+  }
+  return {
+    chainId,
+    name,
+    url,
+    supportsHistory: typeof supportsHistory === 'boolean' ? supportsHistory : null,
+    maxEventRange: typeof maxEventRange === 'number' ? maxEventRange : null,
+  };
 }
 
 /**
@@ -265,6 +320,32 @@ export function parseBackup(json: string): ParsedBackup {
       );
     }
     customChains.push(parsed);
+  }
+
+  // v4 section. v1-v3 files have no rpcConfigs by definition, so a
+  // hand-added one is ignored (the privateNotes-v1 policy): the layout of
+  // those versions does not define it, and half-trusting it would be worse
+  // than dropping it.
+  const rpcConfigs: BackupRpcConfigRow[] = [];
+  if (sourceVersion >= 4) {
+    if (!Array.isArray(raw.rpcConfigs)) return malformed('rpcConfigs must be an array.');
+    const configRows: unknown[] = raw.rpcConfigs;
+    const seenChains = new Set<number>();
+    for (let i = 0; i < configRows.length; i += 1) {
+      const parsed = parseBackupRpcConfigRow(configRows[i]);
+      if (parsed === null) {
+        return malformed(
+          `rpcConfigs[${i}] is not a valid row — expected {chainId, name, url (http(s)), supportsHistory (boolean|null), maxEventRange (positive integer|null)}.`,
+        );
+      }
+      if (seenChains.has(parsed.chainId)) {
+        return malformed(
+          `rpcConfigs[${i}].chainId is duplicated — one RPC endpoint override per chain.`,
+        );
+      }
+      seenChains.add(parsed.chainId);
+      rpcConfigs.push(parsed);
+    }
   }
 
   const { browser } = raw;
@@ -386,6 +467,7 @@ export function parseBackup(json: string): ParsedBackup {
       exportedAt,
       labels,
       customChains,
+      rpcConfigs,
       browser: {
         watchlist: parsedWatchlist,
         theme,
@@ -421,11 +503,24 @@ export type RestoreChainPost = {
   input: { rpcUrl: string; name?: string; symbol?: string; decimals?: number };
 };
 
+/** One RPC endpoint override the restore will POST (upsert by chain id). */
+export type RestoreRpcConfigPost = {
+  input: {
+    chainId: number;
+    name: string;
+    url: string;
+    supportsHistory?: boolean;
+    maxEventRange?: number;
+  };
+};
+
 /** The exact set of writes a restore will perform — the confirmation dialog's content. */
 export type RestorePlan = {
   storageWrites: RestoreStorageWrite[];
   labelPuts: RestoreLabelPut[];
   chainPosts: RestoreChainPost[];
+  /** v4: RPC endpoint overrides (upsert per chain; the server reloads live clients). */
+  rpcConfigPosts: RestoreRpcConfigPost[];
   /**
    * v1/v2 watchlist entries that cannot be restored: the legacy list was
    * browser-wide and carried no chain id, so no honest subscription can be
@@ -484,6 +579,17 @@ export function planRestore(
     chainPosts: file.customChains.map(c => ({
       chainId: c.chainId,
       input: { rpcUrl: c.rpcUrl, name: c.name, symbol: c.symbol, decimals: c.decimals },
+    })),
+    // Null probe fields are omitted (POST rejects null); the server then
+    // stores NULL, which is what the export saw.
+    rpcConfigPosts: file.rpcConfigs.map(row => ({
+      input: {
+        chainId: row.chainId,
+        name: row.name,
+        url: row.url,
+        ...(row.supportsHistory === null ? {} : { supportsHistory: row.supportsHistory }),
+        ...(row.maxEventRange === null ? {} : { maxEventRange: row.maxEventRange }),
+      },
     })),
     legacyWatchlistSkipped: watchlist?.length ?? 0,
   };

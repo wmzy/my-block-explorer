@@ -20,6 +20,12 @@
  *   fire-and-forget; a failure warns and is dropped. The ceiling is an
  *   optimization — no walk may break because the limits table is
  *   unavailable.
+ * - recover: a ceiling that only ever shrinks stays pinned to the worst
+ *   provider it ever met (one transient 429 used to cap a chain forever).
+ *   After a streak of consecutive successes AT the current ceiling it
+ *   doubles; a rejection halves it back and resets the streak, so a
+ *   fluctuating provider settles into a streak-length cycle instead of a
+ *   per-batch fail→halve→grow oscillation.
  */
 import { db } from '../database/init';
 import { providerLimitsByKind } from '../database/schema';
@@ -33,12 +39,22 @@ export type ProviderLimitKind = 'getLogs' | 'balanceScan';
 // In-memory mirror: the authoritative fast path once seeded.
 const memory = new Map<string, bigint>();
 
+// Consecutive full-ceiling successes, per (chain, kind). Process-local on
+// purpose: growth is a slow optimization, and a restart re-earning the
+// streak is acceptable (the persisted ceiling itself survives).
+const successes = new Map<string, number>();
+
+/** Consecutive successes at the ceiling before recovery is allowed to double it. */
+export const PROVIDER_CEILING_GROWTH_STREAK = 8;
+export const PROVIDER_CEILING_GROWTH_FACTOR = 2n;
+
 // Cached load-once promise (failure included — see module doc).
 let loaded: Promise<void> | null = null;
 
 /** Test isolation: clear the in-memory mirror so a fresh load re-seeds. */
 export const resetProviderCeilingsForTests = (): void => {
   memory.clear();
+  successes.clear();
   loaded = null;
 };
 
@@ -94,6 +110,39 @@ export const recordProviderSpanCeiling = (
   kind: ProviderLimitKind,
   span: bigint,
 ): void => {
-  memory.set(keyOf(chainId, kind), span);
+  const key = keyOf(chainId, kind);
+  // A rejection proves the old target was too big: the recovery streak must
+  // restart from zero before the ceiling may try to climb again.
+  successes.delete(key);
+  memory.set(key, span);
   void persist(chainId, kind, span);
+};
+
+/**
+ * Note a provider-accepted span for (chain, kind). Growth only applies when
+ * the walk actually exercised the learned ceiling (`acceptedSpan >=
+ * current`); a small window or a partial tail teaches nothing. After
+ * PROVIDER_CEILING_GROWTH_STREAK such successes the ceiling doubles.
+ */
+export const recordProviderSpanSuccess = (
+  chainId: number,
+  kind: ProviderLimitKind,
+  acceptedSpan: bigint,
+): void => {
+  const key = keyOf(chainId, kind);
+  const current = memory.get(key);
+  if (current === undefined || acceptedSpan < current) return;
+  const streak = (successes.get(key) ?? 0) + 1;
+  if (streak < PROVIDER_CEILING_GROWTH_STREAK) {
+    successes.set(key, streak);
+    return;
+  }
+  const next = current * PROVIDER_CEILING_GROWTH_FACTOR;
+  successes.set(key, 0);
+  memory.set(key, next);
+  void persist(chainId, kind, next);
+  logger.info(
+    { chainId, kind, from: current, to: next, streak },
+    'Provider span ceiling recovered after a clean success streak',
+  );
 };

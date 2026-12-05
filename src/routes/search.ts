@@ -16,6 +16,7 @@ import { detectSearchType, sanitizeInput, parseStrictInteger } from '../util/val
 import { safeJsonResponse } from '../server/serialization';
 import { respondError } from '../util/api-error';
 import { errorMessage } from '../util/errorHandler';
+import { redactUrlsInText } from '../util/redactUrlText';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { createLogger } from '../server/logger';
 
@@ -136,7 +137,7 @@ app.get('/search', searchRateLimiter, async c => {
       c,
       500,
       'internal_error',
-      errorMessage(error, 'Search failed'),
+      redactUrlsInText(errorMessage(error, 'Search failed')),
     );
   }
 });
@@ -190,7 +191,7 @@ app.get('/chains/:chainId/search', async c => {
       c,
       500,
       'internal_error',
-      errorMessage(error, 'Internal server error'),
+      redactUrlsInText(errorMessage(error, 'Internal server error')),
     );
   }
 });

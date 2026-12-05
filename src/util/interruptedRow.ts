@@ -1,22 +1,17 @@
 /**
- * Shared rule + user-facing message for the startup reconciliation of
- * rows stranded in an active status by a dead process — the single home
- * for both so the threshold and the resume hint cannot drift apart
- * between EventIndexingService.reconcileInterruptedRanges and
- * AddressScanService.reconcileInterruptedAddressScans.
+ * Shared message for the startup reconciliation of rows stranded in an
+ * active status by a dead process — the single home for the wording so
+ * EventIndexingService.reconcileInterruptedRanges and
+ * AddressScanService.reconcileInterruptedAddressScans cannot drift.
  *
- * Rule: the guard-and-flip update (CAS semantics — only rows still in
- * the active status flip) treats a row as stranded only when its last
- * checkpoint write is older than INTERRUPTED_ROW_STALE_MS; a live loop
- * checkpoints after every segment/batch, so a fresh updated_at means
- * "probably still walking" and survives the documented dual-process dev
- * topology (vite bridge + standalone server share the DB). A NULL
- * updated_at (legacy rows, nullable column) cannot be proven fresh and
- * counts as stale — only EventIndexingService needs the explicit
- * isNull(updatedAt) clause, because addressScanJobs.updatedAt is
- * NOT NULL.
+ * Rule: boot reconciliation flips EVERY row in an active status
+ * ('indexing' / 'running'). Freshness carries no information: DuckDB
+ * allows one writer per file, so a row still active when this process
+ * boots was left behind by a process that no longer exists. The old
+ * two-minute staleness window existed for the removed Vite-bridge dev
+ * topology (two processes on one file); keeping it only stranded rows
+ * across fast restarts — a crash or a tsx-watch restart left ranges in
+ * 'indexing' while Resume/Pause refused them until another restart
+ * minutes later.
  */
-export const INTERRUPTED_ROW_STALE_MS = 2 * 60 * 1000;
-
-// Byte-stable: tests and docs pin this exact wording.
 export const INTERRUPTED_BY_RESTART_MESSAGE = 'Interrupted by server restart — resume to continue';

@@ -161,20 +161,6 @@ const SPOT_ROWS: SpotRow[] = [
     needles: ['query(\'offset\')'],
   },
   {
-    file: 'blocks.ts',
-    path: '/chains/{chainId}/blocks/{blockNumber}',
-    method: 'get',
-    param: 'blockNumber',
-    needles: ['param(\'blockNumber\')'],
-  },
-  {
-    file: 'transactions.ts',
-    path: '/chains/{chainId}/transactions/{hash}',
-    method: 'get',
-    param: 'hash',
-    needles: ['param(\'hash\')'],
-  },
-  {
     file: 'transfers.ts',
     path: '/chains/{chainId}/addresses/{address}/transfers',
     method: 'get',

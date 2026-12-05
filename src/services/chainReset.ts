@@ -1,9 +1,10 @@
 // Dev-chain reset detection (PM-review P0). An anvil/hardhat `reset`
 // keeps the chain id but rewinds the head to (near) zero — every
-// chain-scoped cache the explorer keeps for that id (contract sources,
-// storage layouts) instantly goes stale with no signal from the RPC.
-// This module detects that regression client-side and offers the
-// one-click clear of the backend's chain-scoped caches.
+// chain-scoped cache AND index the explorer keeps for that id (contract
+// sources, storage layouts, browse cache, indexed events/ranges, deep-scan
+// results) instantly goes stale with no signal from the RPC. This module
+// detects that regression client-side and offers the one-click clear of
+// the backend's chain-scoped data.
 //
 // Detection model: per-chain high-water head mark in localStorage
 // (LAST_HEAD_STORAGE_PREFIX + chainId = {blockNumber, updatedAt}, same
@@ -113,12 +114,25 @@ export function acknowledgeChainReset(chainId: number, currentBlockNumber: numbe
   storeHead(chainId, currentBlockNumber);
 }
 
-/** Honest counts from DELETE /api/chains/:chainId/cached-data. */
+/** Indexed rows cleared alongside the caches, as counted by the server. */
+export type ClearedChainIndexedCounts = {
+  events: number;
+  ranges: number;
+  scans: number;
+  scanFindings: number;
+  scanInternalTxs: number;
+};
+
+/**
+ * Honest counts from DELETE /api/chains/:chainId/cached-data. `indexed` is
+ * absent only on a pre-index-scope server; never fabricate zeros for it.
+ */
 export type ClearedChainCacheData = {
   contractSources: number;
   storageLayouts: number;
   blocks: number;
   transactions: number;
+  indexed?: ClearedChainIndexedCounts;
 };
 
 /**
@@ -149,7 +163,32 @@ export async function clearChainCachedData(chainId: number): Promise<ClearedChai
   ) {
     throw new Error('The cache-clear endpoint answered without honest numeric counts.');
   }
-  return { contractSources, storageLayouts, blocks, transactions };
+
+  const isNum = (value: unknown): value is number => typeof value === 'number';
+  const indexedRaw = (cleared as Record<string, unknown>).indexed;
+  let indexed: ClearedChainIndexedCounts | undefined;
+  if (indexedRaw !== undefined) {
+    const { events, ranges, scans, scanFindings, scanInternalTxs } = (indexedRaw ??
+      {}) as Record<string, unknown>;
+    if (
+      !isNum(events) ||
+      !isNum(ranges) ||
+      !isNum(scans) ||
+      !isNum(scanFindings) ||
+      !isNum(scanInternalTxs)
+    ) {
+      throw new Error('The cache-clear endpoint answered without honest indexed counts.');
+    }
+    indexed = { events, ranges, scans, scanFindings, scanInternalTxs };
+  }
+
+  return {
+    contractSources,
+    storageLayouts,
+    blocks,
+    transactions,
+    ...(indexed === undefined ? {} : { indexed }),
+  };
 }
 
 /** What useChainResetDetection reports for the observed head. */

@@ -9,6 +9,28 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-05 reliability/portability wave** — **single-writer safety**: a
+  lock conflict is no longer classified as WAL corruption (`recoverWal`
+  refuses to unlink a live peer's WAL and names the single-writer rule),
+  startup reconciliation flips every stranded `indexing`/`running` row
+  unconditionally, and the read-through block/transaction REST reads with
+  no remaining caller were removed. **Trust boundary**: a Host allowlist
+  rejects DNS-rebinding hostnames (`403 forbidden_host`; `ALLOWED_HOSTS`
+  widens it), the Docker compose stack publishes on 127.0.0.1, and
+  key-bearing RPC URLs are redacted from API error bodies, pino logs and
+  MCP tool results (webhook URLs likewise for untrusted readers).
+  **Rate limits** scale 10× when only loopback hosts can reach the API.
+  **Dev-chain reset** now clears the chain's index too (events, ranges,
+  deep-scan rows) with honest per-family counts. **Backup v4** carries RPC
+  endpoint overrides (redacted URLs skipped with a note) and restores them
+  through the same write API. **Reorg reconciliation** runs on a
+  server-owned 5-minute single-flight timer, and **learned provider span
+  ceilings recover** after a clean success streak instead of ratcheting
+  down forever. **Verification**: typecheck, eslint (0 errors),
+  `vitest --changed` (385 files, 4,876 passed), production build, a
+  throwaway-DuckDB server smoke (Host 403, removed routes 404, clean
+  SIGTERM) and a Chromium pass over Charts/Tokens/Contracts/Home.
+
 - **2026-11-25 architecture/product review wave (single stream)** — the
   review's P0/P1 items landed, verified with a real browser and a
   throwaway DuckDB: **first run fixed** — the CLI now serves the packaged

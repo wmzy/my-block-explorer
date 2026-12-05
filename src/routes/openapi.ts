@@ -444,58 +444,6 @@ export const openApiDocument: OpenApiDocument = {
       },
     },
 
-    '/chains/{chainId}/blocks/latest': {
-      get: {
-        tags: ['Blocks'],
-        summary: 'Latest block',
-        description: `Live RPC read (X-Data-Source: blockchain). ${AUTH_OPEN}`,
-        operationId: 'getLatestBlock',
-        parameters: [chainIdParam()],
-        responses: {
-          200: ok(
-            fields({
-              ...chainProps,
-              block: fields({
-                number: int(),
-                hash: str(),
-                timestamp: str(),
-                transactionCount: int(),
-                gasUsed: str(),
-              }),
-              timestamp: tsProp,
-            }),
-          ),
-        },
-      },
-    },
-    '/chains/{chainId}/blocks/{blockNumber}': {
-      get: {
-        tags: ['Blocks'],
-        summary: 'Block by height',
-        description: `Live RPC read. ${AUTH_OPEN}`,
-        operationId: 'getBlockByNumber',
-        parameters: [
-          chainIdParam(),
-          {
-            name: 'blockNumber',
-            in: 'path',
-            required: true,
-            description: 'Decimal block height.',
-            schema: int(),
-          },
-        ],
-        responses: {
-          200: ok(
-            fields({
-              ...chainProps,
-              block: fields({ number: int(), hash: str(), timestamp: str() }),
-              timestamp: tsProp,
-            }),
-          ),
-          404: error('404', 'block_not_found.'),
-        },
-      },
-    },
     '/chains/{chainId}/blocks/stream': {
       get: {
         tags: ['Blocks'],
@@ -530,34 +478,6 @@ export const openApiDocument: OpenApiDocument = {
       },
     },
 
-    '/chains/{chainId}/transactions/{hash}': {
-      get: {
-        tags: ['Transactions'],
-        summary: 'Transaction detail',
-        description: `Live RPC read by hash. ${AUTH_OPEN}`,
-        operationId: 'getTransactionByHash',
-        parameters: [
-          chainIdParam(),
-          {
-            name: 'hash',
-            in: 'path',
-            required: true,
-            description: '32-byte transaction hash.',
-            schema: str('0x-prefixed 32-byte hex'),
-          },
-        ],
-        responses: {
-          200: ok(
-            fields({
-              ...chainProps,
-              transaction: transactionShape,
-              timestamp: tsProp,
-            }),
-          ),
-          404: error('404', 'transaction_not_found.'),
-        },
-      },
-    },
     '/chains/{chainId}/addresses/{address}': {
       get: {
         tags: ['Addresses'],
@@ -2403,9 +2323,11 @@ export const openApiDocument: OpenApiDocument = {
         tags: ['Chains'],
         summary: 'Clear a chain\'s cached data (dev-chain reset recovery)',
         description:
-          `Drops cached contract sources, storage layouts and the browse cache ` +
-          `(blocks, transactions) only — every row refetches on demand. Event index ` +
-          `databases, ranges, labels and watches are untouched. ${AUTH_OPT_IN}`,
+          `Drops this chain's cached contract sources, storage layouts, browse cache ` +
+          `(blocks, transactions) AND its indexed side (events, ranges, deep-scan jobs, ` +
+          `findings, internal txs) — caches refetch on demand, indexes rebuild by ` +
+          `re-indexing. Labels, watches, custom chains and RPC configs are untouched. ` +
+          `${AUTH_OPT_IN}`,
         operationId: 'clearChainCachedData',
         parameters: [chainIdParam()],
         responses: {

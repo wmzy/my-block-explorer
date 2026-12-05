@@ -5,7 +5,7 @@
 //
 //   1. Same-origin mode: the document was served by the explorer API
 //      itself (the CLI's default single-process shape, or the Vite dev
-//      bridge). A marker meta tag injected by the server says so and the
+//      server's /api proxy). A marker meta tag injected by the server says so and the
 //      base is this page's own origin — no port scan, no setup screen,
 //      and API calls are genuine same-origin requests.
 //   2. An explicitly stored manual base (entered in the setup panel) is

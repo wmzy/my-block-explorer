@@ -81,6 +81,15 @@ const PARTS: BackupParts = {
   customChains: [
     { chainId: 31337, name: 'Anvil', symbol: 'ETH', decimals: 18, rpcUrl: 'http://127.0.0.1:8545' },
   ],
+  rpcConfigs: [
+    {
+      chainId: 1,
+      name: 'Ethereum',
+      url: 'https://eth.example/rpc/SECRET',
+      supportsHistory: true,
+      maxEventRange: 10_000,
+    },
+  ],
   browser: {
     watchlist: ['0x1234567890abcdef1234567890abcdef12345678'],
     theme: 'dark',
@@ -192,6 +201,7 @@ describe('RpcConfig backup section — import', () => {
         adminDenied: false,
         failures: [{ name: 'Anvil', message: 'RPC probe failed' }],
       },
+      rpcConfigs: { attempted: 1, restored: 1, adminDenied: false, failures: [] },
     });
     render(<OpenRpcConfig />);
 
@@ -201,6 +211,7 @@ describe('RpcConfig backup section — import', () => {
     const confirm = await screen.findByTestId('restore-confirm');
     expect(confirm).toHaveTextContent('1 address label(s) will be saved to the backend');
     expect(confirm).toHaveTextContent('1 custom chain(s) will be re-registered');
+    expect(confirm).toHaveTextContent('1 RPC endpoint override(s) will be saved');
     expect(confirm).toHaveTextContent('3 browser preference key(s) will be written');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore now' }));
@@ -212,6 +223,17 @@ describe('RpcConfig backup section — import', () => {
       {
         chainId: 31337,
         input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
+      },
+    ]);
+    expect(plan.rpcConfigPosts).toEqual([
+      {
+        input: {
+          chainId: 1,
+          name: 'Ethereum',
+          url: 'https://eth.example/rpc/SECRET',
+          supportsHistory: true,
+          maxEventRange: 10_000,
+        },
       },
     ]);
     // v3: the chain-less legacy watchlist and browser notes are no longer
@@ -229,6 +251,7 @@ describe('RpcConfig backup section — import', () => {
     expect(report).toHaveTextContent('Labels: 1 of 1 restored');
     expect(report).toHaveTextContent('Custom chains: 0 of 1 registered');
     expect(report).toHaveTextContent('Anvil: RPC probe failed');
+    expect(report).toHaveTextContent('RPC endpoints: 1 of 1 saved');
     // The confirmation is gone once the report lands.
     expect(screen.queryByTestId('restore-confirm')).toBeNull();
   });

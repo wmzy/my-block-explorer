@@ -11,6 +11,7 @@ import {
   parseBackup,
   parseBackupChainRow,
   parseBackupLabelRow,
+  parseBackupRpcConfigRow,
   planRestore,
   serializeBackup,
   type BackupParts,
@@ -53,6 +54,15 @@ const PARTS: BackupParts = {
       symbol: 'ETH',
       decimals: 18,
       rpcUrl: 'http://127.0.0.1:8545',
+    },
+  ],
+  rpcConfigs: [
+    {
+      chainId: 1,
+      name: 'Ethereum',
+      url: 'https://eth.example/rpc/SECRET',
+      supportsHistory: true,
+      maxEventRange: 10_000,
     },
   ],
   browser: {
@@ -245,6 +255,18 @@ describe('planRestore merge planner', () => {
         input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
       },
     ]);
+    // v4: RPC endpoint overrides restore through the same write API.
+    expect(plan.rpcConfigPosts).toEqual([
+      {
+        input: {
+          chainId: 1,
+          name: 'Ethereum',
+          url: 'https://eth.example/rpc/SECRET',
+          supportsHistory: true,
+          maxEventRange: 10_000,
+        },
+      },
+    ]);
   });
 
   it('skips keys already holding the backup value and flags real overwrites', () => {
@@ -266,6 +288,7 @@ describe('planRestore merge planner', () => {
       {
         labels: [],
         customChains: [],
+        rpcConfigs: [],
         browser: {
           watchlist: null,
           theme: null,
@@ -280,6 +303,7 @@ describe('planRestore merge planner', () => {
     expect(plan.storageWrites).toEqual([]);
     expect(plan.labelPuts).toEqual([]);
     expect(plan.chainPosts).toEqual([]);
+    expect(plan.rpcConfigPosts).toEqual([]);
   });
 
   it('lowercases label addresses so the PUT key matches the storage convention', () => {
@@ -306,6 +330,73 @@ describe('planRestore merge planner', () => {
   });
 });
 
+describe('rpc endpoint overrides (v4 section)', () => {
+  const base = serializeBackup(PARTS, NOW);
+
+  it('round-trips the section, normalizing absent probe fields to null', () => {
+    expect(base.rpcConfigs).toHaveLength(1);
+    expect(parseBackup(JSON.stringify(base))).toEqual({ ok: true, file: base });
+
+    const bare = JSON.parse(JSON.stringify(base)) as typeof base;
+    bare.rpcConfigs[0] = { chainId: 10, name: 'OP', url: 'https://op.example' } as never;
+    const parsed = parseBackup(JSON.stringify(bare));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.file.rpcConfigs[0]).toEqual({
+        chainId: 10,
+        name: 'OP',
+        url: 'https://op.example',
+        supportsHistory: null,
+        maxEventRange: null,
+      });
+    }
+  });
+
+  it('requires the section in a v4 file', () => {
+    const missing = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+    delete missing.rpcConfigs;
+    const parsed = parseBackup(JSON.stringify(missing));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error.kind).toBe('malformed');
+  });
+
+  it('ignores a hand-added section in a v1-v3 file (unknown by that layout)', () => {
+    const asV3 = { ...base, version: 3 };
+    const parsed = parseBackup(JSON.stringify(asV3));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.file.rpcConfigs).toEqual([]);
+  });
+
+  it('rejects malformed rows and duplicate chain ids', () => {
+    const badRow = (row: Record<string, unknown>): boolean => {
+      const mutated = JSON.parse(JSON.stringify(base)) as typeof base;
+      mutated.rpcConfigs = [row as never];
+      return !parseBackup(JSON.stringify(mutated)).ok;
+    };
+    expect(badRow({ chainId: 1, name: 'x', url: 'ftp://x' })).toBe(true);
+    expect(badRow({ chainId: 0, name: 'x', url: 'https://x' })).toBe(true);
+    expect(badRow({ chainId: 1, name: '', url: 'https://x' })).toBe(true);
+    expect(badRow({ chainId: 1, name: 'x', url: 'https://x', maxEventRange: 0 })).toBe(true);
+
+    const dup = JSON.parse(JSON.stringify(base)) as typeof base;
+    dup.rpcConfigs = [base.rpcConfigs[0], { ...base.rpcConfigs[0], name: 'Dup' }];
+    expect(parseBackup(JSON.stringify(dup)).ok).toBe(false);
+  });
+
+  it('row guard accepts null probe fields and rejects non-http URLs', () => {
+    expect(
+      parseBackupRpcConfigRow({
+        chainId: 1,
+        name: 'E',
+        url: 'https://rpc.example',
+        supportsHistory: null,
+        maxEventRange: null,
+      }),
+    ).not.toBeNull();
+    expect(parseBackupRpcConfigRow({ chainId: 1, name: 'E', url: 'ws://rpc.example' })).toBeNull();
+  });
+});
+
 describe('private notes (v2 section)', () => {
   const noteFile = serializeBackup(PARTS, NOW);
   const emptyStorage = (): ((key: string) => string | null) => () => null;
@@ -326,9 +417,15 @@ describe('private notes (v2 section)', () => {
     const parsed = parseBackup(JSON.stringify(v1));
     // A v1 file IS a v2 file with no notes — normalized on parse, so a
     // re-export upgrades it losslessly.
+    // v1 predates both optional server/browser sections: the parsed form is
+    // the current layout with rpcConfigs and privateNotes empty.
     expect(parsed).toEqual({
       ok: true,
-      file: { ...noteFile, browser: { ...noteFile.browser, privateNotes: [] } },
+      file: {
+        ...noteFile,
+        rpcConfigs: [],
+        browser: { ...noteFile.browser, privateNotes: [] },
+      },
     });
 
     // A v1 file carrying a hand-added privateNotes section ignores it

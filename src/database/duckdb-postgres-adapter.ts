@@ -82,6 +82,16 @@ export function isDuplicateClassError(error: unknown): boolean {
   return /already exists|already have|primary key constraint/i.test(message);
 }
 
+// DuckDB's exclusive file lock is the single-writer guard. A second process
+// (or the same process opening the file twice) fails BEFORE any WAL
+// inspection; that failure must never be classified as WAL corruption —
+// unlinking a live process's WAL would destroy its un-checkpointed writes on
+// the next crash. See recoverWal/createInstance.
+export function isDbLockConflict(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /conflicting lock|could not set lock|database is locked|lock on file/i.test(message);
+}
+
 /**
  * DuckDB-to-postgres adapter
  * Implements the core postgres interface on top of @duckdb/node-api (Neo) so Drizzle ORM can use it directly
@@ -160,7 +170,9 @@ export class DuckDBPostgresAdapter {
       return await DuckDBInstance.create(this.dbPath);
     } catch (error) {
       const msg = (error as Error).message ?? '';
-      if (msg.includes('replaying WAL') || msg.includes('WAL file')) {
+      // A lock conflict is not WAL corruption: another process owns the
+      // database, and its WAL must survive untouched (see recoverWal).
+      if (!isDbLockConflict(error) && (msg.includes('replaying WAL') || msg.includes('WAL file'))) {
         const walPath = `${this.dbPath}.wal`;
         logger.warn(
           { err: error, walPath },
@@ -187,6 +199,13 @@ export class DuckDBPostgresAdapter {
         conn.disconnectSync();
         testInstance.closeSync();
       } catch (error) {
+        if (isDbLockConflict(error)) {
+          logger.error(
+            { err: error, walPath },
+            'Database is locked by another process — refusing to touch the WAL (single writer)',
+          );
+          throw error;
+        }
         logger.warn({ err: error, walPath }, 'WAL recovery failed, deleting corrupted WAL');
         try {
           await unlink(walPath);

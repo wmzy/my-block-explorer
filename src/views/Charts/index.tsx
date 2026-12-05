@@ -118,10 +118,6 @@ const cardsGrid = css`
   }
 `;
 
-const cardMargin = css`
-  margin-top: var(--haze-space-5);
-`;
-
 // Card header row (title + source label): wraps on narrow screens so the
 // honest long labels never clip.
 const headerRow = css`
@@ -789,18 +785,6 @@ function ChartsCards({
         <TxPerDayCard snapshot={snapshot} reason={txUnavailableReason} />
       </div>
 
-      <div className={cardMargin} data-testid="charts-burnt-note">
-        <Card>
-          <CardHeader>
-            <CardTitle>Burnt Fees</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className={caveat} style={{ margin: 0 }}>
-              {BURNT_FEES_NOTE}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
     </>
   );
 }

@@ -43,6 +43,9 @@ const SUBSCRIPTION_VIEW = {
   address: WATCH_ADDRESS,
   label: null,
   lastProcessedBlock: null,
+  webhookUrl: null,
+  webhookStatus: null,
+  webhookLastAt: null,
   createdAt: '2026-09-23T10:00:00.000Z',
   updatedAt: '2026-09-23T10:00:00.000Z',
 };
@@ -75,6 +78,28 @@ describe('GET /chains/:chainId/watch', () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ subscriptions: [SUBSCRIPTION_VIEW] });
     expect(serviceMocks.listSubscriptions).toHaveBeenCalledWith(1);
+  });
+
+  it('redacts webhook URLs for untrusted readers, full value for loopback origins', async () => {
+    const withWebhook = {
+      ...SUBSCRIPTION_VIEW,
+      webhookUrl: 'https://discord.com/api/webhooks/123/secret',
+      webhookStatus: null,
+      webhookLastAt: null,
+    };
+    serviceMocks.listSubscriptions.mockResolvedValue([withWebhook]);
+
+    // No Origin and no socket info (app.request) = untrusted: scheme+host.
+    const bare = await request('/chains/1/watch');
+    await expect(bare.json()).resolves.toEqual({
+      subscriptions: [{ ...withWebhook, webhookUrl: 'https://discord.com/…' }],
+    });
+
+    // A loopback Origin is the reader the CORS policy trusts.
+    const trusted = await request('/chains/1/watch', {
+      headers: { Origin: 'http://localhost:3000' },
+    });
+    await expect(trusted.json()).resolves.toEqual({ subscriptions: [withWebhook] });
   });
 
   it('serves an empty list for a chain with none', async () => {

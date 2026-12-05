@@ -15,6 +15,7 @@ import {
   MIN_WINDOW_BLOCKS,
   SCAN_TIMEOUT_GRACE_MS,
   createProviderCeilingMemory,
+  walkNewestFirstChunks,
 } from '@/util/scanLadder';
 
 describe('scan ladder constants', () => {
@@ -65,5 +66,54 @@ describe('createProviderCeilingMemory', () => {
     ladder.noteRejected(5_000);
     ladder.noteRejected(156); // a tighter provider cap discovered later
     expect(ladder.grow(156)).toBe(155);
+  });
+});
+
+describe('walkNewestFirstChunks success hook', () => {
+  const walk = (
+    step: () => Promise<boolean | void>,
+    onChunkSuccess: (chunkSize: number) => void,
+  ) =>
+    walkNewestFirstChunks({
+      latest: 1000n,
+      oldest: 1n,
+      initialChunk: 100,
+      exceedsBudget: () => false,
+      isRetryable: () => true,
+      step,
+      onChunkSuccess,
+    });
+
+  it('reports the chunk size after each clean step (recovery signal)', async () => {
+    const successes: number[] = [];
+    const result = await walk(async () => undefined, size => successes.push(size));
+
+    expect(result.covered).toBe(true);
+    expect(successes[0]).toBe(100);
+    expect(successes.length).toBeGreaterThan(0);
+  });
+
+  it('does not report a step that stopped the walk', async () => {
+    const successes: number[] = [];
+    const result = await walk(async () => false, size => successes.push(size));
+
+    expect(result.covered).toBe(false);
+    expect(successes).toEqual([]);
+  });
+
+  it('does not report a step that was rejected and retried', async () => {
+    const successes: number[] = [];
+    let calls = 0;
+    await walk(
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('rate limit');
+        return undefined;
+      },
+      size => successes.push(size),
+    );
+
+    // The failed 100-block chunk never counts; the halved retry does.
+    expect(successes[0]).toBe(50);
   });
 });

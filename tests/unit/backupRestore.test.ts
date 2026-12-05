@@ -11,11 +11,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiError } from '@/util/apiError';
 import type { RestorePlan } from '@/util/localBackup';
 
-const { mockGet, mockSaveAddressLabel, mockAddCustomChain } = vi.hoisted(() => ({
-  mockGet: vi.fn(),
-  mockSaveAddressLabel: vi.fn(),
-  mockAddCustomChain: vi.fn(),
-}));
+const { mockGet, mockSaveAddressLabel, mockAddCustomChain, mockSaveRpcConfig } = vi.hoisted(
+  () => ({
+    mockGet: vi.fn(),
+    mockSaveAddressLabel: vi.fn(),
+    mockAddCustomChain: vi.fn(),
+    mockSaveRpcConfig: vi.fn(),
+  }),
+);
 
 vi.mock('@/util/http', async importOriginal => {
   const actual = await importOriginal<typeof import('@/util/http')>();
@@ -34,6 +37,10 @@ vi.mock('@/services/labels', () => ({
 
 vi.mock('@/services/customChains', () => ({
   addCustomChain: mockAddCustomChain,
+}));
+
+vi.mock('@/util/rpcConfigService', () => ({
+  saveRpcConfig: mockSaveRpcConfig,
 }));
 
 import { collectBackupParts, executeRestore } from '@/services/backupRestore';
@@ -62,6 +69,7 @@ describe('collectBackupParts — honest degradation', () => {
 
     expect(parts.labels).toEqual([]);
     expect(parts.customChains).toEqual([]);
+    expect(parts.rpcConfigs).toEqual([]);
     // v3: the two legacy browser stores are attributed, never exported.
     expect(parts.notes).toEqual([
       'server data skipped — backend unreachable',
@@ -80,11 +88,13 @@ describe('collectBackupParts — honest degradation', () => {
   it('attributes a 403 label read to the admin gate', async () => {
     mockGet.mockRejectedValueOnce(new ApiError('Invalid admin token.', 403));
     mockGet.mockResolvedValueOnce({ chains: [] });
+    mockGet.mockResolvedValueOnce({ configs: [] });
 
     const parts = await collectBackupParts();
 
     expect(parts.labels).toEqual([]);
     expect(parts.customChains).toEqual([]);
+    expect(parts.rpcConfigs).toEqual([]);
     expect(parts.notes).toEqual([
       'labels skipped — admin token required (save it under "Admin token", then retry the export)',
     ]);
@@ -123,6 +133,7 @@ describe('collectBackupParts — honest degradation', () => {
         },
       ],
     });
+    mockGet.mockResolvedValueOnce({ configs: [] });
 
     const parts = await collectBackupParts();
 
@@ -138,6 +149,46 @@ describe('collectBackupParts — honest degradation', () => {
     ]);
     expect(parts.notes).toEqual([
       '1 custom chain(s) skipped — RPC URL redacted for this browser (open the explorer via localhost or a trusted origin to include them)',
+    ]);
+  });
+
+  it('exports RPC endpoint overrides and never a redacted URL', async () => {
+    mockGet.mockResolvedValueOnce({ labels: [] });
+    mockGet.mockResolvedValueOnce({ chains: [] });
+    mockGet.mockResolvedValueOnce({
+      configs: [
+        {
+          chainId: 1,
+          name: 'Ethereum',
+          url: 'https://eth.example/v1/SECRET',
+          supportsHistory: true,
+          maxEventRange: 10_000,
+          urlRedacted: false,
+        },
+        {
+          chainId: 137,
+          name: 'Polygon',
+          url: 'https://poly.example/v1/SECRET',
+          supportsHistory: null,
+          maxEventRange: null,
+          urlRedacted: true,
+        },
+      ],
+    });
+
+    const parts = await collectBackupParts();
+
+    expect(parts.rpcConfigs).toEqual([
+      {
+        chainId: 1,
+        name: 'Ethereum',
+        url: 'https://eth.example/v1/SECRET',
+        supportsHistory: true,
+        maxEventRange: 10_000,
+      },
+    ]);
+    expect(parts.notes).toEqual([
+      '1 RPC endpoint override(s) skipped — RPC URL redacted for this browser (open the explorer via localhost or a trusted origin to include them)',
     ]);
   });
 });
@@ -190,6 +241,7 @@ describe('executeRestore — per-item reporting', () => {
           input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
         },
       ],
+      rpcConfigPosts: [],
       legacyWatchlistSkipped: 0,
     };
 
@@ -233,6 +285,7 @@ describe('executeRestore — per-item reporting', () => {
         { chainId: 111, input: { rpcUrl: 'https://dead', name: 'Dead' } },
         { chainId: 222, input: { rpcUrl: 'https://ok', name: 'Ok' } },
       ],
+      rpcConfigPosts: [],
       legacyWatchlistSkipped: 0,
     });
 
@@ -240,5 +293,29 @@ describe('executeRestore — per-item reporting', () => {
     expect(report.chains.failures).toEqual([
       { name: 'Dead', message: 'The RPC endpoint could not be reached.' },
     ]);
+  });
+
+  it('restores RPC endpoints and reports admin denial / per-item failures', async () => {
+    mockSaveRpcConfig
+      .mockRejectedValueOnce(new ApiError('Invalid admin token.', 403))
+      .mockRejectedValueOnce(new ApiError('URL rejected', 400));
+
+    const report = await executeRestore({
+      storageWrites: [],
+      labelPuts: [],
+      chainPosts: [],
+      rpcConfigPosts: [
+        { input: { chainId: 1, name: 'A', url: 'https://a.example' } },
+        { input: { chainId: 137, name: 'B', url: 'https://b.example' } },
+      ],
+      legacyWatchlistSkipped: 0,
+    });
+
+    expect(report.rpcConfigs).toEqual({
+      attempted: 2,
+      restored: 0,
+      adminDenied: true,
+      failures: [{ name: 'B (chain 137)', message: 'URL rejected' }],
+    });
   });
 });

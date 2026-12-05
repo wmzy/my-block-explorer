@@ -247,6 +247,10 @@ app.get(
       // genesis-anchored walk is the ONLY sanctioned coverage lift.
       let scanJobDto: ScanJobDto | undefined;
       let deepScanFindings: DiscoveredTransaction[] | undefined;
+      // The 'complete' lift is only honest when the completed scan's rows
+      // actually made it into THIS response: a failed findings read/hydrate
+      // degrades to the heuristic list, which must keep its own verdict.
+      let findingsMerged = false;
       try {
         const scanJobRow = await getScanJobRow(chainId, address);
         if (scanJobRow) {
@@ -255,6 +259,7 @@ app.get(
           if (findingRows.length > 0) {
             deepScanFindings = await hydrateFindings(chainId, address, findingRows);
           }
+          findingsMerged = true;
         }
       } catch (error) {
         // The deep-scan enrichment is additive: any failure in the lookup,
@@ -284,9 +289,10 @@ app.get(
 
       const totalPages = Math.max(1, Math.ceil(result.total / limit));
       // The only sanctioned 'complete' in the product: a finished,
-      // genesis-anchored deep scan. Everything else keeps the honest
-      // heuristic coverage verdict.
-      const coverageLifted = scanJobDto?.coverage === 'complete';
+      // genesis-anchored deep scan WHOSE ROWS ARE IN THIS RESPONSE. If the
+      // findings read or hydration failed, the body carries heuristic-only
+      // data and must not borrow the scan's verdict.
+      const coverageLifted = scanJobDto?.coverage === 'complete' && findingsMerged;
 
       const responseData = safeJsonResponse({
         chainId,

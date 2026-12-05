@@ -6,7 +6,7 @@
 //
 // Two candidate locations cover every layout this code runs in:
 // - bundled (dist/server/*.js): ../../package.json — the package root
-// - dev (tsx / vite bridge, src/**): ../package.json — the repo root
+// - dev (tsx, src/**): ../package.json — the repo root
 // A JSON require is also the one place a plain require is still needed
 // (import assertions would pin syntax details for no gain here).
 import { createRequire } from 'node:module';

@@ -20,6 +20,7 @@ import { bigintJsonReplacer } from '@/util/jsonReplacer';
 import { parseSlotNumber } from '@/util/storageSlots';
 import { addressVerdict, codeVerdict } from '@/util/address';
 import { errorMessage } from '@/util/errorHandler';
+import { redactUrlsInText } from '@/util/redactUrlText';
 import { coerceArgs, parseFunctionFragment } from './abi';
 import { MCP_BLOCK_TAGS, type BlockRef, type BlockTag, type ChainMeta, type RpcReader } from './rpc';
 import { McpApiError, McpBackendUnreachableError, type ExplorerApi } from './rest';
@@ -59,7 +60,9 @@ function ok(payload: unknown): CallToolResult {
 }
 
 function fail(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true };
+  // Tool text is consumed by a model and persisted in its transcript: never
+  // hand it a keyed RPC URL embedded in a viem error.
+  return { content: [{ type: 'text', text: redactUrlsInText(message) }], isError: true };
 }
 
 // Thrown Errors are surfaced by the SDK as isError tool results with the
@@ -462,7 +465,7 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
           throw new McpApiError(
             apiError.status,
             apiError.code,
-            `Indexing status unavailable — ranges: ${errorMessage(ranges.error)}; statistics: ${errorMessage(stats.error)}`,
+            `Indexing status unavailable — ranges: ${redactUrlsInText(errorMessage(ranges.error))}; statistics: ${redactUrlsInText(errorMessage(stats.error))}`,
           );
         }
         throw new McpBackendUnreachableError(api.base, ranges.error ?? stats.error);
@@ -471,9 +474,9 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
         chainId,
         address,
         ranges: ranges.data?.ranges ?? null,
-        rangesError: ranges.error === null ? null : errorMessage(ranges.error),
+        rangesError: ranges.error === null ? null : redactUrlsInText(errorMessage(ranges.error)),
         statistics: stats.data ?? null,
-        statisticsError: stats.error === null ? null : errorMessage(stats.error),
+        statisticsError: stats.error === null ? null : redactUrlsInText(errorMessage(stats.error)),
       });
     },
   );

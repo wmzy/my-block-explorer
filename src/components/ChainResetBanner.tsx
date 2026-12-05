@@ -122,6 +122,12 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
       // detection stops firing for this regression (and a future reset,
       // measured against the NEW high-water mark, re-arms the banner).
       acknowledgeChainReset(chainId, head === null ? storedHead.blockNumber : Number(head));
+      const clearedIndex = counts.indexed;
+      const plural = (n: number) => (n === 1 ? '' : 's');
+      const indexed =
+        clearedIndex === undefined
+          ? ''
+          : ` Indexed side cleared: ${clearedIndex.events} event row${plural(clearedIndex.events)} across ${clearedIndex.ranges} range${plural(clearedIndex.ranges)}, ${clearedIndex.scans} deep-scan job${plural(clearedIndex.scans)}.`;
       toast.success(
         `Cleared ${counts.contractSources} cached contract source${
           counts.contractSources === 1 ? '' : 's'
@@ -129,7 +135,7 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
           counts.storageLayouts === 1 ? '' : 's'
         } and ${counts.blocks + counts.transactions} browse-cache row${
           counts.blocks + counts.transactions === 1 ? '' : 's'
-        } — they will be refetched on demand.`,
+        } — they will be refetched on demand.${indexed}`,
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) {

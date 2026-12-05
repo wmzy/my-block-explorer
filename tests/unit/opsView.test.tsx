@@ -194,7 +194,7 @@ describe('cards render from a full summary', () => {
     // misfiled them under browser-local data.
     expect(screen.getByText(/address labels/)).toBeInTheDocument();
     expect(
-      screen.getByText(/lives in this browser only: watchlist, private notes, theme/i),
+      screen.getByText(/lives in this browser only: theme, value unit, IPFS/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/\(labels, watchlist/i)).not.toBeInTheDocument();
   });
