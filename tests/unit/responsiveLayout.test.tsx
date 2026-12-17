@@ -66,7 +66,7 @@ describe('narrow-screen stacking rules exist where wide layouts break', () => {
   });
 
   it('IndexingRangeManager stacks its rows and wraps its add form', () => {
-    const styles = src('src/components/events/IndexingRangeManager.tsx');
+    const styles = src('src/components/events/indexingRangeManager/styles.ts');
     // headerStyles + rangeItemStyles + addFormStyles each carry one.
     expect(styles.match(/@media \(max-width: 768px\)/g)?.length).toBeGreaterThanOrEqual(3);
     expect(styles).toContain('flex-wrap: wrap');
