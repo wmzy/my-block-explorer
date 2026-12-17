@@ -109,7 +109,7 @@
     "react-dom": "^19.3.0",
     "react-toolroom": "^1.1.1",
     "react-use-control": "^1.6.1",
-    "semantic-release": "^25.0.9",
+    "semantic-release": "^26.0.2",
     "tsup": "^8.5.1",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
