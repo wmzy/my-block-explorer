@@ -187,6 +187,12 @@ server, wait for the previous process to exit.
     `pnpm-lock.yaml` additionally gets one full `vitest run --maxWorkers=4`.
     Docs and scout reports go stale; verify claims in code before acting on
     them. Line numbers drift — grep by content.
+11. **haze-ui controlled props are Control-or-INITIAL.** `Input value`,
+    `Dialog open` and every other `useControl`-backed prop treat a plain
+    value as an initial value only — a later state change never reaches the
+    component. Pass the Control from `useControl` (`react-use-control`).
+    `tests/setup.ts` mocks model exactly this; a mock that spreads the prop
+    truthfully hid two production bugs (Dialog `open`, Input `value`).
 
 ## History
 
