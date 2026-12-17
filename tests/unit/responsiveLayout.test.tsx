@@ -50,7 +50,9 @@ describe('narrow-screen stacking rules exist where wide layouts break', () => {
   });
 
   it('TopNavigation wraps its rows and gives the search its own full row', () => {
-    const styles = src('src/components/TopNavigation.tsx');
+    const styles =
+      src('src/components/topNavigation/styles/bar.ts') +
+      src('src/components/topNavigation/styles/search.ts');
     expect(styles).toContain('@media (max-width: 768px)');
     expect(styles).toContain('flex-wrap: wrap');
     expect(styles).toContain('flex: 1 1 100%');
