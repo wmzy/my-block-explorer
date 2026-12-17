@@ -181,3 +181,28 @@ export const verifyFeedbackDanger = css`
   font-size: 12px;
   color: var(--haze-color-danger);
 `;
+
+// Card header row (title + trailing action): wraps on narrow screens so a
+// long implementation name or title never pushes the Force Refresh / Open
+// in IDE action off the card — the action drops to its own full-width row.
+export const cardHeaderStyles = css`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+
+  h2 {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+`;
+
+// Grid-only delta over the shared InfoGrid: the rows are shared InfoItem
+// components (theme tokens own the label/value styling, the row chrome and
+// the phone-width stacking), so only the row gap stays page-local.
+export const infoGridStyles = css`
+  gap: 16px;
+`;

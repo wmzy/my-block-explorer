@@ -104,7 +104,7 @@ export const STORAGE_KEY_MANIFEST: readonly StorageKeyManifestEntry[] = [
   },
   {
     id: 'customAbi',
-    owner: 'src/views/Contract/index.tsx',
+    owner: 'src/views/Contract/useStoredCustomAbi.ts',
     kind: 'pattern',
     pattern: CUSTOM_ABI_KEY_RE,
     includeInBackup: true,
