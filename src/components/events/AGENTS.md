@@ -6,10 +6,12 @@ React components for contract event display and indexing management.
 
 | File                     | Lines | Purpose                                               |
 | ------------------------ | ----- | ----------------------------------------------------- |
-| EventTable.tsx           | ~2300 | Full-featured table with sorting/filtering/pagination |
+| EventTable.tsx           | ~750  | Stateful table: fetch, pagination and sort state      |
+| eventTable/              | —     | EventTable's modules: EventRow, header/frames, PaginationControls, SortControls, sort/normalize/filter helpers, styles/ |
 | EventFilterPanel.tsx     | ~410  | ABI-driven filter panel (the one EventTable renders)  |
 | EventStatistics.tsx      | ~380  | Indexing status display with progress bar             |
-| IndexingRangeManager.tsx | ~1600 | Range-based indexing control                          |
+| IndexingRangeManager.tsx | ~1040 | Range-based indexing control (stateful component)     |
+| indexingRangeManager/    | —     | Its types, range model, overlap/ETA helpers, quick-create and mutation-error helpers, styles |
 
 The former `DynamicEventFilterForm` + `components/forms/DynamicFormGenerator`
 subsystem was deleted 2026-11-08 — it had zero importers (EventTable renders
@@ -85,5 +87,8 @@ etc.), not co-located `__tests__/` directories.
 
 ## NOTES
 
-- EventTable is the largest component (~2300 lines)
+- No component here exceeds ~1050 lines: EventTable's presentational parts live
+  in `eventTable/`, the range manager's helpers and styles in
+  `indexingRangeManager/`; keep new code in those modules, not in the two
+  stateful components
 - Uses `global.fetch = vi.fn()` pattern in tests
