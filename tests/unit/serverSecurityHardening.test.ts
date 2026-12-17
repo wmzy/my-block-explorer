@@ -163,7 +163,10 @@ describe('debug SQL endpoint gating', () => {
     expect((await response.json()).success).toBe(true);
   });
 
-  it('stays usable in a zero-config local session (no ADMIN_TOKEN configured)', async () => {
+  it('fails closed in a zero-config local session (no ADMIN_TOKEN configured)', async () => {
+    // The debug endpoint executes ARBITRARY SQL, so it sits on the STRICT
+    // tier (AGENTS.md invariant 7, ADR-0003) — not the opt-in tier: with
+    // no ADMIN_TOKEN it is disabled, exactly like the SQL console.
     vi.stubEnv('ADMIN_TOKEN', '');
 
     const response = await app.request('/debug/db/query', {
@@ -172,7 +175,7 @@ describe('debug SQL endpoint gating', () => {
       body: JSON.stringify({ sql: 'SELECT 1' }),
     });
 
-    expect(response.status).toBe(200);
-    expect((await response.json()).success).toBe(true);
+    expect(response.status).toBe(403);
+    expect((await response.json()).message).toMatch(/Set ADMIN_TOKEN on the server/);
   });
 });

@@ -50,13 +50,16 @@ const BUCKET_IDLE_TTL_MS = 300_000;
 
 let lastSweepMs = 0;
 
-// Enforcement posture, set once at boot by src/server.ts.
-// - 'exposed': a non-loopback Host can reach the API (ALLOWED_HOSTS / a
-//   literal non-loopback HOST bind). Keep the documented public-API limits.
-// - 'local': the Host guard admits loopback names only, so the single local
-//   user is the only possible client. The buckets are scaled 10x: still
-//   bounded (a runaway effect loop cannot hammer an RPC), no longer a
-//   self-DoS on the Address page's two transfer scans plus pagination.
+// Enforcement posture, set once at boot by src/server.ts from the BIND
+// ADDRESS only (middleware/host-check.ts isLoopbackBind).
+// - 'exposed': the bind is not loopback (HOST=0.0.0.0 / :: — the Docker
+//   default — or any non-loopback address), so network peers can reach the
+//   API. Keep the documented public-API limits.
+// - 'local': loopback bind (the unset-HOST default 127.0.0.1, localhost,
+//   127.x, ::1), so the single local user is the only possible client. The
+//   buckets are scaled 10x: still bounded (a runaway effect loop cannot
+//   hammer an RPC), no longer a self-DoS on the Address page's two
+//   transfer scans plus pagination.
 // Tests and embedded app.use keep the default 'exposed' (documented limits).
 export type RateLimitPosture = 'local' | 'exposed';
 let posture: RateLimitPosture = 'exposed';

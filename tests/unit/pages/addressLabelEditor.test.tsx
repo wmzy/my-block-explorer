@@ -100,6 +100,7 @@ vi.mock('@/services/addresses', () => ({
 vi.mock('@/services/addressRealTime', () => ({
   useRealTimeAddressData: () => ({
     data: {
+      chainId: 1,
       balance: '1.5',
       balanceWei: '1500000000000000000',
       transactionCount: 42,

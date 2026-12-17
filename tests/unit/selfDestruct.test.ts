@@ -149,7 +149,9 @@ describe('runSelfDestruct — ordering and teardown', () => {
     });
 
     // removeTargets receives only the EXISTING targets (none here).
-    expect(remove).toHaveBeenCalledWith([], FAKE_CWD);
+    // Only the existing targets (none here) and the cwd; the third argument
+    // is the resolved database URL (pinned by uninstallTargetParity.test.ts).
+    expect(remove).toHaveBeenCalledWith([], FAKE_CWD, expect.anything());
   });
 });
 

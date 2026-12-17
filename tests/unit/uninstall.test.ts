@@ -149,6 +149,54 @@ describe('collectTargetStats + removeTargets (real fs)', () => {
     expect(freedBytes).toBe(0);
     expect(await pathExists(join(root, 'data'))).toBe(true);
   });
+
+  it('removeTargets refuses a data dir without this tool’s markers (the ownership choke point)', async () => {
+    // The hazard: `uninstall --yes` from a cwd whose data/ belongs to some
+    // OTHER project (or a repo the CLI was pointed at) used to rm -rf it.
+    const root = await mkdtemp(join(tmpdir(), 'be-uninstall-foreign-'));
+    await mkdir(join(root, 'data'), { recursive: true });
+    await writeFile(join(root, 'data', 'someone-elses.sqlite'), 'x');
+    const foreign = [
+      {
+        target: { kind: 'data-dir' as const, path: join(root, 'data'), label: 'data' },
+        exists: true,
+        bytes: 1,
+        files: 1,
+      },
+    ];
+    const { results, freedBytes } = await removeTargets(foreign, root);
+    expect(results[0].removed).toBe(false);
+    expect(results[0].error).toContain('Refusing to remove');
+    expect(results[0].error).toContain('blockchain.db');
+    expect(freedBytes).toBe(0);
+    expect(await pathExists(join(root, 'data', 'someone-elses.sqlite'))).toBe(true);
+  });
+
+  it('accepts either layout’s markers (custom main-db name, solc-cache, chains/*.db)', async () => {
+    const cases: Array<(root: string) => Promise<unknown>> = [
+      root => writeFile(join(root, 'data', 'custom.db'), 'x'),
+      root => mkdir(join(root, 'data', 'solc-cache'), { recursive: true }),
+      root => writeFile(join(root, 'data', 'chains', 'foo.db'), 'x'),
+    ];
+    for (const prepare of cases) {
+      const root = await mkdtemp(join(tmpdir(), 'be-uninstall-owned-'));
+      await mkdir(join(root, 'data', 'chains'), { recursive: true });
+      await prepare(root);
+      const stats = [
+        {
+          target: { kind: 'data-dir' as const, path: join(root, 'data'), label: 'data' },
+          exists: true,
+          bytes: 1,
+          files: 1,
+        },
+      ];
+      const { results } = await removeTargets(stats, root, {
+        databaseUrl: 'duckdb://data/custom.db',
+      });
+      expect(results[0].removed).toBe(true);
+      expect(await pathExists(join(root, 'data'))).toBe(false);
+    }
+  });
 });
 
 describe('defaultProbePorts', () => {
@@ -278,6 +326,53 @@ describe('runUninstall decision flow', () => {
     expect(result.outcome).toBe('cleaned');
     expect(asked).toBe(false);
     expect(await pathExists(join(root, 'data'))).toBe(false);
+  });
+
+  it('refuses a foreign <cwd>/data even with --yes --force (nothing deleted, prompt never asked)', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'be-uninstall-foreign-flow-'));
+    await mkdir(join(root, 'data'), { recursive: true });
+    await writeFile(join(root, 'data', 'report.csv'), 'a,b');
+    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const lines: string[] = [];
+    let asked = false;
+
+    const result = await runUninstall({
+      cwd: root,
+      tmpRoot,
+      fetchImpl: offlineFetch,
+      assumeYes: true,
+      force: true,
+      log: line => lines.push(line),
+      prompt: async () => {
+        asked = true;
+        return true;
+      },
+    });
+
+    expect(result.outcome).toBe('partial-error');
+    expect(asked).toBe(false);
+    expect(result.freedBytes).toBe(0);
+    expect(await pathExists(join(root, 'data', 'report.csv'))).toBe(true);
+    const text = lines.join('\n');
+    expect(text).toContain(`Refusing to remove ${join(root, 'data')}`);
+    expect(text).toContain('Nothing was deleted');
+    // The listing shows the ABSOLUTE resolved path before any decision.
+    expect(text).toContain(join(root, 'data'));
+  });
+
+  it('listing prints the absolute resolved root of every target before asking', async () => {
+    const root = await tempWorkspace();
+    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const lines: string[] = [];
+    const result = await runUninstall({
+      cwd: root,
+      tmpRoot,
+      fetchImpl: offlineFetch,
+      log: line => lines.push(line),
+      prompt: async () => false,
+    });
+    expect(result.outcome).toBe('kept');
+    expect(lines.join('\n')).toContain(join(root, 'data'));
   });
 
   it('a server answering the probe blocks deletion; force overrides', async () => {

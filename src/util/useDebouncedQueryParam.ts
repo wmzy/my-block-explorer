@@ -8,6 +8,7 @@
 // last pushed — a URL equal to it is our own write landing, not a
 // navigation to follow.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useControl, type Control } from 'react-use-control';
 
 /**
  * The setSearch shape this hook drives. The schema-aware setter from
@@ -39,6 +40,14 @@ export type DebouncedQueryParamController = {
   setValue: (next: string) => void;
   /** Commit a value to the URL immediately (Enter key), bypassing the debounce. */
   commit: (next: string) => void;
+  /**
+   * The same state as a react-use-control Control — what haze-ui's Input
+   * needs as its `value` prop. A plain string is only an Input's INITIAL
+   * value (useControl seeds a useState from it once and never follows
+   * later changes), so passing `value` there would leave the box deaf to
+   * the URL sync below; the Control keeps it live in both directions.
+   */
+  control: Control<string>;
 };
 
 /**
@@ -58,7 +67,7 @@ export function useDebouncedQueryParam<S extends object>(
   options: UseDebouncedQueryParamOptions<S> = {},
 ): DebouncedQueryParamController {
   const { debounceMs = 300 } = options;
-  const [value, setValue] = useState(() => paramValue ?? '');
+  const [value, setValue, control] = useControl(paramValue ?? '');
   // The URL value this hook itself last pushed — distinguishes the URL
   // write the debounce causes (input must keep leading) from an external
   // URL change (deep link, back/forward — input must follow).
@@ -108,9 +117,11 @@ export function useDebouncedQueryParam<S extends object>(
     const urlValue = paramValue ?? '';
     if (lastPushedRef.current === urlValue) return;
     setValue(urlValue);
-  }, [paramValue]);
+    // setValue is useControl's setter: the identity-stable useState
+    // dispatcher the hook rule cannot see through the wrapper.
+  }, [paramValue, setValue]);
 
-  return { value, setValue, commit };
+  return { value, setValue, commit, control };
 }
 
 /**

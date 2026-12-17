@@ -171,6 +171,12 @@ describe('Watchlist panel - server-backed entries', () => {
     );
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
     expect(localStorage.getItem('be:watchlist')).toBeNull();
+
+    // The single-add form clears itself after a successful save. This is
+    // a programmatic reset, so it only reaches the real Input through its
+    // Control.
+    expect(screen.getByLabelText('Address to watch')).toHaveValue('');
+    expect(screen.getByLabelText('Watch label')).toHaveValue('');
   });
 
   it('surfaces the server refusal instead of a local fallback', async () => {

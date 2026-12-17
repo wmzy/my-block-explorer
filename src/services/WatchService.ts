@@ -18,6 +18,11 @@
 //   synthetic `gap` marker reports the unchecked range ("monitoring
 //   lagged; blocks A–B unchecked") instead of silently pretending
 //   completeness.
+// - Provider range caps: the sweep's getLogs is fetched as consecutive
+//   sub-spans bounded by the shared 'getLogs' ceiling; a rejected span
+//   halves (down to util/scanLadder's floor) and retries the SAME
+//   sub-span, so the cursor only ever advances over blocks actually
+//   queried — never silently skips a range.
 // - At-least-once delivery: events are published BEFORE the cursor moves,
 //   so a failed cursor write replays the same range next tick. The feed
 //   and the browser-notification layer dedupe by (chain, txHash,
@@ -52,6 +57,16 @@ import { createLogger } from '../server/logger';
 import { errorMessage } from '../util/errorHandler';
 // Shared-cursor bounded pool (import-free leaf) for the per-chain sweep.
 import { runBoundedPool } from '../util/boundedPool';
+// Adaptive getLogs spans: the ONE learned-ceiling store shared with event
+// indexing and the window scans, the provider-error classifier, and the
+// window scans' floor (the sweep's ladder stops there).
+import {
+  getProviderSpanCeiling,
+  recordProviderSpanCeiling,
+  recordProviderSpanSuccess,
+} from './providerCeilings';
+import { isShrinkableProviderError } from '../util/providerErrors';
+import { MIN_CHUNK_BLOCKS } from '../util/scanLadder';
 
 const logger = createLogger('watch-service');
 
@@ -62,6 +77,12 @@ export const WATCH_TICK_INTERVAL_MS = 4_000;
 // GAP CAP: a sweep never walks more than this many blocks behind the
 // head; older blocks are reported as a gap marker instead.
 export const WATCH_GAP_BLOCK_CAP = 200;
+
+// The sweep's span ladder stops here — the same floor as the window scans
+// (util/scanLadder MIN_CHUNK_BLOCKS). A provider cap below it is not a
+// range cap that a smaller span fixes, and halving further would pin the
+// chain's shared 'getLogs' ceiling so low that event indexing crawls.
+const WATCH_MIN_LOG_SPAN_BLOCKS = BigInt(MIN_CHUNK_BLOCKS);
 
 // Ring buffer size per chain: the GET /watch/events endpoint serves the
 // newest of these, newest-first.
@@ -210,6 +231,56 @@ export function gapMarkerEvent(
     message: `monitoring lagged; blocks ${skippedFrom.toString()}–${skippedTo.toString()} unchecked`,
     at: at.toISOString(),
   };
+}
+
+/**
+ * One sweep's logs, fetched as consecutive sub-spans bounded by the shared
+ * 'getLogs' ceiling (providerCeilings — the same learned store event
+ * indexing and the window scans use). A provider that rejects the span
+ * (range/result cap) halves it and retries the SAME sub-span, so the sweep
+ * never silently skips blocks: the cursor only advances across blocks that
+ * were actually queried. The rejected span is remembered, so the next
+ * sweep — and the chain's other getLogs walks — start below the cap.
+ * Halving stops at WATCH_MIN_LOG_SPAN_BLOCKS; anything else (a
+ * non-shrinkable error, a cap that survives the floor) propagates to the
+ * per-subscription catch, which leaves the cursor in place and retries the
+ * whole range next tick.
+ */
+async function sweepLogs(
+  client: Pick<Awaited<ReturnType<typeof rpcManager.getClient>>, 'getLogs'>,
+  chainId: number,
+  address: `0x${string}`,
+  fromBlock: bigint,
+  toBlock: bigint,
+): Promise<Log[]> {
+  const remembered = await getProviderSpanCeiling(chainId, 'getLogs');
+  const window = toBlock - fromBlock + 1n;
+  let span = remembered !== undefined && remembered < window ? remembered : window;
+
+  const logs: Log[] = [];
+  let cursor = fromBlock;
+  while (cursor <= toBlock) {
+    let spanTo = cursor + span - 1n;
+    if (spanTo > toBlock) spanTo = toBlock;
+    try {
+      const part = await client.getLogs({ address, fromBlock: cursor, toBlock: spanTo });
+      // A full-span success is the only recovery signal (a short tail — the
+      // window smaller than the ceiling — teaches nothing).
+      recordProviderSpanSuccess(chainId, 'getLogs', span);
+      logs.push(...part);
+      cursor = spanTo + 1n;
+    } catch (err) {
+      if (!isShrinkableProviderError(err) || span <= WATCH_MIN_LOG_SPAN_BLOCKS) throw err;
+      const halved = span / 2n;
+      span = halved < WATCH_MIN_LOG_SPAN_BLOCKS ? WATCH_MIN_LOG_SPAN_BLOCKS : halved;
+      recordProviderSpanCeiling(chainId, 'getLogs', span);
+      logger.warn(
+        { err, chainId, address, fromBlock: cursor, span },
+        'getLogs rejected the block span (provider range cap); retrying a smaller span',
+      );
+    }
+  }
+  return logs;
 }
 
 /**
@@ -611,11 +682,13 @@ export class WatchService {
     if (plan.skippedFrom !== null && plan.skippedTo !== null) {
       events.push(gapMarkerEvent(chainId, sub.address, plan.skippedFrom, plan.skippedTo, at));
     }
-    const logs = await client.getLogs({
-      address: sub.address as `0x${string}`,
-      fromBlock: plan.from,
-      toBlock: plan.to,
-    });
+    const logs = await sweepLogs(
+      client,
+      chainId,
+      sub.address as `0x${string}`,
+      plan.from,
+      plan.to,
+    );
     for (const log of logs) {
       events.push(shapeLogEvent(chainId, sub.address, log, at));
     }

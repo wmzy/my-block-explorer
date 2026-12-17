@@ -13,6 +13,9 @@ import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery'
 import { IMMUTABLE_CACHE_TIME } from './contracts';
 
 export type RealTimeAddressData = {
+  // Echo of the producing arguments: the only identity a view can trust
+  // after a chain switch (util/useQuery ownResult).
+  chainId: number;
   balance: string;
   balanceWei: string;
   transactionCount: number;
@@ -41,7 +44,7 @@ export async function fetchRealTimeAddressData(
   const data = await getRealTimeAddressData(chainId, address);
   // Success-only stamp: reached only after the RPC reads resolve, so a
   // failed or in-flight fetch never records an update time.
-  return { ...data, lastUpdatedAt: Date.now() };
+  return { ...data, chainId, lastUpdatedAt: Date.now() };
 }
 
 export async function fetchContractCode(

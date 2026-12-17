@@ -613,7 +613,10 @@ export default function BlockDetail() {
         )}
 
         {!invalidNumber && error && !loading && headChecked && !futureBlock && (
-          <ErrorState message={errorMessage(error, 'Failed to fetch block information')} />
+          <ErrorState
+            message={errorMessage(error, 'Failed to fetch block information')}
+            onRetry={() => void refetchBlock()}
+          />
         )}
 
         {!invalidNumber && !loading && !error && blockInfo && (

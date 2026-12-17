@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   reconcileRanges: vi.fn().mockResolvedValue(undefined),
   reconcileScans: vi.fn().mockResolvedValue(undefined),
+  reconcileReorgs: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Same db-mock shape as api-routes.test.ts: DuckDB is single-writer, so
@@ -28,7 +29,11 @@ vi.mock('@/database/init', async importOriginal => {
 
 vi.mock('@/services/EventIndexingService', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/EventIndexingService')>();
-  return { ...actual, reconcileInterruptedRanges: mocks.reconcileRanges };
+  return {
+    ...actual,
+    reconcileInterruptedRanges: mocks.reconcileRanges,
+    reconcileAllReorgedEvents: mocks.reconcileReorgs,
+  };
 });
 
 vi.mock('@/services/AddressScanService', async importOriginal => {
@@ -36,7 +41,7 @@ vi.mock('@/services/AddressScanService', async importOriginal => {
   return { ...actual, reconcileInterruptedAddressScans: mocks.reconcileScans };
 });
 
-const { reconcileStartupState } = await import('@/api-app');
+const { reconcileStartupState, startStartupReorgSweep } = await import('@/api-app');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,6 +51,7 @@ describe('reconcileStartupState', () => {
   it('is not triggered by importing api-app (dev-bridge boots stay DB-free)', () => {
     expect(mocks.reconcileRanges).not.toHaveBeenCalled();
     expect(mocks.reconcileScans).not.toHaveBeenCalled();
+    expect(mocks.reconcileReorgs).not.toHaveBeenCalled();
   });
 
   it('runs both reconcilers on each call', async () => {
@@ -87,5 +93,23 @@ describe('reconcileStartupState', () => {
 
     await expect(reconcileStartupState()).resolves.toBeUndefined();
     expect(mocks.reconcileScans).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The post-listen half: the receipt sweep costs up to one RPC call per
+// unfinalized row, so it runs in the listening callback fire-and-forget.
+// The listener must never depend on it, and it must never reject into the
+// server's error path.
+describe('startStartupReorgSweep', () => {
+  it('runs the receipt sweep on each call', async () => {
+    await startStartupReorgSweep();
+
+    expect(mocks.reconcileReorgs).toHaveBeenCalledTimes(1);
+  });
+
+  it('never rejects — a provider failure is logged, not thrown at the listener', async () => {
+    mocks.reconcileReorgs.mockRejectedValueOnce(new Error('rpc unreachable'));
+
+    await expect(startStartupReorgSweep()).resolves.toBeUndefined();
   });
 });

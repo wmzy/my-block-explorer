@@ -3,7 +3,7 @@
 // Import-direction invariant: this module must never import server-graph
 // modules (only the import-free leaves database/dbPath and config/
 // discovery) and must never be
-// re-exported through the src/utils barrel (the browser bundle can pull
+// re-exported through the src/util barrel (the browser bundle can pull
 // that) — the CLI imports it BEFORE deciding to start a server, and any
 // server-graph import would construct the DuckDB adapter, whose
 // constructor mkdirs data/, fabricating the very thing this command
@@ -22,7 +22,7 @@
 // unlinked inodes) unless --force is passed.
 import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseMainDbPath } from './database/dbPath';
 import { DEFAULT_PROBE_PORTS } from './config/discovery';
 import { parseStrictInteger } from './util/strictInteger';
@@ -147,6 +147,116 @@ export function resolveUninstallTargets(options: {
   return targets;
 }
 
+/**
+ * The in-server resolution — ONE function for both halves of the /ops
+ * flow: the preview route (routes/ops.ts) and the execute path
+ * (services/selfDestruct.ts) call it, so the paths the preview lists are
+ * the paths the erase removes. Before this the preview omitted
+ * DATABASE_URL and enumerated the DEFAULT data/ layout while the executor
+ * resolved the custom DATABASE_URL — the dialog could describe, and then
+ * delete, a different set of paths.
+ *
+ * `cwd`/`databaseUrl` exist only so tests can pin them; production passes
+ * nothing and gets this process's real cwd + the DATABASE_URL it opened.
+ */
+export function resolveServerUninstallTargets(options: {
+  cwd?: string;
+  databaseUrl?: string;
+} = {}): UninstallTarget[] {
+  return resolveUninstallTargets({
+    cwd: options.cwd ?? process.cwd(),
+    databaseUrl: options.databaseUrl ?? process.env.DATABASE_URL,
+  });
+}
+
+/** The adapter's default main-db file name inside data/ (DATABASE_URL unset). */
+const DEFAULT_DB_FILE_NAME = 'blockchain.db';
+// data/ entries that only this tool creates. The whole-data-dir target is
+// deleted as a tree, so ownership must be provable from its CONTENT.
+const SOLC_CACHE_DIR_NAME = 'solc-cache';
+const CHAINS_DIR_NAME = 'chains';
+
+/** Is there a *.db file at `dir` or one level below it? */
+async function hasPerChainDb(dir: string, depth: number): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith('.db')) return true;
+    // The legacy layout nests one level (chains/<network>/<name>-<id>.db);
+    // the depth bound keeps a foreign tree from costing a full walk.
+    if (
+      depth > 1 &&
+      entry.isDirectory() &&
+      (await hasPerChainDb(join(dir, entry.name), depth - 1))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `dir` provably holds this explorer's data: the main DuckDB file
+ * (resolved from DATABASE_URL, same parse as the adapter) or its .wal, the
+ * solc wasm cache, or a chains/ tree with per-chain .db files. A foreign
+ * directory — another project's data/, or the cwd of an unrelated repo —
+ * matches none of them.
+ */
+export async function isExplorerDataDir(dir: string, databaseUrl?: string): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return false; // missing/unreadable: nothing to claim
+  }
+  const names = new Set(entries.map(entry => entry.name));
+  const rawMainDb = parseMainDbPath(databaseUrl);
+  const mainDbName = rawMainDb === ':memory:' ? DEFAULT_DB_FILE_NAME : basename(rawMainDb);
+  for (const name of new Set([mainDbName, DEFAULT_DB_FILE_NAME])) {
+    if (names.has(name) || names.has(`${name}.wal`)) return true;
+  }
+  if (names.has(SOLC_CACHE_DIR_NAME)) return true;
+  return hasPerChainDb(join(dir, CHAINS_DIR_NAME), 2);
+}
+
+/**
+ * Why a data target may NOT be deleted, or null when it provably belongs to
+ * this tool. Enforced inside removeTargets for BOTH removal paths (CLI and
+ * the in-server self-destruct), and checked up front by runUninstall so the
+ * operator is not prompted about a deletion that would be refused.
+ *
+ * --yes/--force deliberately do NOT bypass this: they answer "are you
+ * sure", not "is this directory ours". The hazard this closes: with a
+ * DATABASE_URL pointing elsewhere (or a cwd that is not an explorer
+ * checkout), `uninstall --yes` used to `rm -rf` whatever `<cwd>/data` was —
+ * including another project's data directory.
+ */
+export async function uninstallTargetRefusal(
+  target: UninstallTarget,
+  databaseUrl?: string,
+): Promise<string | null> {
+  if (target.kind === 'data-dir') {
+    if (await isExplorerDataDir(target.path, databaseUrl)) return null;
+    return (
+      `Refusing to remove ${target.path}: it does not look like my-block-explorer data ` +
+      `(no ${DEFAULT_DB_FILE_NAME}, ${DEFAULT_DB_FILE_NAME}.wal, ${SOLC_CACHE_DIR_NAME}/, ` +
+      `or ${CHAINS_DIR_NAME}/*.db inside). Delete it manually if you are sure it is ours.`
+    );
+  }
+  if (target.kind === 'chains') {
+    if (await hasPerChainDb(target.path, 2)) return null;
+    return (
+      `Refusing to remove ${target.path}: no per-chain DuckDB files (*.db) inside — ` +
+      'not this explorer’s chains directory. Delete it manually if you are sure.'
+    );
+  }
+  return null;
+}
+
 /** Recursive size/file count of one path; null-ish absence → {exists:false}. */
 async function walkSize(path: string): Promise<{ bytes: number; files: number } | null> {
   let info;
@@ -214,10 +324,15 @@ function assertRemovable(path: string, cwd: string): void {
  * than counted as errors; per-target failures surface in the result so one
  * locked file (a live writer on Windows, a permission issue) never hides
  * the rest.
+ *
+ * Every tree target (data-dir, chains) must pass uninstallTargetRefusal
+ * first: a directory without this tool's markers is refused even when the
+ * caller was told yes/--force (see the guard's doc comment).
  */
 export async function removeTargets(
   stats: readonly TargetStats[],
   cwd: string,
+  options: { databaseUrl?: string } = {},
 ): Promise<{ results: RemovalResult[]; freedBytes: number }> {
   const results: RemovalResult[] = [];
   let freedBytes = 0;
@@ -225,6 +340,8 @@ export async function removeTargets(
     if (!exists) continue;
     try {
       assertRemovable(target.path, cwd);
+      const refusal = await uninstallTargetRefusal(target, options.databaseUrl);
+      if (refusal !== null) throw new Error(refusal);
       await rm(target.path, { recursive: true, force: true });
       results.push({ target, removed: true, bytes });
       freedBytes += bytes;
@@ -320,10 +437,30 @@ export async function runUninstall(options: {
   log(`my-block-explorer data under ${cwd}:`);
   for (const entry of existing) {
     const files = entry.files === 1 ? '1 file' : `${entry.files} files`;
-    log(`  ${entry.target.label}  —  ${formatFileSize(entry.bytes)} (${files})`);
+    // The ABSOLUTE, resolved path: this is the exact tree the next step
+    // erases. A cwd-relative "data" label can hide a surprise (the incident
+    // the ownership guard closes printed "data" while erasing another
+    // project's data/ directory).
+    log(`  ${entry.target.path}  —  ${formatFileSize(entry.bytes)} (${files})`);
   }
   const totalBytes = existing.reduce((sum, entry) => sum + entry.bytes, 0);
   log(`  Total: ${formatFileSize(totalBytes)}`);
+
+  // Ownership guard, BEFORE the running-server probe and the prompt: a
+  // directory that lacks this tool's markers is not ours to erase, and
+  // --yes/--force answer "are you sure", not "is this ours". Refusing here
+  // (rather than per-target inside removeTargets) means nothing is deleted
+  // at all — no partial erase to explain. removeTargets re-checks, so the
+  // in-server self-destruct path is guarded by the same rule.
+  for (const entry of existing) {
+    const refusal = await uninstallTargetRefusal(entry.target, options.databaseUrl);
+    if (refusal !== null) {
+      log('');
+      log(refusal);
+      log('Nothing was deleted.');
+      return { outcome: 'partial-error', stats, freedBytes: 0, runningPorts: [] };
+    }
+  }
 
   const runningPorts = options.force
     ? []
@@ -356,7 +493,9 @@ export async function runUninstall(options: {
     return { outcome: 'kept', stats, freedBytes: 0, runningPorts: [] };
   }
 
-  const { results, freedBytes } = await removeTargets(existing, cwd);
+  const { results, freedBytes } = await removeTargets(existing, cwd, {
+    databaseUrl: options.databaseUrl,
+  });
   for (const result of results) {
     if (result.removed) {
       log(`Removed ${result.target.label} (${formatFileSize(result.bytes)})`);

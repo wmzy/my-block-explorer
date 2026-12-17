@@ -14,10 +14,12 @@
 // calling app.fetch() may not.
 //
 // Dependency-light on purpose (it rides the api-app import graph and is
-// imported by server.ts for the rate-limit posture): only the error
-// envelope helper.
+// imported by server.ts for the rate-limit posture): the error envelope
+// helper and the import-free loopback predicate only (startupChecks →
+// middleware/cors-origins; no cycle back into the app graph).
 import type { MiddlewareHandler } from 'hono';
 import { createApiError } from '../util/api-error';
+import { isLoopbackHost } from '../startupChecks';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '::1']);
 
@@ -71,16 +73,21 @@ export function isAllowedHost(
 }
 
 /**
- * Posture reader shared with the rate-limit policy: true when a
- * non-loopback Host can reach this API (i.e. the instance is exposed).
+ * True when the server binds a loopback address, i.e. only this machine can
+ * reach it. The BIND ADDRESS is the only honest reachability signal: an
+ * ALLOWED_HOSTS entry is a Host-header allowlist name, not a route that a
+ * remote client can use, and request headers (Host, X-Forwarded-For, …) are
+ * attacker-controlled. Shared with the rate-limit posture in src/server.ts,
+ * which relaxes limits only for the single-local-user case.
+ *
+ * The classifier is startupChecks'/cors-origins' loopback predicate — one
+ * definition for "is this a local address" — so HOST unset/empty (the
+ * 127.0.0.1 default), localhost, 127.x, ::1 and v4-mapped loopback are
+ * local; wildcard binds (0.0.0.0, ::, the Docker default) and any other
+ * address are reachable from the network.
  */
-export function allowsNonLoopbackHost(env: NodeJS.ProcessEnv = process.env): boolean {
-  const { allowAny, names } = configuredHostNames(env);
-  if (allowAny) return true;
-  for (const name of names) {
-    if (!isLoopbackHostname(name)) return true;
-  }
-  return false;
+export function isLoopbackBind(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isLoopbackHost(env.HOST);
 }
 
 export const hostGuard: MiddlewareHandler = async (c, next) => {

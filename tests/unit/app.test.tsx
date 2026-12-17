@@ -81,32 +81,41 @@ describe('route table', () => {
   });
 
   it('resolves each path to its intended view module', async () => {
-    const expectations: Array<[string, string]> = [
-      ['/chain/:chainId', 'Home'],
-      ['/chain/:chainId/blocks', 'List'],
-      ['/chain/:chainId/block/:blockNumber', 'Detail'],
-      ['/chain/:chainId/transactions', 'List'],
-      ['/chain/:chainId/pending', 'Pending'],
-      ['/chain/:chainId/broadcast', 'Broadcast'],
-      ['/chain/:chainId/tx/:txHash', 'Detail'],
-      ['/chain/:chainId/address/:address', 'Address'],
-      ['/chain/:chainId/contract/:address', 'Contract'],
-      ['/search', 'Search'],
-      ['/about/coverage', 'Coverage/Legend'],
-      ['/chain/:chainId/tokens', 'Tokens/List'],
-      ['/ops', 'Ops'],
-      ['/signatures', 'Signatures'],
-      ['/tools', 'Tools'],
-      ['/help', 'Help'],
-      ['/help/:topic', 'Help/HelpPage'],
-    ];
+    // Every registered route, keyed by path, with the module it must load.
+    // Identity (not "is a function") is the contract: a swapped or renamed
+    // lazy import fails here, and a route missing from this map fails too.
+    const expectedViews = {
+      '/': () => import('@/views/Home/Landing'),
+      '/chain/:chainId': () => import('@/views/Home'),
+      '/chain/:chainId/blocks': () => import('@/views/Blocks/List'),
+      '/chain/:chainId/transactions': () => import('@/views/Transactions/List'),
+      '/chain/:chainId/pending': () => import('@/views/Transactions/Pending'),
+      '/chain/:chainId/broadcast': () => import('@/views/Broadcast'),
+      '/chain/:chainId/contracts': () => import('@/views/Contracts/List'),
+      '/chain/:chainId/tokens': () => import('@/views/Tokens/List'),
+      '/chain/:chainId/token/:address': () => import('@/views/Token'),
+      '/chain/:chainId/charts': () => import('@/views/Charts'),
+      '/chain/:chainId/block/:blockNumber': () => import('@/views/Blocks/Detail'),
+      '/chain/:chainId/tx/:txHash': () => import('@/views/Transactions/Detail'),
+      '/chain/:chainId/address/:address': () => import('@/views/Address'),
+      '/chain/:chainId/contract/:address': () => import('@/views/Contract'),
+      '/chain/:chainId/contract/:address/events': () => import('@/views/Contract'),
+      '/search': () => import('@/views/Search'),
+      '/sql': () => import('@/views/Sql'),
+      '/ops': () => import('@/views/Ops'),
+      '/signatures': () => import('@/views/Signatures'),
+      '/tools': () => import('@/views/Tools'),
+      '/help': () => import('@/views/Help'),
+      '/help/:topic': () => import('@/views/Help/HelpPage'),
+      '/about/coverage': () => import('@/views/Coverage/Legend'),
+    } as const;
 
-    for (const [path] of expectations) {
+    expect(Object.keys(expectedViews).sort()).toEqual(children.map(r => r.path).sort());
+
+    for (const [path, loadExpected] of Object.entries(expectedViews)) {
       const load = byPath(path).component as LazyView;
-      const mod = await load();
-      expect(typeof mod.default, `view for ${path} must default-export a component`).toBe(
-        'function',
-      );
+      const [actual, expected] = await Promise.all([load(), loadExpected()]);
+      expect(actual.default, `view for ${path}`).toBe(expected.default);
     }
   });
 });

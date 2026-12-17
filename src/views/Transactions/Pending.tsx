@@ -285,7 +285,9 @@ function PendingBody({ chainId }: { chainId: number }) {
   // above the early returns below (rules of hooks); a non-ok result keeps
   // an empty universe so the memo stays cheap and the states below stay
   // exactly as they were — analysis never masks unsupported/failed.
-  const pendingEntries = own?.status === 'ok' ? own.pending : [];
+  // Memoized so the empty fallback is referentially stable: a fresh [] per
+  // render would invalidate every memo downstream on each render.
+  const pendingEntries = useMemo(() => (own?.status === 'ok' ? own.pending : []), [own]);
   const analysis = useMemo(() => analyzeMempool(pendingEntries), [pendingEntries]);
 
   const grouped = groupParam !== undefined;

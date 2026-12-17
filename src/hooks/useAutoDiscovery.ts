@@ -352,7 +352,7 @@ export function useAutoDiscovery() {
 
   // Auto-discover on mount
   useEffect(() => {
-    autoDiscover();
+    void autoDiscover();
   }, [autoDiscover]);
 
   return {

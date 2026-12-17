@@ -64,6 +64,7 @@ import {
   clearHydratedTransactionCache,
   createOrReplaceScanJob,
   deleteScanJob,
+  getScanFindings,
   hydrateFindings,
   listInternalTransactions,
   pauseScanJob,
@@ -1315,5 +1316,74 @@ describe('hydrateFindings read-path cache', () => {
     expect(out[0]).toEqual(txs[0]);
     expect(out[1]?.hash).toBe(txs[1].hash);
     expect(out[2]).toEqual(extra);
+  });
+});
+
+// The transactions endpoint hydrates scan findings over RPC, so its read
+// must be bounded and deterministic (newest first) — an unbounded read was
+// one hydrate per persisted finding on every request, and an unordered one
+// made truncation arbitrary.
+describe('getScanFindings — bounded, newest-first total order', () => {
+  const seed = async (
+    address: `0x${string}`,
+    entries: Array<{ block: bigint; hash: string }>,
+  ) => {
+    for (const entry of entries) {
+      await db.insert(addressScanFindings).values({
+        chainId: 1,
+        address,
+        txHash: entry.hash as `0x${string}`,
+        blockNumber: entry.block,
+      });
+    }
+  };
+
+  it('orders by blockNumber desc with txHash desc as the in-block tiebreak', async () => {
+    const address = uniqueAddress();
+    await seed(address, [
+      { block: 10n, hash: `0x${'aa'.repeat(32)}` },
+      { block: 12n, hash: `0x${'bb'.repeat(32)}` },
+      { block: 10n, hash: `0x${'cc'.repeat(32)}` },
+      { block: 11n, hash: `0x${'dd'.repeat(32)}` },
+    ]);
+
+    const rows = await getScanFindings(1, address);
+
+    expect(rows.map(r => [Number(r.blockNumber), r.txHash])).toEqual([
+      [12, `0x${'bb'.repeat(32)}`],
+      [11, `0x${'dd'.repeat(32)}`],
+      [10, `0x${'cc'.repeat(32)}`],
+      [10, `0x${'aa'.repeat(32)}`],
+    ]);
+  });
+
+  it('honors the caller limit and defaults to 500', async () => {
+    const address = uniqueAddress();
+    await seed(
+      address,
+      Array.from({ length: 502 }, (_, i) => ({
+        block: BigInt(i),
+        hash: `0x${(i + 1).toString(16).padStart(64, '0')}`,
+      })),
+    );
+
+    const limited = await getScanFindings(1, address, { limit: 3 });
+    expect(limited.map(r => Number(r.blockNumber))).toEqual([501, 500, 499]);
+
+    const defaulted = await getScanFindings(1, address);
+    expect(defaulted).toHaveLength(500);
+    expect(Number(defaulted[0]?.blockNumber)).toBe(501);
+  });
+
+  it('lowercases the address scope so a mixed-case query still matches', async () => {
+    const address = uniqueAddress();
+    const other = uniqueAddress();
+    await seed(address, [{ block: 5n, hash: `0x${'11'.repeat(32)}` }]);
+    await seed(other, [{ block: 6n, hash: `0x${'22'.repeat(32)}` }]);
+
+    const rows = await getScanFindings(1, address.toUpperCase().replace('0X', '0x'));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.txHash).toBe(`0x${'11'.repeat(32)}`);
   });
 });

@@ -660,7 +660,10 @@ function ChainSelector({
   onChainChange: (chainId: number) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  // A Control (not a plain value): the close effect below resets the search
+  // term, and haze-ui's Input only follows that reset through a Control —
+  // a plain value prop is its initial value. See AddressQr.tsx.
+  const [searchTerm, setSearchTerm, searchTermControl] = useControl('');
   // Index into filteredChains of the keyboard-highlighted option.
   // null = nothing highlighted: Enter must do nothing until the user
   // has actually moved the highlight (or clicked) — a bare Enter used
@@ -677,7 +680,10 @@ function ChainSelector({
       setHighlightedIndex(null);
       setShowAddChain(false);
     }
-  }, [isOpen]);
+    // setSearchTerm is useControl's setter — the identity-stable useState
+    // dispatcher underneath, which the hooks rule cannot recognize through
+    // the wrapper and therefore asks for.
+  }, [isOpen, setSearchTerm]);
 
   const filteredChains = useMemo(() => {
     return searchTerm ? searchChains(searchTerm) : getSortedChains();
@@ -750,9 +756,8 @@ function ChainSelector({
           <div className={dropdownSearch}>
             <Input
               placeholder="Search chain name, ID, or symbol..."
-              value={searchTerm}
-              onChange={e => {
-                setSearchTerm(e.target.value);
+              value={searchTermControl}
+              onChange={() => {
                 // The filter rebuilds the list — a stale highlight index
                 // would point at the wrong chain (or past the end).
                 setHighlightedIndex(null);
@@ -1008,7 +1013,10 @@ function SearchBox({
   searchPlaceholder?: string;
 }) {
   const router = useRouter();
-  const [searchQuery, setSearchQuery] = useState('');
+  // A Control (not a plain value): history-item picks and the header's
+  // URL-driven searches set the box programmatically, and haze-ui's Input
+  // only follows those through a Control — a plain value prop is initial.
+  const [searchQuery, setSearchQuery, searchQueryControl] = useControl('');
   const [loading, setLoading] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // Recent searches live in this browser only (localStorage), never on the
@@ -1113,9 +1121,8 @@ function SearchBox({
     <div ref={searchContainerRef} className={searchArea}>
       <div className={searchRow}>
         <Input
-          value={searchQuery}
-          onChange={e => {
-            setSearchQuery(e.target.value);
+          value={searchQueryControl}
+          onChange={() => {
             setSearchNotice(null);
           }}
           onFocus={handleSearchFocus}

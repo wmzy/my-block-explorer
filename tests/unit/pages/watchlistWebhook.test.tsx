@@ -127,6 +127,11 @@ describe('ServerWatchPanel — webhook field', () => {
       );
     });
 
+    // The form clears after a successful save (programmatic reset: only
+    // the Input's Control carries it to the real component).
+    expect(address).toHaveValue('');
+    expect(webhook).toHaveValue('');
+
     // A second, distinct address with an empty webhook: absent key
     // (unchanged on the server), never an accidental clear.
     const ADDRESS2 = '0x00000000000000000000000000000000000000aa';

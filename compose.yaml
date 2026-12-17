@@ -23,7 +23,11 @@ services:
       - "127.0.0.1:8201:8201"
     volumes:
       # :Z relabels the host dir for container access on SELinux distros
-      # (Fedora/RHEL); it is a harmless no-op elsewhere
+      # (Fedora/RHEL); it is a harmless no-op elsewhere. The container runs as
+      # the unprivileged `node` user (uid 1000), so create the dir first
+      # (`mkdir -p data`) — Docker would otherwise create it root-owned and the
+      # server could not write its DuckDB file. Upgrading from the old
+      # root-running image: `sudo chown -R 1000:1000 data`.
       - ./data:/app/data:Z
     environment:
       # --- optional, uncomment as needed ---

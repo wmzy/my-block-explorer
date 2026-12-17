@@ -282,11 +282,16 @@ const createBlockService = (deps: BlockServiceDeps) => {
 
         return await cacheBlock(chainId, chainBlock);
       } catch (error) {
+        // A missing block is null; a failed read throws. Returning null for
+        // a transport or DB failure reported "block not found" for a block
+        // that exists (search answered found:false instead of its degraded
+        // block-lookup-failed branch).
+        if (isBlockNotFound(error)) return null;
         logErr(error, 'BlockService.getBlockByNumber', {
           chainId,
           blockNumber: blockNumber.toString(),
         });
-        return null;
+        throw new Error(`Failed to fetch block ${blockNumber.toString()}`, { cause: error });
       }
     },
 
@@ -310,8 +315,9 @@ const createBlockService = (deps: BlockServiceDeps) => {
 
         return await cacheBlock(chainId, chainBlock);
       } catch (error) {
+        if (isBlockNotFound(error)) return null;
         logErr(error, 'BlockService.getBlockByHash', { chainId, blockHash });
-        return null;
+        throw new Error(`Failed to fetch block ${blockHash}`, { cause: error });
       }
     },
 
@@ -328,6 +334,21 @@ import { maybePruneBrowseCache } from './browseCache';
 import { rpcManager } from './RpcManager';
 import { createTtlLruCache, type TtlLruCache } from '../util/ttlLruCache';
 import { createRetryableRpcCall, createRetryableDbCall, logError } from '../util/errorHandler';
+
+// viem throws BlockNotFoundError when the provider answers null for a block
+// lookup: that is DATA ("no such block"), not a transport failure. The
+// name/message shape (rather than `instanceof`) mirrors
+// TransactionService's receipt check — it has to work across duplicate viem
+// copies — and the message match stays block-specific so a provider error
+// like "header not found" (pruned/unavailable node: the block may exist)
+// stays a FAILED read.
+const isBlockNotFound = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null) return false;
+  const name = 'name' in error ? String(error.name) : '';
+  if (name === 'BlockNotFoundError') return true;
+  const message = 'message' in error ? String(error.message) : '';
+  return /block at (number|hash) .* could not be found/i.test(message);
+};
 
 // The single block cache: 15s TTL (the freshness window every set site
 // used), 500 entries — the former bespoke LRUCache (util/cache.ts, deleted

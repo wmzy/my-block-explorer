@@ -187,6 +187,41 @@ describe('POST /chains/custom — validation', () => {
   });
 });
 
+describe('POST /chains/custom — name bounds (X-Chain-Name survives headers)', () => {
+  it('accepts a CJK/emoji name and echoes it verbatim', async () => {
+    answersChainId('0x7a69');
+
+    const res = await post({ rpcUrl: 'http://127.0.0.1:8545', name: '本地测试链🚀' });
+
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ name: '本地测试链🚀' });
+    expect(getChainInfo(31337)?.name).toBe('本地测试链🚀');
+  });
+
+  it('trims surrounding whitespace and accepts exactly 64 code points', async () => {
+    answersChainId('0x7a69');
+    const sixtyFourEmoji = '🚀'.repeat(64);
+
+    const res = await post({ rpcUrl: 'http://127.0.0.1:8545', name: ` ${sixtyFourEmoji} ` });
+
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ name: sixtyFourEmoji });
+  });
+
+  it('rejects empty, oversize, control-character and unpaired-surrogate names with 400 invalid_name', async () => {
+    for (const name of ['', '   ', 'x'.repeat(65), 'a\nb', 'a\tb', 'a\u0000b', 'a\ud800b']) {
+      const res = await post({ rpcUrl: 'http://127.0.0.1:8545', name });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('invalid_name');
+      expect(typeof body.message).toBe('string');
+    }
+    // Validation runs before the probe: a rejected name costs no RPC call.
+    expect(probe).not.toHaveBeenCalled();
+    expect(dbState.upsert).toBeNull();
+  });
+});
+
 describe('POST /chains/custom — probe failures answer 502 honestly', () => {
   it('network failure → 502 rpc_unreachable', async () => {
     probe.mockRejectedValue(new Error('ECONNREFUSED'));

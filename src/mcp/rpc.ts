@@ -101,9 +101,15 @@ type CustomChainsResponse = {
   }>;
 };
 
+// After a refresh that could not reach the backend, the last good snapshot
+// (or the built-in defaults) keeps serving for this long before re-asking —
+// never the full REMOTE_TTL_MS, so a recovered backend is picked up quickly.
+const REMOTE_UNREACHABLE_RETRY_MS = 5_000;
+
 export class RpcGateway implements RpcReader {
   private remote: RemoteState | null = null;
   private loading: Promise<void> | null = null;
+  private retryAt: number | null = null;
   // Deliberately unbounded: one entry per (chainId, rpcUrl) the operator
   // has ever configured in this process — an operator flips RPC URLs a
   // handful of times, so the map stays tiny. NOT cleared on
@@ -117,7 +123,9 @@ export class RpcGateway implements RpcReader {
   ) {}
 
   private async refreshRemote(): Promise<void> {
-    if (this.remote !== null && this.now() - this.remote.at < REMOTE_TTL_MS) return;
+    const now = this.now();
+    if (this.remote !== null && now - this.remote.at < REMOTE_TTL_MS) return;
+    if (this.retryAt !== null && now < this.retryAt) return;
     // Single-flight: concurrent tool calls share one load. The slot is
     // released on SETTLE, not on success: a rejected load left in the slot
     // was replayed by every later tool call for the rest of the process
@@ -130,6 +138,16 @@ export class RpcGateway implements RpcReader {
         this.api.tryGet<RpcConfigsResponse>('/api/rpc-configs'),
         this.api.tryGet<CustomChainsResponse>('/api/chains/custom'),
       ]);
+      // null = the backend could not be reached (ExplorerApi.tryGet). That is
+      // "unknown", never "empty": folding it into empty maps wiped every
+      // custom chain out of the runtime registry and pinned the empty
+      // snapshot for a whole TTL, so one blip made the gateway serve viem
+      // placeholders for chains it had just been told about. Keep the last
+      // good snapshot (stale-while-error) and re-ask after a short backoff.
+      if (configs === null || customs === null) {
+        this.retryAt = this.now() + REMOTE_UNREACHABLE_RETRY_MS;
+        return;
+      }
       const configMap = new Map<number, string>();
       for (const row of configs?.configs ?? []) {
         // Redacted entries are unusable (scheme+host only); skip rather
@@ -161,6 +179,7 @@ export class RpcGateway implements RpcReader {
       for (const id of listCustomChainIds()) {
         if (!customMap.has(id)) removeCustomChain(id);
       }
+      this.retryAt = null;
       this.remote = { at: this.now(), configs: configMap, customs: customMap };
     })().finally(() => {
       this.loading = null;

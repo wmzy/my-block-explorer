@@ -2,6 +2,7 @@ import { expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { setApiBase } from '@/util/apiBase';
+import { isControl } from 'react-use-control';
 import React from 'react';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,12 +60,35 @@ vi.mock('haze-ui', () => ({
   // result is cached per test file). Sugar methods cover every variant
   // the app calls (info/success/danger; pwa.ts uses info).
   toast: sharedToastMock,
-  Input: (props: MockProps) =>
-    React.createElement('input', {
+  Input: (props: MockProps) => {
+    // Faithful to the real Input (useControl(value, '') + InputCore): a
+    // plain `value` prop is the INITIAL value only — useControl seeds a
+    // useState from it once, later prop changes are ignored — while a
+    // Control prop carries the live state (control.state = [value,
+    // setter]). The old mock spread `value` straight onto the native
+    // <input> (fully controlled), so value-driven Inputs passed every
+    // test while the real UI ignored programmatic updates (a Search
+    // example click ran with an empty box; the Watchlist form never
+    // cleared). Same incident class as the Dialog mock below. Detection
+    // uses the library's own brand predicate; event order mirrors
+    // InputCore (state setter first, then the consumer's onChange — the
+    // real component's `onNativeChange`).
+    const { value, onChange, ...rest } = props;
+    const controlState = isControl(value)
+      ? (value as unknown as { state?: [unknown, (next: unknown) => void] }).state
+      : undefined;
+    const [ownValue, setOwnValue] = React.useState(value === undefined ? '' : (value as string));
+    return React.createElement('input', {
       'data-testid': 'search-input',
-      'placeholder': props.placeholder as string,
-      ...props,
-    }),
+      ...rest,
+      'value': (controlState ? controlState[0] : ownValue) as string,
+      'onChange': (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (controlState) controlState[1](e.target.value);
+        else setOwnValue(e.target.value);
+        (onChange as ((e: React.ChangeEvent<HTMLInputElement>) => void) | undefined)?.(e);
+      },
+    });
+  },
   Button: (props: MockProps) =>
     React.createElement('button', {
       'data-testid': 'search-button',

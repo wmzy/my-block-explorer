@@ -273,12 +273,22 @@ describe('TopNavigation', () => {
       ).toBeInTheDocument();
     });
 
-    // Type to search for Polygon
+    // Type to search for Polygon — the filter narrows the option list.
     const searchInput = screen.getByPlaceholderText('Search chain name, ID, or symbol...');
     fireEvent.change(searchInput, { target: { value: 'Polygon' } });
+    expect(screen.getByRole('option', { name: /Polygon/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Ethereum/ })).not.toBeInTheDocument();
 
-    // Note: This test would need more complex mocking to fully test chain selection
-    // as it involves complex dropdown interactions
+    // Picking the option closes the menu; reopening starts from an empty
+    // filter box and the full list again (the close reset is programmatic
+    // state, so it only reaches the real Input through its Control).
+    fireEvent.click(screen.getByRole('option', { name: /Polygon/ }));
+    expect(onChainChange).toHaveBeenCalledWith(137);
+
+    fireEvent.click(screen.getByText('Ethereum'));
+    const reopened = await screen.findByPlaceholderText('Search chain name, ID, or symbol...');
+    expect(reopened).toHaveValue('');
+    expect(screen.getByRole('option', { name: /Ethereum/ })).toBeInTheDocument();
   });
 
   it('disables search button when loading', () => {

@@ -1192,3 +1192,36 @@ describe('indexing-rate ETA rendering', () => {
     expect(screen.queryByText(/remaining \(est\.\)/)).toBeNull();
   });
 });
+
+// Invariant 9: a failed ranges read is an error state with a way out —
+// never the "nothing configured" empty state, which is a verdict the
+// failed read cannot support.
+describe('failed ranges read', () => {
+  it('renders an error state with Retry instead of the empty state, and recovers', async () => {
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === rangesUrl) throw new Error('Failed query: database is locked');
+      if (url === statusUrl) return { latestBlock: 0 };
+      return {};
+    });
+
+    render(<IndexingRangeManager chainId={CHAIN_ID} contractAddress={ADDRESS} />);
+
+    expect(
+      await screen.findByText(/Failed to load indexing ranges/, {}, { timeout: 4_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No indexing ranges configured/)).toBeNull();
+
+    // Retry re-asks the ranges endpoint once the backend answers again.
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === rangesUrl) return { ranges: rangesFixture };
+      if (url === statusUrl) return { latestBlock: headFixture };
+      return {};
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(
+      await screen.findByText(/No indexing ranges configured/, {}, { timeout: 4_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load indexing ranges/)).toBeNull();
+  });
+});

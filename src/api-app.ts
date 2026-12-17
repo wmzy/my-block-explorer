@@ -27,7 +27,7 @@ import opsRoutes from './routes/ops';
 import watchRoutes from './routes/watch';
 import streamRoutes from './routes/stream';
 import debugRoutes from './routes/debug';
-import { reconcileInterruptedRanges } from './services/EventIndexingService';
+import { reconcileInterruptedRanges, reconcileAllReorgedEvents } from './services/EventIndexingService';
 import { reconcileInterruptedAddressScans } from './services/AddressScanService';
 import { ensureBuiltInChainsLoaded } from './config/chains';
 
@@ -193,22 +193,25 @@ app.route('/api', opsRoutes);
 // is a no-op until a subscription exists).
 app.route('/api', watchRoutes);
 // Debug routes expose raw SQL execution: mounted only when explicitly
-// opted in via ENABLE_DEBUG_API=1, and gated by requireAdminTokenIfConfigured
-// inside the sub-app (x-admin-token once ADMIN_TOKEN is set; open in a
-// zero-config local session). A non-loopback HOST with this flag refuses
-// to boot unless ALLOW_INSECURE_START=1 — see src/startupChecks.ts.
+// opted in via ENABLE_DEBUG_API=1, and gated by the STRICT admin tier
+// inside the sub-app (requireAdminToken — fails closed while ADMIN_TOKEN
+// is unset; x-admin-token once it is), the same tier as the SQL console:
+// it accepts arbitrary statements, and ADR-0003 puts raw-power surfaces on
+// the fail-closed tier. A non-loopback HOST with this flag refuses to boot
+// unless ALLOW_INSECURE_START=1 — see src/startupChecks.ts.
 if (process.env.ENABLE_DEBUG_API === '1') {
   app.route('/debug', debugRoutes);
 }
 
-// Startup reconciliation ("zombie walk"): flip indexing ranges and address
-// deep-scan jobs stranded in 'running' by a previous process to 'error' so
-// Resume becomes available. Exported and awaited by the standalone server
-// BEFORE listen (src/server.ts) instead of firing at module load: the
-// blanket UPDATE ... WHERE status='running' must land before this process
-// can accept a request that starts a new job, or it may flip that fresh
-// job to 'error'. Failures are logged here, never thrown: a failed
-// reconciliation must not block the server from booting.
+// Startup reconciliation, in two halves. BEFORE listen, awaited by the
+// standalone server (src/server.ts): the "zombie walk" that flips indexing
+// ranges and address deep-scan jobs stranded in 'running' by a previous
+// process to 'error' so Resume becomes available. It is awaited rather
+// than fired at module load because the blanket UPDATE ... WHERE
+// status='running' must land before this process can accept a request that
+// starts a new job, or it may flip that fresh job to 'error'. Failures are
+// logged here, never thrown: a failed reconciliation must not block the
+// server from booting.
 export async function reconcileStartupState(): Promise<void> {
   await Promise.all([
     // Full viem chain registry before listen: the custom-chain 409 gate
@@ -224,6 +227,25 @@ export async function reconcileStartupState(): Promise<void> {
       logger.error({ err }, 'Failed to reconcile interrupted address scans'),
     ),
   ]);
+}
+
+// The OTHER half, started by src/server.ts once the listener is up: the
+// receipt-verification sweep (reconcileAllReorgedEvents — up to
+// REORG_RECONCILE_ROW_CAP pending rows per contract, each group costing a
+// serial eth_getTransactionReceipt round trip against an RPC the user did
+// not ask us to hammer at boot). Real network work on other people's
+// budget and latency must not hold the listener hostage, so it runs after
+// serve(). Fire-and-forget by contract: it never rejects, a failure is
+// logged, and it writes only contract_events (deletes vanished rows,
+// promotes survived ones — see services/EventIndexingService.test), so it
+// cannot flip an indexing or scan job started after listen. The periodic
+// reconciler (services/reorgReconciler.ts) keeps sweeping afterwards.
+export async function startStartupReorgSweep(): Promise<void> {
+  try {
+    await reconcileAllReorgedEvents();
+  } catch (err) {
+    logger.error({ err }, 'Startup reorg sweep failed');
+  }
 }
 
 // Lifecycle: mounting the watch routes used to start the tick interval at

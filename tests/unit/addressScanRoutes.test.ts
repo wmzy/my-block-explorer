@@ -811,3 +811,93 @@ describe('GET transactions — additive deepScan contract', () => {
     );
   });
 });
+
+describe('GET transactions — bounded findings read', () => {
+  const txPath = () => `/chains/1/addresses/${ROUTE_ADDRESS}/transactions`;
+  const findingRow = (i: number) => ({
+    chainId: 1,
+    address: ROUTE_ADDRESS,
+    txHash: `0x${i.toString(16).padStart(64, '0')}`,
+    blockNumber: BigInt(5000 - i),
+  });
+
+  it('reads at most 501 rows, hydrates the newest 500 and flags truncation', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => findingRow(i));
+    mocks.getScanJobRow.mockResolvedValue(jobRow({ status: 'running', txsFound: 501 }));
+    mocks.getScanFindings.mockResolvedValue(rows);
+    mocks.hydrateFindings.mockResolvedValue([]);
+
+    const res = await app.request(txPath());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(mocks.getScanFindings).toHaveBeenCalledWith(1, ROUTE_ADDRESS, { limit: 501 });
+    // The probe row past the bound is not hydrated.
+    expect(mocks.hydrateFindings).toHaveBeenCalledTimes(1);
+    expect(mocks.hydrateFindings.mock.calls[0]?.[2]).toEqual(rows.slice(0, 500));
+    expect(body.findingsTruncated).toBe(true);
+    expect(body.deepScan.status).toBe('running');
+  });
+
+  it('does not flag truncation at exactly the bound', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => findingRow(i));
+    mocks.getScanJobRow.mockResolvedValue(jobRow({ status: 'running' }));
+    mocks.getScanFindings.mockResolvedValue(rows);
+    mocks.hydrateFindings.mockResolvedValue([]);
+
+    const res = await app.request(txPath());
+    const body = await res.json();
+
+    expect(mocks.hydrateFindings.mock.calls[0]?.[2]).toHaveLength(500);
+    expect(body.findingsTruncated).toBe(false);
+  });
+
+  it('never lifts coverage to complete when the findings set is truncated', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => findingRow(i));
+    mocks.getScanJobRow.mockResolvedValue(
+      jobRow({ status: 'complete', cursorBlock: 5000n, fromBlock: 0n, toBlock: 5000n }),
+    );
+    mocks.getScanFindings.mockResolvedValue(rows);
+    mocks.hydrateFindings.mockResolvedValue([]);
+    mocks.getAddressTransactions.mockResolvedValue(txResult({ coverage: 'partial' }));
+
+    const res = await app.request(txPath());
+    const body = await res.json();
+
+    // The scan row says complete, but this response lacks its older rows.
+    expect(body.findingsTruncated).toBe(true);
+    expect(body.coverage).toBe('partial');
+    expect(body.reason).toBeUndefined();
+    expect(body.deepScan.coverage).toBe('complete');
+  });
+});
+
+describe('GET transactions — a failed scan-state read is a 503, not "no scan"', () => {
+  const txPath = () => `/chains/1/addresses/${ROUTE_ADDRESS}/transactions`;
+
+  it('answers 503 scan_state_unavailable when the job row read fails', async () => {
+    mocks.getScanJobRow.mockRejectedValue(new Error('DuckDB Error: database is locked'));
+
+    const res = await app.request(txPath());
+
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error).toBe('scan_state_unavailable');
+    expect(JSON.stringify(body)).not.toContain('DuckDB');
+    expect(JSON.stringify(body)).not.toContain('locked');
+    // The heuristic list was never fetched: this is not a silent degrade.
+    expect(mocks.getAddressTransactions).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 scan_state_unavailable when the findings read fails', async () => {
+    mocks.getScanJobRow.mockResolvedValue(jobRow({ status: 'running' }));
+    mocks.getScanFindings.mockRejectedValue(new Error('DuckDB Error: IO Error: corrupt'));
+
+    const res = await app.request(txPath());
+
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error).toBe('scan_state_unavailable');
+    expect(JSON.stringify(body)).not.toContain('DuckDB');
+  });
+});

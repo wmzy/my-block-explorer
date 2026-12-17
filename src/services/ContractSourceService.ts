@@ -269,7 +269,11 @@ export class ContractSourceService {
       const creationBlock = await this.findContractCreationBlock(chainId, address);
       logger.info({ address, creationBlock }, 'Binary search result');
 
-      if (!creationBlock) {
+      // Presence, never truthiness: block 0 is a FOUND creation block (a
+      // genesis-allocated contract exists from the first block). The old
+      // `if (!creationBlock)` filed every genesis contract under a cached
+      // `creation_block_not_found` failure for a full day.
+      if (creationBlock === null) {
         logger.info({ address }, 'Could not find creation block');
         // Cache the failed result
         await this.cacheFailedSearch(chainId, address, 'creation_block_not_found');
@@ -632,10 +636,13 @@ export class ContractSourceService {
       logger.info({ iterations, creationBlock }, 'Binary search completed');
       logger.info({ creationBlock }, 'Final result');
 
-      if (creationBlock !== null) {
+      if (creationBlock !== null && creationBlock > 0) {
         logger.info({ creationBlock }, 'Found contract creation block');
 
-        // Verify the found creation block is correct
+        // Verify the found creation block is correct. Block 0 has no
+        // predecessor — the genesis state IS its creation — so the
+        // previous-block probe is skipped there: `0 - 1` would send the
+        // invalid block tag -1 to the provider (a rejected, retried call).
         logger.info({ creationBlock }, 'Verifying creation block');
         try {
           // Check the contract is absent in the previous block

@@ -1,0 +1,12 @@
+-- NOTE: this migration is intentionally statement-free. Migrations 0020
+-- (address_labels.label DROP NOT NULL) and 0021 (provider_limits_by_kind
+-- create + backfill, provider_limits drop) were hand-written without meta
+-- snapshots, so the first generate after them diffed against the stale
+-- 0019 snapshot and re-emitted their diff here: CREATE TABLE
+-- "provider_limits_by_kind", DROP TABLE "provider_limits" CASCADE and
+-- ALTER TABLE "address_labels" ALTER COLUMN "label" DROP NOT NULL. Applied
+-- as-is that would double-create on fresh databases and the bare DROP
+-- would abort the boot of every existing database. Only the 0022 meta
+-- snapshot and journal entry are wanted — they reflect the full schema,
+-- so future generates are clean (same remedy as 0007 for hand-written
+-- 0006).

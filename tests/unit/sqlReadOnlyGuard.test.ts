@@ -20,7 +20,7 @@ describe('isReadOnlyQuery — accepted queries', () => {
     ['trailing semicolon after whitespace trim', '  SELECT 1 ;  '],
     ['leading whitespace and newlines', '\n  SELECT\n   1'],
     ['union of parenthesized selects', '(SELECT 1 AS x) UNION ALL (SELECT 2 AS x)'],
-    ['table functions are reads too', 'SELECT * FROM read_parquet(\'x.parquet\')'],
+    ['word-boundary screen does not fire inside identifiers', 'SELECT current_setting(\'TimeZone\')'],
   ])('accepts %s', (_name, query) => {
     expect(isReadOnlyQuery(query)).toBe(true);
     expect(readOnlyQueryRejection(query)).toBeNull();
@@ -70,10 +70,40 @@ describe('isReadOnlyQuery — rejected queries', () => {
     'SET',
     'RESET',
     'USE',
+    // Environment/filesystem readers: a read-only console over the
+    // operator's machine must not read arbitrary files or env vars.
+    'GETENV',
+    'READ_TEXT',
+    'READ_BLOB',
+    'READ_CSV',
+    'READ_JSON',
+    'READ_NDJSON',
+    'READ_PARQUET',
+    'GLOB',
+    'PARQUET_SCAN',
+    'PARQUET_METADATA',
+    'CSV_SCAN',
+    'JSON_SCAN',
+    'SNIFF_CSV',
+    'DOTENV',
+    'WHICH_SECRET',
+    'DUCKDB_SECRETS',
   ])('rejects the word %s anywhere, case-insensitively', word => {
     expect(isReadOnlyQuery(`SELECT * FROM t WHERE note = '${word}'`)).toBe(false);
     expect(isReadOnlyQuery(`select 1 -- ${word.toLowerCase()}`)).toBe(false);
     expect(isReadOnlyQuery(`SELECT * FROM t /* ${word} */`)).toBe(false);
+  });
+
+  it('rejects every filesystem/env reader as a SELECT call', () => {
+    // The exact exfiltration shapes, not just the words: these would
+    // otherwise be legal SELECT statements.
+    expect(isReadOnlyQuery('SELECT getenv(\'HOME\')')).toBe(false);
+    expect(isReadOnlyQuery('SELECT * FROM read_text(\'/etc/passwd\')')).toBe(false);
+    expect(isReadOnlyQuery('SELECT * FROM read_csv(\'/etc/passwd\')')).toBe(false);
+    expect(isReadOnlyQuery('SELECT * FROM glob(\'/etc/*\')')).toBe(false);
+    expect(isReadOnlyQuery('SELECT * FROM read_parquet(\'x.parquet\')')).toBe(false);
+    expect(isReadOnlyQuery('SELECT * FROM duckdb_secrets()')).toBe(false);
+    expect(readOnlyQueryRejection('SELECT getenv(\'HOME\')')).toContain('"GETENV"');
   });
 
   it('rejects DML/DDL statements outright', () => {

@@ -118,3 +118,32 @@ describe('GET .../storage/:slot decimal-slot validation', () => {
     },
   );
 });
+
+// Invariant 9: a lookup where no source answered is a failed read — the
+// route answers 503, never a 404 that reads as "contract not verified".
+describe('GET .../storage-layout failed-read mapping', () => {
+  it('answers 503 storage_layout_lookup_failed when no source answered', async () => {
+    mocks.getStorageLayout.mockResolvedValue({
+      found: false,
+      lookupFailed: true,
+      error: 'Storage layout lookup failed',
+    });
+
+    const res = await app.request(`${BASE}-layout`);
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toMatchObject({ error: 'storage_layout_lookup_failed' });
+  });
+
+  it('keeps 404 for a not-found a source actually answered', async () => {
+    mocks.getStorageLayout.mockResolvedValue({
+      found: false,
+      error: 'Storage layout not available for this contract',
+    });
+
+    const res = await app.request(`${BASE}-layout`);
+
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toMatchObject({ error: 'storage_layout_not_found' });
+  });
+});

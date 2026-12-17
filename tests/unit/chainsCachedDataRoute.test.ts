@@ -52,8 +52,10 @@ const dbState = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/database/drizzle', () => ({
-  db: {
+vi.mock('@/database/drizzle', () => {
+  // The transaction handle is the same fake: whatever runs inside
+  // db.transaction sees the same counts and records the same deletes.
+  const fakeDb = {
     select: () => ({
       from: (table: unknown) => ({
         where: () => ({
@@ -72,8 +74,10 @@ vi.mock('@/database/drizzle', () => ({
         return Promise.resolve([]);
       },
     }),
-  },
-}));
+    transaction: async (body: (tx: unknown) => Promise<unknown>) => body(fakeDb),
+  };
+  return { db: fakeDb };
+});
 
 vi.mock('@/services/RpcManager', () => ({
   rpcManager: { reloadConfigs: vi.fn() },

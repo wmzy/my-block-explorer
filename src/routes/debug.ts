@@ -3,8 +3,7 @@ import { createLogger } from '../server/logger';
 import { db } from '../database/init';
 import { sql } from 'drizzle-orm';
 import { readJsonBody, respondError } from '../util/api-error';
-import { errorMessage } from '../util/errorHandler';
-import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
+import { requireAdminToken } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
 
 const logger = createLogger('debug-routes');
@@ -21,11 +20,16 @@ const debugQueryLimiter = createRateLimiter({
   burst: 3,
 });
 
-// Opt-in gate for every endpoint in this sub-app: a zero-config local
-// session keeps the SQL tool working, but once ADMIN_TOKEN is configured
-// the x-admin-token header is enforced. Publicly reachable bindings are
+// STRICT gate for every endpoint in this sub-app — the SQL console's tier,
+// not the opt-in one: this route executes ARBITRARY statements (DDL and
+// DML included), and a raw-SQL guard behind the opt-in tier would be
+// theater, because a zero-config local session passes it. AGENTS.md
+// invariant 7 and ADR-0003 put raw-power surfaces on the fail-closed tier;
+// the opt-in gate this route carried since e88be18 was the outlier, never
+// a decision. So it fails closed (403) while ADMIN_TOKEN is unset and
+// enforces x-admin-token once it is. Publicly reachable bindings are
 // handled earlier — the startup check refuses to boot this app on a
-// non-loopback HOST unless ALLOW_INSECURE_START=1 (see src/startupChecks.ts).
+// non-loopback HOST unless ALLOW_INSECURE_START=1 (src/startupChecks.ts).
 //
 // The pattern MUST be the sub-app's own route paths, never '*': Hono
 // hoists a mounted sub-app's use('*') to <base>/* on the PARENT (here
@@ -34,7 +38,7 @@ const debugQueryLimiter = createRateLimiter({
 // leak sql.ts/ops.ts forbid after the hoisting incident (see
 // tests/unit/mountGateIsolation.test.ts). '/db/*' covers every route this
 // sub-app registers (POST /db/query is its whole surface).
-app.use('/db/*', requireAdminTokenIfConfigured);
+app.use('/db/*', requireAdminToken);
 
 /**
  * POST /debug/db/query
@@ -67,8 +71,10 @@ app.post('/db/query', debugQueryLimiter, async c => {
       rows: result,
     });
   } catch (error) {
+    // Same rule as api-app's onError: a 500 body never leaks internals
+    // (SQL text, driver messages) — the cause lives in the log line here.
     logger.error({ err: error }, 'Debug DB query error');
-    return respondError(c, 500, 'query_failed', errorMessage(error, 'Unknown error'));
+    return respondError(c, 500, 'query_failed', 'Debug query failed.');
   }
 });
 

@@ -153,6 +153,8 @@ export type InternalTxnsProps = {
   /** Source-list states: the tab explains them instead of tracing half a window. */
   txLoading: boolean;
   txError: string | undefined;
+  /** Re-asks the parent's tx-list query: the failed-list error offers it as Retry. */
+  onTxRetry?: () => void;
   /** Current tx-list page — keeps the bounds label honest on deep pages. */
   txPage: number;
   /** Bumped by the parent's Refresh button; each bump re-traces. */
@@ -170,6 +172,7 @@ export default function InternalTxns({
   txPage,
   refreshSignal = 0,
   onRefreshed,
+  onTxRetry,
 }: InternalTxnsProps) {
   // Trace depth rides ?itDepth= through the shared address-page schema:
   // deep-linkable, refresh/share-stable, and never carried across to a
@@ -402,6 +405,7 @@ export default function InternalTxns({
       {!txLoading && txError !== undefined && (
         <ErrorState
           message={`The discovered transaction list failed (${txError}) — internal tracing follows that list.`}
+          onRetry={onTxRetry}
         />
       )}
 

@@ -128,6 +128,9 @@ export type StorageLayoutResponse = {
   layout?: StorageLayout;
   source?: 'etherscan' | 'sourcify' | 'fetcher' | 'evmole';
   error?: string;
+  /** No source answered (each threw, could not run, or timed out) — a failed
+   * read, not evidence of absence: never negative-cached, mapped to 503. */
+  lookupFailed?: boolean;
 };
 
 /**

@@ -1307,7 +1307,10 @@ export default function TransactionDetail() {
         )}
 
         {txHash && error && !isTxNotFound(error) && (
-          <ErrorState message={errorMessage(error, 'Failed to fetch transaction information')} />
+          <ErrorState
+            message={errorMessage(error, 'Failed to fetch transaction information')}
+            onRetry={() => void refetch()}
+          />
         )}
 
         {txHash && !loading && !error && txInfo && (

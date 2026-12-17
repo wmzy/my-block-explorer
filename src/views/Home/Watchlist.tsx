@@ -23,6 +23,7 @@ import { css, cx } from '@linaria/core';
 import { useEffect, useRef, useState } from 'react';
 import { TypedLink } from '@native-router/react';
 import { Input } from 'haze-ui';
+import { useControl } from 'react-use-control';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { formatAddress, formatHash, formatNumber, formatRelativeTime } from '@/util/format';
@@ -471,9 +472,12 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [events, setEvents] = useState<WatchEventView[]>([]);
-  const [addressInput, setAddressInput] = useState('');
-  const [labelInput, setLabelInput] = useState('');
-  const [webhookInput, setWebhookInput] = useState('');
+  // One Control per field: the form clears itself after a successful save
+  // (handleAdd), and haze-ui's Input only follows a programmatic reset
+  // through a Control — a plain value prop is its initial value.
+  const [addressInput, setAddressInput, addressControl] = useControl('');
+  const [labelInput, setLabelInput, labelControl] = useControl('');
+  const [webhookInput, setWebhookInput, webhookControl] = useControl('');
   const [addError, setAddError] = useState<string | null>(null);
 
   // Seed the feed with the ring buffer's newest entries; live updates
@@ -604,22 +608,19 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
         >
           <Input
             placeholder="0x… address to watch"
-            value={addressInput}
-            onChange={e => setAddressInput(e.target.value)}
+            value={addressControl}
             aria-label="Address to watch"
           />
           <Input
             className={labelField}
             placeholder="Label (optional)"
-            value={labelInput}
-            onChange={e => setLabelInput(e.target.value)}
+            value={labelControl}
             aria-label="Watch label"
           />
           <Input
             className={webhookField}
             placeholder="Webhook URL (optional, Discord supported)"
-            value={webhookInput}
-            onChange={e => setWebhookInput(e.target.value)}
+            value={webhookControl}
             aria-label="Webhook URL"
           />
           <Button variant="outline" disabled={busy || addressInput.trim() === ''} onClick={() => void handleAdd()}>

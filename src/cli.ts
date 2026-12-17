@@ -13,7 +13,10 @@ Commands:
   uninstall            Remove the data this explorer wrote (DuckDB files,
                        solc cache, IDE scratch dir). Shows sizes and asks
                        before deleting; --yes skips the question, --force
-                       deletes even if a server is still running.
+                       deletes even if a server is still running. Both are
+                       refused for a data directory that does not carry
+                       this explorer's database files (--yes and --force
+                       answer "are you sure", not "is this ours").
 
 Options:
   -p, --port <number>  Server port (default: 8201, env: PORT)

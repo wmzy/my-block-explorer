@@ -238,8 +238,9 @@ beforeEach(() => {
   logMocks.info.mockClear();
   logMocks.debug.mockClear();
   mocks.getClient.mockReset().mockResolvedValue(makeClient(20_000_000n));
-  // Default: creation unknown (probe fails) unless a test opts into known.
-  mocks.getContractCreationBlock.mockReset().mockRejectedValue(new Error('no bytecode'));
+  // Default: creation unknown (the probe CONCLUDES null) unless a test opts
+  // into known. A rejecting probe now means a FAILED lookup, not unknown.
+  mocks.getContractCreationBlock.mockReset().mockResolvedValue(null);
 });
 
 describe('addIndexingRange stores only concrete numbers', () => {
@@ -254,6 +255,19 @@ describe('addIndexingRange stores only concrete numbers', () => {
     expect(lastInsert()?.table).toBe(indexingRanges);
     expect(lastInsert()?.values.fromBlock).toBe(0n);
     expect(lastInsert()?.values.toBlock).toBe(20_000_000n);
+  });
+
+  it('refuses to store a range when the creation lookup FAILS (never files it as unknown)', async () => {
+    mocks.getContractCreationBlock.mockRejectedValue(new Error('rpc down'));
+
+    const result = await addIndexingRange(CHAIN_ID, ADDRESS, { fromBlock: 100, toBlock: 200 });
+
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringContaining('lookup failed'),
+      errorCode: 'creation_lookup_failed',
+    });
+    expect(dbState.inserts).toHaveLength(0);
   });
 
   it('stores numeric bounds unchanged', async () => {
@@ -489,6 +503,19 @@ describe('createRangeFirst (First N blocks)', () => {
     expect(result).toEqual({
       success: false,
       error: 'Contract creation block unknown — enter a start block manually',
+    });
+    expect(dbState.inserts).toHaveLength(0);
+  });
+
+  it('reports a FAILED creation lookup as retryable instead of unknown', async () => {
+    mocks.getContractCreationBlock.mockRejectedValue(new Error('rpc down'));
+
+    const result = await createRangeFirst(CHAIN_ID, ADDRESS, 100);
+
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringContaining('lookup failed'),
+      errorCode: 'creation_lookup_failed',
     });
     expect(dbState.inserts).toHaveLength(0);
   });

@@ -2,7 +2,13 @@ import { serve } from '@hono/node-server';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setGlobalDispatcher, EnvHttpProxyAgent } from 'undici';
-import apiApp, { API_ENDPOINT_DIRECTORY, reconcileStartupState } from './api-app';
+import { Hono } from 'hono';
+import { secureHeaders } from 'hono/secure-headers';
+import apiApp, {
+  API_ENDPOINT_DIRECTORY,
+  reconcileStartupState,
+  startStartupReorgSweep,
+} from './api-app';
 import { db } from './database/init';
 import { abortAllJobs } from './services/jobRuntime';
 import { watchService } from './services/WatchService';
@@ -10,7 +16,7 @@ import { startReorgReconciler, stopReorgReconciler } from './services/reorgRecon
 import { registerSelfDestructCloser } from './services/selfDestruct';
 import { runStartupSecurityChecks } from './startupChecks';
 import { setRateLimitPosture } from './middleware/rate-limit';
-import { allowsNonLoopbackHost } from './middleware/host-check';
+import { hostGuard, isLoopbackBind } from './middleware/host-check';
 import { createStaticFrontendHandler } from './middleware/og-meta';
 import { parseStrictInteger } from './util/strictInteger';
 
@@ -51,6 +57,104 @@ export function proxyDispatcherOptions(
   };
 }
 
+// Root-app response hardening. Deliberately NARROW: only the headers that
+// hold for every response this server emits (API JSON, static assets, SPA
+// fallback, sw.js, 403/404 errors — secureHeaders runs before the handler
+// and writes onto whatever response comes back, SSE streams included).
+//
+// The CSP carries ONLY frame-ancestors 'none' (the anti-framing directive;
+// X-Frame-Options: DENY is the legacy twin for pre-CSP browsers; both are
+// set). No script-src/style-src/connect-src policy: the SPA's runtime
+// needs are open-ended — user-configured RPC endpoints (plain-http local
+// nodes, arbitrary explorer hosts), cross-origin ENS/IPFS/Sourcify image
+// and metadata fetches — and a policy guessed without a browser pass over
+// every view would fail silently in production. frame-ancestors 'none' is
+// provably safe: nothing in the app is meant to be embedded in a frame.
+//
+// Everything else hono's secureHeaders defaults would add is switched OFF
+// on purpose, because each one changes behavior beyond this app's
+// contract: COOP/COEP/originAgentCluster partition or sever browsing
+// contexts (breaks cross-origin popups/embeds), CORP same-origin would
+// forbid a separately-hosted frontend from loading API responses, HSTS
+// would commit the hostname to https for months including subdomains on
+// an http deployment, the rest are legacy browser hints.
+//
+// Permissions-Policy denies the powerful capabilities this UI never uses
+// (verified: no getUserMedia/geolocation/USB/PaymentRequest in src/).
+// Clipboard is left alone — the copy buttons depend on it.
+export const SECURE_HEADERS: NonNullable<Parameters<typeof secureHeaders>[0]> = {
+  contentSecurityPolicy: { frameAncestors: ['\'none\''] },
+  xFrameOptions: 'DENY',
+  xContentTypeOptions: 'nosniff',
+  referrerPolicy: 'strict-origin-when-cross-origin',
+  permissionsPolicy: {
+    camera: [],
+    geolocation: [],
+    microphone: [],
+  },
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: false,
+  crossOriginOpenerPolicy: false,
+  originAgentCluster: false,
+  strictTransportSecurity: false,
+  xDnsPrefetchControl: false,
+  xDownloadOptions: false,
+  xPermittedCrossDomainPolicies: false,
+  xXssProtection: false,
+};
+
+/**
+ * The app every socket request enters — API, static assets, SPA fallback,
+ * sw.js, and every rejection alike. `surface` is whichever fetch handler
+ * this server serves (apiApp alone, or the static-frontend wrapper around
+ * it), so the response-hardening and Host-allowlist middlewares run once,
+ * above ALL of it: the Host guard used to live only inside api-app, which
+ * left `/`, `/index.html`, `/assets/…` and `/sw.js` reachable with any
+ * Host header (the DNS-rebinding gap this ordering closes). api-app keeps
+ * its own hostGuard too, for the dev bridge and other direct importers.
+ *
+ * node-server's fetch callback receives no ExecutionContext (only the env
+ * carrying the socket, which getConnInfo needs), so none is forwarded.
+ */
+export function createRootApp(surface: Hono['fetch']): Hono {
+  const root = new Hono();
+  root.use('*', secureHeaders(SECURE_HEADERS));
+  root.use('*', hostGuard);
+  root.all('*', c => surface(c.req.raw, c.env));
+  return root;
+}
+
+/**
+ * One-line operator message for a listen failure. Port-in-use is the
+ * common case (a second instance, or another service on 8201) and gets
+ * the exact port, the likely cause, and a command that names the holder;
+ * the other errno cases get their own cause. No stack trace: the error's
+ * code is the whole story and the raw stack is noise in a boot log.
+ */
+export function listenErrorMessage(
+  error: NodeJS.ErrnoException,
+  target: { host: string; port: number },
+): string {
+  const where = `${target.host}:${target.port}`;
+  if (error.code === 'EADDRINUSE') {
+    return (
+      `Cannot listen on ${where} — port ${target.port} is already in use ` +
+      `(another my-block-explorer instance or a different service). ` +
+      `Find the holder with: lsof -i :${target.port} — stop it, or start on another port (--port <n>).`
+    );
+  }
+  if (error.code === 'EACCES') {
+    return (
+      `Cannot listen on ${where} — permission denied (ports below 1024 need privileges, ` +
+      'or the address is protected). Choose an unprivileged port (--port <n>).'
+    );
+  }
+  if (error.code === 'EADDRNOTAVAIL') {
+    return `Cannot listen on ${where} — the address is not assigned to this machine. Check HOST / --host.`;
+  }
+  return `Cannot listen on ${where} — ${error.code ?? 'listen failed'}: ${error.message}`;
+}
+
 export async function createServer(options: ServerOptions = {}) {
   // Strict decimal parse: parseInt() accepted a valid prefix and ignored
   // the rest, so PORT=8201abc bound 8201 and PORT=1e3 bound 1 — a
@@ -68,20 +172,31 @@ export async function createServer(options: ServerOptions = {}) {
   // curl-by-IP, docker healthchecks); browsers probing 'localhost' still
   // reach an IPv4 bind via happy-eyeballs. Explicit HOST (e.g.
   // HOST=0.0.0.0 in the Docker api image) still overrides, and the startup
-  // posture then evaluates the real bind.
-  const hostname = process.env.HOST ?? '127.0.0.1';
+  // posture then evaluates the real bind. An EMPTY or whitespace-only HOST
+  // (e.g. `HOST=` in a compose file) falls back the same way: Node's
+  // listen() turns '' into the wildcard bind, so keeping it would recreate
+  // the posture inversion above; trimming also keeps the real bind spelling
+  // in sync with what isLoopbackBind() classified.
+  const configuredHost = process.env.HOST?.trim();
+  const hostname =
+    configuredHost === undefined || configuredHost === '' ? '127.0.0.1' : configuredHost;
 
   // Public-binding posture, evaluated before listen: refuse to start with
   // ENABLE_DEBUG_API on a non-loopback HOST (unless ALLOW_INSECURE_START=1)
   // and warn when mutating endpoints run without ADMIN_TOKEN.
   runStartupSecurityChecks();
 
-  // Rate limits bound a REMOTE client's cost. When the Host guard admits only
-  // loopback names the only possible client is the single local user, so the
-  // public-API buckets (10/min · burst 3) would self-DoS normal browsing:
-  // relax 10x for that posture, keep documented limits once the allowlist
-  // widens reachability. See middleware/host-check.ts + rate-limit.ts.
-  setRateLimitPosture(allowsNonLoopbackHost() ? 'exposed' : 'local');
+  // Rate limits bound a REMOTE client's cost. Only a loopback bind makes the
+  // single local user the only possible client, so the public-API buckets
+  // (10/min · burst 3) would self-DoS normal browsing: relax 10x for that
+  // posture, keep documented limits for every other bind. The BIND ADDRESS
+  // alone decides it (middleware/host-check.ts isLoopbackBind): a wildcard
+  // (HOST=0.0.0.0 / ::, the Docker default) or any non-loopback address is
+  // reachable by network peers and is 'exposed', whatever ALLOWED_HOSTS
+  // says; no request header (Host, X-Forwarded-*) can move the posture —
+  // the old allowlist reader classed a wildcard bind as 'local'.
+  // See middleware/host-check.ts + rate-limit.ts.
+  setRateLimitPosture(isLoopbackBind() ? 'local' : 'exposed');
 
   const proxyOptions = proxyDispatcherOptions();
 
@@ -102,7 +217,7 @@ export async function createServer(options: ServerOptions = {}) {
   // Explicit SERVE_STATIC_DIR still wins (and `null` keeps API-only for
   // callers that embed createServer).
   const SERVE_STATIC_DIR = options.serveStaticDir ?? process.env.SERVE_STATIC_DIR;
-  let fetchHandler: typeof apiApp.fetch = apiApp.fetch;
+  let surface: Hono['fetch'] = apiApp.fetch;
 
   if (SERVE_STATIC_DIR) {
     if (!existsSync(join(SERVE_STATIC_DIR, 'index.html'))) {
@@ -112,11 +227,14 @@ export async function createServer(options: ServerOptions = {}) {
       );
       process.exit(1);
     }
-    fetchHandler = createStaticFrontendHandler({
+    surface = createStaticFrontendHandler({
       staticDir: SERVE_STATIC_DIR,
       apiFetch: apiApp.fetch,
     });
   }
+
+  // Hardened, Host-guarded root app above whichever surface this boot chose.
+  const fetchHandler = createRootApp(surface).fetch;
 
   // Zombie-walk reconciliation (stranded 'running' rows → 'error') must
   // land BEFORE the listener exists: awaited here so the blanket UPDATE
@@ -124,7 +242,16 @@ export async function createServer(options: ServerOptions = {}) {
   // fire-and-forget call in api-app's module scope could flip a fresh job
   // between listen and the UPDATE committing. Never throws (failures are
   // logged inside reconcileStartupState); boot proceeds regardless.
+  //
+  // The receipt VERIFICATION sweep is the other half and is deliberately
+  // NOT awaited here: it makes up to REORG_RECONCILE_ROW_CAP serial
+  // eth_getTransactionReceipt calls per contract against the user's RPC
+  // endpoints, so it must never decide when the listener comes up. It
+  // starts in the listening callback below (startStartupReorgSweep), and
+  // `startupSweep` is awaited only by shutdown/teardown so the process
+  // does not exit out from under it.
   await reconcileStartupState();
+  let startupSweep: Promise<void> = Promise.resolve();
 
   // Background lifecycle starts only here (never at api-app import): the
   // watch tick interval belongs to a running server, and the shutdown
@@ -162,19 +289,23 @@ export async function createServer(options: ServerOptions = {}) {
           `  (static dir: ${SERVE_STATIC_DIR}; HTML navigations get og/twitter meta injected)`,
         );
       }
+
+      // Post-listen, fire-and-forget: the receipt sweep never rejects
+      // (failures are logged inside api-app's startStartupReorgSweep) and
+      // writes only contract_events, so a job started right now cannot be
+      // flipped by it. The listener is up either way.
+      startupSweep = startStartupReorgSweep();
     },
   );
 
   let shutdownStarted = false;
-  const shutdown = async () => {
-    // A second signal means "stop waiting" — abandon in-flight cleanup.
-    if (shutdownStarted) {
-      console.log('Second shutdown signal received, exiting immediately.');
-      process.exit(1);
-    }
-    shutdownStarted = true;
 
-    console.log('Shutting down gracefully...');
+  // Ticker/persisted-job drain + DuckDB checkpoint, shared by the graceful
+  // shutdown and the failed-listen path: a boot that could not listen still
+  // opened the database (single-writer lock) and registered tickers, so it
+  // must release them before exiting non-zero — otherwise the operator's
+  // retry on another port fails to acquire the DuckDB file lock.
+  const releaseResources = async (): Promise<void> => {
     try {
       // Tickers first, then persisted jobs: each walk persists its own
       // close-out checkpoint (paused/error) while DuckDB is still open.
@@ -182,6 +313,9 @@ export async function createServer(options: ServerOptions = {}) {
       // stuck in a provider timeout cannot hold shutdown open.
       watchService.stop();
       await stopReorgReconciler();
+      // Started in the listening callback; never rejects. Awaiting it here
+      // keeps a half-finished sweep from writing after the DB close.
+      await startupSweep;
       await abortAllJobs();
     } catch (error) {
       console.warn('Shutdown job drain failed:', error);
@@ -191,6 +325,36 @@ export async function createServer(options: ServerOptions = {}) {
     } catch (error) {
       console.warn('Shutdown checkpoint failed:', error);
     }
+  };
+
+  // A listen failure (port in use, privileged port, unassignable address)
+  // arrives as this event; unhandled, Node prints the raw errno stack and
+  // keeps going. One plain line with the port and the way out, the same
+  // resource release as a shutdown, then a non-zero exit — a server that
+  // never listened must never look healthy to a supervisor.
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    console.error(listenErrorMessage(error, { host: hostname, port }));
+    const forceExitTimer = setTimeout(() => {
+      console.warn('Cleanup after a failed listen did not finish within 3s, forcing exit.');
+      process.exit(1);
+    }, 3000);
+    forceExitTimer.unref?.();
+    void releaseResources().then(() => {
+      clearTimeout(forceExitTimer);
+      process.exit(1);
+    });
+  });
+
+  const shutdown = async () => {
+    // A second signal means "stop waiting" — abandon in-flight cleanup.
+    if (shutdownStarted) {
+      console.log('Second shutdown signal received, exiting immediately.');
+      process.exit(1);
+    }
+    shutdownStarted = true;
+
+    console.log('Shutting down gracefully...');
+    await releaseResources();
     // Idle keep-alive sockets hold close() open forever — destroy them so
     // the callback can actually fire. serve()'s declared return type covers
     // http2 variants that lack this method; our options always build a

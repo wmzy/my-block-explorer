@@ -8,7 +8,8 @@
 // view against a settle that raced an argument switch.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes, useSearchParams } from '@native-router/react';
+import { MemoryRouter, View, createRoutes, useRouter, useSearchParams } from '@native-router/react';
+import { navigate } from '@native-router/core';
 import '@testing-library/jest-dom';
 import ContractsList from '@/views/Contracts/List';
 
@@ -136,7 +137,23 @@ function SearchProbe() {
   return <div data-testid="search-probe">{searchParams.toString()}</div>;
 }
 
-const renderContractsList = (path: string) =>
+// Pushes a URL into the memory router (the header/back-forward path that
+// changes ?q= from outside the filter box).
+const NavButton = ({ to }: { to: string }) => {
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigate(router, to);
+      }}
+    >
+      {`go:${to}`}
+    </button>
+  );
+};
+
+const renderContractsList = (path: string, navTargets: string[] = []) =>
   render(
     <MemoryRouter
       routes={createRoutes([{ path: '/chain/:chainId/contracts', component: () => ContractsList }])}
@@ -144,6 +161,9 @@ const renderContractsList = (path: string) =>
     >
       <View />
       <SearchProbe />
+      {navTargets.map(to => (
+        <NavButton key={to} to={to} />
+      ))}
     </MemoryRouter>,
   );
 
@@ -262,6 +282,24 @@ describe('Contracts directory page', () => {
     // A new filter restarts at page 1 (offset dropped, not written as 0).
     expect(mockUseContractDirectory).toHaveBeenLastCalledWith(1, 'uni', 0);
     expect(screen.getByText(/Page 1/)).toBeInTheDocument();
+  });
+
+  it('follows an external ?q= change in the filter box (back/forward, header link)', async () => {
+    // The hook's contract is bidirectional: a URL change the box did not
+    // push must show up in the box. haze-ui's Input only follows that
+    // through a Control — with a plain value prop the box stays on the
+    // value it mounted with.
+    mockEchoSettle({ total: 120 });
+
+    renderContractsList('/chain/1/contracts?q=old', ['/chain/1/contracts?q=new']);
+
+    const input = await screen.findByPlaceholderText('Filter by name or address prefix...');
+    expect(input).toHaveValue('old');
+
+    fireEvent.click(screen.getByText('go:/chain/1/contracts?q=new'));
+
+    await waitFor(() => expect(input).toHaveValue('new'));
+    expect(mockUseContractDirectory).toHaveBeenLastCalledWith(1, 'new', 0);
   });
 
   it('refuses a settle whose echo does not match the rendered args', async () => {

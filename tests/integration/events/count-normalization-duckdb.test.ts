@@ -95,9 +95,3 @@ describe('event statistics counts are numbers (real DuckDB driver)', () => {
     expect(typeof status.totalEventsIndexed).toBe('number');
   });
 });
-
-describe('transaction counts are numbers (real DuckDB driver)', () => {
-  // TransactionService feeds /api/stats/overview, whose cross-chain reduce
-  // string-concatenated when a count leaked as a string — the same wire
-  // contract as the events family above.
-});

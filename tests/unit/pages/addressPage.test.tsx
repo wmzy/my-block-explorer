@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => {
   // error-bearing shapes); typed so Error assignments stay legal.
   type RealTimeResult = {
     data?: {
+      chainId: number;
       balance: string;
       balanceWei: string;
       transactionCount: number;
@@ -55,6 +56,7 @@ const mocks = vi.hoisted(() => {
   };
   const settledRealTime: RealTimeResult = {
     data: {
+      chainId: 1,
       balance: '1.5',
       balanceWei: '1500000000000000000',
       transactionCount: 42,
@@ -357,6 +359,7 @@ describe('Address view', () => {
     };
     mocks.realTime = {
       data: {
+        chainId: 1,
         balance: '1.5',
         balanceWei: '1500000000000000000',
         transactionCount: 42,
@@ -452,6 +455,21 @@ describe('Address view', () => {
     await screen.findByRole('heading', { name: 'Overview' });
     expect(screen.getByText(mocks.testAddress)).toBeInTheDocument();
     expect(screen.getByText(/1\.5 ETH/)).toBeInTheDocument();
+  });
+
+  it('treats a realtime payload echoed for another chain as absent (ownResult guard)', async () => {
+    // Right after a chain switch the result store still holds the previous
+    // chain's settle; its chainId echo is the only identity a view can
+    // trust, so those numbers must not render under the current chain.
+    const settled = mocks.realTime.data;
+    if (settled === undefined) throw new Error('fixture: beforeEach must settle the realtime read');
+    mocks.realTime = { ...mocks.realTime, data: { ...settled, chainId: 2 } };
+
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Overview' });
+    expect(screen.queryByText(/1\.5 ETH/)).toBeNull();
+    expect(screen.queryByText(/sent 42 transactions/)).toBeNull();
   });
 
   it('labels the nonce honestly as Outgoing Transactions (Nonce), never a total count', async () => {

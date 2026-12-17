@@ -23,7 +23,7 @@ const uninstall = vi.hoisted(() => {
   return {
     dataDir,
     scratch,
-    resolveUninstallTargets: vi.fn(() => [dataDir, scratch]),
+    resolveServerUninstallTargets: vi.fn(() => [dataDir, scratch]),
     collectTargetStats: vi.fn(async () => [
       { target: dataDir, exists: true, bytes: 21_840_000, files: 3 },
       { target: scratch, exists: false, bytes: 0, files: 0 },
@@ -33,7 +33,7 @@ const uninstall = vi.hoisted(() => {
 });
 
 vi.mock('@/uninstall', () => ({
-  resolveUninstallTargets: uninstall.resolveUninstallTargets,
+  resolveServerUninstallTargets: uninstall.resolveServerUninstallTargets,
   collectTargetStats: uninstall.collectTargetStats,
 }));
 
@@ -77,7 +77,7 @@ beforeEach(() => {
   // The strict tier needs a configured token for every functional test
   // below; the fail-closed case deletes it explicitly.
   process.env.ADMIN_TOKEN = 'test-token';
-  uninstall.resolveUninstallTargets.mockReturnValue([uninstall.dataDir, uninstall.scratch]);
+  uninstall.resolveServerUninstallTargets.mockReturnValue([uninstall.dataDir, uninstall.scratch]);
   uninstall.collectTargetStats.mockResolvedValue([
     { target: uninstall.dataDir, exists: true, bytes: 21_840_000, files: 3 },
     { target: uninstall.scratch, exists: false, bytes: 0, files: 0 },
@@ -141,7 +141,11 @@ describe('POST /api/ops/uninstall/preview — enumeration only', () => {
       existingFiles: 3,
       confirmPhrase: 'uninstall',
     });
-    expect(uninstall.resolveUninstallTargets).toHaveBeenCalledWith({ cwd: process.cwd() });
+    // ONE shared resolution with the execute path (selfDestruct): no
+    // arguments handed in — it resolves this process's cwd + DATABASE_URL
+    // itself, so the preview can never enumerate the default layout while
+    // the server opened a custom database file.
+    expect(uninstall.resolveServerUninstallTargets).toHaveBeenCalledWith();
     expect(uninstall.collectTargetStats).toHaveBeenCalledWith([uninstall.dataDir, uninstall.scratch]);
     expect(uninstall.scheduleSelfDestruct).not.toHaveBeenCalled();
   });

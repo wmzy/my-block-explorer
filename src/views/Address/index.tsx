@@ -624,8 +624,8 @@ function HoldingsList({
   metas: Record<string, TokenMeta | undefined>;
 }) {
   // The first five ERC-20 tokens (the aggregator sorts by transfer count,
-  // so these are the most active ones). ',' never appears in an address,
-  // so the joined key round-trips through split().
+  // so these are the most active ones). Memoized on `holdings` so the
+  // verification effect can depend on the array itself.
   const verifyTokens = useMemo(
     () =>
       holdings
@@ -634,10 +634,9 @@ function HoldingsList({
         .map(holding => holding.token),
     [holdings],
   );
-  const verifyTokensKey = verifyTokens.join(',');
   const [verifiedBalances, setVerifiedBalances] = useState<Record<string, bigint>>({});
   useEffect(() => {
-    if (verifyTokensKey === '') return;
+    if (verifyTokens.length === 0) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -680,7 +679,7 @@ function HoldingsList({
     return () => {
       cancelled = true;
     };
-  }, [verifyTokensKey, chainId, address]);
+  }, [verifyTokens, chainId, address]);
 
   return (
     <>
@@ -1305,6 +1304,11 @@ export default function Address() {
   // args are gated inside the service fetches (zero network).
   const infoQuery = useAddressInfo(currentChainId, address);
   const realTimeQuery = useRealTimeAddressData(currentChainId, address);
+  // Cross-chain guard (ownResult): the result store keeps the last settle
+  // across a chain switch, so right after switching, `data` still holds the
+  // PREVIOUS chain's numbers — they must never render under the new chain's
+  // symbol or decimals while the new read runs.
+  const realTimeData = ownResult(realTimeQuery.data, { chainId: currentChainId });
   // Contract-code fallback: when the persistent channel fails, the code
   // read still decides Contract vs EOA (the old hook's fallback path).
   // Costs one extra eth_getCode per address view; cached 24h.
@@ -1534,7 +1538,9 @@ export default function Address() {
   // Persistent record + code read (both declared here so the type verdict
   // below — which must precede the token-mode holders query — can read
   // them without forward references).
-  const persistent: AddressInfoResponse['address'] | undefined = infoQuery.data?.address;
+  const persistent: AddressInfoResponse['address'] | undefined = ownResult(infoQuery.data, {
+    chainId: currentChainId,
+  })?.address;
   const code = codeQuery.data;
 
   // Presentation-layer type verdict (./addressType): the persistent
@@ -1593,7 +1599,12 @@ export default function Address() {
     TRANSFER_LIMIT,
     ttWindowParam,
   );
-  const holdingsTransfers = holdingsQuery.data?.transfers ?? [];
+  // Memoized: a fresh [] fallback per render would invalidate every memo
+  // that depends on it (exhaustive-deps "logical expression" warning).
+  const holdingsTransfers = useMemo(
+    () => holdingsQuery.data?.transfers ?? [],
+    [holdingsQuery.data],
+  );
 
   // Token-side holders feed: a token contract gets its own scan in TOKEN
   // mode (every row's token === the viewed contract — exactly what
@@ -1619,7 +1630,10 @@ export default function Address() {
   // trusted as-is).
   const tokenHoldersData =
     tokenHoldersQuery.data?.mode === 'participant' ? undefined : tokenHoldersQuery.data;
-  const tokenHoldersTransfers = tokenHoldersData?.transfers ?? [];
+  const tokenHoldersTransfers = useMemo(
+    () => tokenHoldersData?.transfers ?? [],
+    [tokenHoldersData],
+  );
   // Metadata is only meaningful for the shared ERC-20/721 signature —
   // ERC-1155 rows carry their ids/amounts on the log themselves.
   const metaTokens = useMemo(
@@ -1778,8 +1792,16 @@ export default function Address() {
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/address/${address}`, { replace: true });
 
+  // One way out of the page-level error card: refetch exactly the channels
+  // that failed (persistent info/code or realtime) — never a dead error.
+  const handleRetryPage = () => {
+    if (infoQuery.error !== undefined) void infoQuery.refetch();
+    if (codeQuery.error !== undefined) void codeQuery.refetch();
+    if (realTimeQuery.error !== undefined) void realTimeQuery.refetch();
+  };
+
   const isInitialLoading =
-    infoQuery.loading && realTimeQuery.loading && !infoQuery.data && !realTimeQuery.data;
+    infoQuery.loading && realTimeQuery.loading && !infoQuery.data && !realTimeData;
 
   if (!chainInfo) {
     return (
@@ -1955,7 +1977,9 @@ export default function Address() {
         {/* Real failures only: an invalid address never reaches this
             branch (the page-level validity guard above owns that
             verdict), so the raw message needs no message-sniffing. */}
-        {hasError && !isInitialLoading && <ErrorState message={`Error: ${errorMessage}`} />}
+        {hasError && !isInitialLoading && (
+          <ErrorState message={`Error: ${errorMessage}`} onRetry={handleRetryPage} />
+        )}
 
         {!isInitialLoading && (
           <>
@@ -2010,8 +2034,8 @@ export default function Address() {
                     </InfoItem>
 
                     <InfoItem label="Balance">
-                      {realTimeQuery.data
-                        ? `${realTimeQuery.data.balance} ${getChainSymbol(currentChainId)}`
+                      {realTimeData
+                        ? `${realTimeData.balance} ${getChainSymbol(currentChainId)}`
                         : realTimeQuery.loading
                           ? 'Loading...'
                           : realTimeQuery.error
@@ -2130,9 +2154,9 @@ export default function Address() {
                       marker points at the partial-discovery semantics the
                       Transactions tab's banners explain. */}
                     <InfoItem label="Outgoing Transactions (Nonce)">
-                      {realTimeQuery.data ? (
+                      {realTimeData ? (
                         <>
-                          {formatNumber(realTimeQuery.data.transactionCount)}
+                          {formatNumber(realTimeData.transactionCount)}
                           <button
                             type="button"
                             className={nonceHint}
@@ -2245,15 +2269,15 @@ export default function Address() {
                       </>
                     )}
 
-                    {realTimeQuery.data && (
+                    {realTimeData && (
                       <InfoItem label="Latest Block">
-                        {formatNumber(realTimeQuery.data.latestBlock)}
+                        {formatNumber(realTimeData.latestBlock)}
                       </InfoItem>
                     )}
 
-                    {realTimeQuery.data && (
+                    {realTimeData && (
                       <InfoItem label="Last Updated">
-                        Updated {formatRelativeTime(realTimeQuery.data.lastUpdatedAt)}
+                        Updated {formatRelativeTime(realTimeData.lastUpdatedAt)}
                       </InfoItem>
                     )}
 
@@ -2288,7 +2312,7 @@ export default function Address() {
               className={tokenOverviewCard}
               chainId={currentChainId}
               address={address}
-              currentBalance={realTimeQuery.data ? BigInt(realTimeQuery.data.balanceWei) : null}
+              currentBalance={realTimeData ? BigInt(realTimeData.balanceWei) : null}
               searchWindow={txSearchWindow}
             />
 
@@ -2483,6 +2507,7 @@ export default function Address() {
                       transactions={transactions}
                       txLoading={txQuery.loading}
                       txError={txQuery.error?.message}
+                      onTxRetry={() => void txQuery.refetch()}
                       txPage={txPage}
                       refreshSignal={internalRefreshSignal}
                       onRefreshed={() => setInternalRefreshing(false)}
@@ -2537,7 +2562,12 @@ export default function Address() {
                         <LoadingState message="Scanning recent chain history..." />
                       )}
 
-                      {txQuery.error && <ErrorState message={txQuery.error.message} />}
+                      {txQuery.error && (
+                        <ErrorState
+                          message={txQuery.error.message}
+                          onRetry={() => void txQuery.refetch()}
+                        />
+                      )}
 
                       {!txQuery.loading &&
                         !txQuery.error &&
@@ -2569,8 +2599,8 @@ export default function Address() {
                         txReason === 'zero-balance' && (
                         <>
                           <Alert variant="warning">
-                            {realTimeQuery.data
-                              ? `This address has sent ${formatNumber(realTimeQuery.data.transactionCount)} transactions (nonce).`
+                            {realTimeData
+                              ? `This address has sent ${formatNumber(realTimeData.transactionCount)} transactions (nonce).`
                               : 'This address has sent an unknown number of transactions (nonce unavailable).'}{' '}
                             Incoming activity cannot be scanned because the balance-history
                             heuristic needs non-zero balance; token activity is never scanned.

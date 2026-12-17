@@ -61,7 +61,11 @@ export default defineConfig({
   build: {
     outDir: './dist/client',
     emptyOutDir: true,
-    sourcemap: true,
+    // No client sourcemaps: nothing consumes them (no error reporter ships;
+    // public/sw.js caches built assets by pathname, never a .map manifest)
+    // and they were 8.6 MB of the 12 MB dist/client. Server sourcemaps are
+    // separate (tsup.config.ts).
+    sourcemap: false,
     target: 'esnext',
     rollupOptions: {
       input: {

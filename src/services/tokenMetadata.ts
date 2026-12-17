@@ -7,7 +7,7 @@
 // the token list into a content digest so identity-churn re-renders (fresh
 // array literals from the parent) do not refetch.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { parseAbi, type Address, type ContractFunctionParameters } from 'viem';
 
 import { createRpcClient } from '@/util/realTimeData';
@@ -424,6 +424,10 @@ export type TokenOverviewProbe = {
 // fresh object literal every render.
 const UNSETTLED_PROBE: TokenOverviewProbe = { reads: undefined, settled: false };
 
+/** The probe plus the way to ask again after a transport-level failure. */
+export type TokenOverviewProbeHandle = TokenOverviewProbe & { retry: () => void };
+const INACTIVE_PROBE: TokenOverviewProbeHandle = { ...UNSETTLED_PROBE, retry: () => undefined };
+
 /**
  * Settle-aware variant of useTokenOverview for views that must branch on
  * WHY the reads are absent: `!settled` = still reading, `settled` with
@@ -438,9 +442,13 @@ export function useTokenOverviewProbe(
   chainId: number,
   token: string,
   enabled: boolean,
-): TokenOverviewProbe {
+): TokenOverviewProbeHandle {
   const active = enabled && token !== '' && chainId > 0;
   const [probe, setProbe] = useState<TokenOverviewProbe>(UNSETTLED_PROBE);
+  // Bumped by retry(): a transport-level failure is not a verdict, so the
+  // view must be able to ask again without remounting.
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(current => current + 1), []);
 
   useEffect(() => {
     if (!active) return;
@@ -454,7 +462,7 @@ export function useTokenOverviewProbe(
     return () => {
       cancelled = true;
     };
-  }, [active, chainId, token]);
+  }, [active, chainId, token, attempt]);
 
-  return active ? probe : UNSETTLED_PROBE;
+  return active ? { ...probe, retry } : INACTIVE_PROBE;
 }

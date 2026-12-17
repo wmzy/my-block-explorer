@@ -154,6 +154,29 @@ describe('EventTable server-side filtering and export', () => {
     );
   });
 
+  it('Apply sends the filters just applied — an ABI filter typed before an event change survives', async () => {
+    mockGet(3);
+    renderTable();
+    await screen.findByRole('link', { name: 'Export CSV' });
+
+    // Order matters: the ABI filter is typed, then the event type changes
+    // again (clear + re-select). The event-change emit used to drop the ABI
+    // filters from the table's mirror, and Apply then fetched with that
+    // stale set — the visible filter was silently not applied.
+    fireEvent.change(screen.getByLabelText('Event Type'), { target: { value: 'Transfer' } });
+    const ownerInput = await screen.findByLabelText(/owner/);
+    fireEvent.change(ownerInput, { target: { value: '0xabc' } });
+    fireEvent.change(screen.getByLabelText('Event Type'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Event Type'), { target: { value: 'Transfer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => {
+      const url = vi.mocked(get).mock.calls.at(-1)?.[0] ?? '';
+      expect(url).toContain('eventName=Transfer');
+      expect(url).toContain(`argFilters=${encodeURIComponent('{"owner":"0xabc"}')}`);
+    });
+  });
+
   it('hints that filtering runs on the full indexed set', async () => {
     mockGet(1);
     renderTable();

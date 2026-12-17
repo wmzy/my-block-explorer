@@ -193,8 +193,7 @@ export default function TokensList() {
             <div className={filterBox}>
               <Input
                 placeholder="Filter by symbol, name or address..."
-                value={qFilter.value}
-                onChange={e => qFilter.setValue(e.target.value)}
+                value={qFilter.control}
               />
             </div>
             <RefreshButton onClick={refresh} fetching={readsQuery.fetching} />

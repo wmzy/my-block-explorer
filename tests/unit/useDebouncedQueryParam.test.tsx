@@ -6,7 +6,8 @@
 // two directions is the last-pushed ref. Plus useDebouncedValue, the
 // plain trailing-edge debounce twin.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, render, act, screen } from '@testing-library/react';
+import { isControl } from 'react-use-control';
 
 import {
   useDebouncedQueryParam,
@@ -42,6 +43,10 @@ describe('useDebouncedQueryParam', () => {
   it('starts the input from the deep-linked ?q=', () => {
     const { result } = renderQ('deep');
     expect(result.current.value).toBe('deep');
+    // The controller exposes a genuine react-use-control Control: that is
+    // what haze-ui's Input accepts for live state (a plain value is only
+    // its initial value).
+    expect(isControl(result.current.control)).toBe(true);
   });
 
   it('commits a settled input to the URL, replacing history and stripping extras', () => {
@@ -144,6 +149,28 @@ describe('useDebouncedQueryParam', () => {
 
     rerender({ q: 'deep' });
     expect(result.current.value).toBe('deep');
+  });
+
+  // The promise above must hold for the REAL consumer, not just the hook's
+  // internal state: haze-ui's Input ignores a plain `value` prop after
+  // mount and only follows a Control. Rendered through the actual Input
+  // (the setup file's stub would model whatever we told it to).
+  it('syncs an external URL change into a REAL haze-ui Input', async () => {
+    const { Input } = await vi.importActual<typeof import('haze-ui')>('haze-ui');
+
+    const Harness = ({ q }: { q: string | undefined }) => {
+      const { control } = useDebouncedQueryParam('q', q, setSearch as SetSearchLike<Search>, {
+        extraKeysToStrip: ['offset'],
+      });
+      return <Input value={control} aria-label="filter" />;
+    };
+
+    const { rerender } = render(<Harness q="deep" />);
+    expect(screen.getByLabelText('filter')).toHaveValue('deep');
+
+    // Deep link / back-forward moves the param the hook mirrors.
+    rerender(<Harness q="deeper" />);
+    expect(screen.getByLabelText('filter')).toHaveValue('deeper');
   });
 
   it('keeps the input leading when its own pushed write lands in the URL', () => {

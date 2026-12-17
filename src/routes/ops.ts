@@ -30,7 +30,7 @@ import { createRateLimiter, getRateLimitStats } from '../middleware/rate-limit';
 import { createApiError, readJsonBody } from '../util/api-error';
 import {
   collectTargetStats,
-  resolveUninstallTargets,
+  resolveServerUninstallTargets,
   type TargetStats,
 } from '../uninstall';
 import {
@@ -154,7 +154,12 @@ const previewEntry = (entry: TargetStats) => ({
 // POST /api/ops/uninstall/preview — what WOULD be deleted, with sizes.
 // Reads the filesystem only; deletes nothing.
 app.post('/ops/uninstall/preview', opsUninstallLimiter, async c => {
-  const targets = resolveUninstallTargets({ cwd: process.cwd() });
+  // Same resolution as the execute path (services/selfDestruct.ts) — ONE
+  // function, this process's cwd and DATABASE_URL — so the listed targets
+  // are the paths the erase will remove. The old call omitted DATABASE_URL
+  // and listed the default data/ layout even when the server opened a
+  // custom database file elsewhere.
+  const targets = resolveServerUninstallTargets();
   const stats = await collectTargetStats(targets);
   const existing = stats.filter(entry => entry.exists);
   c.header('Cache-Control', 'no-store');

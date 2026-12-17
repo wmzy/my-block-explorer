@@ -12,24 +12,23 @@
 # page's origin via CORS_ALLOWED_ORIGINS / FRONTEND_URL.
 
 # ----------------------------------------------------------------- base --
-FROM node:26-slim AS node-base
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-# pnpm version that produced pnpm-lock.yaml (lockfileVersion 9.0)
-RUN corepack enable && corepack prepare pnpm@11.22.0 --activate
+# Base images are pinned by digest (`image:tag@sha256:…`): a floating tag must
+# never silently change what ships. Bump tag and digest together — resolve
+# with `docker buildx imagetools inspect <image:tag>`. Digests resolved
+# 2026-12-17 (multi-arch index digests).
+ARG NODE_IMAGE=node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+ARG NGINX_IMAGE=nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+
+FROM ${NODE_IMAGE} AS node-base
+# pnpm version that produced pnpm-lock.yaml (lockfileVersion 9.0). Node 26
+# no longer bundles corepack, so pnpm is installed through npm instead.
+RUN npm install -g pnpm@11.22.0
 
 # ------------------------------------------------- api: build the server --
 FROM node-base AS api-build
-# Toolchain kept for native postinstall fallback. The DuckDB bindings ship
-# prebuilt binaries (duckdb.node + libduckdb.so) and never compile. The one
-# package in the tree that can run node-gyp is better-sqlite3 — not used by
-# this project's DuckDB adapter, but pnpm auto-installs it as drizzle-orm's
-# optional peer (autoInstallPeers), and its binding.gyp build is the fallback
-# whenever prebuild-install finds no prebuilt binary for the platform/Node
-# ABI. Builder-only — the runtime stage copies the installed node_modules
-# artifacts.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
+# Deliberately no python3/make/g++: the DuckDB bindings ship prebuilt
+# binaries (duckdb.node + libduckdb.so) and never compile, and nothing else
+# in the dependency tree runs a build-from-source postinstall.
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
@@ -40,9 +39,6 @@ RUN pnpm build
 
 # ------------------------------------------ api: production dependencies --
 FROM node-base AS api-deps
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
@@ -58,14 +54,25 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     SERVE_STATIC_DIR=/app/dist/client
 WORKDIR /app
-COPY --from=api-deps /app/node_modules ./node_modules
-COPY --from=api-build /app/dist/server ./dist/server
-COPY --from=api-build /app/dist/client ./dist/client
-# Boot-time auto-migration reads ./drizzle/*.sql relative to the working dir
-COPY drizzle ./drizzle
-# DuckDB files live here (main DB + per-chain event DBs); bind-mount it
+# Non-root: everything the process needs is owned by `node` (uid/gid 1000).
+COPY --from=api-deps --chown=node:node /app/node_modules ./node_modules
+COPY --from=api-build --chown=node:node /app/dist/server ./dist/server
+COPY --from=api-build --chown=node:node /app/dist/client ./dist/client
+# Boot-time auto-migration reads drizzle/*.sql from the package root (the
+# runner resolves the directory relative to dist/server/*.js → /app/drizzle here)
+COPY --chown=node:node drizzle ./drizzle
+# src/version.ts resolves the app version from ../../package.json relative to
+# the bundled dist/server/*.js — without it the version chip says "unknown".
+COPY --chown=node:node package.json ./package.json
+# DuckDB files live here (main DB + per-chain event DBs); bind-mount it.
+# Created node-owned so an empty named/anonymous volume inherits that
+# ownership; a bind mount keeps the host's uid (make ./data writable by 1000).
+RUN mkdir -p data && chown node:node /app /app/data
 VOLUME /app/data
 EXPOSE 8201
+# Everything from here runs unprivileged; the server and healthcheck need no
+# other write access (temp files go to /tmp).
+USER node
 # node:26-slim ships no curl/wget — use Node's global fetch
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT ?? 8201)+'/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
@@ -82,7 +89,7 @@ COPY . .
 RUN pnpm build:client
 
 # --------------------------------------------------------- web: runtime --
-FROM nginx:alpine AS web
+FROM ${NGINX_IMAGE} AS web
 COPY --from=web-build /app/dist/client /usr/share/nginx/html
 COPY <<'NGINX' /etc/nginx/conf.d/default.conf
 server {

@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupportedChainIds } from '@/config/chains';
-import { resetCustomChainsForTests } from '@/config/customChains';
+import { listCustomChainIds, resetCustomChainsForTests } from '@/config/customChains';
 import { RpcGateway } from '@/mcp/rpc';
 import { ExplorerApi } from '@/mcp/rest';
 
@@ -189,5 +189,59 @@ describe('RpcGateway survives a failed remote load', () => {
     expect(b.status).toBe('rejected');
     // One load shared by both callers (single-flight preserved).
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+// An unreachable backend answers "unknown", never "empty": the old loader
+// folded the transport failure into empty maps, which removed every custom
+// chain from the runtime registry and pinned that empty snapshot for a full
+// TTL — one blip and the gateway served viem placeholders for chains it had
+// just been told about.
+describe('RpcGateway when the backend is unreachable', () => {
+  const customChains = {
+    chains: [{ chainId: 31337, name: 'local anvil', symbol: 'ANV', rpcUrl: 'http://127.0.0.1:8545' }],
+  };
+
+  it('keeps the last good snapshot and the runtime registry, then retries after a short backoff', async () => {
+    let tick = 1_000_000;
+    let healthy = true;
+    const { gateway, fetchImpl } = gatewayFor(url => {
+      if (!healthy) return null;
+      if (url.endsWith('/api/rpc-configs')) return { status: 200, body: { configs: [] } };
+      return { status: 200, body: customChains };
+    }, () => tick);
+    await gateway.chainMeta(31337);
+    expect(listCustomChainIds()).toContain(31337);
+
+    // Snapshot expired AND the refresh cannot reach the backend.
+    healthy = false;
+    tick += 61_000;
+    const meta = await gateway.chainMeta(31337);
+    expect(meta).toMatchObject({ rpcUrl: 'http://127.0.0.1:8545', rpcSource: 'custom-chain' });
+    expect(listCustomChainIds()).toContain(31337);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+
+    // Inside the backoff window the stale snapshot serves without re-asking…
+    tick += 1_000;
+    await gateway.chainMeta(31337);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    // …and after it the backend is asked again.
+    tick += 5_000;
+    await gateway.chainMeta(31337);
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+  });
+
+  it('still serves built-ins over viem defaults when the very first load cannot reach the backend', async () => {
+    let tick = 1_000_000;
+    const { gateway, fetchImpl } = gatewayFor(() => null, () => tick);
+
+    const meta = await gateway.chainMeta(1);
+    expect(meta.rpcSource).toBe('viem-default');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    // The unreachable outcome is not pinned for the TTL either.
+    tick += 5_001;
+    await gateway.chainMeta(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 });

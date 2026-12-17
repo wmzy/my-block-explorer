@@ -391,8 +391,7 @@ export default function SignaturesView() {
           <div className={queryBox}>
             <Input
               placeholder="Function selector (0x + 8 hex) or event topic0 (0x + 64 hex)"
-              value={qFilter.value}
-              onChange={e => qFilter.setValue(e.target.value)}
+              value={qFilter.control}
               onKeyDown={handleInputKeyDown}
               spellCheck={false}
               aria-label="Signature lookup query"

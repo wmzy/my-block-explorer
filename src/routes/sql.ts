@@ -11,6 +11,9 @@
 // duplicate output column names are deduplicated DuckDB-style (`a`, `a:1`)
 // instead of silently collapsing; and a failed query returns the real
 // DuckDB error message — the audience is the operator who typed the SQL.
+// A RUNNING statement is bounded by a console-side timeout (see
+// runWithStatementTimeout) and answered with its own statement_timeout
+// error, distinct from a DuckDB failure.
 import { Hono } from 'hono';
 import type { DuckDBConnection, DuckDBResultReader } from '@duckdb/node-api';
 import { db } from '../database/init';
@@ -18,6 +21,7 @@ import { createLogger } from '../server/logger';
 import { requireAdminToken } from '../middleware/admin-token';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { readJsonBody, respondError } from '../util/api-error';
+import { parseStrictInteger } from '../util/strictInteger';
 import { errorMessage } from '../util/errorHandler';
 
 const logger = createLogger('sql-routes');
@@ -47,8 +51,15 @@ app.use('/sql/*', requireAdminToken);
 // The list covers DuckDB's write/DDL/extension/session surface: DML
 // (INSERT/UPDATE/DELETE), DDL (CREATE/DROP/ALTER/TRUNCATE/INTO),
 // file-level side effects (COPY/EXPORT/IMPORT/ATTACH/DETACH/INSTALL/LOAD),
-// session mutations (PRAGMA/SET/RESET/USE), and statement-indirection
-// escapes (CALL/PREPARE/EXECUTE).
+// session mutations (PRAGMA/SET/RESET/USE), statement-indirection escapes
+// (CALL/PREPARE/EXECUTE), and — the same disclosure class — environment
+// and filesystem READERS (GETENV, READ_*/GLOB/PARQUET_*/SCAN/SNIFF_*,
+// secrets). A read-only console over the operator's machine must not be
+// able to read arbitrary files or env vars: that is exfiltration, not
+// analysis. The word list is the cheap first layer; the console connection
+// also runs with enable_external_access=false (prepareConsoleConnection)
+// so a reader this list misses (read_csv_auto, a future function, an
+// extension) still fails inside DuckDB.
 const FORBIDDEN_WORDS = [
   'INSERT',
   'UPDATE',
@@ -72,6 +83,24 @@ const FORBIDDEN_WORDS = [
   'SET',
   'RESET',
   'USE',
+  // Environment / filesystem readers (see the comment above). Spelled as
+  // they appear in SQL; the token match is case-insensitive.
+  'GETENV',
+  'READ_TEXT',
+  'READ_BLOB',
+  'READ_CSV',
+  'READ_JSON',
+  'READ_NDJSON',
+  'READ_PARQUET',
+  'GLOB',
+  'PARQUET_SCAN',
+  'PARQUET_METADATA',
+  'CSV_SCAN',
+  'JSON_SCAN',
+  'SNIFF_CSV',
+  'DOTENV',
+  'WHICH_SECRET',
+  'DUCKDB_SECRETS',
 ] as const;
 
 const forbiddenWordPatterns = FORBIDDEN_WORDS.map(word => ({
@@ -122,6 +151,74 @@ export function isReadOnlyQuery(query: string): boolean {
 // Cap + truncation semantics: one row past the cap is read on purpose —
 // `truncated` then reports a fact about the result set, not a guess.
 const MAX_RESULT_ROWS = 500;
+
+// Per-statement ceiling for console queries. The bundled DuckDB 1.5.5
+// (@duckdb/node-api) has NO statement_timeout configuration parameter —
+// `SET statement_timeout` fails with "unrecognized configuration
+// parameter" (probed on this build), so the ceiling is enforced at the
+// driver boundary instead: a timer fires DuckDBConnection.interrupt(),
+// which aborts the statement running on THAT connection and rejects the
+// pending runAndRead* promise with "INTERRUPT Error: Interrupted!"
+// (probed: ~ms latency, the connection stays usable afterwards, and an
+// interrupt on an idle connection is a no-op). Override with
+// SQL_CONSOLE_STATEMENT_TIMEOUT_MS (strict positive integer, milliseconds).
+export const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
+
+const statementTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number => {
+  const configured = parseStrictInteger(env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS);
+  return configured !== null && configured > 0 ? configured : DEFAULT_STATEMENT_TIMEOUT_MS;
+};
+
+class StatementTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`Statement exceeded the ${timeoutMs} ms statement timeout and was interrupted.`);
+    this.name = 'StatementTimeoutError';
+  }
+}
+
+// `timedOut` is a fact about THIS call (the timer fired), never a match on
+// the driver's error text: a query that completed before the interrupt
+// landed still returns its result. A query that fails on its own after the
+// ceiling has already passed is reported as the timeout it ran past.
+async function runWithStatementTimeout(
+  conn: DuckDBConnection,
+  query: string,
+  timeoutMs: number,
+): Promise<DuckDBResultReader> {
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    conn.interrupt();
+  }, timeoutMs);
+  try {
+    // Read one row past the cap so `truncated` is a measured fact.
+    // runAndReadUntil stops after the chunk covering row 501 — it never
+    // materializes a whole giant result just to cap it.
+    return await conn.runAndReadUntil(query, MAX_RESULT_ROWS + 1);
+  } catch (error) {
+    if (timedOut) throw new StatementTimeoutError(timeoutMs);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Every console connection starts with the same two session settings,
+// before any user SQL:
+//  - TimeZone UTC: mixed-semantics timestamps are unreadable otherwise.
+//    This internal SET is the session helper's, not user input — the guard
+//    above rejects SET in submitted queries.
+//  - enable_external_access=false: the engine-level backstop for the
+//    denylist above. It blocks every filesystem/secret reader (read_csv,
+//    read_text, glob, parquet_metadata, duckdb_secrets, …) and extension
+//    autoinstall with "Permission Error: … file system operations are
+//    disabled by configuration" (probed on the bundled DuckDB 1.5.5),
+//    while reads of this database's own tables keep working (catalog
+//    access, not external access).
+const prepareConsoleConnection = async (conn: DuckDBConnection): Promise<void> => {
+  await conn.run('SET TimeZone=\'UTC\'');
+  await conn.run('SET enable_external_access=false');
+};
 
 // JSON-safe cell value: what the API returns after normalization.
 export type SqlJsonValue =
@@ -189,19 +286,13 @@ app.post('/sql/query', sqlQueryRateLimiter, async c => {
     return respondError(c, 400, 'invalid_query', rejection);
   }
 
+  const timeoutMs = statementTimeoutMs();
   try {
     const instance = await db.$client.getDuckDB();
     const conn: DuckDBConnection = await instance.connect();
     try {
-      // Session TZ pinned to UTC for the same reason as every adapter
-      // session (mixed-semantics timestamps are unreadable); this internal
-      // SET is the session helper's, not user input — the guard above
-      // rejects SET in submitted queries.
-      await conn.run('SET TimeZone=\'UTC\'');
-      // Read one row past the cap so `truncated` is a measured fact.
-      // runAndReadUntil stops after the chunk covering row 501 — it never
-      // materializes a whole giant result just to cap it.
-      const result: DuckDBResultReader = await conn.runAndReadUntil(query, MAX_RESULT_ROWS + 1);
+      await prepareConsoleConnection(conn);
+      const result: DuckDBResultReader = await runWithStatementTimeout(conn, query, timeoutMs);
       const columns = result.deduplicatedColumnNames();
       const allRows = result.getRowsJS();
       const truncated = allRows.length > MAX_RESULT_ROWS;
@@ -211,6 +302,16 @@ app.post('/sql/query', sqlQueryRateLimiter, async c => {
       conn.disconnectSync();
     }
   } catch (error) {
+    if (error instanceof StatementTimeoutError) {
+      logger.warn({ err: error }, 'SQL console query timed out');
+      return respondError(
+        c,
+        400,
+        'statement_timeout',
+        `${error.message} Narrow the query (filters, LIMIT, a smaller time range) ` +
+        'or raise SQL_CONSOLE_STATEMENT_TIMEOUT_MS.',
+      );
+    }
     // Admin-only audience: surface the real DuckDB error verbatim — it is
     // the most useful thing on this page. Logged at warn because a typo'd
     // query is routine operator behavior, not a server fault.
@@ -229,7 +330,7 @@ app.get('/sql/tables', async c => {
     const instance = await db.$client.getDuckDB();
     const conn: DuckDBConnection = await instance.connect();
     try {
-      await conn.run('SET TimeZone=\'UTC\'');
+      await prepareConsoleConnection(conn);
       const result: DuckDBResultReader = await conn.runAndReadAll(
         `SELECT table_name, column_name
          FROM information_schema.columns

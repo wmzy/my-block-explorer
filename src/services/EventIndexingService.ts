@@ -983,30 +983,58 @@ const checkRangeOverlaps = async (
   }));
 };
 
-// Creation block when known, null when unknown. Null is the honest answer:
-// callers must never receive a fabricated boundary (e.g. latest - 100k).
+// Creation-block lookup: known (a bigint), concluded-unknown (null), or
+// FAILED (the cache read or the chain probe threw). Unknown and failed are
+// different answers: a failed lookup must never be reported as "unknown"
+// (which tells the user to type a start block for a contract that may be
+// perfectly resolvable) nor silently replaced by a genesis default
+// (invariant 9 — a failed read is not data).
+type CreationBlockLookup =
+  | { ok: true; creationBlock: bigint | null }
+  | { ok: false; cause: unknown };
+
+// Code + message for a failed creation-block lookup: a retryable backend
+// failure, not user error. Shared by every range writer that needs the
+// bound (add, update, quick-create all/first).
+export const CREATION_LOOKUP_FAILED = 'creation_lookup_failed';
+const CREATION_LOOKUP_FAILED_MESSAGE =
+  'Contract creation block lookup failed — retry shortly, or add a range with an explicit start block';
+
+const creationLookupFailed = (): {
+  success: false;
+  error: string;
+  errorCode: typeof CREATION_LOOKUP_FAILED;
+} => ({
+  success: false,
+  error: CREATION_LOOKUP_FAILED_MESSAGE,
+  errorCode: CREATION_LOOKUP_FAILED,
+});
+
 const getContractCreationBlockCached = async (
   chainId: number,
   address: `0x${string}`,
-): Promise<bigint | null> => {
-  const rows = await db
-    .select()
-    .from(contractCreationInfo)
-    .where(
-      and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-    )
-    .limit(1);
-
-  // != null rather than truthiness: a genesis-created contract (0n) is known.
-  if (rows.length > 0 && rows[0].creationBlockNumber != null) {
-    return rows[0].creationBlockNumber;
-  }
-
+): Promise<CreationBlockLookup> => {
   try {
+    const rows = await db
+      .select()
+      .from(contractCreationInfo)
+      .where(
+        and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
+      )
+      .limit(1);
+
+    // != null rather than truthiness: a genesis-created contract (0n) is known.
+    if (rows.length > 0 && rows[0].creationBlockNumber != null) {
+      return { ok: true, creationBlock: rows[0].creationBlockNumber };
+    }
+
     const client = await rpcManager.getClient(chainId);
-    return await getContractCreationBlock(client, address);
-  } catch {
-    return null;
+    // The probe answers null when it concluded there is no boundary to
+    // report (no bytecode, unsupported window); that stays "unknown".
+    return { ok: true, creationBlock: await getContractCreationBlock(client, address) };
+  } catch (cause) {
+    logger.error({ err: cause, chainId, address }, 'Contract creation block lookup failed');
+    return { ok: false, cause };
   }
 };
 
@@ -1024,6 +1052,8 @@ export const addIndexingRange = async (
   rangeId?: number;
   overlaps?: RangeOverlap[];
   error?: string;
+  /** Set by a retryable backend failure (e.g. a failed creation-block lookup); routes map it to 503. */
+  errorCode?: string;
   // Resolved concrete bounds of the stored row (success only), so quick
   // creators can report what was actually created.
   fromBlock?: number;
@@ -1066,13 +1096,21 @@ export const addIndexingRange = async (
     }
   }
 
-  const creationBlock = await getContractCreationBlockCached(chainId, address);
+  const creationLookup = await getContractCreationBlockCached(chainId, address);
+
+  // A failed lookup is reported as itself (retryable), never as an unknown
+  // bound: creating the row without the clamp would answer success for a
+  // validation that never ran.
+  if (!creationLookup.ok) return creationLookupFailed();
 
   // Unknown creation block: skip the clamp rather than invent a boundary.
-  if (creationBlock !== null && resolvedFromBlock < creationBlock) {
+  if (
+    creationLookup.creationBlock !== null &&
+    resolvedFromBlock < creationLookup.creationBlock
+  ) {
     return {
       success: false,
-      error: `fromBlock cannot be before contract creation block (${creationBlock})`,
+      error: `fromBlock cannot be before contract creation block (${creationLookup.creationBlock})`,
     };
   }
 
@@ -1162,6 +1200,8 @@ export const updateIndexingRange = async (
   success: boolean;
   overlaps?: RangeOverlap[];
   error?: string;
+  /** Set by a retryable backend failure (e.g. a failed creation-block lookup); routes map it to 503. */
+  errorCode?: string;
 }> => {
   const existing = await db
     .select()
@@ -1200,13 +1240,19 @@ export const updateIndexingRange = async (
     return { success: false, error: 'fromBlock must be less than toBlock' };
   }
 
-  const creationBlock = await getContractCreationBlockCached(chainId, address);
+  const creationLookup = await getContractCreationBlockCached(chainId, address);
+
+  // Failed lookup: report it as retryable instead of skipping the clamp.
+  if (!creationLookup.ok) return creationLookupFailed();
 
   // Unknown creation block: skip the clamp rather than invent a boundary.
-  if (creationBlock !== null && newFromBlock < creationBlock) {
+  if (
+    creationLookup.creationBlock !== null &&
+    newFromBlock < creationLookup.creationBlock
+  ) {
     return {
       success: false,
-      error: `fromBlock cannot be before contract creation block (${creationBlock})`,
+      error: `fromBlock cannot be before contract creation block (${creationLookup.creationBlock})`,
     };
   }
 
@@ -1629,9 +1675,10 @@ export const updateRangeStatus = async (
 // AddressScanService.reconcileInterruptedAddressScans applies the same rule
 // and message (util/interruptedRow).
 
-// The same startup hook also runs the reorg reconciliation sweep: unfinalized
-// rows below the finalized head get receipt-verified, promoted, or deleted
-// without waiting for the next range job on that contract.
+// The reorg reconciliation sweep is deliberately NOT part of this hook: it
+// costs up to one serial eth_getTransactionReceipt per pending row, so it
+// runs after listen (api-app startStartupReorgSweep →
+// reconcileAllReorgedEvents), never on the boot path before the listener.
 export const reconcileInterruptedRanges = async (): Promise<void> => {
   await db
     .update(indexingRanges)
@@ -1643,8 +1690,6 @@ export const reconcileInterruptedRanges = async (): Promise<void> => {
     // Unconditional: DuckDB's single-writer lock means any row still
     // 'indexing' at boot was left by a process that no longer exists.
     .where(eq(indexingRanges.status, 'indexing'));
-
-  await reconcileAllReorgedEvents();
 };
 
 export type QuickCreateResult = {
@@ -1653,6 +1698,8 @@ export type QuickCreateResult = {
   fromBlock?: number;
   toBlock?: number;
   error?: string;
+  /** Set by a retryable backend failure (e.g. a failed creation-block lookup); routes map it to 503. */
+  errorCode?: string;
   // Full-history gate (createRangeAll): the create was refused because the
   // span exceeds FULL_HISTORY_GATE_BLOCKS without an explicit confirmation.
   reason?: 'full-history-unconfirmed';
@@ -1676,11 +1723,15 @@ export const createRangeAll = async (
     confirmFullHistory?: boolean;
   },
 ): Promise<QuickCreateResult> => {
-  const creationBlock = await getContractCreationBlockCached(chainId, address);
+  const creation = await getContractCreationBlockCached(chainId, address);
+
+  // A failed lookup must not silently become "start at genesis": that
+  // answer claims full history was verified when the probe never ran.
+  if (!creation.ok) return creationLookupFailed();
 
   // Known creation: start exactly there. Unknown: index from genesis
   // rather than refusing or guessing a boundary.
-  const fromBlock = creationBlock !== null ? Number(creationBlock) : 0;
+  const fromBlock = creation.creationBlock !== null ? Number(creation.creationBlock) : 0;
 
   const client = await rpcManager.getClient(chainId);
   const head = await client.getBlockNumber();
@@ -1730,9 +1781,12 @@ export const createRangeFirst = async (
   blockCount: number,
   options?: { direction?: RangeDirection; priority?: number },
 ): Promise<QuickCreateResult> => {
-  const creationBlock = await getContractCreationBlockCached(chainId, address);
+  const creation = await getContractCreationBlockCached(chainId, address);
 
-  if (creationBlock === null) {
+  // A failed lookup is reported as itself (retryable); only a probe that
+  // CONCLUDED "unknown" may tell the user to type a start block.
+  if (!creation.ok) return creationLookupFailed();
+  if (creation.creationBlock === null) {
     return {
       success: false,
       error: 'Contract creation block unknown — enter a start block manually',
@@ -1740,8 +1794,8 @@ export const createRangeFirst = async (
   }
 
   return addIndexingRange(chainId, address, {
-    fromBlock: Number(creationBlock),
-    toBlock: Number(creationBlock) + blockCount,
+    fromBlock: Number(creation.creationBlock),
+    toBlock: Number(creation.creationBlock) + blockCount,
     direction: options?.direction ?? 'forward',
     priority: options?.priority,
   });

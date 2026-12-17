@@ -12,11 +12,10 @@ import {
   getChainSymbol,
   POPULAR_CHAINS,
 } from '../config/chains';
+import { setChainNameHeader } from './chain-name-header';
 import { detectSearchType, sanitizeInput, parseStrictInteger } from '../util/validation';
 import { safeJsonResponse } from '../server/serialization';
 import { respondError } from '../util/api-error';
-import { errorMessage } from '../util/errorHandler';
-import { redactUrlsInText } from '../util/redactUrlText';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { createLogger } from '../server/logger';
 
@@ -137,7 +136,7 @@ app.get('/search', searchRateLimiter, async c => {
       c,
       500,
       'internal_error',
-      redactUrlsInText(errorMessage(error, 'Search failed')),
+      'Search failed',
     );
   }
 });
@@ -161,7 +160,7 @@ app.get('/chains/:chainId/search', async c => {
     const searchResult = await searchService.search(chainId, query);
 
     c.header('X-Data-Source', searchResult.found ? 'blockchain' : 'cache');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -185,13 +184,13 @@ app.get('/chains/:chainId/search', async c => {
 
     return c.json(responseData);
   } catch (error) {
-    logger.error({ err: error }, 'Search API error');
+    logger.error({ err: error, chainId, query }, 'Search API error');
 
     return respondError(
       c,
       500,
       'internal_error',
-      redactUrlsInText(errorMessage(error, 'Internal server error')),
+      'Internal server error',
     );
   }
 });

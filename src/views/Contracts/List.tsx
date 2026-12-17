@@ -133,8 +133,7 @@ export default function ContractsList() {
             <div className={filterBox}>
               <Input
                 placeholder="Filter by name or address prefix..."
-                value={qFilter.value}
-                onChange={e => qFilter.setValue(e.target.value)}
+                value={qFilter.control}
               />
             </div>
             <RefreshButton onClick={() => void refetch()} fetching={fetching} />

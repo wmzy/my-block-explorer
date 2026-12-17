@@ -923,6 +923,7 @@ export default function TokenPage() {
         {codeQuery.error !== undefined ? (
           <ErrorState
             message={`Could not read on-chain code for this address: ${codeQuery.error.message}`}
+            onRetry={() => void codeQuery.refetch()}
           />
         ) : (
           <LoadingState message="Checking token contract..." />
@@ -966,7 +967,10 @@ export default function TokenPage() {
         chainId={currentChainId}
         onChainChange={handleChainChange}
       >
-        <ErrorState message="Could not read the token interface from the RPC — this is not a verdict on the address. Try again, or use the address and contract views." />
+        <ErrorState
+          message="Could not read the token interface from the RPC — this is not a verdict on the address. Try again, or use the address and contract views."
+          onRetry={probe.retry}
+        />
         <div className={headerLinks}>
           <TypedLink to={`/chain/${currentChainId}/address/${address}`} className={linkStyle}>
             View as address →

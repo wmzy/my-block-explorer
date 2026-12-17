@@ -5,6 +5,7 @@ import { contractSourceService } from '../services/ContractSourceService';
 const logger = createLogger('contracts-routes');
 import { contractInteractionService } from '../services/ContractInteractionService';
 import { getChainName } from '../config/chains';
+import { setChainNameHeader } from './chain-name-header';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
 import { parsePaginationParams } from '../util/validation';
 import { safeJsonResponse } from '../server/serialization';
@@ -218,7 +219,7 @@ app.get('/chains/:chainId/contracts', async c => {
     });
 
     c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -244,7 +245,7 @@ app.get('/chains/:chainId/contracts/stats', async c => {
     const stats = await contractSourceService.getContractStats(chainId);
 
     c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -287,7 +288,7 @@ app.get('/chains/:chainId/contracts/:address/source', async c => {
     }
 
     c.header('X-Data-Source', 'contract-verification');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -354,7 +355,7 @@ app.get('/chains/:chainId/contracts/:address/abi', async c => {
     }
 
     c.header('X-Data-Source', 'contract-verification');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -388,7 +389,7 @@ app.get('/chains/:chainId/contracts/:address/functions', async c => {
       targetABI,
     );
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=300');
 
     const responseData = safeJsonResponse({
@@ -441,7 +442,7 @@ app.post('/chains/:chainId/contracts/:address/read', contractReadRateLimiter, as
       abi: targetABI,
     });
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -496,7 +497,7 @@ app.post('/chains/:chainId/contracts/:address/simulate', contractSimulateRateLim
       stateOverride: parsed.stateOverride,
     });
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -563,7 +564,7 @@ app.post(
         stateOverride: parsed.stateOverride,
       });
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       if (!gasEstimate) {
         return respondError(c, 400, 'gas_estimation_failed', 'Failed to estimate gas');
@@ -602,7 +603,7 @@ app.get('/chains/:chainId/contracts/:address/creation', async c => {
     const creationInfo = await contractSourceService.getContractCreationInfo(chainId, address);
 
     c.header('X-Data-Source', 'rpc');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     if (!creationInfo) {
       return c.json({

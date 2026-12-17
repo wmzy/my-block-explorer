@@ -14,7 +14,7 @@
 // to a no-op for the shutdown call and the handler is unregistered right
 // after, so the vitest worker can never be killed by this file.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -40,6 +40,21 @@ const sigintBefore = process.listeners('SIGINT');
 
 const packageVersion: string = createRequire(import.meta.url)('../../package.json').version;
 
+// Static fixture for the composed frontend handler: the hardening, Host
+// allowlist and cache-control contracts run through the REAL serveStatic
+// path here instead of a stub surface.
+const staticDir = mkdtempSync(join(tmpdir(), 'server-boot-static-'));
+mkdirSync(join(staticDir, 'assets'), { recursive: true });
+writeFileSync(
+  join(staticDir, 'index.html'),
+  '<!doctype html><html><head><title>Boot smoke</title></head><body><div id="root"></div></body></html>',
+);
+writeFileSync(join(staticDir, 'assets', 'app-MIDeasQ7.js'), 'console.warn("boot smoke");\n');
+writeFileSync(join(staticDir, 'sw.js'), '// boot smoke service worker\n');
+writeFileSync(join(staticDir, 'manifest.webmanifest'), '{"name":"boot smoke"}');
+
+const STATIC_PATHS = ['/', '/index.html', '/assets/app-MIDeasQ7.js', '/sw.js', '/api/health'];
+
 let server: ServerHandle | undefined;
 let port = 0;
 
@@ -51,7 +66,7 @@ const handle = (): ServerHandle => {
 beforeAll(async () => {
   const { createServer } = await import('@/server');
   // port 0 = let the OS pick; no collision with siblings or a dev server.
-  const started = await createServer({ port: 0 });
+  const started = await createServer({ port: 0, serveStaticDir: staticDir });
   server = started.server;
 
   // createServer resolves once serve() has been called; wait for the
@@ -85,6 +100,7 @@ afterAll(async () => {
   const { db } = await import('@/database/init');
   await db.$client.end?.();
   rmSync(tempDir, { recursive: true, force: true });
+  rmSync(staticDir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 }, 60_000);
 
@@ -106,6 +122,54 @@ describe('server boot smoke (real createServer, ephemeral port, temp DuckDB)', (
     // Boot ran the real migration chain — the health route answering is
     // itself the proof reconcileStartupState's queries survived it.
     expect(handle().listening).toBe(true);
+  });
+
+  it('hardens every response on the composed static surface', async () => {
+    for (const path of STATIC_PATHS) {
+      const { statusCode, headers } = await request(`http://127.0.0.1:${port}${path}`);
+      expect(statusCode, path).toBe(200);
+      expect(headers['x-frame-options'], path).toBe('DENY');
+      expect(headers['x-content-type-options'], path).toBe('nosniff');
+      expect(headers['referrer-policy'], path).toBe('strict-origin-when-cross-origin');
+      expect(headers['content-security-policy'], path).toBe('frame-ancestors \'none\'');
+      expect(headers['permissions-policy'], path).toBe(
+        'camera=(), geolocation=(), microphone=()',
+      );
+      expect(headers['x-powered-by'], path).toBeUndefined();
+    }
+  });
+
+  it('rejects a rebinding Host on static paths and the API alike', async () => {
+    for (const path of STATIC_PATHS) {
+      const { statusCode, body } = await request(`http://127.0.0.1:${port}${path}`, {
+        headers: { host: 'evil.example:8201' },
+      });
+      expect(statusCode, path).toBe(403);
+      const rejected = (await body.json()) as Record<string, unknown>;
+      expect(rejected.error, path).toBe('forbidden_host');
+    }
+  });
+
+  it('serves the static layer with the documented cache split', async () => {
+    const asset = await request(`http://127.0.0.1:${port}/assets/app-MIDeasQ7.js`);
+    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+    const sw = await request(`http://127.0.0.1:${port}/sw.js`);
+    expect(sw.headers['cache-control']).toBe('no-cache');
+
+    const manifest = await request(`http://127.0.0.1:${port}/manifest.webmanifest`);
+    expect(manifest.headers['cache-control']).toBe('no-cache');
+
+    const document = await request(`http://127.0.0.1:${port}/`);
+    expect(document.headers['cache-control']).toBe('no-cache');
+
+    // SPA fallback for a deep link: og-meta answers with the re-read
+    // index.html, which must never be cached (its asset hashes rotate).
+    const deepLink = await request(`http://127.0.0.1:${port}/chain/1`, {
+      headers: { accept: 'text/html' },
+    });
+    expect(deepLink.statusCode).toBe(200);
+    expect(deepLink.headers['cache-control']).toBe('no-cache');
   });
 
   it('shuts down gracefully on the SIGTERM handler: listener closed, force-exit timer cleared', async () => {

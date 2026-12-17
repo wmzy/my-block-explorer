@@ -19,6 +19,7 @@ import {
 } from '../services/AddressScanService';
 import { requireAdminTokenIfConfigured } from '../middleware/admin-token';
 import { getChainName } from '../config/chains';
+import { setChainNameHeader } from './chain-name-header';
 import { windowParam } from '../util/scanParams';
 
 const logger = createLogger('addresses-routes');
@@ -28,6 +29,7 @@ import { csvAttachmentHeaders } from '../util/csv';
 import { formatNumber } from '../util/format';
 import { formatTransactionForApi, safeJsonResponse } from '../server/serialization';
 import {
+  createApiError,
   invalidLimitResponse,
   invalidOffsetResponse,
   readOptionalJsonBody,
@@ -71,7 +73,7 @@ app.get('/chains/:chainId/addresses/:address', async c => {
   try {
     const addressInfo = await addressService.getAddressInfo(chainId, address);
     c.header('X-Data-Source', 'blockchain');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -95,7 +97,7 @@ app.get('/chains/:chainId/addresses/:address/persistent', async c => {
     const persistentData = await addressService.getPersistentAddressData(chainId, address);
 
     c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -119,6 +121,13 @@ const addressTransactionsRateLimiter = createRateLimiter({
   requestsPerMinute: 10,
   burst: 3,
 });
+
+// Upper bound on deep-scan findings one transactions response hydrates and
+// merges (newest first, per getScanFindings' order); one extra row is
+// fetched purely to detect truncation. Without a bound, a long walk with
+// tens of thousands of findings made every transactions request hydrate
+// every one of them over RPC.
+const DEEP_SCAN_FINDINGS_LIMIT = 500;
 
 // Pagination params fail loudly with 400 on non-numeric input instead of
 // silently degrading to NaN arithmetic (same philosophy as the offset
@@ -248,27 +257,56 @@ app.get(
       let scanJobDto: ScanJobDto | undefined;
       let deepScanFindings: DiscoveredTransaction[] | undefined;
       // The 'complete' lift is only honest when the completed scan's rows
-      // actually made it into THIS response: a failed findings read/hydrate
-      // degrades to the heuristic list, which must keep its own verdict.
+      // actually made it into THIS response: a failed findings hydrate
+      // degrades to the heuristic list, which must keep its own verdict,
+      // and a truncated findings set never contains the complete walk's rows.
       let findingsMerged = false;
+      let findingsTruncated = false;
+      // The scan STATE (is there a job, how far did it get) is a DuckDB
+      // read: a failure answers 503 rather than masquerading as "no scan
+      // job" (absence is not proof of absence).
       try {
         const scanJobRow = await getScanJobRow(chainId, address);
         if (scanJobRow) {
           scanJobDto = toScanJobDto(scanJobRow);
-          const findingRows = await getScanFindings(chainId, address);
-          if (findingRows.length > 0) {
-            deepScanFindings = await hydrateFindings(chainId, address, findingRows);
+          // Bounded, newest-first read (getScanFindings order): at most
+          // DEEP_SCAN_FINDINGS_LIMIT findings are hydrated and merged, and
+          // one extra row is fetched purely to detect truncation.
+          const findingRows = await getScanFindings(chainId, address, {
+            limit: DEEP_SCAN_FINDINGS_LIMIT + 1,
+          });
+          findingsTruncated = findingRows.length > DEEP_SCAN_FINDINGS_LIMIT;
+          const keptRows = findingsTruncated
+            ? findingRows.slice(0, DEEP_SCAN_FINDINGS_LIMIT)
+            : findingRows;
+          if (keptRows.length === 0) {
+            findingsMerged = true;
+          } else {
+            try {
+              deepScanFindings = await hydrateFindings(chainId, address, keptRows);
+              findingsMerged = true;
+            } catch (error) {
+              // RPC hydration is a provider read, not a DB query: one stale
+              // or reorged finding row (or a provider blip) must not fail
+              // the whole list, so this step alone degrades to the
+              // heuristic-only list — warn-logged, and the coverage verdict
+              // is NOT lifted (see coverageLifted below).
+              logger.warn(
+                { err: error, chainId, address },
+                'Deep-scan findings hydration failed; serving heuristic-only list',
+              );
+            }
           }
-          findingsMerged = true;
         }
       } catch (error) {
-        // The deep-scan enrichment is additive: any failure in the lookup,
-        // findings read, or RPC hydration degrades to the heuristic-only
-        // legacy-shaped response rather than failing the endpoint (a
-        // DuckDB hiccup must not 500 the core tx list).
-        logger.warn(
-          { err: error, chainId, address },
-          'Deep-scan enrichment failed; serving heuristic-only list',
+        logger.error({ err: error, chainId, address }, 'Deep-scan state read failed');
+        return c.json(
+          createApiError(
+            503,
+            'scan_state_unavailable',
+            'Could not read the deep-scan state for this address. Retry shortly.',
+          ),
+          503,
         );
       }
 
@@ -285,14 +323,17 @@ app.get(
         },
       );
       c.header('X-Data-Source', result.method);
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       const totalPages = Math.max(1, Math.ceil(result.total / limit));
       // The only sanctioned 'complete' in the product: a finished,
       // genesis-anchored deep scan WHOSE ROWS ARE IN THIS RESPONSE. If the
-      // findings read or hydration failed, the body carries heuristic-only
-      // data and must not borrow the scan's verdict.
-      const coverageLifted = scanJobDto?.coverage === 'complete' && findingsMerged;
+      // findings hydration failed, the body carries heuristic-only data
+      // and must not borrow the scan's verdict; if the findings set was
+      // truncated, the response lacks the older rows and must not claim
+      // the walk's completeness either.
+      const coverageLifted =
+        scanJobDto?.coverage === 'complete' && findingsMerged && !findingsTruncated;
 
       const responseData = safeJsonResponse({
         chainId,
@@ -333,7 +374,7 @@ app.get(
               },
             }
           : {}),
-        ...(scanJobDto ? { deepScan: scanJobDto } : {}),
+        ...(scanJobDto ? { deepScan: scanJobDto, findingsTruncated } : {}),
         timestamp: new Date().toISOString(),
       });
 
@@ -468,7 +509,7 @@ app.post(
         return respondError(c, 400, 'scan_conflict', outcome.result.message);
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
       return c.json(
         toScanJobDto(outcome.result.job),
         outcome.result.outcome === 'created' ? 202 : 200,
@@ -491,7 +532,7 @@ app.get('/chains/:chainId/addresses/:address/scan', async c => {
     if (!row) {
       return respondError(c, 404, 'no_scan_job', 'No scan job exists for this address');
     }
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     return c.json(toScanJobDto(row));
   } catch (error) {
     logger.error({ err: error }, 'Get address scan API error');
@@ -531,7 +572,7 @@ app.get('/chains/:chainId/addresses/:address/scan/internal-transactions', async 
       offset,
       limit,
     });
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     return c.json(page);
   } catch (error) {
     logger.error({ err: error }, 'List scan internal transactions API error');
@@ -565,7 +606,7 @@ app.post(
 
       pauseScanJob(chainId, address);
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
       // The row still reads 'running' until the loop settles the current
       // segment; polling GET observes the 'paused' flip within a segment.
       return c.json(toScanJobDto(row), 202);
@@ -592,7 +633,7 @@ app.post(
         return respondError(c, 400, 'invalid_state', resumed.message);
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
       return c.json(toScanJobDto(resumed.job), 202);
     } catch (error) {
       logger.error({ err: error }, 'Resume address scan API error');
@@ -625,7 +666,7 @@ app.post(
         return respondError(c, 400, result.error, result.message);
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
       return c.json(toScanJobDto(result.job), 202);
     } catch (error) {
       logger.error({ err: error }, 'Catch up address scan API error');

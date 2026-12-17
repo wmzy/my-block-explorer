@@ -15,15 +15,8 @@
 // the same object already use `??` correctly, which is what makes this pair
 // the exception rather than the rule.
 //
-// `getBlockStats` had the same shape on a read path:
-// `latestResult[0]?.number ? BigInt(...) : null` on a BIGNUM column, so a
-// chain whose only indexed block is genesis (a freshly booted anvil/hardhat/
-// local geth — the indexer's main dev target) reported latestBlock: null
-// while its sibling totalBlocks said 1. The stats route turns that into
-// `latestIndexedBlock: null` beside `isIndexed: true`.
-//
-// These tests drive the real service factories through their public entry
-// points and capture the row handed to drizzle, so they assert what is
+// These tests drive the real service factory through its public entry
+// point and capture the row handed to drizzle, so they assert what is
 // actually persisted, not what a helper would return.
 
 import { describe, it, expect, vi } from 'vitest';
@@ -188,7 +181,4 @@ describe('indexing a genesis transaction', () => {
     expect(inserted).toHaveLength(1);
     expect(inserted[0].timestamp).toBe(1_700_000_000);
   });
-});
-
-describe('block statistics for a chain whose only indexed block is genesis', () => {
 });

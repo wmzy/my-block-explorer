@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { css } from '@linaria/core';
 import { SegmentedProgressBar } from '../ui/SegmentedProgressBar';
 import { LoadingState } from '../ui/LoadingState';
+import { ErrorState } from '../ui/ErrorState';
 import { toast } from 'haze-ui';
 import { get, post, del } from '@/util/http';
 import { ApiError } from '@/util/apiError';
@@ -740,9 +741,12 @@ export const IndexingRangeManager: React.FC<Props> = ({
   );
   const maxRangeToBlock = ranges.length > 0 ? Math.max(...ranges.map(r => Number(r.toBlock))) : 0;
   // Initial-load gate: true until a payload has landed for THESE args (a
-  // cold mount renders "Loading...", a settled error falls through to the
-  // empty state — the old catch path — and a landed payload renders).
+  // cold mount renders "Loading..." and a landed payload renders).
   const loading = rangesQuery.data === undefined && rangesQuery.error === undefined;
+  // A settled error with no payload is a FAILED read (invariant 9): it
+  // renders an error state with retry — never the "nothing configured"
+  // empty state, which is a verdict the failed read cannot support.
+  const loadFailed = rangesQuery.error !== undefined && rangesQuery.data === undefined;
 
   // Fold the transient 'Pausing…' set against every fresh ranges payload
   // (mount fetch, shared 3s tick, and mutation refetches all land here):
@@ -979,9 +983,10 @@ export const IndexingRangeManager: React.FC<Props> = ({
       }
     },
     [
-      chainId,
-      contractAddress,
+      // quickUrl already derives from chainId + contractAddress, so the
+      // callback re-creates on either change through it.
       abi,
+      quickUrl,
       refetchRanges,
       onRefresh,
       creationBlockNumber,
@@ -1260,6 +1265,23 @@ export const IndexingRangeManager: React.FC<Props> = ({
         {/* Shared panel loading primitive (the StoragePanel round-8
             precedent) — the bare-text hand-roll carried no rationale. */}
         <LoadingState />
+      </div>
+    );
+  }
+  if (loadFailed) {
+    // Same frame as the loading state, so a failed read never shares the
+    // panel with "Nothing indexed yet" or the add-range controls.
+    return (
+      <div className={containerStyles}>
+        <div className={headerStyles}>
+          <h3>Event Indexing Ranges</h3>
+        </div>
+        <ErrorState
+          message={`Failed to load indexing ranges: ${
+            rangesQuery.error?.message ?? 'unknown error'
+          }`}
+          onRetry={() => void refetchRanges()}
+        />
       </div>
     );
   }

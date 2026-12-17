@@ -181,13 +181,17 @@ export function EventFilterPanel({
     (e: React.ChangeEvent<HTMLSelectElement>) => {
       const value = e.target.value;
       setEventName(value);
+      // Every change emits the COMPLETE filter state — including the ABI
+      // arg filters the panel still holds — so the table's mirror can never
+      // silently lose a filter that is still visible here.
       onFiltersChange?.({
         eventName: value || undefined,
         fromBlock: blockBound(fromBlock),
         toBlock: blockBound(toBlock),
+        abiFilters,
       });
     },
-    [fromBlock, toBlock, onFiltersChange],
+    [fromBlock, toBlock, abiFilters, onFiltersChange],
   );
 
   const handleFromBlockChange = useCallback(
@@ -198,9 +202,10 @@ export function EventFilterPanel({
         eventName: eventName || undefined,
         fromBlock: blockBound(value),
         toBlock: blockBound(toBlock),
+        abiFilters,
       });
     },
-    [eventName, toBlock, onFiltersChange],
+    [eventName, toBlock, abiFilters, onFiltersChange],
   );
 
   const handleToBlockChange = useCallback(
@@ -211,9 +216,10 @@ export function EventFilterPanel({
         eventName: eventName || undefined,
         fromBlock: blockBound(fromBlock),
         toBlock: blockBound(value),
+        abiFilters,
       });
     },
-    [eventName, fromBlock, onFiltersChange],
+    [eventName, fromBlock, abiFilters, onFiltersChange],
   );
 
   const handleAbiFilterChange = useCallback(

@@ -79,39 +79,55 @@ export class StorageLayoutService {
       logger.warn({ err: error }, 'Database lookup failed, continuing with API fetch');
     }
 
-    try {
-      // The fetcher is bounded by FETCHER_TIMEOUT_MS through
-      // withTimeoutOrNull (a timeout is a missing value, not an error);
-      // the losing timer is cleared on settle, so a fast fetch (or
-      // failure) must not leave a live 8s timer behind per request.
-      const layout = await withTimeoutOrNull(
-        this.fetchFromStorageLayoutFetcher(chainId, address),
-        FETCHER_TIMEOUT_MS,
+    // A source that answers — with a layout, or with an honest "nothing
+    // there" (an EOA has no storage) — proves absence even when the other
+    // source failed. A source that threw, could not run, or timed out proves
+    // nothing: only an all-silent lookup is a FAILED read (invariant 9).
+    let answered = false;
+
+    // The fetcher is bounded by FETCHER_TIMEOUT_MS through
+    // withTimeoutOrNull (a timeout is a missing value, not an error);
+    // the losing timer is cleared on settle, so a fast fetch (or
+    // failure) must not leave a live 8s timer behind per request.
+    const fetcherOutcome = await withTimeoutOrNull(
+      this.fetchFromStorageLayoutFetcher(chainId, address),
+      FETCHER_TIMEOUT_MS,
+    );
+    if (fetcherOutcome === null) {
+      logger.warn({ chainId, address }, 'storage-layout-fetcher timed out');
+    } else if (fetcherOutcome.failed) {
+      logger.warn({ chainId, address }, 'storage-layout-fetcher failed');
+    } else if (fetcherOutcome.layout) {
+      logger.info(
+        { chainId, address, count: fetcherOutcome.layout.storage.length },
+        'Fetched storage layout from explorer',
       );
-      if (layout) {
-        logger.info(
-          { chainId, address, count: layout.storage.length },
-          'Fetched storage layout from explorer',
-        );
-        await this.saveToDatabase(chainId, address, layout, 'fetcher');
-        return { found: true, layout, source: 'fetcher' };
-      }
-    } catch (error) {
-      logger.warn({ err: error, chainId, address }, 'storage-layout-fetcher failed');
+      await this.saveToDatabase(chainId, address, fetcherOutcome.layout, 'fetcher');
+      return { found: true, layout: fetcherOutcome.layout, source: 'fetcher' };
+    } else {
+      answered = true;
     }
 
-    try {
-      const layout = await this.fetchFromEvmole(chainId, address);
-      if (layout) {
-        logger.info(
-          { chainId, address, count: layout.storage.length },
-          'Fetched storage layout from evmole',
-        );
-        await this.saveToDatabase(chainId, address, layout, 'evmole');
-        return { found: true, layout, source: 'evmole' };
-      }
-    } catch (error) {
-      logger.warn({ err: error, chainId, address }, 'evmole fallback failed');
+    const evmoleOutcome = await this.fetchFromEvmole(chainId, address);
+    if (evmoleOutcome.failed) {
+      logger.warn({ chainId, address }, 'evmole fallback could not answer');
+    } else if (evmoleOutcome.layout) {
+      logger.info(
+        { chainId, address, count: evmoleOutcome.layout.storage.length },
+        'Fetched storage layout from evmole',
+      );
+      await this.saveToDatabase(chainId, address, evmoleOutcome.layout, 'evmole');
+      return { found: true, layout: evmoleOutcome.layout, source: 'evmole' };
+    } else {
+      answered = true;
+    }
+
+    if (!answered) {
+      // Nothing was learned about the contract: report the failed read and
+      // leave the negative cache alone — a transient outage must not pin a
+      // 24h false negative.
+      logger.error({ chainId, address }, 'Storage layout lookup failed: no source answered');
+      return { found: false, lookupFailed: true, error: 'Storage layout lookup failed' };
     }
 
     logger.info({ chainId, address }, 'No storage layout found from any source');
@@ -120,10 +136,12 @@ export class StorageLayoutService {
     return { found: false, error: 'Storage layout not available for this contract' };
   }
 
+  // A source's verdict: `layout` null with failed=false is an honest "no
+  // layout here"; failed=true means the source threw and learned nothing.
   private async fetchFromStorageLayoutFetcher(
     chainId: number,
     address: Address,
-  ): Promise<StorageLayout | null> {
+  ): Promise<{ layout: StorageLayout | null; failed: boolean }> {
     try {
       const fetcherModule = await getStorageFetcher();
       const fetcher = await getFetcherForChain(chainId);
@@ -132,23 +150,27 @@ export class StorageLayoutService {
 
       if (layout?.storage && Array.isArray(layout.storage)) {
         return {
-          storage: layout.storage,
-          types: layout.types,
+          layout: { storage: layout.storage, types: layout.types },
+          failed: false,
         };
       }
 
-      return null;
+      return { layout: null, failed: false };
     } catch (error) {
       logger.warn({ err: error, chainId, address }, 'fetchFromStorageLayoutFetcher error');
-      return null;
+      return { layout: null, failed: true };
     }
   }
 
-  private async fetchFromEvmole(chainId: number, address: Address): Promise<StorageLayout | null> {
+  private async fetchFromEvmole(
+    chainId: number,
+    address: Address,
+  ): Promise<{ layout: StorageLayout | null; failed: boolean }> {
     const client = await rpcManager.getClient(chainId);
     if (!client) {
       logger.warn({ chainId }, 'No RPC client for evmole');
-      return null;
+      // Could not even look: no answer, not "no layout".
+      return { layout: null, failed: true };
     }
 
     try {
@@ -156,14 +178,14 @@ export class StorageLayoutService {
 
       if (!bytecode || bytecode === '0x') {
         logger.warn({ chainId, address }, 'No bytecode found for evmole');
-        return null;
+        return { layout: null, failed: false };
       }
 
       const info = contractInfo(bytecode, { storage: true });
 
       if (!info.storage || info.storage.length === 0) {
         logger.warn({ chainId, address }, 'No storage layout found by evmole');
-        return null;
+        return { layout: null, failed: false };
       }
 
       const typesMap: TypesMap = {};
@@ -189,10 +211,10 @@ export class StorageLayoutService {
         },
       );
 
-      return { storage, types: typesMap };
+      return { layout: { storage, types: typesMap }, failed: false };
     } catch (error) {
       logger.error({ err: error, chainId, address }, 'evmole failed');
-      return null;
+      return { layout: null, failed: true };
     }
   }
 

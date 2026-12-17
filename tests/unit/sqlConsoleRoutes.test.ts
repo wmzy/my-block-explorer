@@ -20,6 +20,11 @@ const duckdbState = vi.hoisted(() => ({
   // When set, the next query execution rejects with this message — the
   // DuckDB failure path (parser errors, missing tables, …).
   executeError: null as string | null,
+  // When true, runAndReadUntil hangs until interrupt() is called — the
+  // statement-timeout path (the route's own timer calls interrupt()).
+  hang: false,
+  interruptCalls: 0,
+  pendingReject: null as ((error: Error) => void) | null,
   // Every statement the fake session ran, in order (asserts session TZ pin).
   statements: [] as string[],
 }));
@@ -40,10 +45,22 @@ vi.mock('@/database/init', () => ({
             if (duckdbState.executeError !== null) {
               return Promise.reject(new Error(duckdbState.executeError));
             }
+            if (duckdbState.hang) {
+              return new Promise((_resolve, reject) => {
+                duckdbState.pendingReject = reject;
+              });
+            }
             return Promise.resolve({
               deduplicatedColumnNames: () => duckdbState.queryResult.columns,
               getRowsJS: () => duckdbState.queryResult.rows.slice(0, target),
             });
+          },
+          // DuckDBConnection.interrupt(): aborts the running statement and
+          // settles its pending promise with the driver's own error.
+          interrupt: () => {
+            duckdbState.interruptCalls += 1;
+            duckdbState.pendingReject?.(new Error('INTERRUPT Error: Interrupted!'));
+            duckdbState.pendingReject = null;
           },
           runAndReadAll: (sqlText: string) => {
             duckdbState.statements.push(sqlText);
@@ -84,14 +101,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetRateLimiterState();
   process.env.ADMIN_TOKEN = 'test-token';
+  delete process.env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS;
   duckdbState.queryResult = { columns: [], rows: [] };
   duckdbState.tableRows = [];
   duckdbState.executeError = null;
+  duckdbState.hang = false;
+  duckdbState.interruptCalls = 0;
+  duckdbState.pendingReject = null;
   duckdbState.statements = [];
 });
 
 afterEach(() => {
   delete process.env.ADMIN_TOKEN;
+  delete process.env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS;
 });
 
 describe('STRICT admin gate — fails closed without ADMIN_TOKEN', () => {
@@ -229,10 +251,58 @@ describe('POST /api/sql/query — result shaping', () => {
     expect(body.rows[0]).toEqual([1, 2]);
   });
 
-  it('pins the session timezone to UTC before running the query', async () => {
+  it('pins the session timezone to UTC and disables external access before running the query', async () => {
     await postQuery('SELECT 1', 'test-token');
     expect(duckdbState.statements[0]).toBe('SET TimeZone=\'UTC\'');
-    expect(duckdbState.statements[1]).toBe('SELECT 1');
+    expect(duckdbState.statements[1]).toBe('SET enable_external_access=false');
+    expect(duckdbState.statements[2]).toBe('SELECT 1');
+  });
+
+  it('interrupts a runaway statement and maps the timeout to a clear statement_timeout 400', async () => {
+    duckdbState.hang = true;
+    process.env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS = '20';
+    const res = await postQuery('SELECT n FROM huge_table', 'test-token');
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('statement_timeout');
+    expect(body.message).toContain('20 ms');
+    expect(body.message).toContain('SQL_CONSOLE_STATEMENT_TIMEOUT_MS');
+    // The driver's own interrupt was what ended the statement — not a
+    // timeout-text match on some unrelated failure.
+    expect(duckdbState.interruptCalls).toBe(1);
+    expect(duckdbState.statements.at(-1)).toBe('SELECT n FROM huge_table');
+  });
+
+  it('ignores an invalid SQL_CONSOLE_STATEMENT_TIMEOUT_MS and uses the 30s default', async () => {
+    process.env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS = 'soon';
+    const res = await postQuery('SELECT 1', 'test-token');
+    expect(res.status).toBe(200); // the 30s timer never fires on a fast query
+    expect(duckdbState.interruptCalls).toBe(0);
+  });
+
+  it('rejects environment/filesystem readers before execution (denylist)', async () => {
+    for (const sql of [
+      'SELECT getenv(\'HOME\')',
+      'SELECT * FROM read_text(\'/etc/hostname\')',
+      'SELECT * FROM read_parquet(\'x.parquet\')',
+      'SELECT * FROM glob(\'/etc/*\')',
+    ]) {
+      const res = await postQuery(sql, 'test-token');
+      expect(res.status, sql).toBe(400);
+      const body = await res.json();
+      expect(body.error, sql).toBe('invalid_query');
+      expect(body.message, sql).toMatch(/read-only/);
+      // Keep the per-IP bucket out of the way: the assertion above is
+      // about the guard, not the limiter.
+      resetRateLimiterState();
+    }
+    // Never reached the driver — the rejection is pre-execution.
+    expect(duckdbState.statements).toEqual([]);
+  });
+
+  it('names the reader keyword in the rejection for getenv', async () => {
+    const body = await (await postQuery('SELECT getenv(\'HOME\')', 'test-token')).json();
+    expect(body.message).toContain('"GETENV"');
   });
 });
 

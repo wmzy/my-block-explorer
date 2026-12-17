@@ -1294,7 +1294,16 @@ export const EventTable: React.FC<EventTableProps> = ({
 
   // API call function
   const fetchEvents = useCallback(
-    async (cursor?: string, targetPage?: number, totalOverride?: number) => {
+    async (
+      cursor?: string,
+      targetPage?: number,
+      totalOverride?: number,
+      // The filters THIS request must carry. Apply passes the just-applied
+      // set explicitly: setDynamicFilters only lands on the next render, so
+      // the dynamicFilters this closure still holds is the previous one.
+      requestFilters?: EventFilterState,
+    ) => {
+      const effectiveFilters = requestFilters ?? dynamicFilters;
       const requestId = requestGuard.claim();
       setLoading(true);
       setError(null);
@@ -1352,16 +1361,16 @@ export const EventTable: React.FC<EventTableProps> = ({
         // params, and ABI arg filters are serialized as `argFilters` JSON so
         // matching runs server-side over the full indexed set instead of only
         // the loaded page.
-        if (dynamicFilters.eventName) {
-          queryParams.set('eventName', dynamicFilters.eventName);
+        if (effectiveFilters.eventName) {
+          queryParams.set('eventName', effectiveFilters.eventName);
         }
-        if (dynamicFilters.fromBlock !== undefined) {
-          queryParams.set('fromBlock', dynamicFilters.fromBlock.toString());
+        if (effectiveFilters.fromBlock !== undefined) {
+          queryParams.set('fromBlock', effectiveFilters.fromBlock.toString());
         }
-        if (dynamicFilters.toBlock !== undefined) {
-          queryParams.set('toBlock', dynamicFilters.toBlock.toString());
+        if (effectiveFilters.toBlock !== undefined) {
+          queryParams.set('toBlock', effectiveFilters.toBlock.toString());
         }
-        const argFilters = argFiltersQueryParam(dynamicFilters.abiFilters);
+        const argFilters = argFiltersQueryParam(effectiveFilters.abiFilters);
         if (argFilters) {
           queryParams.set('argFilters', argFilters);
         }
@@ -1421,7 +1430,7 @@ export const EventTable: React.FC<EventTableProps> = ({
           reportedTotal <= Math.min(clientSideSortThreshold, EVENT_CLIENT_SORT_MAX_PAGE_SIZE)
         ) {
           setPagination(prev => ({ ...prev, total: reportedTotal }));
-          void fetchEvents(undefined, 1, reportedTotal);
+          void fetchEvents(undefined, 1, reportedTotal, requestFilters);
           return;
         }
 
@@ -1465,6 +1474,7 @@ export const EventTable: React.FC<EventTableProps> = ({
       clientSideSortThreshold,
       sort,
       filters,
+      enableClientSideSort,
       enableMultiSort,
       multiSort,
       dynamicFilters,
@@ -1754,9 +1764,11 @@ export const EventTable: React.FC<EventTableProps> = ({
       setDynamicFilters(appliedFilters);
       onFiltersChange?.(appliedFilters);
 
-      // Reset pagination and refetch
+      // Reset pagination and refetch with the filters JUST applied — the
+      // dynamicFilters state update above is not visible to the fetchEvents
+      // closure of this render.
       setPagination(prev => ({ ...prev, page: 1, nextCursor: undefined }));
-      fetchEvents(undefined, 1);
+      fetchEvents(undefined, 1, undefined, appliedFilters);
     },
     [onFiltersChange, fetchEvents],
   );

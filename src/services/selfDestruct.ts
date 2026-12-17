@@ -18,6 +18,12 @@
 // close is logged and the sequence continues (a file deleted under a
 // half-closed handle is gone either way on Linux); the exit code reports
 // whether every existing target was actually removed.
+//
+// Target resolution goes through resolveServerUninstallTargets — the same
+// function routes/ops.ts's preview calls — so the dialog's list and this
+// erase can never disagree. Deletion itself goes through removeTargets,
+// whose ownership guard refuses a data directory that is not provably ours
+// even though the operator typed the confirmation phrase.
 import { join } from 'node:path';
 
 import { db } from '../database/init';
@@ -25,7 +31,7 @@ import {
   collectTargetStats,
   pruneEmptyDirs,
   removeTargets,
-  resolveUninstallTargets,
+  resolveServerUninstallTargets,
 } from '../uninstall';
 import { formatFileSize } from '../util/format';
 import { errorMessage } from '../util/errorHandler';
@@ -122,9 +128,17 @@ export async function runSelfDestruct(options: {
   const remove = options.remove ?? removeTargets;
   const prune = options.prune ?? pruneEmptyDirs;
 
-  const targets = resolveUninstallTargets({ cwd, databaseUrl });
+  const targets = resolveServerUninstallTargets({ cwd, databaseUrl });
   const stats = (await collect(targets)).filter(entry => entry.exists);
-  const { results, freedBytes } = await remove(stats, cwd);
+  // Absolute resolved path BEFORE each deletion (the CLI listing does the
+  // same): the operator's confirmation deserves the exact trees erased.
+  for (const entry of stats) {
+    log(`Self-destruct: removing ${entry.target.path} — ${formatFileSize(entry.bytes)}.`);
+  }
+  // The ownership guard (uninstallTargetRefusal inside removeTargets)
+  // applies here too: a data dir without this tool's markers is reported
+  // as FAILED, never erased, and the exit code turns 1 below.
+  const { results, freedBytes } = await remove(stats, cwd, { databaseUrl });
   for (const result of results) {
     if (result.removed) {
       log(`Self-destruct: removed ${result.target.label} (${formatFileSize(result.bytes)}).`);

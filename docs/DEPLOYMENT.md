@@ -66,11 +66,14 @@ localhost port scan. Manual URL entry is the supported path, by design.
 ### 4. Docker (api image serves the SPA; optional static web image)
 
 The repo ships a multi-target `Dockerfile` (plus `.dockerignore` and
-`compose.yaml`). `compose.yaml` runs ONE container — the api image — on **8201**:
+`compose.yaml`). `compose.yaml` runs ONE container — the api image — on **8201**.
+Base images are pinned by digest (`image:tag@sha256:…`); bump tag and digest
+together (`docker buildx imagetools inspect node:<tag>`).
 
 - **`api`** — Node 26 (slim) with production dependencies, `dist/server` and
   `dist/client` (`SERVE_STATIC_DIR=/app/dist/client`), listening on **8201**,
-  DuckDB files under `/app/data` (declared as a `VOLUME`). One origin means no
+  running as the unprivileged `node` user (uid 1000). DuckDB files under
+  `/app/data` (declared as a `VOLUME`). One origin means no
   CORS pairing and no manual API URL. The entrypoint is
   `node dist/server/cli.js` with `--no-open` (there
   is no browser in a container); pass extra CLI flags (e.g. `--port 8202`) as
@@ -97,6 +100,9 @@ docker run -d --name explorer-web -p 3000:80 my-block-explorer-web
 Bind-mount note: on SELinux distros (Fedora/RHEL) the API cannot open its DuckDB
 files in a plain bind mount — the kernel denies access and every boot-time query
 fails — so use `-v "$PWD/data:/app/data:Z"` (the compose file already does).
+Because the container runs as uid 1000, the host directory must already exist
+and be writable by that user: `mkdir -p data` before the first run, and for a
+directory created by an older root-running image `sudo chown -R 1000:1000 data`.
 Without any bind mount you get an anonymous volume that works but may be pruned
 by Docker.
 
@@ -129,16 +135,17 @@ that Docker may prune. Back up that directory; it is the whole database.
   console) and restrict `CORS_ALLOWED_ORIGINS`,
   or keep the API unpublished and front it with the authenticated reverse proxy
   above.
-- **Never set `ENABLE_DEBUG_API=1` in a container others can reach** — it mounts
-  an unauthenticated arbitrary-SQL endpoint (`POST /debug/db/query`).
+- **Keep `ENABLE_DEBUG_API=1` off in a container others can reach** — it mounts
+  an arbitrary-SQL endpoint (`POST /debug/db/query`). It is fail-closed on
+  `ADMIN_TOKEN` (403 without the token), but arbitrary SQL behind one shared
+  token is still more exposure than a reachable host needs.
 - Still one writer per DuckDB file: don't point two `api` containers (or a
   container and a host process) at the same `data/` directory.
 
-Native-module note: `@duckdb/node-bindings-linux-x64` ships prebuilt binaries;
-the builder stages install `python3/make/g++` only because the dependency tree
-contains `better-sqlite3` (node-gyp postinstall). The runtime image is plain
-`node:26-slim` with the installed `node_modules` copied in — no toolchain
-shipped.
+Native-module note: `@duckdb/node-bindings-linux-x64` ships prebuilt binaries
+and is the only native dependency, so no builder stage installs a compile
+toolchain. The runtime image is plain `node:26-slim` with the installed
+`node_modules` copied in — no toolchain shipped.
 
 ## Warnings you must not skip
 
@@ -171,8 +178,9 @@ shipped.
      (`app.use('/sql/*', …)` in `src/routes/sql.ts`).
    - **Dev-only debug surface**: `ENABLE_DEBUG_API=1` mounts
      `POST /debug/db/query` — arbitrary SQL against your databases
-     (`src/routes/debug.ts`). It is not mounted at all by default and carries no
-     token check, so the only safe setting for a reachable host is _unset_.
+     (`src/routes/debug.ts`). It is not mounted at all by default and, once
+     mounted, is fail-closed on `ADMIN_TOKEN` (403 without the token); the only
+     safe setting for a reachable host is still _unset_.
      Never enable it there.
 
    With `ADMIN_TOKEN` unset, the opt-in writes above are open to anyone who can

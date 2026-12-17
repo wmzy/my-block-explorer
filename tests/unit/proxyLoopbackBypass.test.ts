@@ -13,7 +13,12 @@ import { EnvHttpProxyAgent, request } from 'undici';
 // DuckDB drizzle handle, WatchService...). Only the pure helper is under
 // test — stub the heavy module-scope imports so nothing touches a
 // database or starts a listener.
-vi.mock('@/api-app', () => ({ default: { fetch: vi.fn() }, reconcileStartupState: vi.fn() }));
+vi.mock('@/api-app', () => ({
+  default: { fetch: vi.fn() },
+  reconcileStartupState: vi.fn(),
+  startStartupReorgSweep: vi.fn(),
+  API_ENDPOINT_DIRECTORY: [],
+}));
 vi.mock('@/database/drizzle', () => ({ db: {} }));
 vi.mock('@/services/WatchService', () => ({ watchService: { start: vi.fn() } }));
 

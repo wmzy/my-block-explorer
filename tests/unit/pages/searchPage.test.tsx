@@ -180,6 +180,26 @@ describe('Search view', () => {
     expect(mockRecordHistory).not.toHaveBeenCalled();
   });
 
+  it('fills the box with the query an example search runs', async () => {
+    // Regression: the example badges dispatch their own pinned search, so
+    // the box must show the query that just ran. haze-ui's Input only
+    // follows programmatic state through a Control — with a plain value
+    // prop the search ran while the box stayed empty.
+    mockFetchChainSearch.mockResolvedValue({
+      found: false,
+      type: 'address',
+      query: VITALIK,
+    });
+
+    renderSearch('/search');
+    const input = await screen.findByPlaceholderText('Enter address, tx hash, or block number...');
+
+    fireEvent.click(screen.getByText('Address'));
+
+    expect(input).toHaveValue(VITALIK);
+    await waitFor(() => expect(mockFetchChainSearch).toHaveBeenCalledWith(1, VITALIK));
+  });
+
   it('offers ENS destinations and records history only for the one opened', async () => {
     mockResolveEnsAddress.mockResolvedValue({ status: 'resolved', address: VITALIK });
 
@@ -304,6 +324,40 @@ describe('Search view', () => {
     expect(mockRecordHistory).not.toHaveBeenCalled();
   });
 
+  it('offers a Retry when the picked-chain search comes back degraded', async () => {
+    // A degraded picker miss is a failed lookup, not a definitive miss:
+    // the page must keep the retry affordance (same as the global path),
+    // and Retry re-runs the search on the picked chain.
+    mockFetchSearch.mockResolvedValue(needsChainResponse);
+    mockFetchChainSearch
+      .mockResolvedValueOnce({
+        found: false,
+        type: 'transaction',
+        query: TX_HASH,
+        degraded: true,
+        degradedReasons: ['transaction-lookup-failed'],
+      })
+      .mockResolvedValueOnce({
+        found: true,
+        type: 'transaction',
+        chainId: 137,
+        data: { hash: TX_HASH, chainId: 137 },
+      });
+
+    renderSearch(`/search?q=${TX_HASH}`);
+    fireEvent.click(await screen.findByText('Polygon'));
+
+    expect(
+      await screen.findByText(/a data source errored \(transaction lookup\)/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No results found/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByTestId('tx-chain-137')).toBeInTheDocument();
+    expect(mockFetchChainSearch).toHaveBeenCalledTimes(2);
+  });
+
   it('records the picked chain once its search lands and navigates to the entity', async () => {
     mockFetchSearch.mockResolvedValue(needsChainResponse);
     mockFetchChainSearch.mockResolvedValueOnce({
@@ -363,6 +417,11 @@ describe('Search view', () => {
     fireEvent.click(screen.getByText('go:/search?q=chainlink&chain=1'));
 
     expect(await screen.findByText('No results found for "chainlink"')).toBeInTheDocument();
+    // The box reflects the URL-driven query (a plain value prop would have
+    // left it on "uniswap" — haze-ui Input reads a plain value once).
+    expect(screen.getByPlaceholderText('Enter address, tx hash, or block number...')).toHaveValue(
+      'chainlink',
+    );
     await waitFor(() => {
       expect(mockFetchSearch).toHaveBeenLastCalledWith('chainlink', 1);
     });

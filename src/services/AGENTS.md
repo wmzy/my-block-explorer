@@ -17,13 +17,13 @@ the two `no-restricted-imports` zones in `eslint.config.mjs`:
 | --- | --- |
 | `RpcManager.ts` | Backend RPC client cache; the ONE backend entry point (`getClient(chainId)`) over `config/chains.getEffectiveRpcUrl` + `config/rpcFallbacks` |
 | `EventIndexingService.ts` | Persisted range walks (up to 2 concurrent, FIFO slots); decoded events; reorg receipt re-verification; DB-backed provider ceilings |
-| `AddressScanService.ts` | Persisted deep-scan walks (max 2), own chunk ladder + CAS (`onlyIfRunning`) |
+| `AddressScanService.ts` | Persisted deep-scan walks (max 2), own chunk ladder + CAS (`onlyIfRunning`); any walk failure closes the row out as `'error'` with the message (never leaves `'running'`), and the job write/replace/delete groups are one transaction |
 | `AddressService.ts` | Heuristic address tx discovery (balance-change search) |
-| `BlockService.ts` / `TransactionService.ts` | Read-through browse cache over the API; cache writes are best-effort (the RPC answer is the answer) |
+| `BlockService.ts` / `TransactionService.ts` | Read-through browse cache over the API; cache writes are best-effort (the RPC answer is the answer). `null` means the provider CONFIRMED the block is absent (`BlockNotFoundError`); a failed read rejects so the caller reports degraded, never "not found" |
 | `ContractSourceService.ts` | Single verification resolution entry: DB → Sourcify → Blockscan → Routescan, immutable caching with bounded failure TTLs |
 | `ContractVerifyService.ts` / `CompileVerifyService.ts` | Submission verification / local solc compile-and-match |
 | `StorageLayoutService.ts` | Storage layout + slot reads |
-| `WatchService.ts` | Server-side address watching (tick interval owned by `server.ts`) |
+| `WatchService.ts` | Server-side address watching (tick interval owned by `server.ts`); sweeps `getLogs` in sub-spans learned from the shared `'getLogs'` ceiling (halves on a range-cap rejection, never skips blocks) |
 | `TokenTransferService.ts` / `ApprovalScanService.ts` | Request-scoped window scans (not background jobs); share `util/scanLadder` |
 | `SearchService.ts` | Unified search (block/tx/address/local contract names) |
 | `OpsService.ts` | `/ops` snapshot |
@@ -47,10 +47,18 @@ the two `no-restricted-imports` zones in `eslint.config.mjs`:
   (paused / error / completed) and resolve `done` — that is the contract
   `abortAllJobs` awaits.
 - Provider ceilings are ONE persisted store (`providerCeilings.ts`,
-  `provider_limits_by_kind`): 'getLogs' is shared by event indexing and
-  both window scans (they seed the shared `walkNewestFirstChunks` ladder);
-  'balanceScan' is the address deep scan's stride. Do not add a third
-  ceiling store or an in-memory-only copy.
+  `provider_limits_by_kind`): 'getLogs' is shared by event indexing, the
+  watch sweeps and both window scans (they seed the shared
+  `walkNewestFirstChunks` ladder; the watch halves its own sub-spans but
+  records into the same ceiling); 'balanceScan' is the address deep scan's
+  stride. Do not add a third ceiling store or an in-memory-only copy.
+- All-or-nothing multi-statement DB write groups (a job row plus its
+  findings/internal-tx rows, the chain-cache indexed deletes) run in ONE
+  `db.transaction`, and the callback contains DB statements only — never an
+  RPC call (DuckDB is single-writer; a network round-trip inside the
+  transaction pins the write connection). Drizzle has no nested
+  transactions here: helpers take the transaction handle as an executor
+  parameter instead of calling `db` directly.
 
 ## Notes
 

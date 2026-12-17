@@ -3,7 +3,7 @@
 // and ALLOWED_HOSTS/HOST are the only ways to widen reachability.
 import { describe, it, expect, afterEach } from 'vitest';
 import { Hono } from 'hono';
-import { hostGuard, isAllowedHost, allowsNonLoopbackHost } from '@/middleware/host-check';
+import { hostGuard, isAllowedHost, isLoopbackBind } from '@/middleware/host-check';
 
 const app = new Hono();
 app.use('*', hostGuard);
@@ -50,7 +50,6 @@ describe('host guard', () => {
   it('treats ALLOWED_HOSTS=* as an explicit opt-out', () => {
     process.env.ALLOWED_HOSTS = '*';
     expect(isAllowedHost('anything.example', process.env)).toBe(true);
-    expect(allowsNonLoopbackHost(process.env)).toBe(true);
   });
 
   it('allows a request with no Host header (embedders, app.fetch callers)', () => {
@@ -60,20 +59,37 @@ describe('host guard', () => {
   it('allows the literal non-wildcard HOST bind and flags the exposure', () => {
     process.env.HOST = 'mybox.local';
     expect(isAllowedHost('mybox.local:8201', process.env)).toBe(true);
-    expect(allowsNonLoopbackHost(process.env)).toBe(true);
+  });
+});
+
+// Rate-limit posture comes from the BIND ADDRESS ONLY (isLoopbackBind): the
+// default HOST is loopback and a loopback bind is not reachable from the
+// network regardless of what Host header a client sends or what ALLOWED_HOSTS
+// lists. A wildcard or non-loopback bind's requests all share the few local
+// buckets, so they get the public ceiling (the proxy caveat is documented in
+// middleware/rate-limit.ts).
+describe('isLoopbackBind — bind-address posture', () => {
+  it('unset/empty HOST means the default loopback bind → local', () => {
+    delete process.env.HOST;
+    expect(isLoopbackBind(process.env)).toBe(true);
+    process.env.HOST = '';
+    expect(isLoopbackBind(process.env)).toBe(true);
   });
 
-  it('reports a loopback-only allowlist as not exposed', () => {
-    delete process.env.ALLOWED_HOSTS;
-    delete process.env.HOST;
-    expect(allowsNonLoopbackHost(process.env)).toBe(false);
-    process.env.HOST = '0.0.0.0';
-    expect(allowsNonLoopbackHost(process.env)).toBe(false);
+  it('loopback literals and localhost (incl. bracketed/v4-mapped) → local', () => {
+    for (const host of ['localhost', '127.0.0.1', '127.0.1.1', '::1', '[::1]', '::ffff:127.0.0.1']) {
+      expect(isLoopbackBind({ HOST: host }), host).toBe(true);
+    }
   });
 
-  it('treats a non-loopback ALLOWED_HOSTS entry as exposed', () => {
-    delete process.env.HOST;
-    process.env.ALLOWED_HOSTS = '192.168.1.5';
-    expect(allowsNonLoopbackHost(process.env)).toBe(true);
+  it('wildcard and non-loopback binds → exposed', () => {
+    for (const host of ['0.0.0.0', '::', '[::]', '192.168.1.5', 'mybox.local']) {
+      expect(isLoopbackBind({ HOST: host }), host).toBe(false);
+    }
+  });
+
+  it('ALLOWED_HOSTS never affects the posture — it maps names to the bind, not reachability', () => {
+    expect(isLoopbackBind({ ALLOWED_HOSTS: '192.168.1.5,explorer.lan' })).toBe(true);
+    expect(isLoopbackBind({ HOST: '0.0.0.0', ALLOWED_HOSTS: '*' })).toBe(false);
   });
 });

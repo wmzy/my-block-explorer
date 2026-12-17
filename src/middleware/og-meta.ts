@@ -37,24 +37,12 @@ export type OgMetaOptions = {
   indexHtmlPath: string;
 };
 
-// Reads index.html once (the in-flight promise is cached for the process
-// lifetime); a failed read clears the cache so the next request retries
-// instead of serving a stale rejection.
-const createIndexHtmlCache = (indexHtmlPath: string) => {
-  let cached: Promise<string> | null = null;
-  const read = (): Promise<string> => {
-    cached ??= readFile(indexHtmlPath, 'utf8').catch(error => {
-      cached = null;
-      throw error;
-    });
-    return cached;
-  };
-  // Kick the read off at wiring time ("read once at init") so the first
-  // request usually hits a warm cache. A missing file is reported by the
-  // server wiring's startup check, not here.
-  void read().catch(() => undefined);
-  return read;
-};
+// index.html is re-read per request: it is a few KB, so the read is free,
+// and a rebuild (`pnpm build:client` while the server runs) then serves the
+// NEW fingerprinted asset URLs. The process-lifetime promise cache this
+// replaces pinned the first build's hashes forever (a stale index.html
+// pointing at deleted asset hashes = a blank page until restart). A failed
+// read still fails open to the static path below.
 
 const escapeHtml = (value: string): string =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -149,13 +137,12 @@ const isEligibleNavigation = (
 const serveIndexHtml = async (
   c: Context,
   next: Next,
-  readIndexHtml: () => Promise<string>,
   indexHtmlPath: string,
   render: (html: string) => string,
 ): Promise<Response | void> => {
   let html: string;
   try {
-    html = await readIndexHtml();
+    html = await readFile(indexHtmlPath, 'utf8');
   } catch (error) {
     console.error(`og-meta: cannot read ${indexHtmlPath}:`, error);
     return next();
@@ -180,7 +167,6 @@ const serveIndexHtml = async (
 // shapes the derivations cannot name (they fall back to the static
 // placeholders) — passes through untouched.
 export function createOgMetaMiddleware(options: OgMetaOptions): MiddlewareHandler {
-  const readIndexHtml = createIndexHtmlCache(options.indexHtmlPath);
   return async (c, next) => {
     const url = new URL(c.req.url);
     if (!isEligibleNavigation(c.req.method, url.pathname, c.req.header('accept'))) {
@@ -189,7 +175,7 @@ export function createOgMetaMiddleware(options: OgMetaOptions): MiddlewareHandle
     const search = url.search;
     if (!isDerivableMetaPath(url.pathname, search)) return next();
 
-    return serveIndexHtml(c, next, readIndexHtml, options.indexHtmlPath, html =>
+    return serveIndexHtml(c, next, options.indexHtmlPath, html =>
       injectShareMeta(
         html,
         deriveDocumentTitle(url.pathname, search),
@@ -206,12 +192,11 @@ export function createOgMetaMiddleware(options: OgMetaOptions): MiddlewareHandle
 // the plain document plus the marker (the hydrated client specializes the
 // title).
 export function createRootDocument(options: OgMetaOptions): MiddlewareHandler {
-  const readIndexHtml = createIndexHtmlCache(options.indexHtmlPath);
   return async (c, next) => {
     const url = new URL(c.req.url);
     if (url.pathname !== '/' && url.pathname !== '/index.html') return next();
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
-    return serveIndexHtml(c, next, readIndexHtml, options.indexHtmlPath, html => html);
+    return serveIndexHtml(c, next, options.indexHtmlPath, html => html);
   };
 }
 
@@ -220,25 +205,82 @@ export function createRootDocument(options: OgMetaOptions): MiddlewareHandler {
 // which the hydrated client then specializes. Non-HTML Accept and
 // non-GET/HEAD pass through to the API app.
 export function createSpaFallback(options: OgMetaOptions): MiddlewareHandler {
-  const readIndexHtml = createIndexHtmlCache(options.indexHtmlPath);
   return async (c, next) => {
     const url = new URL(c.req.url);
     if (!isEligibleNavigation(c.req.method, url.pathname, c.req.header('accept'))) {
       return next();
     }
-    return serveIndexHtml(c, next, readIndexHtml, options.indexHtmlPath, html => html);
+    return serveIndexHtml(c, next, options.indexHtmlPath, html => html);
   };
 }
+
+// Cache policy for the statically served documents and assets — the same
+// split the Docker web target's nginx config applies (Dockerfile:
+// add_header Cache-Control "public, max-age=31536000, immutable").
+//
+// Vite content-hashes every build output under /assets/ (observed on
+// dist/client: Address-MIDeasQ7.js, Address-DQvpUT0d.css), so those URLs
+// can be cached forever; public/ files keep stable URLs and MUST
+// revalidate, or a rebuilt service worker never installs. index.html and
+// the SPA fallback already answer no-cache in serveIndexHtml (the document
+// differs per route while the file is shared).
+export const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+export const NO_CACHE_CACHE_CONTROL = 'no-cache';
+
+// Vite's default asset name is `[name]-[hash][extname]` with an 8-char
+// base64url hash (`-`/`_` included — Broadcast-DME2I-KY.css). A file under
+// /assets/ WITHOUT that fingerprint (a hand-made static dir) deliberately
+// gets no header: "immutable" on an unhashed URL pins stale content for a
+// year.
+const FINGERPRINTED_ASSET = /^\/assets\/.+-[A-Za-z0-9_-]{8}(?:\.[A-Za-z0-9]+)+$/;
+
+// Stable public/ URLs that must revalidate: the service worker controls
+// the whole origin's offline behavior, and the manifest is fetched on
+// install/update.
+const NO_CACHE_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/manifest.json']);
+
+/**
+ * The Cache-Control value for one static response, or null to leave it
+ * alone. Exported for tests. `status`/`contentType` matter because a
+ * missing hashed asset must never be pinned for a year — and neither must
+ * the SPA fallback answering an asset URL with HTML (Accept: text/html).
+ */
+export function staticCacheControl(
+  pathname: string,
+  status: number,
+  contentType: string | null,
+): string | null {
+  if (NO_CACHE_PATHS.has(pathname)) return NO_CACHE_CACHE_CONTROL;
+  if (!FINGERPRINTED_ASSET.test(pathname)) return null;
+  if (status !== 200 && status !== 206) return null;
+  if ((contentType ?? '').toLowerCase().startsWith('text/html')) return null;
+  return IMMUTABLE_ASSET_CACHE_CONTROL;
+}
+
+// Registered BEFORE serveStatic: serveStatic answers a hit without calling
+// next(), so this middleware reads the response it produced after
+// `await next()` (the secureHeaders pattern).
+const applyStaticCachePolicy: MiddlewareHandler = async (c, next) => {
+  await next();
+  const policy = staticCacheControl(
+    new URL(c.req.url).pathname,
+    c.res.status,
+    c.res.headers.get('content-type'),
+  );
+  if (policy !== null) c.res.headers.set('Cache-Control', policy);
+};
 
 // The full static-hosting stack behind SERVE_STATIC_DIR (wired in
 // src/server.ts), composed so the layering is unit-testable without the
 // database-bearing server module:
-//   1. og-meta middleware — derivable HTML navigations get meta injected;
-//   2. root document — "/" and "/index.html" served WITH the same-origin
+//   1. cache policy — fingerprinted /assets/* immutable, sw.js + manifest
+//      no-cache (the nginx contract, applied in-process);
+//   2. og-meta middleware — derivable HTML navigations get meta injected;
+//   3. root document — "/" and "/index.html" served WITH the same-origin
 //      marker (serveStatic's directory index would skip the marker);
-//   3. serveStatic — built assets (hashed /assets/*, public/ files) as-is;
-//   4. SPA fallback — remaining HTML navigations get the plain document;
-//   4. delegation — everything left (non-HTML Accept, non-GET/HEAD — i.e.
+//   4. serveStatic — built assets (hashed /assets/*, public/ files) as-is;
+//   5. SPA fallback — remaining HTML navigations get the plain document;
+//   6. delegation — everything left (non-HTML Accept, non-GET/HEAD — i.e.
 //      API traffic) hit the frontend app's 404 and is re-dispatched to
 //      `apiFetch` with the original request, env and execution context,
 //      so API behavior (routing, error bodies, SSE streaming) stays
@@ -257,6 +299,7 @@ export function createStaticFrontendHandler(options: {
 }): Hono['fetch'] {
   const indexHtmlPath = join(options.staticDir, 'index.html');
   const frontend = new Hono();
+  frontend.use('*', applyStaticCachePolicy);
   frontend.use('*', createOgMetaMiddleware({ indexHtmlPath }));
   frontend.use('*', createRootDocument({ indexHtmlPath }));
   frontend.use('*', serveStatic({ root: options.staticDir }));

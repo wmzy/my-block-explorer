@@ -20,10 +20,12 @@ import { MemoryRouter, View, createRoutes, useRouter } from '@native-router/reac
 import { navigate } from '@native-router/core';
 
 import {
+  IMMUTABLE_ASSET_CACHE_CONTROL,
   createOgMetaMiddleware,
   createSpaFallback,
   createStaticFrontendHandler,
   injectShareMeta,
+  staticCacheControl,
 } from '@/middleware/og-meta';
 import { deriveDocumentTitle, deriveMetaDescription } from '@/util/metaDescribe';
 import { injectSameOriginMarker } from '@/util/sameOriginMarker';
@@ -355,6 +357,93 @@ describe('static frontend handler (composed, as wired in server.ts)', () => {
     const delegated = await request('/sql', { headers: { accept: 'application/json' } });
     expect(delegated.status).toBe(404);
     expect(await delegated.json()).toEqual({ error: 'api-404' });
+  });
+
+  it('applies the cache contract: immutable fingerprinted assets, no-cache sw/manifest/documents', async () => {
+    const request = await buildComposed();
+    await mkdir(join(tempDir, 'assets'), { recursive: true });
+    await writeFile(join(tempDir, 'assets', 'app-MIDeasQ7.js'), 'console.warn("hashed")');
+    await writeFile(join(tempDir, 'sw.js'), 'self.addEventListener("install",()=>{})');
+    await writeFile(join(tempDir, 'manifest.webmanifest'), '{}');
+
+    const asset = await request('/assets/app-MIDeasQ7.js', { headers: { accept: '*/*' } });
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('cache-control')).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);
+
+    // Unhashed / hand-made asset names must never be pinned for a year.
+    const plainAsset = await request('/assets/app.js', { headers: { accept: '*/*' } });
+    expect(plainAsset.headers.get('cache-control')).toBeNull();
+
+    // Stable public/ URLs revalidate so a rebuilt SW actually installs.
+    expect((await request('/sw.js', { headers: { accept: '*/*' } })).headers.get('cache-control')).toBe(
+      'no-cache',
+    );
+    expect(
+      (await request('/manifest.webmanifest', { headers: { accept: '*/*' } })).headers.get(
+        'cache-control',
+      ),
+    ).toBe('no-cache');
+
+    // Documents and the SPA fallback differ per route while the file is
+    // shared: shared caches must revalidate.
+    for (const [path, accept] of [
+      ['/', HTML_ACCEPT],
+      ['/chain/137', HTML_ACCEPT],
+      ['/sql', HTML_ACCEPT],
+    ] as const) {
+      const res = await request(path, { headers: { accept } });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('cache-control'), path).toBe('no-cache');
+    }
+  });
+
+  it('re-reads index.html per request — a rebuild is served without restarting', async () => {
+    const request = await buildComposed();
+    // The removed process-lifetime cache pinned the first build's hashed
+    // asset URLs: a `pnpm build:client` under a running server then served
+    // an index.html pointing at deleted hashes (blank page until restart).
+    await writeFile(
+      join(tempDir, 'index.html'),
+      MINIMAL_HTML.replace('</head>', '  <meta name="build" content="second" />\n  </head>'),
+    );
+    const res = await request('/', { headers: { accept: HTML_ACCEPT } });
+    expect(await res.text()).toContain('content="second"');
+
+    const derivable = await request('/chain/1', { headers: { accept: HTML_ACCEPT } });
+    expect(await derivable.text()).toContain('content="second"');
+  });
+});
+
+describe('staticCacheControl (pure)', () => {
+  it('marks only fingerprinted /assets/ files answered as non-HTML 200/206 as immutable', () => {
+    expect(staticCacheControl('/assets/app-MIDeasQ7.js', 200, 'text/javascript')).toBe(
+      IMMUTABLE_ASSET_CACHE_CONTROL,
+    );
+    // The real base64url hash charset includes '-' and '_'.
+    expect(staticCacheControl('/assets/Broadcast-DME2I-KY.css', 200, 'text/css')).toBe(
+      IMMUTABLE_ASSET_CACHE_CONTROL,
+    );
+    expect(staticCacheControl('/assets/font-MIDeasQ7.woff2', 206, 'font/woff2')).toBe(
+      IMMUTABLE_ASSET_CACHE_CONTROL,
+    );
+
+    // Unhashed / hand-made names: no pin.
+    expect(staticCacheControl('/assets/app.js', 200, 'text/javascript')).toBeNull();
+    // A missing hashed asset must not be cached forever…
+    expect(staticCacheControl('/assets/app-MIDeasQ7.js', 404, 'text/javascript')).toBeNull();
+    // …and neither must the SPA fallback answering an asset URL with HTML.
+    expect(
+      staticCacheControl('/assets/app-MIDeasQ7.js', 200, 'text/html; charset=utf-8'),
+    ).toBeNull();
+    // Documents and non-/assets/ paths are handled by serveIndexHtml (no-cache).
+    expect(staticCacheControl('/', 200, 'text/html')).toBeNull();
+    expect(staticCacheControl('/chain/1', 200, 'text/html')).toBeNull();
+  });
+
+  it('revalidates the stable public/ URLs and the manifest', () => {
+    for (const path of ['/sw.js', '/manifest.webmanifest', '/manifest.json']) {
+      expect(staticCacheControl(path, 200, 'application/json'), path).toBe('no-cache');
+    }
   });
 });
 

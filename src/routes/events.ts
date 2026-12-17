@@ -5,6 +5,7 @@ import type { Abi } from 'viem';
 import { createLogger } from '../server/logger';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { getChainName } from '../config/chains';
+import { setChainNameHeader } from './chain-name-header';
 import {
   parseChainAndAddressParams,
   parsePaginationParams,
@@ -39,7 +40,6 @@ import {
 } from '../services/EventExportService';
 import { safeJsonResponse } from '../server/serialization';
 import { csvAttachmentHeaders } from '../util/csv';
-import { errorMessage } from '../util/errorHandler';
 import {
   createApiError,
   invalidLimitResponse,
@@ -254,21 +254,29 @@ const parseEventFilters = (searchParams: URLSearchParams): ParsedEventFilters =>
 
 // ABI resolution shared by the start/resume/quick routes: an explicit
 // request-body ABI wins, then the server-side contract source
-// (implementation side first). Empty when neither has one.
+// (implementation side first); { ok: true, abi: [] } when neither has
+// one. A lookup that FAILED is not "no ABI": the DuckDB read, Sourcify
+// fallback or JSON parse failing answers { ok: false, cause } so callers
+// report a retryable backend failure instead of telling the user to
+// verify a contract that may already be verified (invariant 9).
+type IndexingAbiResolution =
+  | { ok: true; abi: unknown[] }
+  | { ok: false; cause: unknown };
+
 const resolveIndexingAbi = async (
   bodyAbi: unknown,
   chainId: number,
   address: `0x${string}`,
-): Promise<unknown[]> => {
-  if (Array.isArray(bodyAbi) && bodyAbi.length > 0) return bodyAbi;
+): Promise<IndexingAbiResolution> => {
+  if (Array.isArray(bodyAbi) && bodyAbi.length > 0) return { ok: true, abi: bodyAbi };
   try {
     const contractSource = await contractSourceService.getContractSource(chainId, address);
     const abiStr = contractSource?.implementationContract?.abi ?? contractSource?.abi;
-    if (abiStr) return JSON.parse(abiStr) as unknown[];
-  } catch {
-    // ABI not available
+    if (abiStr) return { ok: true, abi: JSON.parse(abiStr) as unknown[] };
+  } catch (cause) {
+    return { ok: false, cause };
   }
-  return [];
+  return { ok: true, abi: [] };
 };
 
 // Quick-create auto-start: a freshly created 'pending' range reads as
@@ -282,9 +290,24 @@ const autoStartQuickRange = async (
   rangeId: number,
   bodyAbi: unknown,
 ): Promise<{ started: boolean; startError?: string }> => {
-  const abi = await resolveIndexingAbi(bodyAbi, chainId, address);
+  const resolved = await resolveIndexingAbi(bodyAbi, chainId, address);
 
-  if (abi.length === 0) {
+  if (!resolved.ok) {
+    // The range itself was created; a failed lookup only keeps it pending
+    // and is reported with its own wording so the user retries the lookup
+    // instead of chasing a "verify the contract" instruction.
+    logger.error(
+      { err: resolved.cause, chainId, address, rangeId },
+      'ABI lookup failed for quick-created range',
+    );
+    return {
+      started: false,
+      startError:
+        'ABI lookup failed — the range stays pending. Retry starting it shortly, or send an abi in the request body.',
+    };
+  }
+
+  if (resolved.abi.length === 0) {
     return {
       started: false,
       startError:
@@ -298,7 +321,7 @@ const autoStartQuickRange = async (
 
   // Indexing a range can run for hours: acknowledge immediately and let
   // the loop continue in the background, exactly like the /start route.
-  void startIndexingRange(chainId, address, rangeId, abi as Abi).catch(err =>
+  void startIndexingRange(chainId, address, rangeId, resolved.abi as Abi).catch(err =>
     logger.error({ err }, 'Background indexing failed'),
   );
   return { started: true };
@@ -314,7 +337,7 @@ app.get('/chains/:chainId/contracts/:address/events/statistics', async c => {
   try {
     const stats = await getEventStatistics(chainId, address);
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=30');
 
     return c.json(
@@ -327,12 +350,12 @@ app.get('/chains/:chainId/contracts/:address/events/statistics', async c => {
       }),
     );
   } catch (error) {
-    logger.error({ err: error }, 'Event statistics API error');
+    logger.error({ err: error, chainId, address }, 'Event statistics API error');
     return respondError(
       c,
       500,
       'internal_error',
-      errorMessage(error, 'Failed to fetch event statistics'),
+      'Failed to fetch event statistics',
     );
   }
 });
@@ -348,19 +371,19 @@ app.get('/chains/:chainId/contracts/:address/events/indexing-status', async c =>
     const status = await getIndexingStatus(chainId, address);
 
     c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=5');
 
     return c.json(status);
   } catch (error) {
-    logger.error({ err: error }, 'Event indexing status API error');
+    logger.error({ err: error, chainId, address }, 'Event indexing status API error');
     // 503 + error envelope: answering 200 with zeroed counters would
     // fabricate an "indexed nothing" state the database never reported.
     return c.json(
       createApiError(
         503,
         'indexing_status_unavailable',
-        errorMessage(error, 'Failed to load indexing status'),
+        'Failed to load indexing status',
       ),
       503,
     );
@@ -411,7 +434,7 @@ app.get('/chains/:chainId/contracts/:address/events', async c => {
     });
 
     c.header('X-Data-Source', 'database');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=10');
 
     return c.json(
@@ -424,7 +447,7 @@ app.get('/chains/:chainId/contracts/:address/events', async c => {
       }),
     );
   } catch (error) {
-    logger.error({ err: error }, 'Contract events API error');
+    logger.error({ err: error, chainId, address }, 'Contract events API error');
     // Error envelope, never a success shape: a 500 body that looks like an
     // empty result page invites clients to render backend failures as
     // "no events found".
@@ -470,12 +493,12 @@ app.get('/chains/:chainId/contracts/:address/events/export', exportRateLimiter, 
     }
     return c.body(csv);
   } catch (error) {
-    logger.error({ err: error }, 'Event export API error');
+    logger.error({ err: error, chainId, address }, 'Event export API error');
     return respondError(
       c,
       500,
       'internal_error',
-      errorMessage(error, 'Failed to export events'),
+      'Failed to export events',
     );
   }
 });
@@ -490,7 +513,7 @@ app.get('/chains/:chainId/contracts/:address/events/ranges', async c => {
   try {
     const ranges = await getIndexingRanges(chainId, address);
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=10');
 
     return c.json(
@@ -503,12 +526,12 @@ app.get('/chains/:chainId/contracts/:address/events/ranges', async c => {
       }),
     );
   } catch (error) {
-    logger.error({ err: error }, 'Get indexing ranges API error');
+    logger.error({ err: error, chainId, address }, 'Get indexing ranges API error');
     return respondError(
       c,
       500,
       'internal_error',
-      errorMessage(error, 'Failed to fetch indexing ranges'),
+      'Failed to fetch indexing ranges',
     );
   }
 });
@@ -561,12 +584,18 @@ app.post(
       });
 
       if (!response.success) {
+        // A retryable backend failure (the service tags it with errorCode,
+        // e.g. a failed creation-block lookup) is never a 400 "overlap":
+        // the validation never ran.
+        if (response.errorCode !== undefined) {
+          return respondError(c, 503, response.errorCode, response.error);
+        }
         return respondError(c, 400, 'range_overlap', response.error, {
           overlaps: response.overlaps,
         });
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       return c.json(
         safeJsonResponse({
@@ -583,12 +612,12 @@ app.post(
         201,
       );
     } catch (error) {
-      logger.error({ err: error }, 'Add indexing range API error');
+      logger.error({ err: error, chainId, address }, 'Add indexing range API error');
       return respondError(
         c,
         500,
         'internal_error',
-        errorMessage(error, 'Failed to add indexing range'),
+        'Failed to add indexing range',
       );
     }
   },
@@ -646,6 +675,7 @@ app.post(
           spanBlocks?: number;
           head?: number;
           error?: string;
+          errorCode?: string;
         }
         | undefined;
       switch (mode) {
@@ -675,6 +705,12 @@ app.post(
       }
 
       if (!response?.success) {
+        // A retryable backend failure (the service tags it with errorCode,
+        // e.g. a failed creation-block lookup) is never a 400 about the
+        // request: the validation never ran.
+        if (response?.errorCode !== undefined) {
+          return respondError(c, 503, response.errorCode, response.error);
+        }
         // Catchup without history has its own contract error body.
         if (response?.error === 'No previous range found. Cannot catch up.') {
           return respondError(c, 400, 'no_previous_range', response.error);
@@ -707,7 +743,7 @@ app.post(
         );
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       // Auto-start the created range right away — same semantics the /start
       // route applies (body ABI → contract-source ABI, background job). A
@@ -734,12 +770,12 @@ app.post(
         201,
       );
     } catch (error) {
-      logger.error({ err: error }, 'Quick create indexing range API error');
+      logger.error({ err: error, chainId, address }, 'Quick create indexing range API error');
       return respondError(
         c,
         500,
         'internal_error',
-        errorMessage(error, 'Failed to create indexing range'),
+        'Failed to create indexing range',
       );
     }
   },
@@ -783,12 +819,18 @@ app.patch(
       });
 
       if (!response.success) {
+        // A retryable backend failure (the service tags it with errorCode,
+        // e.g. a failed creation-block lookup) is never a 400 "overlap":
+        // the validation never ran.
+        if (response.errorCode !== undefined) {
+          return respondError(c, 503, response.errorCode, response.error);
+        }
         return respondError(c, 400, 'range_overlap', response.error, {
           overlaps: response.overlaps,
         });
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       return c.json(
         safeJsonResponse({
@@ -801,12 +843,12 @@ app.patch(
         }),
       );
     } catch (error) {
-      logger.error({ err: error }, 'Update indexing range API error');
+      logger.error({ err: error, chainId, address, rangeId }, 'Update indexing range API error');
       return respondError(
         c,
         500,
         'internal_error',
-        errorMessage(error, 'Failed to update indexing range'),
+        'Failed to update indexing range',
       );
     }
   },
@@ -836,7 +878,7 @@ app.delete(
         return respondError(c, 400, 'invalid_state', response.error);
       }
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       return c.json(
         safeJsonResponse({
@@ -849,12 +891,12 @@ app.delete(
         }),
       );
     } catch (error) {
-      logger.error({ err: error }, 'Delete indexing range API error');
+      logger.error({ err: error, chainId, address, rangeId }, 'Delete indexing range API error');
       return respondError(
         c,
         500,
         'internal_error',
-        errorMessage(error, 'Failed to delete indexing range'),
+        'Failed to delete indexing range',
       );
     }
   },
@@ -904,7 +946,26 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
     const body = (await readOptionalJsonBody(c)) as { abi?: unknown } | undefined;
     const bodyAbi = body?.abi;
 
-    const abi = await resolveIndexingAbi(bodyAbi, chainId, address);
+    const resolved = await resolveIndexingAbi(bodyAbi, chainId, address);
+    if (!resolved.ok) {
+      // The lookup itself failed (DuckDB / Sourcify / corrupt cached ABI):
+      // a retryable 503, never the 400 "verify the contract" guidance —
+      // that would tell the user to fix a contract that may already be
+      // verified (invariant 9).
+      logger.error(
+        { err: resolved.cause, chainId, address, rangeId },
+        'Indexing ABI lookup failed',
+      );
+      return c.json(
+        createApiError(
+          503,
+          'abi_lookup_failed',
+          'Could not look up the contract ABI. Retry shortly, or send an abi in the request body.',
+        ),
+        503,
+      );
+    }
+    const abi = resolved.abi;
 
     if (abi.length === 0) {
       return respondError(
@@ -942,7 +1003,7 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
       logger.error({ err }, 'Background indexing failed'),
     );
 
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     return c.json(
       {
@@ -956,8 +1017,8 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
       202,
     );
   } catch (error) {
-    logger.error({ err: error }, shape.logLabel);
-    return respondError(c, 500, 'internal_error', errorMessage(error, shape.failureMessage));
+    logger.error({ err: error, chainId, address, rangeId }, shape.logLabel);
+    return respondError(c, 500, 'internal_error', shape.failureMessage);
   }
 };
 
@@ -1040,7 +1101,7 @@ app.post(
 
       pauseIndexingRange(chainId, address, rangeId);
 
-      c.header('X-Chain-Name', getChainName(chainId));
+      setChainNameHeader(c, chainId);
 
       return c.json(
         safeJsonResponse({
@@ -1053,12 +1114,12 @@ app.post(
         }),
       );
     } catch (error) {
-      logger.error({ err: error }, 'Pause indexing range API error');
+      logger.error({ err: error, chainId, address, rangeId }, 'Pause indexing range API error');
       return respondError(
         c,
         500,
         'internal_error',
-        errorMessage(error, 'Failed to pause indexing range'),
+        'Failed to pause indexing range',
       );
     }
   },

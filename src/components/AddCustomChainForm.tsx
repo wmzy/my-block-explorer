@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { css } from '@linaria/core';
 import { Input, Button } from 'haze-ui';
+import { useControl } from 'react-use-control';
 import { addCustomChain } from '@/services/customChains';
 import { ApiError } from '@/util/apiError';
 import type { CustomChain } from '@/config/customChains';
@@ -65,10 +66,14 @@ export function AddCustomChainForm({
   /** When the entry point already names a chain id (a /chain/:id dead end), hint it. */
   expectedChainId?: number;
 }) {
-  const [rpcUrl, setRpcUrl] = useState('');
-  const [name, setName] = useState('');
-  const [symbol, setSymbol] = useState('');
-  const [decimals, setDecimals] = useState('');
+  // Each field is a Control passed as the Input's `value`: haze-ui reads a
+  // plain value prop once (react-use-control's useControl seeds a useState
+  // from it and never follows later changes), so only a Control keeps the
+  // field's state the single source the input and submit() both read.
+  const [rpcUrl, , rpcUrlControl] = useControl('');
+  const [name, , nameControl] = useControl('');
+  const [symbol, , symbolControl] = useControl('');
+  const [decimals, , decimalsControl] = useControl('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,30 +127,26 @@ export function AddCustomChainForm({
       <Input
         className={urlInput}
         placeholder="RPC URL (http://127.0.0.1:8545)"
-        value={rpcUrl}
-        onChange={e => setRpcUrl(e.target.value)}
+        value={rpcUrlControl}
         aria-label="RPC URL"
         disabled={submitting}
       />
       <div className={optionalsRow}>
         <Input
           placeholder="Name (optional)"
-          value={name}
-          onChange={e => setName(e.target.value)}
+          value={nameControl}
           aria-label="Chain name"
           disabled={submitting}
         />
         <Input
           placeholder="Symbol"
-          value={symbol}
-          onChange={e => setSymbol(e.target.value)}
+          value={symbolControl}
           aria-label="Native symbol"
           disabled={submitting}
         />
         <Input
           placeholder="Decimals"
-          value={decimals}
-          onChange={e => setDecimals(e.target.value)}
+          value={decimalsControl}
           aria-label="Native decimals"
           inputMode="numeric"
           disabled={submitting}

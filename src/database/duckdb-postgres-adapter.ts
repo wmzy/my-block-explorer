@@ -1,5 +1,6 @@
 import { DuckDBInstance } from '@duckdb/node-api';
 import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { mkdir, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { type Sql } from 'postgres';
@@ -91,6 +92,26 @@ export function isDbLockConflict(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   return /conflicting lock|could not set lock|database is locked|lock on file/i.test(message);
 }
+
+/**
+ * Migrations ship beside the package (`<pkg>/drizzle`), never relative to the
+ * caller's working directory: `npx my-block-explorer` runs from arbitrary
+ * cwds. Relative to this module `../../drizzle` resolves to `<repo>/drizzle`
+ * from `src/database/duckdb-postgres-adapter.ts` (tsx dev / tests) and to
+ * `<pkg>/drizzle` from the tsup bundle at `dist/server/*.js` (published
+ * package, container `/app`). `options.migrationsFolder` still overrides it.
+ *
+ * Built with dirname+join on purpose: Vite statically rewrites
+ * `new URL('<literal>', import.meta.url)` as an asset reference, so under
+ * vitest that form resolves to a served URL and fileURLToPath throws
+ * ERR_INVALID_URL_SCHEME.
+ */
+const defaultMigrationsFolder = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'drizzle',
+);
 
 /**
  * DuckDB-to-postgres adapter
@@ -264,7 +285,7 @@ export class DuckDBPostgresAdapter {
     this.isMigrating = true;
 
     try {
-      const migrationsDir = options.migrationsFolder ?? './drizzle';
+      const migrationsDir = options.migrationsFolder ?? defaultMigrationsFolder;
       const fs = await import('fs');
       const path = await import('path');
 
@@ -599,6 +620,12 @@ export class DuckDBPostgresAdapter {
 
   // Implements postgres's transaction interface
   async begin<T>(callback: (sql: TransactionSql) => Promise<T>): Promise<T> {
+    // Same lazy init as query(): a transaction that is the first-ever DB
+    // call must initialize, not throw "Database not initialized".
+    if (!this.isInitialized) {
+      await this.initialize();
+    }
+
     if (!this.instance) {
       throw new Error('Database not initialized');
     }

@@ -7,8 +7,12 @@
 // - the endpoint is deliberately RAW SQL — a mutating statement EXECUTES
 //   (there is no read-only guard here by design; that guard lives in the
 //   /api/sql console route, and the non-loopback mount is refused by
-//   startupChecks — this danger is exactly why the flag defaults off),
-// - invalid input answers the createApiError envelope, not a crash.
+//   startupChecks — this danger is exactly why the flag defaults off AND
+//   why the sub-app sits behind the STRICT admin tier: a zero-config local
+//   session gets 403 here, token or no token),
+// - invalid input answers the createApiError envelope, not a crash,
+// - a failing statement answers a GENERIC 500 body (no SQL/driver text),
+//   the cause going to the server log instead.
 import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,18 +28,20 @@ import { join } from 'node:path';
 const tempDir = mkdtempSync(join(tmpdir(), 'debug-route-handler-'));
 vi.stubEnv('DATABASE_URL', `duckdb://${join(tempDir, 'blockchain.db')}`);
 vi.stubEnv('ENABLE_DEBUG_API', '1');
-// Pin the zero-config local session: no admin token → the debug sub-app's
-// requireAdminTokenIfConfigured lets requests through (gating with a
-// token set is covered by serverSecurityHardening).
-vi.stubEnv('ADMIN_TOKEN', '');
+// STRICT tier (requireAdminToken): the route fails closed while ADMIN_TOKEN
+// is unset, so the success-path tests below configure one and send it.
+vi.stubEnv('ADMIN_TOKEN', 'debug-test-token');
 
 const { default: app } = await import('@/api-app');
 const { db } = await import('@/database/init');
 
-const post = (body: unknown) =>
+const post = (body: unknown, token: string | undefined = 'debug-test-token') =>
   app.request('/debug/db/query', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(token !== undefined ? { 'x-admin-token': token } : {}),
+    },
     body: JSON.stringify(body),
   });
 
@@ -98,13 +104,33 @@ describe('POST /debug/db/query (mounted via ENABLE_DEBUG_API=1)', () => {
     }
   });
 
-  it('maps a failing statement onto the 500 createApiError envelope', async () => {
+  it('maps a failing statement onto a GENERIC 500 envelope — no driver text in the body', async () => {
     const response = await post({ sql: 'SELECT * FROM table_that_does_not_exist' });
 
     expect(response.status).toBe(500);
     const parsed = await response.json();
     expect(parsed).toMatchObject({ statusCode: 500, error: 'query_failed' });
-    expect(typeof parsed.message).toBe('string');
-    expect(parsed.message.length).toBeGreaterThan(0);
+    expect(parsed.message).toBe('Debug query failed.');
+    expect(JSON.stringify(parsed)).not.toMatch(/table_that_does_not_exist|Catalog Error/i);
+  });
+
+  it('fails closed without a token when ADMIN_TOKEN is unset', async () => {
+    vi.stubEnv('ADMIN_TOKEN', '');
+    try {
+      const response = await post({ sql: 'SELECT 1' });
+      expect(response.status).toBe(403);
+    } finally {
+      vi.stubEnv('ADMIN_TOKEN', 'debug-test-token');
+    }
+  });
+
+  it('rejects a wrong token before touching the database', async () => {
+    const response = await post({ sql: 'CREATE TABLE should_not_exist (id INTEGER)' }, 'wrong');
+    expect(response.status).toBe(403);
+    const check = await post({
+      sql: 'SELECT table_name FROM information_schema.tables WHERE table_name = \'should_not_exist\'',
+    });
+    expect(check.status).toBe(200);
+    expect((await check.json()).rows).toEqual([]);
   });
 });

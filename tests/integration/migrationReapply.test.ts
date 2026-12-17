@@ -43,6 +43,7 @@ type Probe = {
   journal: Array<{ id: number; name: string | null }>;
   tables: string[];
   hasColumn: (table: string, column: string) => boolean;
+  isNullable: (table: string, column: string) => boolean | undefined;
 };
 
 /** One full boot cycle on the file: connect → migrate → inspect → end. */
@@ -63,15 +64,18 @@ async function bootAndInspect(): Promise<Probe> {
       ).getRowObjects() as Array<{ table_name: string }>;
       const columns = (
         await conn.runAndReadAll(
-          'SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1',
+          'SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = $1',
           ['main'],
         )
-      ).getRowObjects() as Array<{ table_name: string; column_name: string }>;
+      ).getRowObjects() as Array<{ table_name: string; column_name: string; is_nullable: string }>;
       return {
         journal,
         tables: tables.map(r => r.table_name),
         hasColumn: (table, column) =>
           columns.some(r => r.table_name === table && r.column_name === column),
+        isNullable: (table, column) =>
+          columns.find(r => r.table_name === table && r.column_name === column)?.is_nullable ===
+          'YES',
       };
     } finally {
       conn.disconnectSync();
@@ -87,6 +91,16 @@ describe('adapter migration re-apply guard', () => {
     expect(first.journal).toHaveLength(MIGRATION_FILE_COUNT);
     first.journal.forEach((row, index) => expect(row.id).toBe(index + 1));
     expect(new Set(first.journal.map(r => r.name)).size).toBe(MIGRATION_FILE_COUNT);
+
+    // The tail of the chain: 0020 (hand-written ALTER), 0021 (hand-written
+    // table swap, bare DROP), 0022 (statement-free snapshot catch-up — it
+    // only pairs the meta snapshot with the journal entry). A fresh
+    // database must come out with the end state and without any error from
+    // the comment-only file.
+    expect(first.tables).toContain('provider_limits_by_kind');
+    expect(first.tables).not.toContain('provider_limits');
+    expect(first.isNullable('address_labels', 'label')).toBe(true);
+    expect(first.journal.at(-1)?.name).toBe('0022_flippant_blink');
   });
 
   it('second boot of a fully-migrated db re-applies nothing', async () => {

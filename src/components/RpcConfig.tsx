@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { css, cx } from '@linaria/core';
 import { Dialog } from 'haze-ui';
 import { TypedLink } from '@native-router/react';
@@ -416,7 +416,11 @@ type Props = {
 };
 
 export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Props) {
-  const [isOpen, setOpen] = useControl(open, false);
+  // The dialog's open state IS the caller's control when one is passed
+  // (useControl adopts it) and this component's own state otherwise; the
+  // gate below and <Dialog> must read the same source, so the adopted
+  // control is what reaches Dialog.
+  const [isOpen, setOpen, isOpenControl] = useControl(open, false);
 
   const handleClose = () => {
     setOpen(false);
@@ -463,13 +467,9 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const customFormId = useId();
   const ipfsGatewayInputId = useId();
 
-  useEffect(() => {
-    if (isOpen) {
-      loadCurrentConfig();
-    }
-  }, [isOpen, chainId]);
-
-  const loadCurrentConfig = async () => {
+  // The open effect lists this as its dependency (exhaustive-deps), so the
+  // identity must be stable across renders while chainId is unchanged.
+  const loadCurrentConfig = useCallback(async () => {
     try {
       const configs = await getRpcConfigs();
       const chainConfig = configs.find(c => c.chainId === chainId);
@@ -480,7 +480,13 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       console.error('Failed to load current config:', error);
       setCurrentConfig(null);
     }
-  };
+  }, [chainId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadCurrentConfig();
+    }
+  }, [isOpen, loadCurrentConfig]);
 
   const handleSaveAdminToken = async () => {
     const token = adminTokenInput.trim();
@@ -767,7 +773,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   if (!isOpen) return null;
 
   return (
-    <Dialog open={open} onClose={handleClose} className={dialogContent}>
+    <Dialog open={isOpenControl} onClose={handleClose} className={dialogContent}>
       <div className={headerStyles}>
         <h2>{chainName} RPC Configuration</h2>
         <button onClick={handleClose}>×</button>

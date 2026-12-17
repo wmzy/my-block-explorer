@@ -87,7 +87,8 @@ function insecureWarning(host: string | undefined, posture: StartupSecurityPostu
       ' ADMIN_TOKEN is not configured — every mutating route is UNGATED.',
       ' All writes sit behind the opt-in gate (requireAdminTokenIfConfigured),',
       ' which passes while the token is unset; only the raw-SQL surfaces fail',
-      ' closed: the /api/sql console and the /api/ops/uninstall pair.',
+      ' closed: the /api/sql console, the /api/debug/db/* routes (when',
+      ' ENABLE_DEBUG_API=1) and the /api/ops/uninstall pair.',
       ' Anyone who can reach this host can rewrite RPC config and indexing state.',
       ' Set ADMIN_TOKEN to gate them (requests then need the x-admin-token header).',
     );
@@ -95,7 +96,8 @@ function insecureWarning(host: string | undefined, posture: StartupSecurityPostu
   if (posture.debugApiEnabled) {
     lines.push(
       ' ENABLE_DEBUG_API=1 is active: arbitrary SQL execution is exposed at',
-      '   POST /debug/db/query (allowed only because ALLOW_INSECURE_START=1).',
+      '   POST /debug/db/query — fail-closed on ADMIN_TOKEN (403 without it);',
+      '   allowed on this bind only because ALLOW_INSECURE_START=1.',
     );
   }
   lines.push(banner(''));

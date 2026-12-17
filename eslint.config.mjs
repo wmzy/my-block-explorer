@@ -79,7 +79,7 @@ export default [
 
       // React Hooks rules
       'react-hooks/rules-of-hooks': 'error',
-      'react-hooks/exhaustive-deps': 'warn',
+      'react-hooks/exhaustive-deps': 'error',
 
       // React Refresh rules
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
@@ -104,6 +104,18 @@ export default [
       react: {
         version: 'detect',
       },
+    },
+  },
+  {
+    // Type-aware rule for non-test TypeScript under src/ (.tsx and
+    // __tests__ are out): a Promise that is neither awaited nor handled is a
+    // silently dropped job — fire-and-forget work must say so with `void`.
+    // This is the one rule that consumes the type information
+    // parserOptions.project (above) already pays for.
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/__tests__/**'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
     },
   },
   {
@@ -187,11 +199,16 @@ export default [
     // helpers directory. Both must never reach a server module — including
     // by RELATIVE path, which is how a former utils/serialization.ts once
     // smuggled the pino logger in. The lowercase backend files in services/
-    // are excluded explicitly.
+    // are excluded explicitly. `config/**` is shared pure data/config (chain
+    // registry, RPC fallbacks, curated lists) imported by BOTH module graphs
+    // — it gets the same browser-safe treatment as util/**, so a server
+    // import there can never leak into the browser bundle through the
+    // backend's own imports of it.
     files: [
       'src/views/**/*.{ts,tsx}',
       'src/components/**/*.{ts,tsx}',
       'src/util/**/*.{ts,tsx}',
+      'src/config/**/*.{ts,tsx}',
       'src/hooks/**/*.{ts,tsx}',
       'src/services/[a-z]*.ts',
       'src/services/[a-z]*/**/*.{ts,tsx}',

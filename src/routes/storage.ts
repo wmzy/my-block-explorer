@@ -3,6 +3,7 @@ import { createLogger } from '../server/logger';
 import { rpcManager } from '../services/RpcManager';
 import { storageLayoutService } from '../services/StorageLayoutService';
 import { getChainName } from '../config/chains';
+import { setChainNameHeader } from './chain-name-header';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
 import { safeJsonResponse } from '../server/serialization';
 import { respondError } from '../util/api-error';
@@ -22,6 +23,17 @@ app.get('/chains/:chainId/contracts/:address/storage-layout', async c => {
     const result = await storageLayoutService.getStorageLayout(chainId, address);
 
     if (!result.found) {
+      // A lookup where no source answered is a failed read, not a verdict on
+      // the contract: it must never render as "not verified".
+      if (result.lookupFailed) {
+        logger.error({ chainId, address }, 'Storage layout lookup failed: no source answered');
+        return respondError(
+          c,
+          503,
+          'storage_layout_lookup_failed',
+          'Storage layout lookup failed — no source could be reached. Retry later.',
+        );
+      }
       return respondError(
         c,
         404,
@@ -31,7 +43,7 @@ app.get('/chains/:chainId/contracts/:address/storage-layout', async c => {
     }
 
     c.header('X-Data-Source', result.source ?? 'unknown');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,
@@ -114,7 +126,7 @@ app.get('/chains/:chainId/contracts/:address/storage/:slot', storageReadRateLimi
     });
 
     c.header('X-Data-Source', 'rpc');
-    c.header('X-Chain-Name', getChainName(chainId));
+    setChainNameHeader(c, chainId);
 
     const responseData = safeJsonResponse({
       chainId,

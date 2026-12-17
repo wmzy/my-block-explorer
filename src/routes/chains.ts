@@ -145,6 +145,28 @@ const registerRateLimiter = createRateLimiter({
   burst: 2,
 });
 
+// A registered name is echoed as the X-Chain-Name response header on
+// every chain-scoped route (routes/chain-name-header.ts), so new writes
+// are kept to one short printable line: 1-64 code points after trimming,
+// no control characters (or unpaired surrogates, which the header encoder
+// would silently degrade to U+FFFD). Unicode names — CJK, emoji — stay
+// valid: the header helper percent-encodes what Latin-1 cannot carry.
+const CHAIN_NAME_MAX_CODE_POINTS = 64;
+const NAME_FORBIDDEN_CHARS = /[\p{Cc}\p{Cs}]/u;
+
+const validateChainName = (raw: string): string | null => {
+  const name = raw.trim();
+  const codePoints = Array.from(name).length;
+  if (codePoints === 0) return 'name must not be empty';
+  if (codePoints > CHAIN_NAME_MAX_CODE_POINTS) {
+    return `name must be at most ${CHAIN_NAME_MAX_CODE_POINTS} characters`;
+  }
+  if (NAME_FORBIDDEN_CHARS.test(name)) {
+    return 'name must not contain control characters';
+  }
+  return null;
+};
+
 app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, async c => {
   const body = await readJsonBody(c);
   // Destructured from a parsed-JSON value: every field is unknown and
@@ -167,8 +189,16 @@ app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, a
     );
   }
 
+  if (name !== undefined && typeof name !== 'string') {
+    return respondError(c, 400, 'invalid_fields', 'name must be a string when present');
+  }
+  if (name !== undefined) {
+    const nameRejection = validateChainName(name);
+    if (nameRejection !== null) {
+      return respondError(c, 400, 'invalid_name', nameRejection);
+    }
+  }
   if (
-    (name !== undefined && (typeof name !== 'string' || name.trim() === '')) ||
     (symbol !== undefined && (typeof symbol !== 'string' || symbol.trim() === '')) ||
     (decimals !== undefined &&
       (typeof decimals !== 'number' ||
@@ -180,7 +210,7 @@ app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, a
       c,
       400,
       'invalid_fields',
-      'name and symbol must be non-empty strings and decimals an integer between 0 and 256 when present',
+      'symbol must be a non-empty string and decimals an integer between 0 and 256 when present',
     );
   }
 

@@ -28,6 +28,9 @@ pnpm build          # dist/client + dist/server
 pnpm start          # node dist/server/cli.js — ONE origin: SPA + API on :8201
 pnpm typecheck && pnpm lint
 ./node_modules/.bin/vitest run --changed    # never the full suite by default
+# exception: changes to tests/, dependencies or the lockfile also get ONE full
+# run with --maxWorkers=4 before pushing — --changed only follows imports and
+# cannot see what those break (an emptied describe, a renamed include glob)
 pnpm test:browser                           # real-Chromium smoke (needs `pnpm build`)
 ```
 
@@ -180,9 +183,10 @@ server, wait for the previous process to exit.
 10. **Verification discipline:** run `tsc --noEmit` (vitest is
     transform-only), `eslint` (peer-resolved plugins can silently stop
     firing after lockfile bumps), `vitest --changed`, and a real-browser
-    smoke on the actual change. Docs and scout reports go stale; verify
-    claims in code before acting on them. Line numbers drift — grep by
-    content.
+    smoke on the actual change. A change to `tests/`, `package.json` or
+    `pnpm-lock.yaml` additionally gets one full `vitest run --maxWorkers=4`.
+    Docs and scout reports go stale; verify claims in code before acting on
+    them. Line numbers drift — grep by content.
 
 ## History
 

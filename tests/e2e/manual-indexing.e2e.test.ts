@@ -760,7 +760,9 @@ describe('Manual Range Indexing E2E', () => {
       expect(response.status).toBe(500);
       const data = await response.json();
       expect(data.error).toBe('internal_error');
-      expect(data.message).toBe('Database connection failed');
+      // The body stays generic; the driver text lives only in the server log.
+      expect(data.message).toBe('Failed to add indexing range');
+      expect(JSON.stringify(data)).not.toContain('Database connection failed');
     });
 
     it('should handle concurrent range operations', async () => {

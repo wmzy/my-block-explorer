@@ -253,3 +253,59 @@ describe('StorageLayoutService - fetcher timeout timer hygiene', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+// Invariant 9: a lookup where NO source answered (each threw, could not run,
+// or timed out) is a failed read — reported as lookupFailed, never
+// negative-cached. One honestly answering source is enough for a real miss.
+describe('StorageLayoutService - failed read is not a not-found', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDb.select.mockImplementation(() => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => [] as Array<unknown>,
+        }),
+      }),
+    }));
+    mockDb.insert.mockImplementation(() => ({
+      values: () => ({ onConflictDoUpdate: async () => undefined }),
+    }));
+    mockDb.delete.mockImplementation(() => ({ where: async () => undefined }));
+  });
+
+  it('reports lookupFailed and skips the negative cache when every source fails', async () => {
+    vi.mocked(fetchStorageLayout).mockRejectedValue(new Error('explorer down'));
+    mockGetClient.mockResolvedValue({
+      getCode: vi.fn().mockRejectedValue(new Error('rpc down')),
+    });
+
+    const result = await storageLayoutService.getStorageLayout(chainId, address);
+
+    expect(result.found).toBe(false);
+    expect(result.lookupFailed).toBe(true);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('treats a missing RPC client as a source that could not answer', async () => {
+    vi.mocked(fetchStorageLayout).mockRejectedValue(new Error('explorer down'));
+    mockGetClient.mockResolvedValue(null);
+
+    const result = await storageLayoutService.getStorageLayout(chainId, address);
+
+    expect(result.found).toBe(false);
+    expect(result.lookupFailed).toBe(true);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('stays a plain not-found when the other source answers honestly', async () => {
+    vi.mocked(fetchStorageLayout).mockRejectedValue(new Error('explorer down'));
+    // evmole reads the code: an EOA has no storage — a real answer.
+    mockGetClient.mockResolvedValue({ getCode: vi.fn().mockResolvedValue('0x') });
+
+    const result = await storageLayoutService.getStorageLayout(chainId, address);
+
+    expect(result.found).toBe(false);
+    expect(result.lookupFailed).toBeUndefined();
+    expect(mockDb.insert).toHaveBeenCalledTimes(1);
+  });
+});

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { css } from '@linaria/core';
 import { z } from 'zod';
 import { Alert, Input } from 'haze-ui';
+import { useControl } from 'react-use-control';
 import { navigate } from '@native-router/core';
 import { useRouter, useSearch, useSetSearch, TypedLink } from '@native-router/react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
@@ -360,14 +361,17 @@ function EnsDestinationButtons({
 }
 
 export default function Search() {
-  const [query, setQuery] = useState('');
+  // Controls (not plain values): deep links, example clicks and the
+  // header's URL-driven searches set these boxes programmatically, and
+  // haze-ui's Input only follows that through a Control.
+  const [query, setQuery, queryControl] = useControl('');
   const [isSearching, setIsSearching] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   // Search-submit failure. The message is the user-facing copy; onRetry is
   // set only for failures a retry can actually cure (backend-unreachable),
   // so the Retry button never sits on a dead end.
   const [error, setError] = useState<{ message: string; onRetry?: () => void } | null>(null);
-  const [chainFilter, setChainFilter] = useState('');
+  const [chainFilter, , chainFilterControl] = useControl('');
   // Successful client-side ENS resolution, presented as a destination
   // choice: the address is a fact of Ethereum (resolution happens there),
   // and the user picks where to view it — Ethereum by default, the chain
@@ -609,11 +613,18 @@ export default function Search() {
   // (drops ?chain= so the global endpoint answers with the picker). The
   // guard is the last-consumed (q, chain) pair, not a one-shot flag: a
   // pair equal to what produced the current result is a no-op (no
-  // duplicate search), anything else re-runs. handleSearch is
-  // intentionally left out of the deps — it is recreated every render and
-  // re-running the search would loop. It records its own consumed pair,
-  // so the URL sync of a manually typed query never re-triggers this
+  // duplicate search), anything else re-runs. The handler travels through
+  // a latest-ref instead of the deps: its identity changes every render
+  // (query is part of it), so depending on it would re-arm this effect on
+  // every keystroke for no benefit — this effect must run on the URL pair
+  // alone. The ref is refreshed before this effect (declared below it), so
+  // the run always uses the current handler. It records its own consumed
+  // pair, so the URL sync of a manually typed query never re-triggers this
   // effect either.
+  const handleSearchRef = useRef(handleSearch);
+  useEffect(() => {
+    handleSearchRef.current = handleSearch;
+  });
   useEffect(() => {
     if (!qParam) return;
     const consumed = lastConsumedRef.current;
@@ -621,9 +632,10 @@ export default function Search() {
     if (consumed !== null && consumed.q === urlPair.q && consumed.chain === urlPair.chain) return;
     lastConsumedRef.current = urlPair;
     setQuery(qParam);
-    void handleSearch(qParam);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qParam, chain]);
+    void handleSearchRef.current(qParam);
+    // setQuery is useControl's setter (a stable useState dispatcher the
+    // hook rule cannot see through the wrapper).
+  }, [qParam, chain, setQuery]);
 
   const handleChainSelect = async (selectedChainId: number) => {
     if (!query.trim()) return;
@@ -649,14 +661,19 @@ export default function Search() {
 
       if (!searchResult.found || !searchResult.data) {
         // A data-source error is not a definitive miss — say so instead of
-        // reporting "no results". Staying on /search: the URL gains the
-        // picked chain so the page's context is explicit.
+        // reporting "no results", and keep the Retry the global path
+        // offers (it re-runs the search on the picked chain). Staying on
+        // /search: the URL gains the picked chain so the page's context
+        // is explicit.
         void setSearch({ q: sanitized, chain: String(selectedChainId) }, { replace: true });
-        setError({
-          message: searchResult.degraded
-            ? degradedSearchMessage(searchResult.degradedReasons)
-            : `No results found on ${getChainName(selectedChainId)}`,
-        });
+        setError(
+          searchResult.degraded
+            ? {
+                message: degradedSearchMessage(searchResult.degradedReasons),
+                onRetry: () => void handleChainSelect(selectedChainId),
+              }
+            : { message: `No results found on ${getChainName(selectedChainId)}` },
+        );
         return;
       }
 
@@ -733,13 +750,16 @@ export default function Search() {
   const filteredChainRefs = useMemo(() => {
     const filter = chainFilter.trim().toLowerCase();
     if (!filter) return null;
-    return allChains.filter(
+    // Filter the response's list through `result` directly (not the
+    // row-level `allChains` alias): the alias is a fresh array every
+    // render, so depending on it would defeat the memo — while `result`
+    // is exactly what the list is derived from.
+    return (result?.supportedChains ?? []).filter(
       c =>
         c.name.toLowerCase().includes(filter) ||
         String(c.chainId).includes(filter) ||
         c.symbol.toLowerCase().includes(filter),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chainFilter, result]);
   const visibleChains = filteredChainRefs ?? allChains;
 
@@ -773,8 +793,7 @@ export default function Search() {
             >
               <Input
                 placeholder="Enter address, tx hash, or block number..."
-                value={query}
-                onChange={e => setQuery(e.target.value)}
+                value={queryControl}
               />
               <Button
                 loading={isSearching}
@@ -1011,8 +1030,7 @@ export default function Search() {
               <div className={chainFilterInput}>
                 <Input
                   placeholder="Filter networks by name, ID, or symbol..."
-                  value={chainFilter}
-                  onChange={e => setChainFilter(e.target.value)}
+                  value={chainFilterControl}
                 />
               </div>
 

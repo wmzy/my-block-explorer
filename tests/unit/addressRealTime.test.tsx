@@ -49,6 +49,7 @@ const testAddress = '0x1234567890123456789012345678901234567890';
 const otherAddress = '0x9876543210987654321098765432109876543210';
 
 const realTimeData = (balance: string): RealTimeAddressData => ({
+  chainId: testChainId,
   balance,
   balanceWei: `${balance}000000000000000000`,
   transactionCount: 42,

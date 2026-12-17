@@ -42,6 +42,10 @@ const state = vi.hoisted(() => {
     conditions: [] as Array<unknown>,
     // when set, db.delete rejects with this error
     deleteError: null as Error | null,
+    // when set, db.delete rejects ONLY for this table (name in tableNameOf)
+    failDeleteFor: null as string | null,
+    // transaction frame markers: 'begin@<ops length>', 'commit@…', 'rollback@…'
+    tx: [] as Array<string>,
   };
 });
 
@@ -58,8 +62,12 @@ const tableNameOf = (table: unknown): string => {
   return String(table);
 };
 
-vi.mock('@/database/drizzle', () => ({
-  db: {
+vi.mock('@/database/drizzle', () => {
+  // One fake answers for the top-level db AND for the handle a transaction
+  // body receives — the service must issue its group on that handle (the
+  // real adapter's BEGIN/COMMIT/ROLLBACK is exercised in
+  // tests/integration/dbTransactionGroups.test.ts).
+  const fakeDb = {
     select: () => ({
       from: (table: unknown) => ({
         where: (condition: unknown) => {
@@ -82,11 +90,28 @@ vi.mock('@/database/drizzle', () => ({
         state.ops.push(`delete:${name}`);
         state.conditions.push(condition);
         if (state.deleteError) return Promise.reject(state.deleteError);
+        if (state.failDeleteFor === name) return Promise.reject(new Error(`delete ${name} failed`));
         return Promise.resolve([]);
       },
     }),
-  },
-}));
+  };
+  return {
+    db: {
+      ...fakeDb,
+      transaction: async (body: (tx: typeof fakeDb) => Promise<unknown>) => {
+        state.tx.push(`begin@${state.ops.length}`);
+        try {
+          const result = await body(fakeDb);
+          state.tx.push(`commit@${state.ops.length}`);
+          return result;
+        } catch (error) {
+          state.tx.push(`rollback@${state.ops.length}`);
+          throw error;
+        }
+      },
+    },
+  };
+});
 
 import { chainCacheService } from '@/services/ChainCacheService';
 
@@ -138,6 +163,8 @@ beforeEach(() => {
   state.ops.length = 0;
   state.conditions.length = 0;
   state.deleteError = null;
+  state.failDeleteFor = null;
+  state.tx.length = 0;
 });
 
 describe('clearChainCachedData', () => {
@@ -231,5 +258,25 @@ describe('clearChainCachedData', () => {
     await expect(chainCacheService.clearChainCachedData(CHAIN)).rejects.toThrow(
       'duckdb: database is locked',
     );
+  });
+
+  it('runs all five indexed count+delete pairs inside ONE transaction', async () => {
+    await chainCacheService.clearChainCachedData(CHAIN);
+
+    // 4 ops precede the transaction (source/layout pairs); the browse-cache
+    // pair and all 10 indexed ops (5 counts + 5 deletes) land between
+    // begin/commit — one consistent state for the whole chain-scoped clear.
+    expect(state.tx).toEqual(['begin@4', 'commit@18']);
+  });
+
+  it('rolls the indexed-side transaction back when a later delete fails, and propagates', async () => {
+    // The first four indexed pairs succeed; the scan-job delete fails.
+    state.failDeleteFor = 'address_scan_jobs';
+
+    await expect(chainCacheService.clearChainCachedData(CHAIN)).rejects.toThrow(
+      'delete address_scan_jobs failed',
+    );
+
+    expect(state.tx).toEqual(['begin@4', 'rollback@18']);
   });
 });

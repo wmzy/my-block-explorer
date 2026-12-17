@@ -5,8 +5,10 @@
  *   deleted, verified rows promoted, transient fetch failures left for a
  *   later pass — RPC noise must never delete good rows;
  * - verification is capped per pass, oldest first;
- * - the startup hook (reconcileInterruptedRanges) sweeps every contract with
- *   unfinalized rows;
+ * - the post-listen startup hook (api-app startStartupReorgSweep →
+ *   reconcileAllReorgedEvents) sweeps every contract with unfinalized rows;
+ *   the pre-listen reconcileInterruptedRanges must not (serial RPC work
+ *   would hold the listener hostage at boot);
  * - range completion stores a distinct COUNT as totalEventsIndexed instead of
  *   tallying insert attempts (overlap re-walks would double-count).
  */
@@ -223,7 +225,7 @@ describe('reconcileAllReorgedEvents', () => {
     expect(await fetchRow(reorged, 0)).toBeNull();
   });
 
-  it('runs on startup through reconcileInterruptedRanges', async () => {
+  it('keeps the receipt sweep off the boot path: reconcileInterruptedRanges only flips stranded ranges', async () => {
     const ok = txHashOf(1);
     receipts.set(ok, [0]);
     await insertEvent({ transactionHash: ok, blockNumber: 100n });
@@ -231,10 +233,15 @@ describe('reconcileAllReorgedEvents', () => {
 
     await reconcileInterruptedRanges();
 
-    // Both startup duties ran: the stranded range flipped to error...
+    // The pre-listen half did its one job: the stranded range flipped...
     const ranges = await db.select().from(indexingRanges);
     expect(ranges[0].status).toBe('error');
-    // ...and the unfinalized row below the finalized head was promoted.
+    // ...and did NOT start the receipt sweep (one serial RPC round trip per
+    // pending row): the unfinalized row is still unfinalized.
+    expect((await fetchRow(ok, 0))?.isFinalized).not.toBe(true);
+
+    // The post-listen half (startStartupReorgSweep) is what runs the sweep.
+    await reconcileAllReorgedEvents();
     expect((await fetchRow(ok, 0))?.isFinalized).toBe(true);
   });
 });

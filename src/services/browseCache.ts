@@ -21,6 +21,9 @@ import { createLogger } from '../server/logger';
 
 const logger = createLogger('browse-cache');
 
+/** The handle a chain-scoped clear runs on: the module db, or a caller's transaction. */
+type BrowseCacheExecutor = Pick<typeof db, 'select' | 'delete'>;
+
 /** Per-chain caps. Sized for months of interactive browsing, not a mirror. */
 export const MAX_CACHED_BLOCKS_PER_CHAIN = 20_000;
 export const MAX_CACHED_TRANSACTIONS_PER_CHAIN = 50_000;
@@ -90,12 +93,13 @@ export function maybePruneBrowseCache(chainId: number): void {
 /** Exact counts, for the tests and the clear response. */
 export async function browseCacheCounts(
   chainId: number,
+  executor: BrowseCacheExecutor = db,
 ): Promise<{ blocks: number; transactions: number }> {
-  const blockRows = await db
+  const blockRows = await executor
     .select({ value: count() })
     .from(blocks)
     .where(eq(blocks.chainId, chainId));
-  const txRows = await db
+  const txRows = await executor
     .select({ value: count() })
     .from(transactions)
     .where(eq(transactions.chainId, chainId));
@@ -109,10 +113,15 @@ export type ClearedBrowseCacheCounts = { blocks: number; transactions: number };
  * before each delete (the local DuckDB is single-writer, so the pair cannot
  * be skewed by a concurrent writer).
  */
-export async function clearBrowseCache(chainId: number): Promise<ClearedBrowseCacheCounts> {
-  const before = await browseCacheCounts(chainId);
-  await db.delete(blocks).where(eq(blocks.chainId, chainId));
-  await db.delete(transactions).where(eq(transactions.chainId, chainId));
+export async function clearBrowseCache(
+  chainId: number,
+  // DuckDB transactions are per-connection: a caller that wants this clear to
+  // be atomic with its own deletes passes its transaction handle.
+  executor: BrowseCacheExecutor = db,
+): Promise<ClearedBrowseCacheCounts> {
+  const before = await browseCacheCounts(chainId, executor);
+  await executor.delete(blocks).where(eq(blocks.chainId, chainId));
+  await executor.delete(transactions).where(eq(transactions.chainId, chainId));
   writesSincePrune.delete(chainId);
   return before;
 }

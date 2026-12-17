@@ -537,6 +537,7 @@ export const getScanJobRow = async (
 export const getScanFindings = async (
   chainId: number,
   address: string,
+  { limit = 500 }: { limit?: number } = {},
 ): Promise<AddressScanFindingRecord[]> =>
   db
     .select()
@@ -546,7 +547,14 @@ export const getScanFindings = async (
         eq(addressScanFindings.chainId, chainId),
         eq(addressScanFindings.address, address.toLowerCase()),
       ),
-    );
+    )
+    // Total order, newest block first (txHash desc breaks ties inside a
+    // block): a bounded read is only deterministic with one. Callers
+    // hydrate these rows into full envelopes over RPC, so the default
+    // bound keeps a long walk's findings from costing one hydrate per row
+    // on every read.
+    .orderBy(desc(addressScanFindings.blockNumber), desc(addressScanFindings.txHash))
+    .limit(limit);
 
 type ScanJobUpdate = Partial<{
   cursorBlock: bigint;
@@ -578,6 +586,24 @@ const updateScanJobRow = async (
     .where(and(...conditions));
 };
 
+// The ONE close-out for a failed walk, shared by the walk's own failure
+// branches and the loop's outer rejection handler: the row flips to
+// 'error' with the message, guarded by onlyIfRunning so a pause /
+// force-replace / delete that already moved the row keeps its own
+// lifecycle. Without the outer handler a throw anywhere after the running
+// flip (RPC client, learned stride, baseline read, completion writes)
+// left the row 'running' forever — the UI polled a job that never ended.
+const failScanJob = async (chainId: number, address: string, err: unknown): Promise<void> => {
+  const message = errorMessage(err);
+  logger.error({ err, chainId, address, message }, 'Address scan job errored');
+  await updateScanJobRow(
+    chainId,
+    address,
+    { status: 'error', errorMessage: message },
+    { onlyIfRunning: true },
+  );
+};
+
 const countFindings = async (chainId: number, address: string): Promise<number> => {
   const rows = await db
     .select({ value: count() })
@@ -607,10 +633,36 @@ const countInternalTxs = async (chainId: number, address: string): Promise<numbe
   return sqlCountTotal(rows);
 };
 
+// DB handle a multi-statement write group runs on. DuckDB transactions are
+// per-connection: a statement issued on the module-level `db` inside a
+// db.transaction callback runs OUTSIDE the transaction, so every helper a
+// transaction body uses takes the handle to run on (default: the module
+// handle).
+type ScanWriteHandle = Pick<typeof db, 'delete' | 'insert'>;
+
+const deleteFindings = async (
+  chainId: number,
+  address: string,
+  executor: ScanWriteHandle = db,
+): Promise<void> => {
+  await executor
+    .delete(addressScanFindings)
+    .where(
+      and(
+        eq(addressScanFindings.chainId, chainId),
+        eq(addressScanFindings.address, address.toLowerCase()),
+      ),
+    );
+};
+
 // Internal-tx rows share the findings' (chain, address) key prefix, so
 // force-replace and job deletion remove them alongside findings.
-const deleteInternalTxs = async (chainId: number, address: string): Promise<void> => {
-  await db
+const deleteInternalTxs = async (
+  chainId: number,
+  address: string,
+  executor: ScanWriteHandle = db,
+): Promise<void> => {
+  await executor
     .delete(addressScanInternalTxs)
     .where(
       and(
@@ -975,8 +1027,20 @@ const startScanLoop = (chainId: number, address: string): ScanJobHandle => {
   // finally callback may run before this const initializes its unregister.
   let unregisterJob: () => void = () => {};
   handle.done = runScanWalk(chainId, address, handle)
-    .catch(err => {
-      logger.error({ err, chainId, address }, 'Address scan walk failed');
+    .catch(async err => {
+      // Every post-flip rejection lands on one 'error' row (the walk's own
+      // failJob delegate and this handler share failScanJob); pre-flip
+      // throws make the onlyIfRunning update a harmless no-op. A DB
+      // failure in the close-out itself is logged, never silent — the
+      // loop's promise stays resolved, as the shutdown path awaits it.
+      try {
+        await failScanJob(chainId, address, err);
+      } catch (closeErr) {
+        logger.error(
+          { err: closeErr, chainId, address, walkError: errorMessage(err) },
+          'Address scan failure close-out failed',
+        );
+      }
     })
     .finally(() => {
       runningScanJobs.delete(key);
@@ -1083,18 +1147,7 @@ const runScanWalk = async (
   // genesis-anchored walk) has no on-chain state: balance 0 by definition.
   let baseline = cursor < 0n ? 0n : await getBalanceAt(client, addr, cursor);
 
-  const failJob = async (err: unknown): Promise<void> => {
-    const message = errorMessage(err);
-    logger.error({ err, chainId, address, message }, 'Address scan job errored');
-    await updateScanJobRow(
-      chainId,
-      address,
-      { status: 'error', errorMessage: message },
-      {
-        onlyIfRunning: true,
-      },
-    );
-  };
+  const failJob = (err: unknown): Promise<void> => failScanJob(chainId, address, err);
 
   while (cursor < to && !handle.abort) {
     const segmentEnd = cursor + batch > to ? to : cursor + batch;
@@ -1242,6 +1295,30 @@ export type CreateScanJobResult =
  * job queued or no loop was needed — routes ignore it, tests await it
  * for deterministic runs.
  */
+const persistScanJobRow = async (
+  values: typeof addressScanJobs.$inferInsert,
+  executor: ScanWriteHandle = db,
+): Promise<void> => {
+  await executor
+    .insert(addressScanJobs)
+    .values(values)
+    .onConflictDoUpdate({
+      target: [addressScanJobs.chainId, addressScanJobs.address],
+      set: {
+        fromBlock: values.fromBlock,
+        toBlock: values.toBlock,
+        cursorBlock: values.cursorBlock,
+        status: values.status,
+        txsFound: values.txsFound,
+        tracesRequested: values.tracesRequested,
+        tracesSupported: values.tracesSupported,
+        tracesRecorded: values.tracesRecorded,
+        errorMessage: values.errorMessage,
+        updatedAt: values.updatedAt,
+      },
+    });
+};
+
 export const createOrReplaceScanJob = async (
   chainId: number,
   address: string,
@@ -1298,17 +1375,6 @@ export const createOrReplaceScanJob = async (
     const handle = runningScanJobs.get(scanJobKey(chainId, address));
     if (handle) handle.abort = true;
     removeFromScanQueue(chainId, address);
-    await db
-      .delete(addressScanFindings)
-      .where(
-        and(
-          eq(addressScanFindings.chainId, chainId),
-          eq(addressScanFindings.address, address.toLowerCase()),
-        ),
-      );
-    // Internal-tx rows share the (chain, address) key prefix — the reset
-    // walk must not serve the previous walk's traces.
-    await deleteInternalTxs(chainId, address);
   }
 
   const values = {
@@ -1327,24 +1393,20 @@ export const createOrReplaceScanJob = async (
     errorMessage: null,
     updatedAt: new Date(),
   };
-  await db
-    .insert(addressScanJobs)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [addressScanJobs.chainId, addressScanJobs.address],
-      set: {
-        fromBlock: values.fromBlock,
-        toBlock: values.toBlock,
-        cursorBlock: values.cursorBlock,
-        status: values.status,
-        txsFound: values.txsFound,
-        tracesRequested: values.tracesRequested,
-        tracesSupported: values.tracesSupported,
-        tracesRecorded: values.tracesRecorded,
-        errorMessage: values.errorMessage,
-        updatedAt: values.updatedAt,
-      },
+  // The reset group — findings, internal-tx rows and the job row — is ONE
+  // transaction: a failure part-way through would leave a job row whose
+  // findings/traces are already gone (a 'complete'-looking job over an
+  // empty findings table). DB statements only inside — never an RPC call
+  // (DuckDB single-writer; the transaction holds the connection).
+  if (decision.action === 'replace') {
+    await db.transaction(async tx => {
+      await deleteFindings(chainId, address, tx);
+      await deleteInternalTxs(chainId, address, tx);
+      await persistScanJobRow(values, tx);
     });
+  } else {
+    await persistScanJobRow(values);
+  }
 
   const job = await getScanJobRow(chainId, address);
   if (!job) return { ok: false, error: 'invalid_bounds', message: 'Failed to persist scan job' };
@@ -1492,20 +1554,19 @@ export const deleteScanJob = async (chainId: number, address: string): Promise<v
   removeFromScanQueue(chainId, address);
   const handle = runningScanJobs.get(key);
   if (handle) handle.abort = true;
-  await db
-    .delete(addressScanFindings)
-    .where(
-      and(
-        eq(addressScanFindings.chainId, chainId),
-        eq(addressScanFindings.address, address.toLowerCase()),
-      ),
-    );
-  await deleteInternalTxs(chainId, address);
-  await db
-    .delete(addressScanJobs)
-    .where(
-      and(eq(addressScanJobs.chainId, chainId), eq(addressScanJobs.address, address.toLowerCase())),
-    );
+  // Findings, internal txs and the job row are ONE unit: a failure (or a
+  // crash) part-way through would orphan findings/traces under a deleted
+  // job or leave a job whose findings are gone. DB statements only inside —
+  // never an RPC call.
+  await db.transaction(async tx => {
+    await deleteFindings(chainId, address, tx);
+    await deleteInternalTxs(chainId, address, tx);
+    await tx
+      .delete(addressScanJobs)
+      .where(
+        and(eq(addressScanJobs.chainId, chainId), eq(addressScanJobs.address, address.toLowerCase())),
+      );
+  });
 };
 
 /**

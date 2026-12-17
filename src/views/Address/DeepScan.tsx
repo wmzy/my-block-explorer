@@ -15,6 +15,7 @@
 //   a job that cannot honestly finish never pretends it did.
 import { css } from '@linaria/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useControl } from 'react-use-control';
 import { Alert, Input } from 'haze-ui';
 
 import { Button } from '@/components/ui/Button';
@@ -284,7 +285,9 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
   // Catch-up's friendly inline line ('Catching up…' after a 202, 'Already
   // at the chain head' after that 400) — informational, never an error.
   const [catchupNotice, setCatchupNotice] = useState<string | null>(null);
-  const [fromBlockInput, setFromBlockInput] = useState('');
+  // A Control, not a bare value: haze-ui's Input treats a plain `value` as an
+  // initial value only, so any future programmatic reset would never show.
+  const [fromBlockInput, , fromBlockControl] = useControl('');
   // Traces opt-in (default unchecked): an unchecked box keeps the POST
   // body byte-identical to the pre-traces contract.
   const [includeTraces, setIncludeTraces] = useState(false);
@@ -395,8 +398,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
             aria-label="Deep scan start block"
             placeholder="Start block (default: 0 — earliest)"
             inputMode="numeric"
-            value={fromBlockInput}
-            onChange={e => setFromBlockInput(e.target.value)}
+            value={fromBlockControl}
             disabled={action !== null}
           />
           <Button
