@@ -11,14 +11,23 @@ the two `no-restricted-imports` zones in `eslint.config.mjs`:
 - **camelCase `*.ts`** — browser data hooks consumed by views
   (`createQueryHook` / `polledQuery`, `@/util/http`, `@/util/realTimeData`).
   They must not import `@/database`, `@/server`, `@/routes`, `@/mcp` (lint).
+- **Backend subdirectories** `contractSource/`, `eventIndexing/`,
+  `addressScan/` — implementation modules of the matching `*Service.ts`
+  public entry (which only re-exports them). The lint zones list these
+  directories with the backend modules, never with the browser hooks.
+  `eventIndexing/` = event-range engine (`types`, pure filter SQL builders,
+  event queries/statistics/status, ingest, reorg reconciliation, range row
+  store + writers, the slot-capped walk); `addressScan/` = deep-scan engine
+  (`scanModel` pure bounds/DTO math, trace flattening, row store, read
+  path, tracing, the walk loop + registry, job lifecycle).
 
 ## Backend services (selected)
 
 | File | Role |
 | --- | --- |
 | `RpcManager.ts` | Backend RPC client cache; the ONE backend entry point (`getClient(chainId)`) over `config/chains.getEffectiveRpcUrl` + `config/rpcFallbacks` |
-| `EventIndexingService.ts` | Persisted range walks (up to 2 concurrent, FIFO slots); decoded events; reorg receipt re-verification; DB-backed provider ceilings |
-| `AddressScanService.ts` | Persisted deep-scan walks (max 2), own chunk ladder + CAS (`onlyIfRunning`); any walk failure closes the row out as `'error'` with the message (never leaves `'running'`), and the job write/replace/delete groups are one transaction |
+| `EventIndexingService.ts` (→ `eventIndexing/`) | Persisted range walks (up to 2 concurrent, FIFO slots); decoded events; reorg receipt re-verification; DB-backed provider ceilings. Public entry only re-exports the directory |
+| `AddressScanService.ts` (→ `addressScan/`) | Persisted deep-scan walks (max 2), own chunk ladder + CAS (`onlyIfRunning`); any walk failure closes the row out as `'error'` with the message (never leaves `'running'`), and the job write/replace/delete groups (in `addressScan/scanJobs.ts`) are one transaction. Public entry only re-exports the directory |
 | `AddressService.ts` | Heuristic address tx discovery (balance-change search) |
 | `BlockService.ts` / `TransactionService.ts` | Read-through browse cache over the API; cache writes are best-effort (the RPC answer is the answer). `null` means the provider CONFIRMED the block is absent (`BlockNotFoundError`); a failed read rejects so the caller reports degraded, never "not found" |
 | `ContractSourceService.ts` | Single verification resolution entry: DB → Sourcify → Blockscan → Routescan, immutable caching with bounded failure TTLs |
