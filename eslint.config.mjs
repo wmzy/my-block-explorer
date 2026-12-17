@@ -216,6 +216,9 @@ export default [
       'src/themePreference.ts',
     ],
     ignores: [
+      // Lowercase backend modules under src/services match the browser glob
+      // above by name: list each one here AND in the backend zone below, or
+      // their database/logger imports fail no-restricted-imports.
       'src/services/providerCeilings.ts',
       'src/services/selfDestruct.ts',
       'src/services/browseCache.ts',

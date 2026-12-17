@@ -4,8 +4,8 @@
 // decision flow (never delete without an explicit yes; non-interactive
 // sessions keep data; a server on the discovery ports blocks deletion
 // unless --force). Filesystem paths are exercised against real temp dirs.
-import { describe, it, expect } from 'vitest';
-import { access, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { afterEach, describe, it, expect } from 'vitest';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -36,8 +36,22 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+// Every temp dir a case creates is removed after the case: these roots used
+// to pile up in the system tmp dir (about 15 per run).
+const createdDirs: string[] = [];
+
+async function tempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  createdDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(createdDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
+
 async function tempWorkspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'be-uninstall-'));
+  const root = await tempDir('be-uninstall-');
   await makeDataDir(root);
   return root;
 }
@@ -116,7 +130,7 @@ describe('resolveUninstallTargets', () => {
 describe('collectTargetStats + removeTargets (real fs)', () => {
   it('walks sizes recursively, reports absence, and removes exactly the targets', async () => {
     const root = await tempWorkspace();
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     const targets = resolveUninstallTargets({ cwd: root, databaseUrl: undefined, tmpRoot });
 
     const stats = await collectTargetStats(targets);
@@ -153,7 +167,7 @@ describe('collectTargetStats + removeTargets (real fs)', () => {
   it('removeTargets refuses a data dir without this tool’s markers (the ownership choke point)', async () => {
     // The hazard: `uninstall --yes` from a cwd whose data/ belongs to some
     // OTHER project (or a repo the CLI was pointed at) used to rm -rf it.
-    const root = await mkdtemp(join(tmpdir(), 'be-uninstall-foreign-'));
+    const root = await tempDir('be-uninstall-foreign-');
     await mkdir(join(root, 'data'), { recursive: true });
     await writeFile(join(root, 'data', 'someone-elses.sqlite'), 'x');
     const foreign = [
@@ -179,7 +193,7 @@ describe('collectTargetStats + removeTargets (real fs)', () => {
       root => writeFile(join(root, 'data', 'chains', 'foo.db'), 'x'),
     ];
     for (const prepare of cases) {
-      const root = await mkdtemp(join(tmpdir(), 'be-uninstall-owned-'));
+      const root = await tempDir('be-uninstall-owned-');
       await mkdir(join(root, 'data', 'chains'), { recursive: true });
       await prepare(root);
       const stats = [
@@ -234,8 +248,8 @@ describe('probeRunningServers (injected fetch)', () => {
 
 describe('runUninstall decision flow', () => {
   it('no data anywhere → no-data outcome, prompt never asked', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'be-uninstall-'));
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const root = await tempDir('be-uninstall-');
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     const lines: string[] = [];
     let asked = false;
     const result = await runUninstall({
@@ -257,7 +271,7 @@ describe('runUninstall decision flow', () => {
     const root = await tempWorkspace();
     const result = await runUninstall({
       cwd: root,
-      tmpRoot: await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-')),
+      tmpRoot: await tempDir('be-uninstall-tmp-'),
       fetchImpl: offlineFetch,
       prompt: async () => false,
       log: () => {},
@@ -271,7 +285,7 @@ describe('runUninstall decision flow', () => {
     const lines: string[] = [];
     const result = await runUninstall({
       cwd: root,
-      tmpRoot: await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-')),
+      tmpRoot: await tempDir('be-uninstall-tmp-'),
       fetchImpl: offlineFetch,
       log: line => lines.push(line),
     });
@@ -282,7 +296,7 @@ describe('runUninstall decision flow', () => {
 
   it('prompt yes → cleaned, data/ and IDE scratch gone, summary logged before the question', async () => {
     const root = await tempWorkspace();
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     await mkdir(join(tmpRoot, 'block-explorer-contracts'), { recursive: true });
     await writeFile(join(tmpRoot, 'block-explorer-contracts', 'x.sol'), 'contract {}');
     const lines: string[] = [];
@@ -314,7 +328,7 @@ describe('runUninstall decision flow', () => {
     let asked = false;
     const result = await runUninstall({
       cwd: root,
-      tmpRoot: await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-')),
+      tmpRoot: await tempDir('be-uninstall-tmp-'),
       fetchImpl: offlineFetch,
       assumeYes: true,
       prompt: async () => {
@@ -329,10 +343,10 @@ describe('runUninstall decision flow', () => {
   });
 
   it('refuses a foreign <cwd>/data even with --yes --force (nothing deleted, prompt never asked)', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'be-uninstall-foreign-flow-'));
+    const root = await tempDir('be-uninstall-foreign-flow-');
     await mkdir(join(root, 'data'), { recursive: true });
     await writeFile(join(root, 'data', 'report.csv'), 'a,b');
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     const lines: string[] = [];
     let asked = false;
 
@@ -362,7 +376,7 @@ describe('runUninstall decision flow', () => {
 
   it('listing prints the absolute resolved root of every target before asking', async () => {
     const root = await tempWorkspace();
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     const lines: string[] = [];
     const result = await runUninstall({
       cwd: root,
@@ -377,7 +391,7 @@ describe('runUninstall decision flow', () => {
 
   it('a server answering the probe blocks deletion; force overrides', async () => {
     const root = await tempWorkspace();
-    const tmpRoot = await mkdtemp(join(tmpdir(), 'be-uninstall-tmp-'));
+    const tmpRoot = await tempDir('be-uninstall-tmp-');
     const fetchImpl = (async () => new Response('ok')) as typeof fetch;
     const lines: string[] = [];
     let asked = false;

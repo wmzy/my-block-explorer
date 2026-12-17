@@ -4,6 +4,7 @@ import * as matchers from '@testing-library/jest-dom/matchers';
 import { setApiBase } from '@/util/apiBase';
 import { isControl } from 'react-use-control';
 import React from 'react';
+import { readdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,7 +19,41 @@ import { join } from 'node:path';
 // unset — explicit stubs and CI-provided values win) redirects those
 // suites to a per-worker temp file. Suites that mock the adapter are
 // unaffected; per-file isolation is unchanged.
-process.env.DATABASE_URL ??= `duckdb://${join(tmpdir(), `be-vitest-${process.pid}.db`)}`;
+// The per-worker file is removed when the worker exits (it used to stay in
+// the system tmp dir: one database pair per worker, per run).
+const workerDbPath = join(tmpdir(), `be-vitest-${process.pid}.db`);
+process.env.DATABASE_URL ??= `duckdb://${workerDbPath}`;
+// Sweep databases of EARLIER runs whose worker died without running its exit
+// handler (a killed worker leaves its pair behind; each run starts clean).
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+for (const entry of readdirSync(tmpdir())) {
+  const match = /^be-vitest-(\d+)\.db(\.wal)?$/.exec(entry);
+  if (!match) continue;
+  const owner = Number(match[1]);
+  if (owner !== process.pid && !isAlive(owner)) {
+    try {
+      unlinkSync(join(tmpdir(), entry));
+    } catch {
+      // another worker's sweep got there first
+    }
+  }
+}
+process.on('exit', () => {
+  for (const suffix of ['', '.wal']) {
+    try {
+      unlinkSync(workerDbPath + suffix);
+    } catch {
+      // never created, or already gone
+    }
+  }
+});
 
 expect.extend(matchers);
 
