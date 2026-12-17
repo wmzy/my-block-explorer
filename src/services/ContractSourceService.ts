@@ -1,19 +1,12 @@
 import { rpcManager } from './RpcManager';
-import { db, contractCreationInfo, contractSources } from '../database/init';
+import { db, contractSources } from '../database/init';
 import { eq, and, sql } from 'drizzle-orm';
-import { createRetryableRpcCall } from '../util/errorHandler';
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('contract-source-service');
-import { addressEquals, checksumAddress, isValidAddress, HEX_ADDRESS_RE, codeVerdict } from '../util/address';
-import { ageHours } from '../util/negativeCache';
+import { addressEquals, checksumAddress, codeVerdict } from '../util/address';
 import { withTimeoutOrNull } from '../util/withTimeout';
-// Backend graph rule: clientRequest comes from the dependency-free leaf
-// (traceFormat), never from util/callTraceRpc (browser client factory —
-// see the AddressScanService import note for the full rationale).
-import { clientRequest } from '../util/traceFormat';
 import type { Address } from 'viem';
-import { analyzeRpcError, shouldRetryRpcError } from '../util/rpcErrorHandler';
 // Shared AbortController+timer budget wrapper for the plain HTTP fetches.
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
 // Proxy slot constants + decoders share ONE home with the browser-side
@@ -26,201 +19,45 @@ import {
   slotValueToAddress,
 } from '../util/proxyDetection';
 
-// ABI for the implementation() view function exposed by beacon contracts
-const IMPLEMENTATION_ABI = [
-  {
-    inputs: [],
-    name: 'implementation',
-    outputs: [{ internalType: 'address', name: '', type: 'address' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-] as const;
+// Helpers and cache read/write live in ./contractSource; the private
+// methods below delegate to them so instance dispatch (spies included)
+// is unchanged.
+import {
+  getCachedCreationInfo,
+  cacheCreationInfo,
+  cacheFailedSearch,
+  getFromDatabase,
+  saveToDatabase,
+  saveProxyInfo,
+  refreshManualMark,
+  isCacheValid,
+} from './contractSource/sourceCache';
+import { findContractCreationBlock, findContractCreationTransaction } from './contractSource/creationBlock';
+import { buildSourceBundle, fetchFromBlockscan } from './contractSource/sourceFetch';
+import {
+  MAX_PROXY_RESOLUTION_DEPTH,
+  freshResolutionState,
+  resolutionKey,
+  childResolutionState,
+  IMPLEMENTATION_ABI,
+  MASTER_COPY_ABI,
+  isValidResultAddress,
+  mapSourcifyProxyType,
+} from './contractSource/proxyDetection';
+import { generateFunctionSignature, generateEventSignature } from './contractSource/abiUtils';
+import type { ProxyResolutionState } from './contractSource/proxyDetection';
+import type { AbiError, AbiEvent, AbiFunction } from './contractSource/abiUtils';
+import type { ContractCreationInfo, ContractFile, ContractSource, ProxyType } from './contractSource/types';
 
-// ABI for the masterCopy() view function exposed by Gnosis Safe proxies
-const MASTER_COPY_ABI = [
-  {
-    inputs: [],
-    name: 'masterCopy',
-    outputs: [{ internalType: 'address', name: '', type: 'address' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-] as const;
-
-// Guard for readContract() results: must be a non-zero 0x-prefixed 20-byte address
-const isValidResultAddress = (value: unknown): value is `0x${string}` =>
-  typeof value === 'string' && HEX_ADDRESS_RE.test(value) && !/^0x0{40}$/i.test(value);
-
-/**
- * Build the persisted source bundle from an upstream `sources` map, the
- * ONE convention for both Sourcify and Blockscan payloads: a single .sol
- * file serves its content bare (Blockscan previously wrapped even a lone
- * file in a `// File:` header — the same payload shape rendered
- * differently depending on which upstream answered); multiple files join
- * with `// File:` headers; `sourceFiles` is only populated for multi-file
- * payloads.
- */
-function buildSourceBundle(
-  sources: Record<string, { content?: string }>,
-): { sourceCode: string; sourceFiles?: ContractFile[] } {
-  const solFiles = Object.entries(sources).filter(([name]) => name.endsWith('.sol'));
-  if (solFiles.length === 0) {
-    return { sourceCode: '' };
-  }
-  if (solFiles.length === 1) {
-    return { sourceCode: solFiles[0][1].content ?? '' };
-  }
-  return {
-    sourceCode: solFiles
-      .map(([name, src]) => `// File: ${name}\n${src.content ?? ''}`)
-      .join('\n\n'),
-    sourceFiles: solFiles.map(([name, src]) => ({
-      filename: name,
-      content: src.content ?? '',
-    })),
-  };
-}
-
-// Cache TTL tiers (in hours) for contract source records.
-// Verified non-proxy source code is immutable on-chain, so it caches long.
-export const VERIFIED_CACHE_TTL_HOURS = 24 * 30;
-// A proxy's implementation can change at any time via an upgrade, so
-// "immutable" does not hold for proxy entries — keep them short-lived
-// even when the proxy itself is verified.
-export const PROXY_CACHE_TTL_HOURS = 24;
-// Unverified contracts may get verified later; re-check soon. The lookup
-// is one cheap Sourcify/Blockscan round trip, and a verification done in
-// another tab should surface here within the hour — the contract page's
-// Force Refresh covers the in-between window.
-export const UNVERIFIED_CACHE_TTL_HOURS = 1;
-// Failed contract-creation searches must not stick forever: a contract
-// queried seconds before its deployment would otherwise stay "not found"
-// until the row is manually cleared.
-export const CREATION_FAILURE_CACHE_TTL_HOURS = 24;
-
-// Proxy-resolution recursion guard. A cyclic implementation() pointer — a
-// proxy whose slot points back at itself or at an earlier link in the
-// resolution chain — is fully constructible on-chain (it is just a storage
-// slot), and without a guard getContractSource recursed into itself
-// forever, one Sourcify/Blockscan round trip per hop, until the stack
-// overflowed. Resolution stops past this many proxy hops.
-export const MAX_PROXY_RESOLUTION_DEPTH = 5;
-
-// Internal per-request state threaded through the recursive implementation
-// lookups. `visited` is branch-local: each recursion hop copies the parent
-// set (childResolutionState), so a sibling lookup — e.g. the post-fetch
-// enhance pass re-entering a just-resolved implementation through the DB
-// cache — is never mistaken for a cycle.
-type ProxyResolutionState = {
-  visited: Set<string>;
-  depth: number;
-};
-
-const freshResolutionState = (): ProxyResolutionState => ({
-  visited: new Set<string>(),
-  depth: 0,
-});
-
-const resolutionKey = (chainId: number, address: Address): string =>
-  `${chainId}:${address.toLowerCase()}`;
-
-// State for one more hop down the proxy chain: copy the ancestor path so a
-// child frame's bookkeeping never leaks back into its parent.
-const childResolutionState = (state: ProxyResolutionState): ProxyResolutionState => ({
-  visited: new Set(state.visited),
-  depth: state.depth + 1,
-});
-
-type CallTracerCall = {
-  type: string;
-  to?: string;
-  calls?: CallTracerCall[];
-};
-
-type AbiFunction = {
-  type: 'function';
-  name: string;
-  inputs: Array<{ type: string; name?: string }>;
-  outputs: Array<{ type: string; name?: string }>;
-  stateMutability?: 'pure' | 'view' | 'nonpayable' | 'payable';
-};
-
-type AbiEvent = {
-  type: 'event';
-  name: string;
-  inputs: Array<{ type: string; name?: string; indexed?: boolean }>;
-};
-
-type AbiError = {
-  type: 'error';
-  name: string;
-  inputs: Array<{ type: string; name?: string }>;
-};
-
-export type ProxyType =
-  | 'transparent'
-  | 'uups'
-  | 'beacon'
-  | 'minimal'
-  | 'zeppelinos'
-  | 'gnosis-safe'
-  | 'diamond'
-  | 'eip1167'
-  | 'unknown';
-
-export type ContractFile = {
-  filename: string;
-  content: string;
-};
-
-export type ContractSource = {
-  chainId: number;
-  address: Address;
-  name?: string;
-  compilerVersion?: string;
-  // EVM target version from the compile settings (e.g. 'shanghai');
-  // persisted in contract_sources.evm_version, read back on cache hits.
-  evmVersion?: string;
-  optimizationEnabled?: boolean;
-  optimizationRuns?: number;
-  sourceCode: string;
-  sourceFiles?: ContractFile[];
-  abi: string;
-  constructorArguments?: string;
-  verificationStatus: 'verified' | 'unverified' | 'partial';
-  // Mirrors the frontend union: 'sourcify' and 'blockscan' are the two
-  // remote verifiers (the latter is the vscode.blockscan.com source
-  // cache); 'manual' marks locally-pasted trust, 'local-compile' a real
-  // local recompile match (CompileVerifyService), 'unknown'/'none' missing
-  // provenance.
-  verificationSource: 'sourcify' | 'blockscan' | 'manual' | 'local-compile' | 'unknown' | 'none';
-  verifiedAt?: Date;
-  lastChecked: Date;
-  isProxy?: boolean;
-  proxyType?: ProxyType;
-  implementationAddress?: Address;
-  // Full facet list for multi-implementation proxies (EIP-2535 diamonds).
-  // Persisted as a JSON array in contract_sources.implementation_addresses,
-  // so cache hits read the facet list back instead of degrading a diamond
-  // to its facet[0]; rows written before the column existed read as
-  // undefined until the next refetch repopulates them.
-  implementationAddresses?: Address[];
-  implementationContract?: ContractSource;
-  creationTxHash?: string;
-  creationBlockNumber?: number;
-  creator?: string;
-};
-
-export type ContractCreationInfo = {
-  txHash: string;
-  blockNumber: number;
-  creator: string;
-  timestamp: number;
-  gasUsed: bigint;
-  gasPrice: bigint;
-};
-
+// Public surface of this module — unchanged names, unchanged path.
+export {
+  VERIFIED_CACHE_TTL_HOURS,
+  PROXY_CACHE_TTL_HOURS,
+  UNVERIFIED_CACHE_TTL_HOURS,
+  CREATION_FAILURE_CACHE_TTL_HOURS,
+} from './contractSource/sourceCache';
+export { MAX_PROXY_RESOLUTION_DEPTH } from './contractSource/proxyDetection';
+export type { ProxyType, ContractFile, ContractSource, ContractCreationInfo } from './contractSource/types';
 export class ContractSourceService {
   // Get contract creation info
   async getContractCreationInfo(
@@ -316,549 +153,42 @@ export class ContractSourceService {
     }
   }
 
-  // Load cached creation info from the database
   private async getCachedCreationInfo(
     chainId: number,
     address: Address,
   ): Promise<ContractCreationInfo | null> {
-    try {
-      const result = await db
-        .select()
-        .from(contractCreationInfo)
-        .where(
-          and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-        )
-        .limit(1);
-
-      if (result.length === 0) {
-        return null;
-      }
-
-      const row = result[0];
-
-      // Check whether this is a cached failed search
-      if (!row.creationTxHash) {
-        // Failure rows expire after CREATION_FAILURE_CACHE_TTL_HOURS: a
-        // contract queried seconds before deployment/verification must not
-        // stay "not found" forever. lastUpdated is the failure timestamp;
-        // a null one reads as expired (util/negativeCache), never fresh.
-        const failureAgeHours = ageHours(row.lastUpdated);
-        if (failureAgeHours < CREATION_FAILURE_CACHE_TTL_HOURS) {
-          logger.info(
-            {
-              address,
-              reason: row.creationMethod ?? 'unknown',
-              ageHours: failureAgeHours.toFixed(1),
-            },
-            'Found fresh cached failed search',
-          );
-          // Throw a sentinel error marking a cached failure
-          throw new Error(`CACHED_FAILURE:${row.creationMethod ?? 'unknown'}`);
-        }
-
-        // Expired failure entry: drop it so the fresh search below can run
-        // and re-cache (cacheFailedSearch skips inserts when a row exists).
-        logger.info(
-          {
-            address,
-            reason: row.creationMethod ?? 'unknown',
-            ageHours: failureAgeHours.toFixed(1),
-          },
-          'Cached failed search expired, removing entry',
-        );
-        await db
-          .delete(contractCreationInfo)
-          .where(
-            and(
-              eq(contractCreationInfo.chainId, chainId),
-              eq(contractCreationInfo.address, address),
-            ),
-          );
-        return null;
-      }
-
-      return {
-        txHash: row.creationTxHash,
-        blockNumber: Number(row.creationBlockNumber),
-        creator: row.creatorAddress ? String(row.creatorAddress) : '',
-        timestamp: row.creationTimestamp ?? 0,
-        gasUsed: BigInt(0),
-        gasPrice: BigInt(0),
-      };
-    } catch (error) {
-      // The failure sentinel must reach the caller's CACHED_FAILURE handler
-      // so a fresh failure row short-circuits the search; swallowing it here
-      // would make the failure cache a no-op.
-      if (error instanceof Error && error.message.startsWith('CACHED_FAILURE:')) {
-        throw error;
-      }
-      logger.warn({ err: error, address }, 'Failed to get cached creation info');
-      return null;
-    }
+    return getCachedCreationInfo(chainId, address);
   }
 
-  // Cache creation info in the database
   private async cacheCreationInfo(
     chainId: number,
     address: Address,
     creationInfo: ContractCreationInfo,
   ): Promise<void> {
-    try {
-      // Check for an existing row first
-      const existing = await db
-        .select()
-        .from(contractCreationInfo)
-        .where(
-          and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-        )
-        .limit(1);
-
-      if (existing.length > 0) {
-        logger.info({ address }, 'Creation info already cached, skipping');
-        return;
-      }
-
-      await db.insert(contractCreationInfo).values({
-        chainId,
-        address,
-        creationTxHash: creationInfo.txHash as `0x${string}`,
-        creationBlockNumber: BigInt(creationInfo.blockNumber),
-        creationTimestamp: creationInfo.timestamp,
-        creatorAddress: creationInfo.creator ? checksumAddress(creationInfo.creator) : null,
-        factoryAddress: null,
-        creationMethod: 'binary_search',
-        lastUpdated: new Date(),
-      });
-    } catch (error) {
-      logger.warn({ err: error, address }, 'Failed to cache creation info');
-      // Do not throw: a caching failure must not break the main flow
-    }
+    return cacheCreationInfo(chainId, address, creationInfo);
   }
 
-  // Cache a failed search result
   private async cacheFailedSearch(
     chainId: number,
     address: Address,
     reason: string,
   ): Promise<void> {
-    try {
-      // Check for an existing row first
-      const existing = await db
-        .select()
-        .from(contractCreationInfo)
-        .where(
-          and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-        )
-        .limit(1);
-
-      if (existing.length > 0) {
-        return; // row already exists; skip the insert
-      }
-
-      // Insert a failure row (null creationTxHash means the search failed)
-      await db.insert(contractCreationInfo).values({
-        chainId,
-        address,
-        creationTxHash: null, // null marks a failed search
-        creationBlockNumber: null,
-        creatorAddress: null,
-        factoryAddress: null,
-        creationMethod: reason,
-        lastUpdated: new Date(),
-      });
-      logger.info({ address, reason }, 'Cached failed search');
-    } catch (error) {
-      logger.warn({ err: error, address }, 'Failed to cache failed search');
-    }
+    return cacheFailedSearch(chainId, address, reason);
   }
 
-  // Binary-search for the contract's creation block number
   private async findContractCreationBlock(
     chainId: number,
     address: Address,
   ): Promise<number | null> {
-    const client = await rpcManager.getClient(chainId);
-    if (!client) {
-      throw new Error(`No RPC client available for chain ${chainId}`);
-    }
-
-    try {
-      // Get the current latest block number
-      const getLatestBlock = createRetryableRpcCall(async () => {
-        return await client.getBlockNumber();
-      }, chainId);
-
-      const latestBlockNumber = await getLatestBlock();
-
-      // Adjust the search range dynamically
-      // Based on testing, widen the initial range to cover more history
-      const searchRange = 20000000n; // search the most recent 20 million blocks first
-      let left = latestBlockNumber > searchRange ? latestBlockNumber - searchRange : 0n;
-      let right = latestBlockNumber;
-      let creationBlock: number | null = null;
-
-      // If the range is still large, first check the contract at the earliest block
-      if (left > 1000000n) {
-        logger.info({ earlyBlock: Number(left) }, 'Checking if contract exists at early block');
-        const earlyCode = createRetryableRpcCall(async () => {
-          return await client.getCode({
-            address,
-            blockNumber: left,
-          });
-        }, chainId);
-
-        const earlyCodeResult = await earlyCode();
-        const hasEarlyCode =
-          earlyCodeResult && earlyCodeResult !== '0x' && earlyCodeResult.length > 2;
-
-        if (hasEarlyCode) {
-          logger.info(
-            { block: Number(left) },
-            'Contract already exists at block, expanding search range',
-          );
-          // Present already at the search start: widen the range further
-          // RPC testing shows blocks below 10M fail, so cap the range
-          const maxSafeRange = 50000000n; // search at most 50 million blocks
-          const expandedRange = Math.min(Number(maxSafeRange), Number(latestBlockNumber));
-          left = latestBlockNumber - BigInt(expandedRange);
-          logger.info(
-            { expandedRange, left: Number(left), right: Number(right) },
-            'Expanded search range',
-          );
-        }
-      }
-
-      logger.info(
-        { address, left: left.toString(), right: right.toString() },
-        'Starting binary search for contract creation',
-      );
-
-      // Binary search
-      let iterations = 0;
-      while (left <= right) {
-        iterations++;
-        const mid = (left + right) / 2n;
-        const midNumber = Number(mid);
-
-        logger.info(
-          { iterations, midNumber, left: left.toString(), right: right.toString() },
-          'Binary search iteration',
-        );
-
-        try {
-          // Check whether the contract exists at block mid
-          const getCode = createRetryableRpcCall(async () => {
-            return await client.getCode({
-              address,
-              blockNumber: mid,
-            });
-          }, chainId);
-
-          const code = await getCode();
-          const hasCode = codeVerdict(code) !== 'eoa';
-
-          logger.info({ midNumber, hasCode }, 'Block check result');
-
-          if (hasCode) {
-            // Contract exists: creation block is at or before mid
-            creationBlock = midNumber;
-            right = mid - 1n;
-            logger.info(
-              { midNumber, left: left.toString(), right: right.toString() },
-              'Contract exists at block, searching earlier',
-            );
-          } else {
-            // Contract absent: creation block is after mid
-            left = mid + 1n;
-            logger.info(
-              { midNumber, left: left.toString(), right: right.toString() },
-              `Contract doesn't exist at block, searching later`,
-            );
-          }
-        } catch (error) {
-          logger.error({ err: error, midNumber }, 'Error checking block');
-
-          // Analyze the RPC error for detailed feedback
-          const rpcClient = await rpcManager.getClient(chainId);
-          const rpcUrl = rpcClient.transport?.url ?? 'unknown';
-
-          const errorDetails = analyzeRpcError(error, {
-            blockNumber: midNumber,
-            contractAddress: address,
-            rpcUrl,
-            chainId,
-          });
-
-          logger.info(
-            {
-              error: errorDetails.error,
-              suggestion: errorDetails.suggestion,
-              retryable: errorDetails.retryable,
-              castCommand: errorDetails.castCommand,
-            },
-            'RPC error analysis',
-          );
-
-          // Retryable errors are logged, but the search continues
-          if (shouldRetryRpcError(errorDetails)) {
-            logger.info('Error is retryable, continuing search');
-          } else {
-            logger.info('Error is not retryable, may affect search accuracy');
-          }
-
-          // Either way, assume absence at this block and search right
-          logger.info(`Due to error, assuming contract doesn't exist and searching later`);
-          left = mid + 1n;
-        }
-
-        // Guard against infinite loops while allowing wide ranges
-        if (right - left > 50000000n) {
-          logger.warn('Binary search range too large (>50M blocks), stopping');
-          break;
-        }
-
-        // Stop after more than 30 iterations
-        if (iterations > 30) {
-          logger.warn('Binary search iterations exceeded limit, stopping');
-          break;
-        }
-
-        // Check whether search space remains
-        if (left > right) {
-          logger.info(
-            { left: left.toString(), right: right.toString() },
-            'Search space exhausted, stopping search',
-          );
-          break;
-        }
-      }
-
-      logger.info({ iterations, creationBlock }, 'Binary search completed');
-      logger.info({ creationBlock }, 'Final result');
-
-      if (creationBlock !== null && creationBlock > 0) {
-        logger.info({ creationBlock }, 'Found contract creation block');
-
-        // Verify the found creation block is correct. Block 0 has no
-        // predecessor — the genesis state IS its creation — so the
-        // previous-block probe is skipped there: `0 - 1` would send the
-        // invalid block tag -1 to the provider (a rejected, retried call).
-        logger.info({ creationBlock }, 'Verifying creation block');
-        try {
-          // Check the contract is absent in the previous block
-          const prevCode = createRetryableRpcCall(async () => {
-            return await client.getCode({
-              address,
-              blockNumber: BigInt(creationBlock - 1),
-            });
-          }, chainId);
-
-          const prevCodeResult = await prevCode();
-          const hasPrevCode =
-            prevCodeResult && prevCodeResult !== '0x' && prevCodeResult.length > 2;
-
-          logger.info({ block: creationBlock - 1, hasPrevCode }, 'Previous block check result');
-
-          if (hasPrevCode) {
-            logger.warn(
-              'Contract already exists in previous block, may not be the true creation block',
-            );
-          }
-        } catch (error) {
-          logger.info({ err: error }, 'Could not verify previous block');
-        }
-      }
-
-      return creationBlock;
-    } catch (error) {
-      logger.error({ err: error }, 'Error in binary search');
-      return null;
-    }
+    return findContractCreationBlock(chainId, address);
   }
 
-  // Find the contract creation transaction in a given block
   private async findContractCreationTransaction(
     chainId: number,
     contractAddress: Address,
     blockNumber: number,
   ): Promise<ContractCreationInfo | null> {
-    const client = await rpcManager.getClient(chainId);
-    if (!client) {
-      throw new Error(`No RPC client available for chain ${chainId}`);
-    }
-
-    try {
-      // Fetch the block
-      const getBlock = createRetryableRpcCall(async () => {
-        return await client.getBlock({
-          blockNumber: BigInt(blockNumber),
-          includeTransactions: true,
-        });
-      }, chainId);
-
-      const block = await getBlock();
-
-      if (!block?.transactions) {
-        return null;
-      }
-
-      logger.info(
-        { txCount: block.transactions.length, blockNumber, contractAddress },
-        'Searching transactions in block for contract creation',
-      );
-
-      // Walk every transaction in the block
-      for (let i = 0; i < block.transactions.length; i++) {
-        const tx = block.transactions[i];
-        if (typeof tx === 'string') continue;
-
-        logger.info(
-          {
-            index: i + 1,
-            total: block.transactions.length,
-            txHash: tx.hash,
-            from: tx.from,
-            to: tx.to,
-          },
-          'Checking transaction',
-        );
-
-        try {
-          // Receipt fetch shared by both branches below: a creation tx
-          // checks the receipt's contractAddress, any other tx scans its
-          // logs (and, on a hit, its trace). Defined after the
-          // typeof-tx string guard at the loop top, so tx.hash is real.
-          const getReceipt = createRetryableRpcCall(async () => {
-            return await client.getTransactionReceipt({ hash: tx.hash });
-          }, chainId);
-          // Every confirmation path below reports the same summary row
-          // for this tx — one literal instead of three copies.
-          const found = (receipt: Awaited<ReturnType<typeof getReceipt>>) => ({
-            txHash: tx.hash,
-            blockNumber: Number(block.number),
-            creator: tx.from,
-            timestamp: Number(block.timestamp),
-            gasUsed: receipt.gasUsed,
-            gasPrice: tx.gasPrice ?? 0n,
-          });
-
-          // Contract creation tx: to is null or undefined
-          if (tx.to === null || tx.to === undefined) {
-            logger.info({ txHash: tx.hash }, 'Found contract creation tx');
-
-            const receipt = await getReceipt();
-            logger.info(
-              { contractAddress: receipt.contractAddress?.toLowerCase() },
-              'Receipt contract address',
-            );
-
-            if (
-              receipt?.contractAddress &&
-              addressEquals(receipt.contractAddress, contractAddress)
-            ) {
-              logger.info('Found matching contract creation transaction');
-              logger.info(
-                { txHash: tx.hash, contractAddress },
-                'Contract creation transaction found',
-              );
-
-              return found(receipt);
-            } else {
-              logger.info(
-                {
-                  expected: contractAddress,
-                  got: receipt.contractAddress ? checksumAddress(receipt.contractAddress) : 'null',
-                },
-                `Contract address doesn't match`,
-              );
-            }
-          } else {
-            // Check whether a factory contract or similar created it
-            logger.info('Checking if tx creates contract via factory or internal transaction');
-
-            const receipt = await getReceipt();
-
-            // Method 1: look for events related to our target contract in the tx logs
-            const hasContractEvent = receipt.logs.some(log =>
-              addressEquals(log.address || '', contractAddress),
-            );
-
-            if (hasContractEvent) {
-              logger.info({ txHash: tx.hash }, 'Found factory/internal creation');
-              logger.info({ contractAddress }, 'Transaction created events for contract');
-              return found(receipt);
-            }
-
-            // Method 2: check whether a CREATE2 or CREATE opcode created this contract
-            logger.info('Checking for internal contract creation via trace');
-
-            try {
-              // debug_traceTransaction is a Geth-specific debug method;
-              // the narrow cast over this already-held client lives in
-              // util/callTraceRpc (clientRequest).
-              const trace = (await clientRequest(client, {
-                method: 'debug_traceTransaction',
-                params: [tx.hash, { tracer: 'callTracer' }],
-              })) as CallTracerCall;
-
-              // Recursively inspect all calls in the trace for contract creation
-              const findContractCreation = (call: CallTracerCall): boolean => {
-                // Check whether this call created the target contract
-                if (call.type === 'CREATE' || call.type === 'CREATE2') {
-                  if (addressEquals(call.to ?? '', contractAddress)) {
-                    logger.info(
-                      { contractAddress },
-                      'Found CREATE/CREATE2 operation creating contract',
-                    );
-                    return true;
-                  }
-                }
-
-                // Recurse into sub-calls
-                if (call.calls && Array.isArray(call.calls)) {
-                  return call.calls.some(findContractCreation);
-                }
-
-                return false;
-              };
-
-              if (findContractCreation(trace)) {
-                logger.info({ txHash: tx.hash }, 'Found internal contract creation');
-                return found(receipt);
-              }
-            } catch (traceError) {
-              logger.info({ err: traceError }, 'debug_traceTransaction not supported or failed');
-              // If traces are unsupported, fall through to other methods
-            }
-          }
-        } catch (error) {
-          logger.warn({ err: error, txHash: tx.hash }, 'Error processing transaction');
-
-          // Analyze the RPC error
-          const rpcClient = await rpcManager.getClient(chainId);
-          const rpcUrl = rpcClient.transport?.url ?? 'unknown';
-
-          const errorDetails = analyzeRpcError(error, {
-            contractAddress,
-            rpcUrl,
-            chainId,
-          });
-
-          logger.info(
-            { error: errorDetails.error, castCommand: errorDetails.castCommand },
-            'Transaction check error analysis',
-          );
-
-          continue;
-        }
-      }
-
-      logger.info({ blockNumber }, 'No contract creation transaction found in block');
-      return null;
-    } catch (error) {
-      logger.error({ err: error }, 'Error finding contract creation transaction');
-      return null;
-    }
+    return findContractCreationTransaction(chainId, contractAddress, blockNumber);
   }
 
   async getContractSource(
@@ -1084,17 +414,7 @@ export class ContractSourceService {
   }
 
   private mapSourcifyProxyType(sourcifyType: string): ProxyType {
-    const mapping: Record<string, ProxyType> = {
-      EIP1967Proxy: 'transparent',
-      ZeppelinOSProxy: 'zeppelinos',
-      EIP1167Proxy: 'eip1167',
-      GnosisSafeProxy: 'gnosis-safe',
-      DiamondProxy: 'diamond',
-      PROXIABLEProxy: 'uups',
-      FixedProxy: 'minimal',
-      SequenceWalletProxy: 'minimal',
-    };
-    return mapping[sourcifyType] || 'unknown';
+    return mapSourcifyProxyType(sourcifyType);
   }
 
   // Fetch contract source from the Sourcify v2 API
@@ -1203,120 +523,11 @@ export class ContractSourceService {
     }
   }
 
-  // Fetch contract source from Blockscan
   private async fetchFromBlockscan(
     chainId: number,
     address: Address,
   ): Promise<ContractSource | null> {
-    try {
-      const url = `https://vscode.blockscan.com/srcapi/${chainId}/${address}`;
-      // Same 8s budget as the sibling explorer-API fetch below: a stalled
-      // Blockscan response must not hold the whole source lookup hostage.
-      const response = await fetchWithTimeout(url, {}, 8000);
-
-      if (!response.ok) {
-        logger.info({ address, chainId, status: response.status }, 'Blockscan API error');
-        return null;
-      }
-
-      const data = await response.json();
-
-      if (data.status !== '1' || !data.result) {
-        return null;
-      }
-
-      let sourceData: {
-        language?: string;
-        sources?: Record<string, { content?: string }>;
-        settings?: { optimizer?: { enabled?: boolean; runs?: number }; evmVersion?: string };
-        compilerVersion?: string;
-      };
-      try {
-        sourceData = JSON.parse(data.result);
-      } catch {
-        const ext = data.ext ?? 'sol';
-        sourceData = {
-          language: 'Solidity',
-          sources: { [`contract.${ext}`]: { content: data.result } },
-          settings: { optimizer: { enabled: false, runs: 200 } },
-        };
-      }
-
-      let sourceCode = '';
-      let sourceFiles: ContractFile[] | undefined;
-      if (sourceData.sources && typeof sourceData.sources === 'object') {
-        ({ sourceCode, sourceFiles } = buildSourceBundle(sourceData.sources));
-      }
-
-      const name = data.contractName ?? 'Unknown';
-
-      let compilerVersion = sourceData.compilerVersion ?? '';
-      if (!compilerVersion) {
-        if (sourceData.sources) {
-          for (const [, src] of Object.entries(sourceData.sources)) {
-            const content = src.content ?? '';
-            const pragmaMatch = content.match(/pragma\s+solidity\s+\^?(\d+\.\d+\.\d+)/);
-            if (pragmaMatch) {
-              compilerVersion = pragmaMatch[1];
-              break;
-            }
-          }
-        }
-        if (!compilerVersion) {
-          const evmVersion = sourceData.settings?.evmVersion;
-          if (evmVersion === 'paris' || evmVersion === 'shanghai') {
-            compilerVersion = '0.8.20';
-          } else {
-            compilerVersion = '0.8.0';
-          }
-        }
-      }
-
-      const optimizationEnabled = sourceData.settings?.optimizer?.enabled ?? false;
-      const optimizationRuns = sourceData.settings?.optimizer?.runs ?? 200;
-
-      const abi = await this.fetchAbiFromExplorer(chainId, address);
-
-      return {
-        chainId,
-        address,
-        name,
-        compilerVersion,
-        optimizationEnabled,
-        optimizationRuns,
-        sourceCode,
-        sourceFiles,
-        abi,
-        constructorArguments: '',
-        verificationStatus: sourceCode ? 'verified' : 'partial',
-        verificationSource: 'blockscan',
-        verifiedAt: new Date(),
-        lastChecked: new Date(),
-      };
-    } catch (error) {
-      logger.error({ err: error }, 'Blockscan fetch error');
-      return null;
-    }
-  }
-
-  // Fetch the ABI from an Etherscan-compatible explorer API
-  private async fetchAbiFromExplorer(chainId: number, address: Address): Promise<string> {
-    try {
-      const url = `https://api.routescan.io/v2/network/mainnet/evm/${chainId}/etherscan?module=contract&action=getsourcecode&address=${address}`;
-      const response = await fetchWithTimeout(url, {}, 8000);
-      if (!response.ok) return '[]';
-
-      const data = await response.json();
-      if (data.status === '1' && Array.isArray(data.result) && data.result.length > 0) {
-        const abi = data.result[0].ABI;
-        if (abi && abi !== 'Contract source code not verified') {
-          return abi;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return '[]';
+    return fetchFromBlockscan(chainId, address);
   }
 
   // Check whether an address is a contract
@@ -1695,78 +906,8 @@ export class ContractSourceService {
     }
   }
 
-  // Load cached contract info from the database
   private async getFromDatabase(chainId: number, address: Address): Promise<ContractSource | null> {
-    try {
-      const rows = await db
-        .select()
-        .from(contractSources)
-        .where(and(eq(contractSources.chainId, chainId), eq(contractSources.address, address)))
-        .limit(1);
-
-      if (rows.length === 0) {
-        return null;
-      }
-
-      const row = rows[0];
-      let sourceFiles: ContractFile[] | undefined;
-      if (row.sourceFiles) {
-        try {
-          sourceFiles = JSON.parse(row.sourceFiles);
-        } catch {
-          // ignore malformed JSON
-        }
-      }
-      // Restore the persisted facet list (EIP-2535 diamonds). Rows written
-      // before the column existed have NULL here — read that back as
-      // undefined rather than failing the whole cache hit.
-      let implementationAddresses: Address[] | undefined;
-      if (row.implementationAddresses) {
-        try {
-          const parsed: unknown = JSON.parse(row.implementationAddresses);
-          if (Array.isArray(parsed)) {
-            const addresses = parsed.filter(
-              (value): value is Address => typeof value === 'string' && isValidAddress(value),
-            );
-            if (addresses.length > 0) {
-              implementationAddresses = addresses;
-            }
-          }
-        } catch {
-          // ignore malformed JSON
-        }
-      }
-      return {
-        chainId: row.chainId,
-        address: row.address,
-        name: row.contractName ?? undefined,
-        compilerVersion: row.compilerVersion ?? undefined,
-        evmVersion: row.evmVersion ?? undefined,
-        optimizationEnabled: row.optimizationUsed ?? undefined,
-        optimizationRuns: row.runs ?? undefined,
-        sourceCode: row.sourceCode ?? '',
-        sourceFiles,
-        abi: row.abi ?? '',
-        constructorArguments: row.constructorArguments ?? undefined,
-        verificationStatus: row.isVerified ? 'verified' : 'unverified',
-        verificationSource:
-          (row.verificationSource as
-            'sourcify' | 'blockscan' | 'manual' | 'local-compile' | 'unknown') ?? 'unknown',
-        verifiedAt: row.verificationDate ?? undefined,
-        lastChecked: row.lastUpdated ?? new Date(),
-        isProxy: row.proxy ? true : false,
-        proxyType: (row.proxy as ProxyType) ?? undefined,
-        implementationAddress: row.implementation ?? undefined,
-        implementationAddresses,
-      };
-    } catch (error) {
-      // A cache miss is null; a cache that could not be READ is not. This
-      // is the failure that made getContractSource answer "no deployed
-      // code" (404 not_a_contract) for a real contract whenever DuckDB was
-      // unhappy. Malformed stored JSON above still degrades on its own.
-      logger.error({ err: error }, 'Database query error');
-      throw error;
-    }
+    return getFromDatabase(chainId, address);
   }
 
   // The READ path's cache write. A source that was just fetched from a
@@ -1791,79 +932,8 @@ export class ContractSourceService {
     }
   }
 
-  // Persist to the database
   private async saveToDatabase(contractSource: ContractSource): Promise<void> {
-    try {
-      const implAddress: `0x${string}` | null = contractSource.implementationAddress
-        ? checksumAddress(contractSource.implementationAddress)
-        : null;
-
-      const constructorArgs: `0x${string}` | null = contractSource.constructorArguments?.startsWith(
-        '0x',
-      )
-        ? (contractSource.constructorArguments as `0x${string}`)
-        : null;
-
-      const sourceFilesJson = contractSource.sourceFiles?.length
-        ? JSON.stringify(contractSource.sourceFiles)
-        : null;
-
-      // Facet list (EIP-2535 diamonds): persisted so a cache hit keeps the
-      // multi-implementation view instead of degrading to facet[0].
-      const implementationAddressesJson = contractSource.implementationAddresses?.length
-        ? JSON.stringify(contractSource.implementationAddresses)
-        : null;
-
-      await db
-        .insert(contractSources)
-        .values({
-          chainId: contractSource.chainId,
-          address: contractSource.address,
-          contractName: contractSource.name ?? null,
-          compilerVersion: contractSource.compilerVersion ?? null,
-          evmVersion: contractSource.evmVersion ?? null,
-          optimizationUsed: contractSource.optimizationEnabled ?? null,
-          runs: contractSource.optimizationRuns ?? null,
-          sourceCode: contractSource.sourceCode ?? null,
-          sourceFiles: sourceFilesJson,
-          abi: contractSource.abi ?? null,
-          constructorArguments: constructorArgs,
-          isVerified: contractSource.verificationStatus === 'verified',
-          verificationSource: contractSource.verificationSource ?? null,
-          proxy: contractSource.proxyType ?? null,
-          implementation: implAddress,
-          implementationAddresses: implementationAddressesJson,
-          verificationDate: contractSource.verifiedAt ?? new Date(),
-          lastUpdated: contractSource.lastChecked ?? new Date(),
-        })
-        .onConflictDoUpdate({
-          target: [contractSources.chainId, contractSources.address],
-          set: {
-            contractName: contractSource.name ?? null,
-            compilerVersion: contractSource.compilerVersion ?? null,
-            evmVersion: contractSource.evmVersion ?? null,
-            optimizationUsed: contractSource.optimizationEnabled ?? null,
-            runs: contractSource.optimizationRuns ?? null,
-            sourceCode: contractSource.sourceCode ?? null,
-            sourceFiles: sourceFilesJson,
-            abi: contractSource.abi ?? null,
-            constructorArguments: constructorArgs,
-            isVerified: contractSource.verificationStatus === 'verified',
-            verificationSource: contractSource.verificationSource ?? null,
-            proxy: contractSource.proxyType ?? null,
-            implementation: implAddress,
-            implementationAddresses: implementationAddressesJson,
-            verificationDate: contractSource.verifiedAt ?? new Date(),
-            lastUpdated: contractSource.lastChecked,
-          },
-        });
-    } catch (error) {
-      // The cache is an optimization; a failed WRITE degrades to a
-      // re-fetch, not to a wrong answer. Swallowing it here meant a
-      // database outage looked like a successful unverified lookup.
-      logger.error({ err: error }, 'Failed to save contract source');
-      throw error;
-    }
+    return saveToDatabase(contractSource);
   }
 
   private async saveProxyInfo(
@@ -1872,84 +942,15 @@ export class ContractSourceService {
     proxyType: ProxyType | undefined,
     implementationAddress: Address | undefined,
   ): Promise<void> {
-    try {
-      const implAddress: `0x${string}` | null = implementationAddress
-        ? checksumAddress(implementationAddress)
-        : null;
-
-      await db
-        .update(contractSources)
-        .set({
-          proxy: proxyType ?? null,
-          implementation: implAddress,
-          lastUpdated: new Date(),
-        })
-        .where(and(eq(contractSources.chainId, chainId), eq(contractSources.address, address)));
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to save proxy info');
-    }
+    return saveProxyInfo(chainId, address, proxyType, implementationAddress);
   }
 
-  // Pushes a stale manual mark's TTL window forward after a Sourcify
-  // re-probe missed, so the ~1/h probe cadence from isCacheValid holds
-  // without re-writing the whole row.
   private async refreshManualMark(chainId: number, address: Address): Promise<void> {
-    try {
-      await db
-        .update(contractSources)
-        .set({ lastUpdated: new Date() })
-        .where(
-          and(
-            eq(contractSources.chainId, chainId),
-            eq(contractSources.address, checksumAddress(address)),
-          ),
-        );
-    } catch (error) {
-      logger.error({ err: error, chainId, address }, 'Failed to refresh manual mark timestamp');
-    }
+    return refreshManualMark(chainId, address);
   }
 
-  // Check whether the cache entry is still valid
   private isCacheValid(contractSource: ContractSource): boolean {
-    const hoursDiff = ageHours(contractSource.lastChecked);
-
-    // Cache TTL policy (see the *_CACHE_TTL_HOURS constants above):
-    // - Verified non-proxy contracts: 30 days (source code cannot change)
-    // - Verified proxies: 24 hours — the implementation address can change
-    //   at any time via an upgrade, so "immutable" does not hold even for
-    //   a verified proxy
-    // - Unverified/partial contracts: 1 hour — they may get verified at
-    //   Sourcify at any moment, and that motive dominates the proxy flag
-    //   (an unverified proxy has no cached source an upgrade could stale)
-    // - Manual marks: 1 hour — a local trust annotation is not an
-    //   immutable fact, so the GET pipeline re-probes Sourcify on the
-    //   unverified cadence and lets a real match supersede it
-    let maxHours: number;
-
-    if (contractSource.verificationSource === 'manual') {
-      maxHours = UNVERIFIED_CACHE_TTL_HOURS;
-    } else if (contractSource.verificationStatus === 'verified') {
-      maxHours = contractSource.isProxy ? PROXY_CACHE_TTL_HOURS : VERIFIED_CACHE_TTL_HOURS;
-    } else {
-      maxHours = UNVERIFIED_CACHE_TTL_HOURS;
-    }
-
-    const isValid = hoursDiff < maxHours;
-
-    if (!isValid) {
-      logger.info(
-        {
-          address: contractSource.address,
-          hoursDiff: hoursDiff.toFixed(1),
-          maxHours,
-          verificationStatus: contractSource.verificationStatus,
-          isProxy: contractSource.isProxy ?? false,
-        },
-        'Cache expired',
-      );
-    }
-
-    return isValid;
+    return isCacheValid(contractSource);
   }
 
   // Parse the ABI and extract function info
@@ -1994,16 +995,12 @@ export class ContractSourceService {
     }
   }
 
-  // Generate function signatures
   private generateFunctionSignature(func: AbiFunction): string {
-    const inputs = func.inputs?.map(input => input.type).join(', ') ?? '';
-    return `${func.name}(${inputs})`;
+    return generateFunctionSignature(func);
   }
 
-  // Generate event signatures
   private generateEventSignature(event: AbiEvent): string {
-    const inputs = event.inputs?.map(input => input.type).join(', ') ?? '';
-    return `${event.name}(${inputs})`;
+    return generateEventSignature(event);
   }
 
   // Get contract statistics

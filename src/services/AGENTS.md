@@ -4,7 +4,8 @@ One directory, two layers. The split is by naming convention and enforced by
 the two `no-restricted-imports` zones in `eslint.config.mjs`:
 
 - **PascalCase `*Service.ts`** (+ `RpcManager.ts`, `providerCeilings.ts`,
-  `selfDestruct.ts`, `jobRuntime.ts`, `reorgReconciler.ts`) — backend/Node
+  `selfDestruct.ts`, `jobRuntime.ts`, `reorgReconciler.ts`, `contractSource/**`
+  — ContractSourceService's helper modules) — backend/Node
   modules. They may import the DB graph and must not import React or the
   browser RPC graph.
 - **camelCase `*.ts`** — browser data hooks consumed by views
