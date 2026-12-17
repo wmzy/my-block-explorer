@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { css, cx } from '@linaria/core';
-import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import { cx } from '@linaria/core';
 import { TypedLink, useMatched, useSearch, useSetSearch } from '@native-router/react';
-import { erc20Abi } from 'viem';
-import type { ContractFunctionParameters } from 'viem';
 import { Alert } from 'haze-ui';
 import { getChainInfo, getChainName, getChainSymbol } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
@@ -12,20 +9,9 @@ import { parseChainIdParam } from '@/util/chainParam';
 // "Search deeper" cap can never drift from it.
 import { MAX_WINDOW_BLOCKS } from '@/util/scanLadder';
 import TopNavigation from '@/components/TopNavigation';
-import TokenTransfers, {
-  TRANSFER_LIMIT,
-  useTokenMetas,
-  type TokenMeta,
-} from '@/views/Address/TokenTransfers';
-import {
-  aggregateTokenHoldings,
-  estimateHoldingsUsd,
-  type SharedTokenClass,
-  type TokenHolding,
-} from '@/views/Address/holdings';
+import TokenTransfers from '@/views/Address/TokenTransfers';
 import { classifyTokenOverview } from '@/services/tokenClassification';
 import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
-import { computeDiscoveredHolders } from '@/views/Address/tokenOverview';
 import { classifyAddressType, delegationTarget } from '@/views/Address/addressType';
 import { checkAddressValidity } from '@/util/addressValidity';
 import {
@@ -40,43 +26,24 @@ import { TxFilterBar, distinctRowSelectors } from '@/views/Address/TxFilterBar';
 import { deriveAddressCoverage } from '@/views/Address/coverage';
 import { DeepScan } from '@/views/Address/DeepScan';
 import { scanJobFromTxPayload } from '@/services/addressScan';
-import {
-  computeAddressSummaryStats,
-  formatNativeTotal,
-  formatSeenBoundary,
-  type SummaryTxRow,
-} from '@/views/Address/summaryStats';
 import { isBackendUnreachable } from '@/util/http';
 import { getApiBase } from '@/util/apiBase';
-import { ApiError } from '@/util/apiError';
 import { ownResult } from '@/util/useQuery';
-import {
-  labelMatchesTarget,
-  saveAddressLabel,
-  deleteAddressLabel,
-  useAddressLabel,
-} from '@/services/labels';
+import { useAddressLabel } from '@/services/labels';
 import {
   useAddressInfo,
   useAddressTransactions,
   type AddressInfoResponse,
 } from '@/services/addresses';
-import { useTokenUsdPrices } from '@/services/prices';
 import { UsdValue } from '@/components/ui/UsdValue';
 import { useContractCode, useRealTimeAddressData } from '@/services/addressRealTime';
-import { useTokenTransfers } from '@/services/tokenTransfers';
 import { useTokenOverview } from '@/services/tokenMetadata';
-import {
-  BalanceHistory,
-  useBalanceHistoryQuery,
-  withBlockTimes,
-} from '@/views/Address/BalanceHistory';
+import { BalanceHistory } from '@/views/Address/BalanceHistory';
 import KnownTokens from '@/views/Address/KnownTokens';
 import NftHoldings from '@/views/Address/NftHoldings';
 import InternalTxns from '@/views/Address/InternalTxns';
 import { CrossChainStrip } from '@/views/Address/CrossChainStrip';
 import { ApprovalSection } from '@/views/Address/approvals';
-import { aggregateNftHoldings } from '@/views/Address/nftHoldings';
 import {
   ACTIVITY_ANCHOR_ID,
   APPROVALS_ANCHOR_ID,
@@ -85,16 +52,10 @@ import {
   OVERVIEW_ANCHOR_ID,
   TOKEN_HOLDINGS_ANCHOR_ID,
   deriveAddressSectionAnchors,
-  type SectionAnchor,
 } from '@/views/Address/sectionAnchors';
-import { knownTokensForChain } from '@/config/knownTokens';
-import { useKnownTokenBalances } from '@/services/knownTokenBalances';
-import { createRpcClient } from '@/util/realTimeData';
 import { useEnsName } from '@/services/ens';
 import {
   cellText,
-  formatBigInt,
-  formatDateTime,
   formatDecimalString,
   formatHash,
   formatNativeDisplay,
@@ -103,7 +64,6 @@ import {
   formatRelativeTime,
 } from '@/util/format';
 import { codeVerdict } from '@/util/address';
-import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
 import { getExternalToolLinks } from '@/config/externalTools';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
@@ -118,348 +78,51 @@ import { Badge } from '@/components/ui/Badge';
 import { CoverageBadge } from '@/components/ui/CoverageBadge';
 import { Button } from '@/components/ui/Button';
 import { CopyableHash } from '@/components/ui/CopyableHash';
-import { clearPrivateNote, readPrivateNote } from '@/util/privateNotes';
 import { ExternalLinks } from '@/components/ui/ExternalLinks';
 import { AddressQr } from '@/components/ui/AddressQr';
+import { InvalidAddressError } from '@/views/Address/addressView/InvalidAddressError';
+import { HoldingsList } from '@/views/Address/addressView/HoldingsList';
+import { AddressLabelRow } from '@/views/Address/addressView/AddressLabelRow';
+import { SummaryStatsRow } from '@/views/Address/addressView/SummaryStatsRow';
+import { SectionAnchorNav } from '@/views/Address/addressView/SectionAnchorNav';
+import { useSummaryStatsRows } from '@/views/Address/addressView/useSummaryStatsRows';
+import { useAddressTokenHoldings } from '@/views/Address/addressView/useAddressTokenHoldings';
+import { useSectionPresence } from '@/views/Address/addressView/useSectionPresence';
+import {
+  addressHeaderStyle,
+  addressTitleRow,
+  coverageBadgeRow,
+  ensHeaderRow,
+  headerRow,
+  tokenBadgeStyle,
+} from '@/views/Address/addressView/styles/header';
+import { anchorGridRow, anchorTarget } from '@/views/Address/addressView/styles/anchors';
+import { nonceHint } from '@/views/Address/addressView/styles/overviewCard';
+import {
+  holdingsCaveat,
+  holdingsEstimateStyle,
+  holdingsHint,
+  holdingsMuted,
+  holderRow,
+} from '@/views/Address/addressView/styles/holdings';
+import { segmentedTabs, tabButton } from '@/views/Address/addressView/styles/tabs';
+import {
+  bannerLinks,
+  emptyPageCell,
+  exportCsvLink,
+  exportCsvLinkDisabled,
+  tokenNotice,
+  transactionsCard,
+  valueCell,
+} from '@/views/Address/addressView/styles/tables';
+import { offlineNotice, tokenOverviewCard } from '@/views/Address/addressView/styles/pageShell';
 
-const headerRow = css`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--haze-space-4);
-
-  /* Narrow screens: the activity header (segmented tabs + Export CSV +
-     Refresh) and the Token Overview title + classification badge never
-     fit one ~340px row — wrap to stacked lines instead of overflowing
-     the card (same breakpoint as the Contract page's tab header). */
-  @media (max-width: 768px) {
-    flex-wrap: wrap;
-    gap: var(--haze-space-2);
-  }
-`;
-
-const bannerLinks = css`
-  margin: var(--haze-space-2) 0 var(--haze-space-3);
-`;
-
-// Page-level coverage badge row: sits under the page header (below the ENS
-// row when present) — one aggregated honesty chip above the cards, with
-// the per-source explanations expanding from its ⓘ affordance.
-const coverageBadgeRow = css`
-  margin: 0 0 var(--haze-space-4);
-`;
-
-// --- In-page section anchor chips (sticky row under the page header) ---
-
-// Sticky offset math follows the top navigation's live height, published
-// as --app-nav-height on <html> by TopNavigation (the bar wraps across
-// breakpoints and grows with an inline search notice, so a fixed number
-// would drift). The row itself is ~44px: jumped-to sections keep the
-// bar + row + ~12px of breathing room via scroll-margin. The 93px
-// fallback is the two-row desktop bar (used before the first measure and
-// in environments without ResizeObserver).
-const anchorTarget = css`
-  scroll-margin-top: calc(var(--app-nav-height, 93px) + 56px);
-`;
-
-// The sticky chip row itself. The page background (--haze-color-bg on the
-// themed root) masks the content scrolling beneath the stuck row.
-// Hidden below the nav's 768px wrap breakpoint: there the bar stacks into
-// four rows (≈255px on a 375px phone) and a second sticky row would leave
-// too little of the viewport for content — a deterministic hide, not a
-// measured guess.
-const anchorNavRow = css`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--haze-space-2);
-  position: sticky;
-  top: var(--app-nav-height, 93px);
-  z-index: 90;
-  background: var(--haze-color-bg);
-  padding: var(--haze-space-2) 0;
-  margin: 0 0 var(--haze-space-4);
-
-  @media (max-width: 767px) {
-    display: none;
-  }
-`;
-
-// One anchor chip: a real <a href="#…"> (focusable, Enter-activated),
-// pill-shaped like the section family it navigates within.
-const anchorChip = css`
-  display: inline-flex;
-  align-items: center;
-  padding: var(--haze-space-1) var(--haze-space-3);
-  border: 1px solid var(--haze-color-border);
-  border-radius: var(--haze-radius-full, 999px);
-  background: var(--haze-color-bg-subtle);
-  color: var(--haze-color-text-muted);
-  text-decoration: none;
-  font-size: var(--haze-text-xs);
-  font-weight: var(--haze-weight-semibold);
-  white-space: nowrap;
-
-  &:hover {
-    color: var(--haze-color-text);
-    border-color: var(--haze-color-primary);
-    text-decoration: none;
-  }
-`;
-
-// Anchor wrapper for one row INSIDE the Overview InfoGrid: the wrapped
-// InfoItem is always :last-child of this wrapper, so its own bottom
-// border switches off — the wrapper draws the identical separator in its
-// place and the grid keeps its exact row rhythm. Renders only when the
-// section itself renders (the page's presence mirrors), so the id always
-// resolves to real content.
-const anchorGridRow = css`
-  border-bottom: 1px solid var(--haze-color-bg-muted);
-  scroll-margin-top: calc(var(--app-nav-height, 93px) + 56px);
-`;
-
-// ENS names carry no length ceiling, and the page title is one: without a
-// break opportunity a long name pushes the whole page into horizontal
-// scroll. `anywhere` only kicks in for names that actually overflow —
-// normal titles (and "Address Details") are untouched.
-const addressHeaderStyle = css`
-  & h1 {
-    overflow-wrap: anywhere;
-  }
-`;
-
-// ENS row under the page header: name badge + the full hex address, still
-// visible and copyable (CopyableHash without truncation).
-const ensHeaderRow = css`
-  display: flex;
-  align-items: center;
-  gap: var(--haze-space-2);
-  flex-wrap: wrap;
-  word-break: break-all;
-  margin: calc(-1 * var(--haze-space-4)) 0 var(--haze-space-5);
-`;
-
-// Page title + header actions: the QR affordance sits right of the title,
-// in the same header family as the back button above it. The title keeps
-// its own margins (PageHeader), so the action only aligns to the top.
-const addressTitleRow = css`
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--haze-space-3);
-`;
-
-const transactionsCard = css`
-  margin-top: var(--haze-space-5);
-`;
-
-// Segmented control replacing the card title: Transactions vs Token
-// Transfers. The active state rides on aria-pressed so the control stays
-// accessible and styled from one source of truth.
-const segmentedTabs = css`
-  display: inline-flex;
-  gap: var(--haze-space-1);
-  padding: var(--haze-space-1);
-  border: 1px solid var(--haze-color-border);
-  border-radius: var(--haze-radius-lg);
-  background: var(--haze-color-bg-subtle);
-
-  /* Narrow screens: the tab strip gets its own horizontal scroll (labels
-     stay one line — see tabButton's nowrap) instead of squeezing or
-     pushing the Export/Refresh actions out of the card. Mirrors the
-     Contract page's tab-strip affordance. */
-  @media (max-width: 768px) {
-    max-width: 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-`;
-
-const tabButton = css`
-  border: none;
-  background: transparent;
-  padding: var(--haze-space-1) var(--haze-space-3);
-  border-radius: var(--haze-radius-md);
-  font-size: var(--haze-text-sm);
-  font-weight: var(--haze-weight-semibold);
-  color: var(--haze-color-text-muted);
-  cursor: pointer;
-  /* Labels never wrap mid-word: the strip scrolls instead (see above). */
-  white-space: nowrap;
-
-  &:hover {
-    color: var(--haze-color-text);
-  }
-
-  &[aria-pressed='true'] {
-    background: var(--haze-color-bg);
-    color: var(--haze-color-text);
-    box-shadow: inset 0 0 0 1px var(--haze-color-border);
-  }
-`;
-
-const valueCell = css`
-  font-family: var(--haze-font-mono);
-  font-size: var(--haze-text-xs);
-`;
-
-const errorSecondary = css`
-  margin: 0 0 var(--haze-space-5);
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-`;
-
-// Inline backend-offline attribution above the Overview card: scoped to
-// the indexed fields the card would otherwise silently omit. Deliberately
-// not another BackendOfflineState — the global connection banner already
-// owns the recovery path; this only explains the missing data.
-const offlineNotice = css`
-  margin: 0 0 var(--haze-space-4);
-`;
-
-// Persistent indexing-scope notice under the tx card header: token
-// transfers and internal txs are outside the heuristic's reach at every
-// coverage level, so it renders unconditionally.
-const tokenNotice = css`
-  margin: 0 0 var(--haze-space-3);
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-`;
-
-// Beyond-data page row (total > 0 but this page slid past the data —
-// e.g. a widened search shrank the discovered set).
-const emptyPageCell = css`
-  color: var(--haze-color-text-muted);
-  text-align: center;
-`;
-
-// Low-key inline marker beside the nonce value: the RPC count is exact
-// for outgoing transactions, but the discovered history below is
-// heuristic — one click routes to the Transactions tab where the
-// coverage banners live (the hint itself never restates them).
-const nonceHint = css`
-  margin-left: var(--haze-space-1);
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-  line-height: 1;
-  cursor: pointer;
-
-  &:hover {
-    color: var(--haze-color-text);
-  }
-`;
-
-// Discovered-holdings section of the Overview card: each row is one
-// aggregate NET value from the scanned transfers — an approximation, and
-// the caveat under the list never lets it read as indexer truth.
-const holdingsRow = css`
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--haze-space-1) var(--haze-space-2);
-  font-family: var(--haze-font-mono);
-  font-size: var(--haze-text-xs);
-  margin-bottom: var(--haze-space-1);
-
-  @media (max-width: 768px) {
-    justify-content: flex-start;
-  }
-`;
-
-// Not-scanned hint above the scan CTA (small, muted — an affordance, not
-// a data row).
-const holdingsHint = css`
-  display: block;
-  margin-bottom: var(--haze-space-2);
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-`;
-
-// Secondary on-chain-verification value (chain truth wins, but the
-// discovered net stays visible alongside).
-const holdingsMuted = css`
-  color: var(--haze-color-text-muted);
-`;
-
-// Completeness caveat: must render with every list — discovered transfers
-// are a partial scan, never a claim of full holdings.
-const holdingsCaveat = css`
-  margin: var(--haze-space-2) 0 0;
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-`;
-
-// Estimated USD total line: sits between the holdings rows and the
-// caveat — small, but a figure the reader may act on, so one step above
-// the xs caveat text.
-const holdingsEstimateStyle = css`
-  margin: var(--haze-space-3) 0 0;
-  font-size: var(--haze-text-sm);
-  color: var(--haze-color-text);
-`;
-
-// Token Overview card: only contracts whose token probes answered render
-// it; it sits between the Overview card and the activity card.
-const tokenOverviewCard = css`
-  margin-top: var(--haze-space-5);
-`;
-
-// The classification badge in the Token Overview header: haze badges
-// nowrap by default, and the honest long label ("Token (standard unknown
-// — possibly ERC-721)") out-measures a phone row — on narrow screens the
-// pill wraps its text instead of silently overflowing the card.
-const tokenBadgeStyle = css`
-  @media (max-width: 768px) {
-    & > span {
-      white-space: normal;
-    }
-  }
-`;
-
-// Export CSV affordance in the tx tab toolbar: an ANCHOR (the backend's
-// Content-Disposition drives the file save), visually a sibling of the
-// Refresh button. Disabled keeps it visible with a title reason — the
-// export always mirrors what the list shows, never a mystery download.
-const exportCsvLink = css`
-  display: inline-flex;
-  align-items: center;
-  gap: var(--haze-space-1);
-  padding: var(--haze-space-1) var(--haze-space-3);
-  border: 1px solid var(--haze-color-border);
-  border-radius: var(--haze-radius-sm, 6px);
-  font-size: var(--haze-text-sm);
-  color: var(--haze-color-text);
-  text-decoration: none;
-  white-space: nowrap;
-
-  &:hover {
-    background: var(--haze-color-bg-muted);
-  }
-`;
-
-const exportCsvLinkDisabled = css`
-  opacity: 0.5;
-  pointer-events: none;
-`;
-
-// One discovered-holder row: participant address on the left, net balance
-// on the right — the same mono/xs treatment as the holdings rows.
-const holderRow = css`
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--haze-space-1) var(--haze-space-2);
-  font-family: var(--haze-font-mono);
-  font-size: var(--haze-text-xs);
-  margin-bottom: var(--haze-space-1);
-
-  @media (max-width: 768px) {
-    justify-content: flex-start;
-  }
-`;
+// Named exports of the address module: the Token view reuses the invalid
+// address guidance card; SummaryStatsRow and its cache reset serve the
+// focused tests.
+export { InvalidAddressError };
+export { SummaryStatsRow };
+export { resetBlockTimestampCacheForTests } from '@/views/Address/addressView/blockTimestampCache';
 
 // Serialized transaction row as the API returns it (formatTransactionForApi):
 // numeric fields arrive as strings over JSON.
@@ -517,776 +180,6 @@ const activityTabs: ReadonlyArray<{ id: ActivityTabId; label: string }> = [
 // wording: 1 → Success, 0 → Failed, and a missing receipt verdict resolves
 // to Unknown/Pending by block position, so the address table, the chain-wide
 // transaction list and the tx detail page cannot disagree.
-
-// The two-tier invalid-address guidance card, rendered page-level for any
-// address the local validity check rejects (see @/util/addressValidity). The
-// tier comes from the address string itself, so the card is query-error
-// agnostic — the queries' 400s are a symptom of the same verdict, not
-// additional information worth surfacing.
-export function InvalidAddressError({ address, chainId }: { address: string; chainId: number }) {
-  const validity = checkAddressValidity(address);
-  // Shape tier: no checksum exists to retry in lowercase, so checksum
-  // advice (and a lowercase link) would be misleading.
-  if (!validity.valid && validity.tier === 'format') {
-    return (
-      <ErrorState message="Not a valid address format — expected 0x followed by 40 hexadecimal characters." />
-    );
-  }
-  // Checksum tier: the mixed-case form disagrees with its EIP-55
-  // checksum. The all-lowercase form is valid everywhere (the
-  // checksum-less convention), so recovery is one click away.
-  return (
-    <>
-      <ErrorState message="This address has an invalid checksum — its mixed-case form disagrees with the EIP-55 checksum. Copy the address from a trusted source, or use the all-lowercase form below." />
-      <div className={errorSecondary}>
-        <TypedLink to={`/chain/${chainId}/address/${address.toLowerCase()}`} className={linkStyle}>
-          Open the all-lowercase form →
-        </TypedLink>
-      </div>
-    </>
-  );
-}
-
-// Per-kind label of one holding row. The verified branch only applies to
-// ERC-20 rows (the only standard the on-chain balanceOf batch checks);
-// erc721/erc1155/unclassified rows render the discovered aggregate.
-function holdingRowContent(
-  holding: TokenHolding,
-  meta: TokenMeta | undefined,
-  verifiedBalance: bigint | undefined,
-): { text: ReactNode; title: string | undefined } {
-  if (holding.kind === 'erc20') {
-    // classifyShared only returns 'erc20' when decimals resolved, so the
-    // formatted amount is normally available; the raw net string is the
-    // honest fallback for an incomplete metadata record (never a guessed
-    // 18-decimal formatting).
-    const formatAmount = (amount: bigint): string =>
-      formatRawUnits(amount, meta?.decimals, meta?.symbol);
-    if (verifiedBalance === undefined) {
-      return {
-        text: formatAmount(holding.net),
-        title: undefined,
-      };
-    }
-    if (verifiedBalance !== holding.net) {
-      // Chain truth is primary; the discovered net stays visible next to
-      // it (muted) — the scan-derived value is never dropped.
-      return {
-        text: (
-          <>
-            On-chain {formatAmount(verifiedBalance)}{' '}
-            <span className={holdingsMuted}>discovered {formatAmount(holding.net)}</span>
-          </>
-        ),
-        title: undefined,
-      };
-    }
-    return {
-      text: `${formatAmount(holding.net)} (on-chain verified)`,
-      title: undefined,
-    };
-  }
-  if (holding.kind === 'erc721') {
-    return {
-      text: `${holding.heldIds.length} id(s)`,
-      // Every counted id, comma-joined — the row itself only reports the
-      // count.
-      title: holding.heldIds.join(', '),
-    };
-  }
-  if (holding.kind === 'erc1155') {
-    return {
-      text: `ID ${holding.tokenId} × ${formatBigInt(holding.net)}`,
-      title: undefined,
-    };
-  }
-  return {
-    text: `${formatBigInt(holding.net)} (standard unresolved)`,
-    title: undefined,
-  };
-}
-
-// Discovered-holdings list for the Overview card. Renders one contract
-// link per holding and, for the top ERC-20 holdings (already sorted by
-// transfer count), verifies balances against the chain through one
-// Multicall3 batch. Only successful slots that decode to a bigint are
-// recorded; a transport-level failure records nothing — a verified
-// balance is never invented.
-function HoldingsList({
-  chainId,
-  address,
-  holdings,
-  metas,
-}: {
-  chainId: number;
-  address: string;
-  holdings: TokenHolding[];
-  metas: Record<string, TokenMeta | undefined>;
-}) {
-  // The first five ERC-20 tokens (the aggregator sorts by transfer count,
-  // so these are the most active ones). Memoized on `holdings` so the
-  // verification effect can depend on the array itself.
-  const verifyTokens = useMemo(
-    () =>
-      holdings
-        .filter(holding => holding.kind === 'erc20')
-        .slice(0, 5)
-        .map(holding => holding.token),
-    [holdings],
-  );
-  const [verifiedBalances, setVerifiedBalances] = useState<Record<string, bigint>>({});
-  useEffect(() => {
-    if (verifyTokens.length === 0) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const client = await createRpcClient(chainId);
-        // Typed like services/tokenMetadata.ts (the same client): the
-        // untyped client cannot infer per-contract return types, so the
-        // outcomes are narrowed defensively below.
-        const contracts: ContractFunctionParameters[] = [];
-        for (const token of verifyTokens) {
-          contracts.push({
-            address: token as `0x${string}`,
-            abi: erc20Abi,
-            functionName: 'balanceOf',
-            args: [address],
-          });
-        }
-        // The viem client built by util/realTimeData is not tied to one
-        // chain type, so the multicall address (the canonical
-        // MULTICALL3_ADDRESS import) cannot be inferred from chain
-        // config — it is passed explicitly.
-        const outcomes = await client.multicall({
-          contracts,
-          allowFailure: true,
-          multicallAddress: MULTICALL3_ADDRESS,
-        });
-        if (cancelled) return;
-        const balances: Record<string, bigint> = {};
-        verifyTokens.forEach((token, index) => {
-          const balance = readMulticallBigint(outcomes[index]);
-          if (balance !== null) {
-            balances[token.toLowerCase()] = balance;
-          }
-        });
-        setVerifiedBalances(balances);
-      } catch {
-        // No verification is claimed for any token — the rows stay on
-        // the discovered values.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [verifyTokens, chainId, address]);
-
-  return (
-    <>
-      {holdings.map(holding => {
-        const { text, title } = holdingRowContent(
-          holding,
-          metas[holding.token.toLowerCase()],
-          holding.kind === 'erc20' ? verifiedBalances[holding.token.toLowerCase()] : undefined,
-        );
-        return (
-          <TypedLink
-            key={`${holding.kind}:${holding.token.toLowerCase()}:${holding.kind === 'erc1155' ? holding.tokenId : ''}`}
-            to={`/chain/${chainId}/contract/${holding.token}`}
-            className={cx(holdingsRow, linkStyle)}
-            title={title}
-          >
-            {text}
-          </TypedLink>
-        );
-      })}
-    </>
-  );
-}
-
-// --- Address label: the user's personal annotation for this address ---
-
-// Saved label chip: distinct from data rows on purpose — a label is an
-// annotation, not chain truth, so it renders as a badge-like pill.
-const labelChip = css`
-  display: inline-flex;
-  align-items: center;
-  gap: var(--haze-space-1);
-  padding: 0 var(--haze-space-2);
-  border: 1px solid var(--haze-color-border);
-  border-radius: 999px;
-  background: var(--haze-color-bg-muted);
-  font-size: var(--haze-text-sm);
-  color: var(--haze-color-text);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-`;
-
-// Subtle edit affordance beside the chip (icon button).
-const labelEditButton = css`
-  border: none;
-  background: none;
-  padding: 0 var(--haze-space-1);
-  color: var(--haze-color-text-muted);
-  cursor: pointer;
-  font-size: var(--haze-text-sm);
-
-  &:hover {
-    color: var(--haze-color-text);
-  }
-`;
-
-// Built-in provenance marker beside a seeded chip: quieter than the chip
-// itself — the label reads as one unit, with the marker only explaining
-// where it came from (and how to make it yours). Never shown for
-// operator-authored labels.
-const labelBuiltinMark = css`
-  font-size: var(--haze-text-xs);
-  color: var(--haze-color-text-muted);
-  white-space: nowrap;
-`;
-
-// The "+ add label" affordance: quiet on purpose (an invitation, not a
-// data row) but always visible — this is a single-user tool.
-const labelAddButton = css`
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--haze-color-text-muted);
-  cursor: pointer;
-  font-size: var(--haze-text-sm);
-  text-decoration: underline dotted;
-
-  &:hover {
-    color: var(--haze-color-text);
-  }
-`;
-
-// Inline editor: label input + optional note input + Save/Cancel (and
-// Remove when overwriting an existing label). Stacks vertically inside the
-// InfoItem value cell.
-const labelEditor = css`
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--haze-space-2);
-  width: 100%;
-
-  @media (max-width: 768px) {
-    align-items: stretch;
-  }
-`;
-
-const labelEditorRow = css`
-  display: flex;
-  gap: var(--haze-space-2);
-  width: 100%;
-`;
-
-const labelInput = css`
-  flex: 1;
-  min-width: 0;
-`;
-
-// Muted inline hint/error under the editor (403 guidance, network error).
-const labelHint = css`
-  font-size: var(--haze-text-sm);
-  color: var(--haze-color-text-muted);
-  margin: 0;
-  text-align: right;
-
-  @media (max-width: 768px) {
-    text-align: left;
-  }
-`;
-
-const LABEL_MAX_CHARS = 64;
-const NOTE_MAX_CHARS = 500;
-
-// The Label row's value cell. Read state: chip + note tooltip + ✎ edit
-// (or the subtle "+ add label" affordance when nothing is saved). Editor
-// state: label input + optional note + Save/Cancel (+ Remove over an
-// existing label). Honesty rules: a 403 keeps the editor open with the
-// admin-token hint (the fix is one settings panel away), a network failure
-// keeps it open with the error shown, and the saved chip only renders for
-// a result that matches THIS (chainId, address) — the query store keeps
-// the previous settle across args switches.
-function AddressLabelRow({ chainId, address }: { chainId: number; address: string }) {
-  const labelQuery = useAddressLabel(chainId, address);
-  const saved = labelMatchesTarget(labelQuery.data, chainId, address) ? labelQuery.data : undefined;
-
-  const [editing, setEditing] = useState(false);
-  const [labelDraft, setLabelDraft] = useState('');
-  const [noteDraft, setNoteDraft] = useState('');
-  const [saving, setSaving] = useState(false);
-  // null = no complaint; 'admin-token' = 403 guidance; otherwise the
-  // honest error message from the failed request.
-  const [editorHint, setEditorHint] = useState<string | null>(null);
-
-  // The Address route reuses this component instance across address and
-  // chain changes (native-router composes matched elements without a key),
-  // so per-address editor state must be rebuilt when the identity changes.
-  // Without it an editor opened for address A stays open under address B,
-  // and its Save writes to B's label key with A's draft. Render-phase sync
-  // (no effect) so no draft can survive a single frame across identities.
-  const labelIdentity = `${chainId}:${address}`;
-  const labelIdentityRef = useRef(labelIdentity);
-  if (labelIdentityRef.current !== labelIdentity) {
-    labelIdentityRef.current = labelIdentity;
-    setEditing(false);
-    setLabelDraft('');
-    setNoteDraft('');
-    setEditorHint(null);
-    setSaving(false);
-  }
-
-  const trimmedLabel = labelDraft.trim();
-  const trimmedNote = noteDraft.trim();
-  // One annotation record: a note-only row is valid, so emptiness is
-  // "neither field", never "no label".
-  const hasContent = trimmedLabel.length > 0 || trimmedNote.length > 0;
-  const labelValid = trimmedLabel.length <= LABEL_MAX_CHARS;
-  const noteValid = trimmedNote.length <= NOTE_MAX_CHARS;
-
-  const startEditing = () => {
-    setLabelDraft(saved?.label ?? '');
-    setNoteDraft(saved?.note ?? '');
-    setEditorHint(null);
-    setEditing(true);
-  };
-
-  const cancelEditing = () => {
-    setEditing(false);
-    setEditorHint(null);
-  };
-
-  const classifySaveError = (error: unknown): string =>
-    error instanceof ApiError && error.status === 403
-      ? 'admin-token'
-      : error instanceof Error
-        ? error.message
-        : 'Failed to save label';
-
-  const save = async () => {
-    setSaving(true);
-    setEditorHint(null);
-    try {
-      await saveAddressLabel(
-        chainId,
-        address,
-        trimmedLabel === '' ? null : trimmedLabel,
-        trimmedNote === '' ? null : trimmedNote,
-      );
-      await labelQuery.refetch();
-      setEditing(false);
-    } catch (error) {
-      setEditorHint(classifySaveError(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const remove = async () => {
-    setSaving(true);
-    setEditorHint(null);
-    try {
-      await deleteAddressLabel(chainId, address);
-      await labelQuery.refetch();
-      setEditing(false);
-    } catch (error) {
-      // A 404 on remove means the label is already gone — the goal state.
-      if (error instanceof ApiError && error.status === 404) {
-        await labelQuery.refetch();
-        setEditing(false);
-      } else {
-        setEditorHint(classifySaveError(error));
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (editing) {
-    const saveDisabled = saving || !hasContent || !labelValid || !noteValid;
-    let saveDisabledReason: string | undefined;
-    if (!hasContent) saveDisabledReason = 'Enter a label or a note';
-    else if (!labelValid) saveDisabledReason = `Label must be at most ${LABEL_MAX_CHARS} characters after trimming`;
-    else if (!noteValid) saveDisabledReason = `Note must be at most ${NOTE_MAX_CHARS} characters`;
-    else saveDisabledReason = undefined;
-    return (
-      <div className={labelEditor}>
-        <div className={labelEditorRow}>
-          <input
-            className={labelInput}
-            value={labelDraft}
-            onChange={e => setLabelDraft(e.target.value)}
-            placeholder="Label (optional)"
-            aria-label="Address label"
-            maxLength={LABEL_MAX_CHARS + 10}
-            disabled={saving}
-            data-testid="label-input"
-          />
-        </div>
-        <div className={labelEditorRow}>
-          <input
-            className={labelInput}
-            value={noteDraft}
-            onChange={e => setNoteDraft(e.target.value)}
-            placeholder="Note (optional)"
-            aria-label="Address label note"
-            maxLength={NOTE_MAX_CHARS + 10}
-            disabled={saving}
-            data-testid="label-note-input"
-          />
-        </div>
-        {editorHint !== null && (
-          <p className={labelHint} data-testid="label-editor-hint">
-            {editorHint === 'admin-token'
-              ? 'Set the admin token in ⚙ RPC settings to edit labels'
-              : editorHint}
-          </p>
-        )}
-        <div className={labelEditorRow}>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void save()}
-            loading={saving}
-            disabled={saveDisabled}
-            title={saveDisabled ? saveDisabledReason : 'Save the label'}
-            data-testid="label-save"
-          >
-            Save
-          </Button>
-          <Button variant="ghost" size="sm" onClick={cancelEditing} disabled={saving}>
-            Cancel
-          </Button>
-          {saved !== undefined && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void remove()}
-              disabled={saving}
-              title="Remove the saved annotation"
-            >
-              Remove
-            </Button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Read state. A label-channel failure renders a muted inline note — the
-  // rest of the Overview keeps working (the same scoping as the indexed
-  // fields' offline notice).
-  if (labelQuery.error !== undefined) {
-    return (
-      <span className={labelHint} title={labelQuery.error.message} data-testid="label-unavailable">
-        Label unavailable
-      </span>
-    );
-  }
-
-  if (saved === undefined) {
-    // Still loading (or genuinely absent): while the first fetch is in
-    // flight the affordance waits — an absent label and an unsettled one
-    // must not flash between states.
-    if (labelQuery.loading) return <span className={labelHint}>…</span>;
-    // Legacy browser-only note (the pre-merge store): offer an explicit,
-    // user-triggered move into this same annotation row. Never a silent
-    // write, and the local copy is cleared only after the PUT succeeds.
-    const legacyNote = readPrivateNote(chainId, address);
-    return (
-      <>
-        <button
-          type="button"
-          className={labelAddButton}
-          onClick={startEditing}
-          data-testid="label-add"
-        >
-          + add label or note
-        </button>
-        {legacyNote !== null && (
-          <button
-            type="button"
-            className={labelAddButton}
-            data-testid="label-import-legacy-note"
-            title="Move the browser-only note into this explorer's annotation row"
-            disabled={saving}
-            onClick={() => {
-              setSaving(true);
-              setEditorHint(null);
-              void saveAddressLabel(chainId, address, null, legacyNote)
-                .then(() => {
-                  clearPrivateNote(chainId, address);
-                  return labelQuery.refetch();
-                })
-                .catch((error: unknown) => {
-                  setEditorHint(classifySaveError(error));
-                })
-                .finally(() => setSaving(false));
-            }}
-          >
-            Move browser-only note here
-          </button>
-        )}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <span className={labelChip} title={saved.note ?? undefined} data-testid="label-chip">
-        {saved.label ?? (saved.note !== null ? saved.note.slice(0, 40) : '')}
-        {saved.note !== null && <span aria-label="This annotation has a note">ⓘ</span>}
-      </span>
-      {saved.source === 'builtin' && (
-        <span
-          className={labelBuiltinMark}
-          title="Bundled with the explorer — edit or delete to make it yours"
-          data-testid="label-builtin-mark"
-        >
-          built-in
-        </span>
-      )}
-      <button
-        type="button"
-        className={labelEditButton}
-        onClick={startEditing}
-        aria-label="Edit label"
-        title="Edit label"
-        data-testid="label-edit"
-      >
-        ✎
-      </button>
-    </>
-  );
-}
-
-// --- Overview summary stats (discovered set) ---
-
-// Etherscan-density strip at the top of the Overview card: FIRST/LAST
-// SEEN + TOTAL IN/OUT over the tx rows the Transactions tab discovered
-// for the current window. Sits above the InfoGrid rows; the page-level
-// CoverageBadge above the cards keeps the long coverage explanation, so
-// this strip carries only the one-line discovered caveat below.
-const summaryStatsStyle = css`
-  margin: 0 0 var(--haze-space-4);
-  padding-bottom: var(--haze-space-4);
-  border-bottom: 1px solid var(--haze-color-bg-muted);
-`;
-
-const summaryStatsGrid = css`
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--haze-space-3) var(--haze-space-4);
-
-  /* 375px pass: four cells cannot share a phone row — stack 2×2 (the
-     same breakpoint the InfoGrid rows and card headers stack at). */
-  @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-`;
-
-const summaryStatsCell = css`
-  display: flex;
-  flex-direction: column;
-  gap: var(--haze-space-1);
-  min-width: 0;
-`;
-
-const summaryStatsLabel = css`
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-  font-weight: var(--haze-weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-`;
-
-const summaryStatsValue = css`
-  font-family: var(--haze-font-mono);
-  font-size: var(--haze-text-sm);
-  color: var(--haze-color-text);
-  overflow-wrap: anywhere;
-`;
-
-// The discovered semantics, one line: the glyph is the CoverageBadge's
-// color-independent 'discovered' mark (◍ ring) — the long explanation
-// lives in the page badge's expandable detail, never duplicated here.
-const summaryStatsCaveat = css`
-  margin: var(--haze-space-3) 0 0;
-  color: var(--haze-color-text-muted);
-  font-size: var(--haze-text-xs);
-`;
-
-// Boundary-block timestamp lookups. The discovered-set wire rows carry no
-// timestamp, so each boundary block resolves through ONE cached
-// browser-RPC getBlock (module-level: pagination and remounts reuse it);
-// a failed lookup caches null and the cell keeps the honest block-number
-// fallback. Never estimated, never retried per render.
-const blockTimestampCache = new Map<string, number | null>();
-
-// Test isolation for the module-level lookup cache (the same pattern as
-// services/prices' resetPricesForTests): without it one test's cached
-// block lookup would suppress the next test's RPC path.
-export const resetBlockTimestampCacheForTests = (): void => {
-  blockTimestampCache.clear();
-};
-
-// The row-carrying boundary wins as-is; a boundary whose row carried no
-// timestamp reads the RPC lookup cache (number → date, null/absent → the
-// "Block N" fallback below).
-const withCachedTimestamp = (
-  chainId: number,
-  seen: { blockNumber: number; timestamp?: number },
-): { blockNumber: number; timestamp?: number } => {
-  if (seen.timestamp !== undefined) return seen;
-  const cached = blockTimestampCache.get(`${chainId}:${seen.blockNumber}`);
-  return cached === undefined || cached === null
-    ? seen
-    : { blockNumber: seen.blockNumber, timestamp: cached };
-};
-
-// Exported for its focused test file (the same pattern as
-// InvalidAddressError): pure props + one lazy RPC effect, no router.
-export function SummaryStatsRow({
-  chainId,
-  address,
-  rows,
-  symbol,
-  decimals,
-  discoveredTotal,
-}: {
-  chainId: number;
-  address: string;
-  // Structural minimum: satisfied by both the tx tab's TxRecord and the
-  // balance-history page's BalanceTxInput (the current data source).
-  rows: readonly SummaryTxRow[];
-  symbol: string;
-  decimals: number;
-  /** Full discovered count for the window — rows may be a capped slice; the caveat says which. */
-  discoveredTotal?: number;
-}) {
-  const stats = useMemo(() => computeAddressSummaryStats(rows, address), [rows, address]);
-
-  // Boundaries still needing a timestamp: the row carried none and no
-  // cached lookup (success or failure) answered yet.
-  const pendingBlocks = [stats.firstSeen, stats.lastSeen].reduce<number[]>((acc, boundary) => {
-    if (
-      boundary !== null &&
-      boundary.timestamp === undefined &&
-      !blockTimestampCache.has(`${chainId}:${boundary.blockNumber}`) &&
-      !acc.includes(boundary.blockNumber)
-    ) {
-      acc.push(boundary.blockNumber);
-    }
-    return acc;
-  }, []);
-  const pendingKey = `${chainId}:${pendingBlocks.join(',')}`;
-  // Lookup outcomes only re-render the strip (the cache itself is the
-  // display's source of truth above).
-  const [, bumpLookupTick] = useState(0);
-  useEffect(() => {
-    if (pendingBlocks.length === 0) return;
-    let cancelled = false;
-    void (async () => {
-      const client = await createRpcClient(chainId).catch(() => null);
-      for (const blockNumber of pendingBlocks) {
-        const block =
-          client === null
-            ? null
-            : await client.getBlock({ blockNumber: BigInt(blockNumber) }).catch(() => null);
-        if (cancelled) return;
-        blockTimestampCache.set(
-          `${chainId}:${blockNumber}`,
-          block === null ? null : Number(block.timestamp) * 1000,
-        );
-        bumpLookupTick(tick => tick + 1);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // pendingKey pins the exact (chain, blocks) request set.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingKey]);
-
-  // Clean absence: no discovered rows → no strip, never zeros-as-facts.
-  if (stats.txCount === 0 || stats.firstSeen === null || stats.lastSeen === null) {
-    return null;
-  }
-
-  const cells = [
-    {
-      label: 'First Seen',
-      value: formatSeenBoundary(withCachedTimestamp(chainId, stats.firstSeen), formatDateTime),
-    },
-    {
-      label: 'Last Seen',
-      value: formatSeenBoundary(withCachedTimestamp(chainId, stats.lastSeen), formatDateTime),
-    },
-    { label: 'Total In', value: formatNativeTotal(stats.totalIn, decimals, symbol) },
-    { label: 'Total Out', value: formatNativeTotal(stats.totalOut, decimals, symbol) },
-  ];
-
-  return (
-    <div className={summaryStatsStyle} data-testid="summary-stats-row">
-      <div className={summaryStatsGrid}>
-        {cells.map(cell => (
-          <div key={cell.label} className={summaryStatsCell}>
-            <span className={summaryStatsLabel}>{cell.label}</span>
-            <span className={summaryStatsValue}>{cell.value}</span>
-          </div>
-        ))}
-      </div>
-      <p className={summaryStatsCaveat}>
-        ◍ Over{' '}
-        {discoveredTotal !== undefined && discoveredTotal > stats.txCount
-          ? `the newest ${formatNumber(stats.txCount)} of ${formatNumber(discoveredTotal)} discovered transactions`
-          : `the ${formatNumber(stats.txCount)} discovered transactions`}{' '}
-        of the selected window — not lifetime totals.
-      </p>
-    </div>
-  );
-}
-
-// Sticky chip row of in-page section anchors (derivation in
-// ./sectionAnchors — the view only supplies what it knows). Chips are
-// native <a href="#…"> links: focusable, keyboard-activated, announced
-// with their labels. The click is intercepted ONLY to scroll smoothly
-// while honoring the sticky-offset scroll-margin (native fragment jumps
-// are instant, and writing a hash would push router-owned URLs into
-// history); reduced-motion users get the instant jump. jsdom has no
-// scrollIntoView, so the call is guarded for unit tests.
-function SectionAnchorNav({ anchors }: { anchors: SectionAnchor[] }) {
-  return (
-    <nav className={anchorNavRow} aria-label="Jump to sections">
-      {anchors.map(anchor => (
-        <a
-          key={anchor.id}
-          href={`#${anchor.id}`}
-          className={anchorChip}
-          onClick={event => {
-            event.preventDefault();
-            const target = document.getElementById(anchor.id);
-            if (target === null) return;
-            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            if (typeof target.scrollIntoView === 'function') {
-              target.scrollIntoView({
-                behavior: reducedMotion ? 'auto' : 'smooth',
-                block: 'start',
-              });
-            }
-          }}
-        >
-          {anchor.label}
-        </a>
-      ))}
-    </nav>
-  );
-}
 
 export default function Address() {
   const { params, router } = useMatched();
@@ -1482,18 +375,10 @@ export default function Address() {
   const txTotal = txData?.total ?? 0;
   const txTotalPages = Math.max(1, Math.ceil(txTotal / txLimit));
 
-  // Shared balance-history page: SAME cache entry the BalanceHistory
-  // chart consumes (identical args — zero extra requests), the widest
-  // single-page slice of the discovered set (limit 50) with
-  // backend-aligned timestamps. Feeds the Overview's SummaryStatsRow so
-  // the stats strip and the chart can never disagree.
-  const balanceHistoryQuery = useBalanceHistoryQuery([currentChainId, address, txSearchWindow]);
-  // Cross-chain guard (the chart's own pattern): the query layer keeps
-  // the last settle across an args switch — only same-chain data serves.
-  const balanceHistoryPage = ownResult(balanceHistoryQuery.data, { chainId: currentChainId });
-  const summaryStatsRows = useMemo(
-    () => (balanceHistoryPage === undefined ? [] : withBlockTimes(balanceHistoryPage)),
-    [balanceHistoryPage],
+  const { balanceHistoryPage, summaryStatsRows } = useSummaryStatsRows(
+    currentChainId,
+    address,
+    txSearchWindow,
   );
 
   // CSV export URL: mirrors the tx list's CURRENT ?window= param (the
@@ -1578,172 +463,43 @@ export default function Address() {
   // Pure classification: null = not a token (or not settled) → no card.
   const tokenClassification = classifyTokenOverview(tokenOverviewReads);
 
-  // Token-holdings Overview section (discovered): the scan is the
-  // transfers tab's own query — the Overview piggybacks on it with the
-  // SAME cache key (first page), so a scan already triggered by the tab
-  // never re-runs here (in-flight sharing through the query cache).
-  // Sticky arming: once the user visits the transfers tab (or presses
-  // Scan in the section) the query stays armed forever; before that the
-  // section shows the not-scanned hint and holds NO scan at all —
-  // chainId 0 is the services' disabled-key shape (resolves undefined,
-  // zero network), the same gate txTabActive uses.
-  const [transfersScanned, setTransfersScanned] = useState(activityTab === 'transfers');
-  useEffect(() => {
-    if (activityTab === 'transfers') setTransfersScanned(true);
-  }, [activityTab]);
-
-  const holdingsQuery = useTokenTransfers(
-    transfersScanned ? currentChainId : 0,
-    address,
-    '0',
-    TRANSFER_LIMIT,
-    ttWindowParam,
-  );
-  // Memoized: a fresh [] fallback per render would invalidate every memo
-  // that depends on it (exhaustive-deps "logical expression" warning).
-  const holdingsTransfers = useMemo(
-    () => holdingsQuery.data?.transfers ?? [],
-    [holdingsQuery.data],
-  );
-
-  // Token-side holders feed: a token contract gets its own scan in TOKEN
-  // mode (every row's token === the viewed contract — exactly what
-  // computeDiscoveredHolders aggregates). Keyed identically to the
-  // transfers tab's page-1 token-mode query, so the tab's scan populates
-  // the holders for free through the query cache. The PARTICIPANT rows
-  // above keep feeding aggregateTokenHoldings: token-mode rows carry
-  // direction 'none' (mints/burns) which the holdings nets would
-  // misclassify. Same lazy gate (transfersScanned) plus the settled token
-  // verdict — chainId 0 until both hold (the services' disabled-key
-  // shape, zero network).
-  const tokenHoldersQuery = useTokenTransfers(
-    transfersScanned && tokenClassification !== null ? currentChainId : 0,
-    address,
-    '0',
-    TRANSFER_LIMIT,
-    ttWindowParam,
-    'token',
-  );
-  // Mode guard: the result store keeps the previous settle across args
-  // switches, and a participant settle must never feed the holders
-  // aggregation (pre-mode legacy payloads without a mode field are
-  // trusted as-is).
-  const tokenHoldersData =
-    tokenHoldersQuery.data?.mode === 'participant' ? undefined : tokenHoldersQuery.data;
-  const tokenHoldersTransfers = useMemo(
-    () => tokenHoldersData?.transfers ?? [],
-    [tokenHoldersData],
-  );
-  // Metadata is only meaningful for the shared ERC-20/721 signature —
-  // ERC-1155 rows carry their ids/amounts on the log themselves.
-  const metaTokens = useMemo(
-    () => [
-      ...new Set(
-        holdingsTransfers
-          .filter(transfer => transfer.standard === 'erc20-or-erc721')
-          .map(transfer => transfer.token.toLowerCase()),
-      ),
-    ],
-    [holdingsTransfers],
-  );
-  const tokenMetas = useTokenMetas(currentChainId, metaTokens);
-
-  // Shared-signature classification for the aggregator: decimals resolved
-  // → ERC-20; symbol only (decimals() reverted) → ERC-721; both
-  // unreadable (or still loading) → unknown (raw-magnitude fallback).
-  const classifyShared = useCallback(
-    (token: string): SharedTokenClass => {
-      const meta = tokenMetas[token.toLowerCase()];
-      if (meta?.decimals !== undefined) return 'erc20';
-      if (meta?.symbol !== undefined) return 'erc721';
-      return 'unknown';
-    },
-    [tokenMetas],
-  );
-  // The holder address rides in: the nets are derived from each row's
-  // from/to against it, so a self-transfer (which the backend serves as a
-  // single 'out' row) nets to zero instead of being charged as an outflow.
-  const holdings = useMemo(
-    () => aggregateTokenHoldings(holdingsTransfers, classifyShared, address),
-    [holdingsTransfers, classifyShared, address],
-  );
-
-  // USD estimate over the discovered ERC-20 holdings rows: prices come
-  // from the browser-side DefiLlama layer in ONE batched request (≤30
-  // uncached ids per GET; unknown chains/tokens never fetch). The hook
-  // digests the token list itself, so the fresh map literal is safe.
-  const erc20Holdings = useMemo(
-    () =>
-      holdings.filter(
-        (holding): holding is Extract<TokenHolding, { kind: 'erc20' }> => holding.kind === 'erc20',
-      ),
-    [holdings],
-  );
-  const erc20HoldingPrices = useTokenUsdPrices(
+  const {
+    transfersScanned,
+    holdingsQuery,
+    holdingsTransfers,
+    tokenHoldersQuery,
+    tokenHoldersData,
+    tokenMetas,
+    classifyShared,
+    holdings,
+    holdingsUsdEstimate,
+    tokenIsErc20,
+    tokenHolders,
+  } = useAddressTokenHoldings({
     currentChainId,
-    erc20Holdings.map(holding => holding.token),
-  );
-  const holdingsUsdEstimate = useMemo(
-    () =>
-      erc20HoldingPrices === undefined
-        ? null
-        : estimateHoldingsUsd(
-            erc20Holdings.map(holding => ({
-              amount: holding.net,
-              decimals: tokenMetas[holding.token.toLowerCase()]?.decimals,
-              price: erc20HoldingPrices.get(holding.token.toLowerCase()),
-            })),
-          ),
-    [erc20HoldingPrices, erc20Holdings, tokenMetas],
-  );
+    address,
+    activityTab,
+    ttWindowParam,
+    tokenClassification,
+  });
 
   // Backend-unreachable verdict for the attribution banner below: the
   // indexed fields (verification, contract name, creator) silently
   // disappear when the persistent channel dies, so the Overview card
   // must say why instead of just omitting rows.
   const persistentOffline = isBackendUnreachable(infoQuery.error);
-  const tokenIsErc20 = tokenClassification?.isErc20 === true;
   // Render-ready fields: decimals double as the holder-amount formatter
   // (only reached when isErc20, but the fallback keeps the raw units
   // honest if that invariant ever loosens).
   const tokenDecimals = tokenClassification?.decimals ?? null;
-  // Discovered holders of the viewed token itself: net per-participant
-  // balances from the token-mode scan rows (each row IS this token),
-  // ERC-20 semantics only, ids excluded.
-  const tokenHolders = useMemo(
-    () => (tokenIsErc20 ? computeDiscoveredHolders(tokenHoldersTransfers, address, true) : null),
-    [tokenIsErc20, tokenHoldersTransfers, address],
-  );
 
-  // --- Section-anchor presence mirrors (./sectionAnchors derivation) ---
-  //
-  // Known Tokens presence mirrors the component's own gate EXACTLY (same
-  // shared-cache hook + cross-args guard — the labelCoverageQuery pattern:
-  // ONE cache entry, zero extra requests): a curated list for the chain
-  // AND a settled same-key payload. In-flight/error checks render nothing
-  // in the component, so they anchor nothing here either.
-  const knownTokensCurated = knownTokensForChain(currentChainId);
-  const knownTokensOwner = address.trim().toLowerCase();
-  const knownTokensQuery = useKnownTokenBalances(currentChainId, knownTokensOwner);
-  const knownTokensData = ownResult(knownTokensQuery.data, {
-    chainId: currentChainId,
-    address: knownTokensOwner,
+  const { knownTokensPresent, holdingsScanning, nftHoldingsPresent } = useSectionPresence({
+    currentChainId,
+    address,
+    holdingsTransfers,
+    classifyShared,
+    holdingsQuery,
   });
-  const knownTokensPresent = knownTokensCurated.length > 0 && knownTokensData !== undefined;
-
-  // NFT-holdings presence mirrors NftHoldings' own gate over the SAME
-  // inputs (same transfers rows, same shared metadata cache → the same
-  // aggregation): nothing renders while the scan is still empty-handed
-  // or when the window holds no NFT rows. `holdingsScanning` is the
-  // exact expression the component's loading prop receives below.
-  const holdingsScanning = holdingsQuery.loading && !holdingsQuery.data;
-  const nftHoldingsAggregated = useMemo(
-    () => aggregateNftHoldings(holdingsTransfers, address, classifyShared),
-    [holdingsTransfers, address, classifyShared],
-  );
-  const nftHoldingsPresent =
-    !(holdingsScanning && holdingsTransfers.length === 0) &&
-    nftHoldingsAggregated.holdings.length > 0;
 
   // Old error semantics: the persistent error only surfaces when the code
   // fallback failed too; the realtime error surfaces on its own.
