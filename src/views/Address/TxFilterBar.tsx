@@ -1,14 +1,5 @@
-// Collapsible advanced-filter bar for the address Transactions tab
-// (PM gap wave 2026-09-25; method filter added 2026-09-26). Five
-// filters — From / To (addresses), Min / Max value (wei), and Method
-// (4-byte selector) — that ride the URL (?tfFrom= / ?tfTo= / ?tfMin= /
-// ?tfMax= / ?tfMethod=) so filtered views are shareable. Honesty
-// contract: the filters narrow the DISCOVERED set of the selected window
-// on the server (same cached scan, never a new one), so the standing
-// scope line stays visible while the bar is open and invalid input never
-// leaves the browser (field errors gate Apply — no request can be fired
-// with a malformed filter).
 import { css, cx } from '@linaria/core';
+import { ChevronIcon } from '@/components/ui/ChevronIcon';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -16,9 +7,7 @@ import { useSignaturesBatched } from '@/services/signatures';
 import type { SignatureOutcome } from '@/services/signatures';
 import { checkAddressValidity } from '@/util/addressValidity';
 
-// Raw filter field values ('' = field empty = filter absent). The URL is
-// the source of truth; the bar holds a local draft while the user types.
-export type TxFilterValues = {
+type TxFilterValues = {
   from: string;
   to: string;
   min: string;
@@ -26,15 +15,8 @@ export type TxFilterValues = {
   method: string;
 };
 
-export type TxFilterFieldErrors = Partial<Record<'from' | 'to' | 'min' | 'max' | 'method', string>>;
+type TxFilterFieldErrors = Partial<Record<'from' | 'to' | 'min' | 'max' | 'method', string>>;
 
-// Field validation, mirroring the server's param rules exactly (the
-// frontend twin of the route's getValidatedAddress / wei parsing / method
-// regex): an address passes the same two-tier shape/checksum verdict, a
-// wei amount must be a non-negative integer decimal (BigInt-exact — no
-// fractions, no signs, no scientific notation), and a method selector is
-// '0x' + 8 hex chars (case-insensitive). Empty fields are always valid
-// (absent, not invalid). Pure so the gate is testable.
 const WEI_AMOUNT_RE = /^\d+$/;
 const SELECTOR_RE = /^0x[0-9a-fA-F]{8}$/;
 
@@ -68,11 +50,6 @@ export const validateTxFilterValues = (values: TxFilterValues): TxFilterFieldErr
   return errors;
 };
 
-// Pure: the DISTINCT method selectors present on the currently loaded tx
-// rows (the tx tab's page data), in first-seen row order. Rows without a
-// selector (plain transfers, creations, legacy selector-less payloads)
-// contribute nothing — a chip is only offered for a method the page can
-// actually prove. Exported for unit tests.
 export const distinctRowSelectors = (rows: readonly { selector?: string | null }[]): string[] => {
   const seen = new Set<string>();
   const ordered: string[] = [];
@@ -87,10 +64,6 @@ export const distinctRowSelectors = (rows: readonly { selector?: string | null }
   return ordered;
 };
 
-// Pure: one chip's label. A resolved openchain outcome renders the
-// candidate's base name ('transfer(address,uint256)' → 'transfer'); every
-// other outcome (pending, notFound, upstream unavailable) keeps the raw
-// selector — the honest unresolved display, never a fabricated name.
 export const selectorChipLabel = (
   selector: string,
   outcome: SignatureOutcome | undefined,
@@ -103,28 +76,13 @@ export const selectorChipLabel = (
   return selector;
 };
 
-export type TxFilterBarProps = {
-  // Controlled open state: the view opens the bar whenever any tf param
-  // is present in the URL (deep links land open); closing is the user's
-  // call and survives until the URL changes again.
+type TxFilterBarProps = {
   open: boolean;
   onToggle: () => void;
-  // Current URL filter values ('' when a param is absent) — the draft
-  // re-seeds from these when the URL changes (back/forward between
-  // filter sets, or the Apply echo).
   values: TxFilterValues;
-  // Count of filters the URL actually carries (raw presence, incl.
-  // values too malformed to send) — header badge only.
   urlParamCount: number;
-  // Apply: fires ONLY with fully valid field values (the gate lives
-  // here — an invalid draft never reaches the URL, so no request can
-  // be fired with a malformed filter).
   onApply: (next: TxFilterValues) => void;
-  // Clear: drop every tf param from the URL and reset the draft.
   onClear: () => void;
-  // Distinct method selectors present on the currently loaded tx rows
-  // (the tx tab's page data), offered as one-click chips beneath the
-  // Method field. Absent/empty → no chips (nothing loaded to offer).
   selectorOptions?: readonly string[];
 };
 
@@ -229,9 +187,6 @@ const fieldHintStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
-// One-click selector chips beneath the Method field: mono text (the
-// decoded name or raw selector), compact geometry like the Method
-// column's chips, honest about being a shortcut into the field.
 const chipRowStyle = css`
   display: flex;
   flex-wrap: wrap;
@@ -280,23 +235,15 @@ export function TxFilterBar({
   onClear,
   selectorOptions,
 }: TxFilterBarProps) {
-  // Local draft while typing; re-seeded whenever the URL values change
-  // (back/forward navigation between filter sets, or the Apply echo).
   const [draft, setDraft] = useState<TxFilterValues>(values);
   const { from, to, min, max, method } = values;
   useEffect(() => {
     setDraft({ from, to, min, max, method });
   }, [from, to, min, max, method]);
 
-  // Chip labels: the same batched openchain decode the tx-list Method
-  // column uses (session-memoized — paging back over a seen page costs
-  // no requests). While pending/unresolved the raw selector IS the
-  // label, so chips render immediately and never block.
   const chips = selectorOptions ?? [];
   const signatureOutcomes = useSignaturesBatched(chips);
 
-  // Live validation: field errors render as the user types, so Apply's
-  // gate is never a surprise.
   const errors = validateTxFilterValues(draft);
   const hasErrors = Object.keys(errors).length > 0;
 
@@ -305,8 +252,6 @@ export function TxFilterBar({
   };
 
   const handleApply = () => {
-    // The gate: an invalid draft never reaches the URL, so the query
-    // behind it can never fire a doomed request.
     if (hasErrors) return;
     onApply(draft);
   };
@@ -323,60 +268,67 @@ export function TxFilterBar({
     }
   };
 
-  const addressInput = (field: 'from' | 'to', label: string, testId: string) => (
+  const textField = (opts: {
+    field: string;
+    label: string;
+    testId: string;
+    value: string;
+    onChange: (value: string) => void;
+    placeholder: string;
+    error?: string;
+    numeric?: boolean;
+    hint?: string;
+  }) => (
     <div className={fieldGroupStyle}>
-      <label htmlFor={`tx-filter-${field}`} className={labelStyle}>
-        {label}
+      <label htmlFor={`tx-filter-${opts.field}`} className={labelStyle}>
+        {opts.label}
       </label>
       <input
-        id={`tx-filter-${field}`}
+        id={`tx-filter-${opts.field}`}
         type="text"
-        className={cx(inputStyle, errors[field] !== undefined && inputErrorStyle)}
-        value={draft[field]}
-        onChange={e => setField(field)(e.target.value)}
-        placeholder="0x…"
+        inputMode={opts.numeric ? 'numeric' : undefined}
+        className={cx(inputStyle, opts.error !== undefined && inputErrorStyle)}
+        value={opts.value}
+        onChange={e => opts.onChange(e.target.value)}
+        placeholder={opts.placeholder}
         spellCheck={false}
         autoComplete="off"
-        aria-invalid={errors[field] !== undefined ? true : undefined}
-        data-testid={testId}
+        aria-invalid={opts.error !== undefined ? true : undefined}
+        data-testid={opts.testId}
       />
-      {errors[field] !== undefined && (
-        <p className={fieldErrorStyle} data-testid={`${testId}-error`}>
-          {errors[field]}
+      {opts.error !== undefined ? (
+        <p className={fieldErrorStyle} data-testid={`${opts.testId}-error`}>
+          {opts.error}
         </p>
-      )}
+      ) : opts.hint !== undefined ? (
+        <p className={fieldHintStyle}>{opts.hint}</p>
+      ) : null}
     </div>
   );
 
-  const valueInput = (field: 'min' | 'max', label: string, testId: string) => (
-    <div className={fieldGroupStyle}>
-      <label htmlFor={`tx-filter-${field}`} className={labelStyle}>
-        {label}
-      </label>
-      <input
-        id={`tx-filter-${field}`}
-        // text (not number): wei amounts exceed 2^53 and must stay exact
-        // decimal strings end-to-end.
-        type="text"
-        inputMode="numeric"
-        className={cx(inputStyle, errors[field] !== undefined && inputErrorStyle)}
-        value={draft[field]}
-        onChange={e => setField(field)(e.target.value)}
-        placeholder="wei, e.g. 1000000000000000000"
-        spellCheck={false}
-        autoComplete="off"
-        aria-invalid={errors[field] !== undefined ? true : undefined}
-        data-testid={testId}
-      />
-      {errors[field] !== undefined ? (
-        <p className={fieldErrorStyle} data-testid={`${testId}-error`}>
-          {errors[field]}
-        </p>
-      ) : (
-        <p className={fieldHintStyle}>Amounts are in wei — 1 native unit = 10^18 wei.</p>
-      )}
-    </div>
-  );
+  const addressInput = (field: 'from' | 'to', label: string, testId: string) =>
+    textField({
+      field,
+      label,
+      testId,
+      value: draft[field],
+      onChange: setField(field),
+      placeholder: '0x…',
+      error: errors[field],
+    });
+
+  const valueInput = (field: 'min' | 'max', label: string, testId: string) =>
+    textField({
+      field,
+      label,
+      testId,
+      value: draft[field],
+      onChange: setField(field),
+      placeholder: 'wei, e.g. 1000000000000000000',
+      error: errors[field],
+      numeric: true,
+      hint: 'Amounts are in wei — 1 native unit = 10^18 wei.',
+    });
 
   const methodField = (
     <div className={fieldGroupStyle}>
@@ -402,10 +354,6 @@ export function TxFilterBar({
       ) : (
         <p className={fieldHintStyle}>4-byte selector, e.g. 0xa9059cbb</p>
       )}
-      {/* One-click shortcuts from the LOADED page's own rows: each chip
-          is a selector this window's discovered set actually carries
-          (decoded via the shared openchain batch — the tx-list Method
-          column's source), so the offer can never exceed the evidence. */}
       {chips.length > 0 && (
         <div className={chipRowStyle} data-testid="tx-filter-method-chips">
           {chips.map(selector => (
@@ -444,18 +392,7 @@ export function TxFilterBar({
             </Badge>
           </span>
         )}
-        <svg
-          className={cx(chevronStyle, open && chevronExpandedStyle)}
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            fillRule="evenodd"
-            d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-            clipRule="evenodd"
-          />
-        </svg>
+        <ChevronIcon className={cx(chevronStyle, open && chevronExpandedStyle)} />
       </div>
       {open && (
         <div className={bodyStyle}>
@@ -466,9 +403,6 @@ export function TxFilterBar({
             {valueInput('max', 'Max value', 'tx-filter-max')}
             {methodField}
           </div>
-          {/* Standing honesty line: a filter narrows the discovered set
-              of the current window — it is never a fresh scan and never
-              widens coverage. */}
           <p className={scopeLineStyle} data-testid="tx-filter-scope">
             Filters apply within the discovered transactions of the selected window — not a new
             scan.
@@ -497,5 +431,3 @@ export function TxFilterBar({
     </div>
   );
 }
-
-export default TxFilterBar;

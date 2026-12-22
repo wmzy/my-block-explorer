@@ -1,10 +1,3 @@
-// Observable behavior of the tx-tab advanced filter bar: open/close
-// toggle, URL-seeded fields, the inline two-tier address / wei /
-// method-selector validation states, the selector chips offered from the
-// loaded page's own rows, and the Apply gate — an invalid draft must
-// never reach onApply (the URL write behind it is what fires the
-// request, so no request can ever leave the browser with a malformed
-// filter).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -17,9 +10,6 @@ import {
 } from '@/views/Address/TxFilterBar';
 import type { SignatureOutcome } from '@/services/signatures';
 
-// Chip labels come from the shared openchain batch hook; mocked so chip
-// rendering is deterministic (the hook's own batching/memo behavior has
-// dedicated coverage in signaturesFrontend.test.ts).
 const mockUseSignaturesBatched = vi.fn<
   (selectors: readonly string[]) => Record<string, SignatureOutcome>
 >(() => ({}));
@@ -33,8 +23,6 @@ const VALID_TO = '0x2222222222222222222222222222222222222222';
 const SEL_TRANSFER = '0xa9059cbb';
 const SEL_APPROVE = '0x095ea7b3';
 
-// A real checksum form, flipped at one letter the checksum keeps
-// lowercase — the tier-2 (checksum) fixture.
 const CHECKSUMMED = getAddress('0x5aaeb6053f3e94c9b9a09f33669495e3474963fe');
 const BAD_CHECKSUM = (() => {
   for (let i = 2; i < CHECKSUMMED.length; i++) {
@@ -72,8 +60,6 @@ const renderBar = (
       selectorOptions={props.selectorOptions}
     />,
   );
-  // Re-render helper that keeps the same handler instances (assertions
-  // below count calls across the URL-driven re-render).
   const rerenderWith = (next: Partial<Parameters<typeof TxFilterBar>[0]>) =>
     rerender(
       <TxFilterBar
@@ -129,7 +115,6 @@ describe('validateTxFilterValues (pure)', () => {
     for (const bad of ['a9059cbb', '0xa905', '0xa9059cbb00', '0xzz059cbb', '0XA9059CBB']) {
       expect(validateTxFilterValues({ ...EMPTY_VALUES, method: bad }).method).toMatch(/selector/i);
     }
-    // Mixed-case hex with the 0x prefix is legal (compared case-blind).
     expect(
       validateTxFilterValues({ ...EMPTY_VALUES, method: '0xA9059CBB' }).method,
     ).toBeUndefined();
@@ -158,14 +143,11 @@ describe('distinctRowSelectors / selectorChipLabel (pure)', () => {
       source: 'openchain',
     };
     expect(selectorChipLabel(SEL_TRANSFER, resolved)).toBe('transfer');
-    // Pending (undefined), notFound and unavailable all keep the raw
-    // selector — never a fabricated name.
     expect(selectorChipLabel(SEL_TRANSFER, undefined)).toBe(SEL_TRANSFER);
     expect(
       selectorChipLabel(SEL_TRANSFER, { kind: 'function', signatures: [], notFound: true }),
     ).toBe(SEL_TRANSFER);
     expect(selectorChipLabel(SEL_TRANSFER, { unavailable: true })).toBe(SEL_TRANSFER);
-    // A candidate without parentheses renders verbatim.
     expect(
       selectorChipLabel(SEL_APPROVE, {
         kind: 'function',
@@ -195,7 +177,6 @@ describe('TxFilterBar', () => {
     expect(screen.getByTestId('tx-filter-scope')).toHaveTextContent(
       'Filters apply within the discovered transactions of the selected window — not a new scan.',
     );
-    // The wei hint is plain about the unit.
     expect(screen.getAllByText(/1 native unit = 10\^18 wei/).length).toBeGreaterThan(0);
   });
 
@@ -217,7 +198,6 @@ describe('TxFilterBar', () => {
     expect(screen.getByTestId('tx-filter-min')).toHaveValue('7');
     expect(screen.getByTestId('tx-filter-method')).toHaveValue(SEL_TRANSFER);
 
-    // Back/forward to a different filter set re-seeds the draft.
     rerender({
       values: { from: '', to: VALID_FROM, min: '', max: '9', method: '' },
       urlParamCount: 2,
@@ -275,7 +255,6 @@ describe('TxFilterBar', () => {
     typeInto('tx-filter-method', 'not-a-selector');
     expect(screen.getByTestId('tx-filter-method-error')).toHaveTextContent(/selector/i);
     expect(screen.getByTestId('tx-filter-apply')).toBeDisabled();
-    // The helper hint is replaced by the error, and vice versa on fix.
     expect(screen.queryByText('4-byte selector, e.g. 0xa9059cbb')).not.toBeInTheDocument();
 
     typeInto('tx-filter-method', SEL_TRANSFER);
@@ -296,8 +275,6 @@ describe('TxFilterBar', () => {
         signatures: ['transfer(address,uint256)'],
         source: 'openchain',
       } satisfies SignatureOutcome,
-      // SEL_APPROVE stays unresolved (pending) — its raw selector is
-      // the label.
     }));
 
     renderBar({ open: true, selectorOptions: [SEL_TRANSFER, SEL_APPROVE] });
@@ -309,7 +286,6 @@ describe('TxFilterBar', () => {
     expect(screen.getByTestId(`tx-filter-method-chip-${SEL_APPROVE}`)).toHaveTextContent(
       SEL_APPROVE,
     );
-    // Raw selector as the title on every chip, resolved or not.
     expect(screen.getByTestId(`tx-filter-method-chip-${SEL_TRANSFER}`)).toHaveAttribute(
       'title',
       SEL_TRANSFER,
@@ -326,7 +302,6 @@ describe('TxFilterBar', () => {
     expect(screen.queryByTestId('tx-filter-method-chips')).not.toBeInTheDocument();
     first.unmount();
 
-    // And none when the prop is absent (no page data yet).
     renderBar({ open: true });
     expect(screen.queryByTestId('tx-filter-method-chips')).not.toBeInTheDocument();
   });
@@ -365,7 +340,6 @@ describe('TxFilterBar', () => {
       values: { from: VALID_FROM, to: '', min: '', max: '', method: '' },
     });
 
-    // Wipe the seeded from value: still valid (absent), Apply fires.
     typeInto('tx-filter-from', '');
     fireEvent.click(screen.getByTestId('tx-filter-apply'));
 

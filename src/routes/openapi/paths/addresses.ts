@@ -1,6 +1,3 @@
-// OpenAPI path items — address endpoints.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
 import type { PathItemObject } from '../builder';
 import { AUTH_OPEN, AUTH_OPT_IN, addressParam, arr, bool, chainIdParam, chainProps, error, fields, generatedPaginationParams, int, jsonBody, noContent, ok, q, scanJobShape, str, transactionShape, tsProp } from '../builder';
 

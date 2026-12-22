@@ -1,12 +1,3 @@
-// downloadAndLoad's checksum gate, fail-closed edition: an upstream list
-// entry without a sha256 must be REFUSED before any download (a soljson
-// runs as in-process JS once require()d, so an unverifiable blob must
-// never reach the cache), a checksum mismatch still discards the
-// download, and a matching checksum passes the gate (the bytes are
-// cached; any later failure is the honest load/initialize step, never a
-// refusal). Boundaries: fetch is stubbed globally, and the cache lands
-// in a per-test tmpdir via the injectable cacheDir — no network, no
-// data/ writes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -33,8 +24,6 @@ const BUILD: ResolvedSolcBuild = {
 let cacheDir: string;
 let service: CompileVerifyService;
 
-// downloadAndLoad is private; reached on the same instance the service
-// itself routes to from loadCompiler (its real path).
 const downloadAndLoad = (build: ResolvedSolcBuild): Promise<never> =>
   (
     service as unknown as {
@@ -63,11 +52,9 @@ describe('downloadAndLoad checksum gate', () => {
     expect(error).toBeInstanceOf(CompileVerifyHttpError);
     expect(error.status).toBe(502);
     expect(error.code).toBe('compiler_unavailable');
-    // The refusal names the malformed upstream entry.
     expect(error.message).toContain('no sha256 checksum');
     expect(error.message).toContain(BUILD.longVersion);
     expect(error.message).toContain(BUILD.fileName);
-    // Refused BEFORE the download: nothing fetched, nothing written.
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await readdir(cacheDir)).toEqual([]);
   });
@@ -80,7 +67,6 @@ describe('downloadAndLoad checksum gate', () => {
     expect(error).toBeInstanceOf(CompileVerifyHttpError);
     expect(error.message).toContain('checksum mismatch');
     expect(error.message).toContain('discarded');
-    // The download happened, but the bytes were never cached.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(await readdir(cacheDir)).toEqual([]);
   });
@@ -90,9 +76,6 @@ describe('downloadAndLoad checksum gate', () => {
       (e: unknown) => e as CompileVerifyHttpError,
     );
 
-    // Past the gate the verified download is cached; the failure the
-    // caller then sees is the honest initialize step for the junk bytes
-    // — never 'no sha256 checksum' or 'checksum mismatch'.
     expect(error).toBeInstanceOf(CompileVerifyHttpError);
     expect(error.message).not.toContain('no sha256 checksum');
     expect(error.message).not.toContain('checksum mismatch');

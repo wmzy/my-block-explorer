@@ -54,7 +54,6 @@ const erc20Abi = parseAbi([
 const classicEventDataParams = parseAbiParameters('bool, uint256, uint256');
 const v8EventDataParams = parseAbiParameters('uint256, bool, uint256, uint256');
 
-// Shared fixture bytes (built with viem, never from-memory constants).
 const transferCalldata = encodeFunctionData({
   abi: erc20Abi,
   functionName: 'transfer',
@@ -63,25 +62,23 @@ const transferCalldata = encodeFunctionData({
 const initCodeA = concatHex([SENDER_B, toHex('factory-init-data')]);
 const signatureA = toHex(toBytes('signature-a'));
 const signatureB = toHex(toBytes('signature-b'));
-// 20-byte paymaster + 16-byte verification gas + 16-byte postOp gas + opaque tail.
 const paymasterAndDataFull = concatHex([
   PAYMASTER,
   numberToHex(1500000n, { size: 16 }),
   numberToHex(32109n, { size: 16 }),
   toHex('opaque paymaster data'),
 ]);
-// v0.7/v0.8 packed words: high 128 bits first, then low 128 bits.
 const packedAccountGasLimits = concatHex([
-  numberToHex(654321n, { size: 16 }), // verificationGasLimit (asymmetric vs call)
-  numberToHex(123456n, { size: 16 }), // callGasLimit
+  numberToHex(654321n, { size: 16 }),
+  numberToHex(123456n, { size: 16 }),
 ]);
 const packedAccountGasLimitsSmall = concatHex([
   numberToHex(11n, { size: 16 }),
   numberToHex(22n, { size: 16 }),
 ]);
 const packedGasFees = concatHex([
-  numberToHex(2000000011n, { size: 16 }), // maxPriorityFeePerGas
-  numberToHex(3000000021n, { size: 16 }), // maxFeePerGas
+  numberToHex(2000000011n, { size: 16 }),
+  numberToHex(3000000021n, { size: 16 }),
 ]);
 
 const v6Calldata = encodeFunctionData({
@@ -94,11 +91,11 @@ const v6Calldata = encodeFunctionData({
         7n,
         initCodeA,
         transferCalldata,
-        100001n, // callGasLimit
-        500003n, // verificationGasLimit
-        21007n, // preVerificationGas
-        3000000021n, // maxFeePerGas
-        2000000011n, // maxPriorityFeePerGas
+        100001n,
+        500003n,
+        21007n,
+        3000000021n,
+        2000000011n,
         paymasterAndDataFull,
         signatureA,
       ],
@@ -178,9 +175,6 @@ const expectedPackedOps = [
   },
 ];
 
-// encodeEventTopics returns a loose tuple (indexed array/struct topics may be
-// null); every event here only indexes scalars, so widen to a plain string
-// list matching the raw receipt-log input shape.
 function topicsOf(parameters: Parameters<typeof encodeEventTopics>[0]): string[] {
   return encodeEventTopics(parameters) as string[];
 }
@@ -303,7 +297,6 @@ describe('decodeHandleOps guard rails', () => {
   it('rejects a valid tail behind the wrong selector', () => {
     const forged = toHex(concatBytes([toBytes('0xdeadbeef'), toBytes(v6Calldata).slice(4)]));
     expect(decodeHandleOps(forged, 'v0.6')).toBeNull();
-    // Cross-version: v0.6 and packed selectors differ.
     expect(decodeHandleOps(v6Calldata, 'v0.7')).toBeNull();
     expect(decodeHandleOps(v7Calldata, 'v0.6')).toBeNull();
   });

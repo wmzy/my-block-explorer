@@ -1,55 +1,20 @@
-// Contract verification submission: forwards the user's metadata.json +
-// source files to the Sourcify server through the backend (the browser
-// cannot cross-origin POST sourcify.dev, and the fixed server URL must
-// never come from the caller).
-//
-// Wire protocol: Sourcify APIv2's metadata verification — POST
-// {server}/v2/verify/metadata/{chainId}/{address} answers a verificationId
-// ticket, then GET {server}/v2/verify/{id} is polled until the job
-// completes. The legacy synchronous /verify-files endpoint this feature
-// was originally specced against was removed from the production server
-// (it answers 404 today), so the v2 ticketing flow is what actually
-// works against https://sourcify.dev/server; SOURCIFY_SERVER_URL can point
-// at any v2-compatible self-host.
-//
-// Outcome mapping (honesty contract):
-// - job result match 'exact_match'          -> { ok: true, status: 'perfect' }
-// - job result match 'match'                -> { ok: true, status: 'partial' }
-// - unsupported chain (customCode
-//   'unsupported_chain', or v1-style 'unknown-chain' / "chain not
-//   supported" texts)                       -> { ok: false, kind: 'unsupported_chain', message }
-// - any other sourcify refusal (validation,
-//   compilation, no_match, rate limit, already
-//   verified...) — sourcify's own words     -> { ok: false, kind: 'rejected', message }
-// - network failure, HTTP 5xx, or the 30s
-//   deadline                               -> throws SourcifyUnreachableError
-//   (the route maps that to 502 sourcify_unreachable; everything above is
-//   a domain outcome answered with HTTP 200).
 import { createLogger } from '../server/logger';
 import { errorMessage } from '../util/errorHandler';
-// Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from '../util/isRecord';
 import type { Address } from 'viem';
 
 const logger = createLogger('contract-verify-service');
 
 const DEFAULT_SOURCIFY_SERVER_URL = 'https://sourcify.dev/server';
-// One budget for the whole submit + poll cycle: the AbortSignal aborts the
-// POST, every poll fetch, and the sleeps in between.
-export const VERIFY_TIMEOUT_MS = 30_000;
+const VERIFY_TIMEOUT_MS = 30_000;
 const POLL_INITIAL_DELAY_MS = 750;
 const POLL_DELAY_GROWTH = 1.5;
 const POLL_MAX_DELAY_MS = 3_000;
 
-// Bundle caps, mirrored client-side by the verify panel: they bound one
-// upstream submission (and its JSON body) regardless of caller.
-export const MAX_VERIFY_FILES = 50;
-export const MAX_VERIFY_TOTAL_BYTES = 2 * 1024 * 1024;
-export const METADATA_FILE_NAME = 'metadata.json';
+const MAX_VERIFY_FILES = 50;
+const MAX_VERIFY_TOTAL_BYTES = 2 * 1024 * 1024;
+const METADATA_FILE_NAME = 'metadata.json';
 
-// Typed upstream failure: sourcify was not successfully consulted (network
-// error, server error, timeout). The route maps this to 502
-// sourcify_unreachable; the message says which of the three happened.
 export class SourcifyUnreachableError extends Error {
   constructor(message: string) {
     super(message);
@@ -57,21 +22,14 @@ export class SourcifyUnreachableError extends Error {
   }
 }
 
-export type SourcifyVerifyOutcome =
+type SourcifyVerifyOutcome =
   | { ok: true; status: 'perfect' | 'partial' }
   | { ok: false; kind: 'unsupported_chain'; message: string }
   | { ok: false; kind: 'rejected'; message: string };
 
-// Validation result for a caller-supplied file bundle. ok carries the
-// narrowed Record so the route can hand it straight to submitVerification
-// without re-asserting the shape.
-export type VerificationFilesValidation =
+type VerificationFilesValidation =
   { ok: true; files: Record<string, string> } | { ok: false; message: string };
 
-// Structural validation of the file bundle: an object of file name ->
-// content strings, with metadata.json present, at most MAX_VERIFY_FILES
-// entries and MAX_VERIFY_TOTAL_BYTES of content. Shared by the route (400
-// invalid_files) and the service (defense in depth for other callers).
 export function validateVerificationFiles(files: unknown): VerificationFilesValidation {
   if (!isRecord(files)) {
     return {
@@ -107,8 +65,6 @@ export function validateVerificationFiles(files: unknown): VerificationFilesVali
   return { ok: true, files: files as Record<string, string> };
 }
 
-// Abort-aware sleep: resolves after `ms`, or rejects as soon as the signal
-// fires so a shared deadline bounds a polling loop's idle gaps too.
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -126,8 +82,6 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener('abort', onAbort, { once: true });
   });
 
-// DOMException (what AbortSignal.timeout rejects with) is not an
-// instanceof Error in Node, so both fields are read defensively.
 const errorField = (error: unknown, field: 'name' | 'message'): string => {
   if (typeof error === 'object' && error !== null && field in error) {
     const value = (error as Record<string, unknown>)[field];
@@ -136,12 +90,7 @@ const errorField = (error: unknown, field: 'name' | 'message'): string => {
   return '';
 };
 
-export class ContractVerifyService {
-  /**
-   * Submit a metadata.json + sources bundle to Sourcify and wait for the
-   * verification job's outcome. Domain outcomes resolve; only upstream
-   * infrastructure failures throw (SourcifyUnreachableError).
-   */
+class ContractVerifyService {
   async submitVerification(
     chainId: number,
     address: Address,
@@ -150,8 +99,6 @@ export class ContractVerifyService {
     const bundle = validateVerificationFiles(files);
     if (!bundle.ok) return { ok: false, kind: 'rejected', message: bundle.message };
 
-    // The v2 endpoint takes the metadata as a parsed object and the
-    // remaining files as a path -> content mapping.
     let metadata: unknown;
     try {
       metadata = JSON.parse(files[METADATA_FILE_NAME]);
@@ -195,10 +142,6 @@ export class ContractVerifyService {
     }
   }
 
-  // Poll the job until it completes. The shared 30s signal bounds the
-  // loop: an in-flight fetch or a sleep rejects once it fires, so a
-  // never-completing job surfaces as SourcifyUnreachableError instead of
-  // a hang.
   private async awaitJobResult(
     verificationId: string,
     signal: AbortSignal,
@@ -231,9 +174,6 @@ export class ContractVerifyService {
         return { ok: false, kind: 'rejected', message };
       }
 
-      // APIv2's match enum: 'exact_match' is a full (creation + runtime)
-      // match — v1 called that "perfect"; 'match' alone is runtime-only,
-      // v1's "partial".
       const contract = isRecord(job.contract) ? job.contract : null;
       const match = contract !== null && typeof contract.match === 'string' ? contract.match : '';
       if (match === 'exact_match') return { ok: true, status: 'perfect' };
@@ -246,9 +186,6 @@ export class ContractVerifyService {
     }
   }
 
-  // Maps a non-OK sourcify response to a domain outcome. 4xx bodies are
-  // {customCode, message} — the message is sourcify's own wording and is
-  // passed through verbatim. 5xx means sourcify is unhealthy: typed error.
   private async mapErrorResponse(response: Response): Promise<SourcifyVerifyOutcome> {
     if (response.status >= 500) {
       throw new SourcifyUnreachableError(`Sourcify server error (HTTP ${response.status})`);
@@ -265,9 +202,6 @@ export class ContractVerifyService {
     return { ok: false, kind: 'rejected', message };
   }
 
-  // Chain-support detection across sourcify's vocabularies: APIv2's
-  // 'unsupported_chain' customCode, the v1-era 'unknown-chain' result, and
-  // plain-English "chain ... not supported" texts from self-hosts.
   private isUnsupportedChain(code: string, message: string): boolean {
     const haystack = `${code} ${message}`.toLowerCase();
     if (haystack.includes('unknown-chain')) return true;
@@ -292,8 +226,6 @@ export class ContractVerifyService {
     );
   }
 
-  // Fixed upstream host: the base URL comes from the environment only,
-  // never from request data (no proxying of caller-supplied URLs).
   private serverBaseUrl(): string {
     const raw = process.env.SOURCIFY_SERVER_URL?.trim();
     if (!raw) return DEFAULT_SOURCIFY_SERVER_URL;

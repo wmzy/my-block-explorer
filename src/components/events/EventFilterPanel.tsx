@@ -121,6 +121,9 @@ const fullSetHintStyle = css`
   color: var(--haze-color-text-secondary);
 `;
 
+const blockBound = (raw: string): number | undefined =>
+  raw === '' ? undefined : (parseStrictInteger(raw) ?? undefined);
+
 export function EventFilterPanel({
   abiEvents,
   initialFilters = {},
@@ -148,16 +151,6 @@ export function EventFilterPanel({
     return count;
   }, [eventName, fromBlock, toBlock, abiFilters]);
 
-  // A typed block bound is either a plain decimal or nothing. parseInt
-  // accepted a valid prefix and ignored the rest, so '1e5' became block
-  // 100000 and '200abc' became block 200 — the table then filtered from
-  // a boundary the user never typed. Junk degrades to "no bound", the
-  // same contract effectiveTxFilters uses for the address page's
-  // ?tfMin=/?tfMax= family: a malformed shared link can never fire a
-  // request it does not mean. 0 stays a real bound (genesis).
-  const blockBound = (raw: string): number | undefined =>
-    raw === '' ? undefined : (parseStrictInteger(raw) ?? undefined);
-
   const handleApply = useCallback(() => {
     const filters: EventFilterState = {
       eventName: eventName || undefined,
@@ -177,49 +170,31 @@ export function EventFilterPanel({
     onFiltersChange?.({});
   }, [onApply, onFiltersChange]);
 
-  const handleEventChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const value = e.target.value;
-      setEventName(value);
-      // Every change emits the COMPLETE filter state — including the ABI
-      // arg filters the panel still holds — so the table's mirror can never
-      // silently lose a filter that is still visible here.
+  const emitFiltersChange = useCallback(
+    (next: { eventName: string; fromBlock: string; toBlock: string; abiFilters: Record<string, string> }) => {
       onFiltersChange?.({
-        eventName: value || undefined,
-        fromBlock: blockBound(fromBlock),
-        toBlock: blockBound(toBlock),
-        abiFilters,
+        eventName: next.eventName || undefined,
+        fromBlock: blockBound(next.fromBlock),
+        toBlock: blockBound(next.toBlock),
+        abiFilters: next.abiFilters,
       });
     },
-    [fromBlock, toBlock, abiFilters, onFiltersChange],
+    [onFiltersChange],
   );
 
-  const handleFromBlockChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value;
-      setFromBlock(value);
-      onFiltersChange?.({
-        eventName: eventName || undefined,
-        fromBlock: blockBound(value),
-        toBlock: blockBound(toBlock),
+  const applyBoundField = useCallback(
+    (field: 'eventName' | 'fromBlock' | 'toBlock', value: string) => {
+      if (field === 'eventName') setEventName(value);
+      else if (field === 'fromBlock') setFromBlock(value);
+      else setToBlock(value);
+      emitFiltersChange({
+        eventName: field === 'eventName' ? value : eventName,
+        fromBlock: field === 'fromBlock' ? value : fromBlock,
+        toBlock: field === 'toBlock' ? value : toBlock,
         abiFilters,
       });
     },
-    [eventName, toBlock, abiFilters, onFiltersChange],
-  );
-
-  const handleToBlockChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value;
-      setToBlock(value);
-      onFiltersChange?.({
-        eventName: eventName || undefined,
-        fromBlock: blockBound(fromBlock),
-        toBlock: blockBound(value),
-        abiFilters,
-      });
-    },
-    [eventName, fromBlock, abiFilters, onFiltersChange],
+    [eventName, fromBlock, toBlock, abiFilters, emitFiltersChange],
   );
 
   const handleAbiFilterChange = useCallback(
@@ -233,17 +208,14 @@ export function EventFilterPanel({
         }
         return updated;
       });
-      onFiltersChange?.({
-        eventName: eventName || undefined,
-        fromBlock: blockBound(fromBlock),
-        toBlock: blockBound(toBlock),
-        abiFilters: {
-          ...abiFilters,
-          [paramName]: value,
-        },
+      emitFiltersChange({
+        eventName,
+        fromBlock,
+        toBlock,
+        abiFilters: { ...abiFilters, [paramName]: value },
       });
     },
-    [eventName, fromBlock, toBlock, abiFilters, onFiltersChange],
+    [eventName, fromBlock, toBlock, abiFilters, emitFiltersChange],
   );
 
   const renderAbiField = (input: AbiEvent['inputs'][number]) => {
@@ -288,8 +260,6 @@ export function EventFilterPanel({
     const isAddress = input.type === 'address';
     const isBytes = /^bytes\d*$/.test(input.type);
 
-    // Placeholder hints the value format the server expects; the arg's ABI
-    // type is already rendered beside its name in the label above.
     const placeholder = isAddress || isBytes ? '0x...' : isNumeric ? 'e.g. 42' : 'text value';
 
     return (
@@ -342,7 +312,7 @@ export function EventFilterPanel({
               id="event-name"
               className={selectStyle}
               value={eventName}
-              onChange={handleEventChange}
+              onChange={e => applyBoundField('eventName', e.target.value)}
               disabled={disabled}
             >
               <option value="">All Events</option>
@@ -363,7 +333,7 @@ export function EventFilterPanel({
               type="number"
               className={inputStyle}
               value={fromBlock}
-              onChange={handleFromBlockChange}
+              onChange={e => applyBoundField('fromBlock', e.target.value)}
               placeholder="Start block"
               disabled={disabled}
               min="0"
@@ -379,7 +349,7 @@ export function EventFilterPanel({
               type="number"
               className={inputStyle}
               value={toBlock}
-              onChange={handleToBlockChange}
+              onChange={e => applyBoundField('toBlock', e.target.value)}
               placeholder="End block"
               disabled={disabled}
               min="0"

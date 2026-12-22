@@ -1,9 +1,3 @@
-// SQL console view contract: run + render rows (columns as headers, cells
-// as normalized text), the truncated notice, localStorage-backed query
-// history (click to refill, cap 10, re-run moves to front), the admin-gate
-// setup card for both STRICT-tier 403 faces, the 429 wait notice, and the
-// sidebar's schema browser. The service layer is stubbed so the view's own
-// state machine is what is under test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -16,9 +10,6 @@ const { mockRunSqlQuery, mockUseSqlTables } = vi.hoisted(() => ({
   mockUseSqlTables: vi.fn(),
 }));
 
-// The page now recovers from backend-offline failures through the
-// discovery layer's reconnect (util/useReconnectRefetch); stub the context
-// hook like the contract-page family does.
 const { mockReconnect } = vi.hoisted(() => ({ mockReconnect: vi.fn() }));
 
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
@@ -33,8 +24,6 @@ vi.mock('@/services/sqlConsole', () => ({
   useSqlTables: () => mockUseSqlTables(),
 }));
 
-// The view only reads the remembered chain for topbar context; pinning it
-// keeps the test independent of localStorage state.
 vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => 1,
 }));
@@ -49,8 +38,6 @@ const TABLES_OK = {
 
 const routes = createRoutes([{ path: '/sql', component: () => SqlConsole }]);
 
-// The router resolves the route component asynchronously, so every test
-// must first settle on the page header before interacting with the view.
 const renderConsole = async () => {
   render(
     <MemoryRouter routes={routes} initialEntries={['/sql']}>
@@ -100,7 +87,6 @@ describe('run + render', () => {
     expect(screen.getByRole('columnheader', { name: 'hash' })).toBeInTheDocument();
     expect(screen.getByText('18000001')).toBeInTheDocument();
     expect(screen.getByText('0xabc')).toBeInTheDocument();
-    // SQL NULL stays distinguishable from '' — the cell reads NULL.
     expect(screen.getByText('NULL')).toBeInTheDocument();
     expect(screen.getByText('2 rows')).toBeInTheDocument();
   });
@@ -167,14 +153,12 @@ describe('query history (localStorage be:sqlConsole)', () => {
     await runQuery('SELECT * FROM blocks LIMIT 2');
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
-    // Recorded under the documented key.
     await waitFor(() =>
       expect(JSON.parse(window.localStorage.getItem(SQL_HISTORY_KEY) ?? '[]')).toEqual([
         'SELECT * FROM blocks LIMIT 2',
       ]),
     );
 
-    // Refill: clearing the editor then clicking the entry restores it.
     const editor = screen.getByLabelText<HTMLTextAreaElement>('SQL query');
     fireEvent.change(editor, { target: { value: '' } });
     expect(editor.value).toBe('');
@@ -242,7 +226,6 @@ describe('admin gate honest states', () => {
     expect(await screen.findByText(/SQL console is locked/)).toBeInTheDocument();
     expect(screen.getByText(/no ADMIN_TOKEN configured/)).toBeInTheDocument();
     expect(screen.getByText(/ADMIN_TOKEN=your-local-secret/)).toBeInTheDocument();
-    // The whole console is unusable behind the gate — no editor offered.
     expect(screen.queryByLabelText('SQL query')).not.toBeInTheDocument();
   });
 

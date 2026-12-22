@@ -1,9 +1,3 @@
-// getRateLimitStats additive contract: per-NAME totals only (capacity and
-// rate from the limiter's config, hits/rejected from in-process counters),
-// zero-traffic limiters still listed, the disabled path records nothing,
-// resetRateLimiterState clears counters without orphaning configs — and
-// the allow/deny decisions are byte-for-byte what they were without the
-// counters (burst then 429, refill unchanged).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import {
@@ -54,8 +48,6 @@ describe('getRateLimitStats — additive read-only snapshot', () => {
 
   it('counts hits and rejections aggregated by name, never by client', async () => {
     const app = makeApp('busy-bucket');
-    // Two different clients: each burns its own burst of 2, each gets one
-    // 429. The snapshot may only report per-name totals.
     for (const ip of ['203.0.113.1', '198.51.100.7']) {
       expect((await get(app, ip)).status).toBe(200);
       expect((await get(app, ip)).status).toBe(200);
@@ -63,8 +55,6 @@ describe('getRateLimitStats — additive read-only snapshot', () => {
     }
     const own = getRateLimitStats().find(bucket => bucket.name === 'busy-bucket');
     expect(own).toMatchObject({ capacity: 2, requestsPerMinute: 5, hits: 6, rejected: 2 });
-    // No per-IP data can leave the module through this export: every row
-    // is a bare limiter name (no client key, no address shape).
     for (const bucket of getRateLimitStats()) {
       expect(bucket.name).not.toMatch(/[|]/);
       expect(bucket.name).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
@@ -94,9 +84,6 @@ describe('getRateLimitStats — additive read-only snapshot', () => {
 
     resetRateLimiterState();
 
-    // Counters zero out; the limiter's shape survives (a zero-traffic
-    // limiter is still a listed row — route modules register once at
-    // module scope and must not be orphaned by a runtime reset).
     expect(getRateLimitStats().find(b => b.name === 'reset-bucket')).toMatchObject({
       capacity: 2,
       requestsPerMinute: 5,
@@ -116,12 +103,9 @@ describe('limiting behavior is unchanged by the counters', () => {
     expect(rejected.status).toBe(429);
     expect(rejected.headers.get('Retry-After')).toBe('12');
 
-    // One refill period (5/min → one token per 12s) re-admits exactly one.
     vi.advanceTimersByTime(12_000);
     expect((await get(app, '203.0.113.1')).status).toBe(200);
 
-    // The decisions above were identical to the pre-stats module; the
-    // counters only observed them.
     expect(getRateLimitStats().find(b => b.name === 'behavior-bucket')).toMatchObject({
       capacity: 2,
       requestsPerMinute: 5,

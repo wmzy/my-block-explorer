@@ -5,56 +5,28 @@ import { blockService, type Block } from './BlockService';
 const logger = createLogger('search-service');
 import { transactionService, type Transaction } from './TransactionService';
 import { addressService, type AddressInfo } from './AddressService';
-// Single source of truth for search-input detection, shared with the frontend.
-// Relative import: backend value imports stay relative by convention — the
-// modules vite.config.ts shares (cors-origins, sameOriginMarker) are bundled
-// by esbuild without '@/' resolution, and one rule beats two.
 import { detectSearchType, sanitizeInput } from '../util/validation';
-// Same relative-import rule as above applies to the shared address
-// verdict (runtime value import into the backend graph).
 import { addressVerdict, isAddressShape } from '../util/address';
-// Naive-UTC-safe datetime normalization for the cached-contract rows
-// (same relative-import rule as above).
 import { toIsoTimestamp } from '../util/dbTime';
 import { errorMessage } from '../util/errorHandler';
 import { and, count, desc, eq, or, sql } from 'drizzle-orm';
-// Same relative-import rule applies to the database module (see above).
 import { db, contractSources, addressLabels, sqlCountTotal } from '../database/init';
-// Pure data + functions, no frontend-only imports: safe to bundle into the
-// backend graph (and through the Vite config's alias-less esbuild pass,
-// hence the relative path).
 import { KNOWN_TOKENS, knownTokensForChain } from '../config/knownTokens';
+import type { CachedContractSummary, LocalContractHit } from '@/types/contractDirectory';
 
-/**
- * Search result type
- */
-export type SearchResultType = 'block' | 'transaction' | 'address' | 'ens' | 'unknown';
+type SearchResultType = 'block' | 'transaction' | 'address' | 'ens' | 'unknown';
 
-export type SearchResult = {
+type SearchResult = {
   type: SearchResultType;
   query: string;
   chainId: number;
   found: boolean;
   data?: Block | Transaction | AddressInfo;
   suggestions?: string[];
-  /**
-   * Chain the actionable suggestion lines above were actually resolved on.
-   * Every suggestion in one result comes from the same search call, so one
-   * field names the chain for the whole list — clients link the lines to
-   * this chain instead of guessing one. Absent for chain-less suggestion
-   * sets (e.g. the static ENS note), which must never be linked anywhere.
-   */
   suggestionsChainId?: number;
   error?: string;
-  /**
-   * True when the result is not-found AND at least one sub-lookup errored
-   * (RPC/upstream). Clients must not present this as a definitive
-   * "no results" answer.
-   */
   degraded?: boolean;
-  /** Machine-readable causes behind `degraded`, e.g. 'block-lookup-failed'. */
   degradedReasons?: string[];
-  /** Human-readable note (e.g. ENS names resolve client-side). */
   message?: string;
 };
 
@@ -64,13 +36,6 @@ type SearchServiceDeps = {
   addressService: typeof import('./AddressService').addressService;
 };
 
-// The canonical CHECKSUMMED form of a user-typed address, or null when the
-// string is not an address this product will accept.
-//
-// The shared two-tier verdict (util/address.ts) — the same contract
-// getValidatedAddress (server/validation.ts) enforces — expressed as a
-// null return instead of an HTTPException: this path must produce a
-// search result, not a 400.
 const canonicalAddressOrNull = (value: string): `0x${string}` | null => {
   const verdict = addressVerdict(value);
   return verdict.tier === 'valid' ? verdict.checksummed : null;
@@ -208,20 +173,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
 
   const searchAddress = async (chainId: number, query: string): Promise<SearchResult> => {
     try {
-      // Two tiers, the same contract the :address route params get from
-      // getValidatedAddress (server/validation.ts) — shape, then EIP-55
-      // checksum. Search was shape-only, which made it the one entry
-      // point where user-typed CASING chose a storage key:
-      //
-      //  - indexed_addresses is keyed (chain_id, address) as a varchar, so
-      //    the key is case-sensitive. A lowercase query missed the row
-      //    the address page had already written under the checksummed key
-      //    (re-running the RPC + Sourcify/Blockscan work) and then
-      //    inserted a SECOND row for the same address, which the page
-      //    can never read: one address, two rows, a half-effective cache.
-      //  - a mixed-case address with a wrong checksum answered
-      //    found:true here and then rendered "Invalid address checksum"
-      //    on the page it links to. One string, two verdicts.
       const address = canonicalAddressOrNull(query);
       if (address === null) {
         const badChecksum = isAddressShape(query);
@@ -271,10 +222,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
       }
     }
 
-    // A not-found aggregate is only definitive when every sub-lookup
-    // actually answered. Sub-searches never reject (they catch internally
-    // and flag `degraded`), but a defensive reason is kept for unexpected
-    // rejections so an upstream outage never renders as "no results".
     const degradedReasons = new Set<string>();
     const SUB_SEARCH_REASONS = [
       'block-lookup-failed',
@@ -291,11 +238,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
       }
     });
 
-    // Free-text queries land here. Collect the actionable suggestions the
-    // sub-searches already produced (latest block number/hash, recent tx
-    // hashes) ahead of the generic format help, so clients can link them
-    // to the searched chain's pages. Per-type 'Enter a valid ...' hints are
-    // skipped: the summary below covers them.
     const suggestions: string[] = [];
     const seen = new Set<string>();
     for (const result of results) {
@@ -342,8 +284,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
       }
 
       try {
-        // Same normalization + detection as the frontend: the shared helpers
-        // in util/validation are the single source of truth.
         const sanitizedQuery = sanitizeInput(trimmedQuery);
         const searchType = detectSearchType(sanitizedQuery);
 
@@ -355,9 +295,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
           case 'address':
             return await searchAddress(chainId, sanitizedQuery);
           case 'ens':
-            // ENS names resolve against a mainnet RPC in the browser; the
-            // server has no chain-specific knowledge to add and must not
-            // burn upstream calls (or 400) on them.
             return {
               type: 'ens',
               query: sanitizedQuery,
@@ -388,7 +325,6 @@ const createSearchService = (deps: SearchServiceDeps) => {
   };
 };
 
-export type SearchService = ReturnType<typeof createSearchService>;
 export { createSearchService };
 
 export const searchService = createSearchService({
@@ -397,55 +333,12 @@ export const searchService = createSearchService({
   addressService,
 });
 
-// --- Local contract cache (the cached-source directory) ---
-//
-// The contract_sources table is this explorer's own cache, populated when
-// a contract page is opened or force-refreshed. Two consumers share ONE
-// matching rule through the helpers below, so the directory page and the
-// global search can never disagree about what "matches":
-//   - GET /api/chains/:chainId/contracts (the directory list)
-//   - GET /api/search's additive localContracts field (free-text queries)
-// They live in this module (not ContractSourceService) because that one is
-// RPC/verification-oriented; this is a pure DuckDB read side, same family
-// as the search lookups above.
-
-// Directory page-size bounds, mirroring the transactions list conventions
-// (routes/contracts.ts enforces them at the HTTP boundary).
 export const CONTRACT_DIRECTORY_DEFAULT_LIMIT = 50;
 export const CONTRACT_DIRECTORY_MAX_LIMIT = 100;
 export const CONTRACT_DIRECTORY_MAX_OFFSET = 100_000;
 
-// Free-text search surfaces at most this many local cache hits: the
-// section is a shortcut into the directory, not the directory itself.
-export const LOCAL_CONTRACT_SEARCH_LIMIT = 5;
+const LOCAL_CONTRACT_SEARCH_LIMIT = 5;
 
-// Wire-mirror pair: these shapes are ALSO declared in the frontend
-// services/contractDirectory.ts (the directory + search free-text hits
-// share one wire contract). Backend owns the producing side; if a field
-// changes here, change the mirror in the same commit (the
-// TokenTransferStandard/SignatureKind mirror convention).
-export type CachedContractSummary = {
-  chainId: number;
-  address: string;
-  name: string | null;
-  isVerified: boolean;
-  verificationSource: string | null;
-  /** ISO timestamp of the last cache write; null when the row has none. */
-  updatedAt: string | null;
-};
-
-export type LocalContractHit = {
-  chainId: number;
-  address: string;
-  name: string | null;
-  isVerified: boolean;
-};
-
-// Case-insensitive substring on the cached name OR a case-insensitive
-// address prefix. DuckDB's contains()/starts_with() are byte-exact, so
-// both sides are lowered (cached addresses are lowercase hex; the needle
-// is normalized the same way). Escaping is a non-issue with these
-// functions: a '%' in the needle stays a literal percent, not a wildcard.
 const contractMatchFilter = (needle: string) => {
   const lowered = needle.toLowerCase();
   return or(
@@ -454,17 +347,6 @@ const contractMatchFilter = (needle: string) => {
   );
 };
 
-// The datetime column maps to Date through drizzle's fromDriver, but the
-// DuckDB adapter also has raw-read paths that hand back strings —
-// toIsoTimestamp (util/dbTime) accepts both and parses a naive string as
-// UTC (never machine-local).
-
-/**
- * One directory page of cached contract_sources rows: verified rows lead,
- * then most recently updated. `total` counts the whole filtered set so
- * callers can page; `q`/`offset` echo the applied filter and offset so
- * clients can refuse a settle that raced an argument switch.
- */
 export async function listCachedContracts(options: {
   chainId: number;
   q?: string;
@@ -513,22 +395,12 @@ export async function listCachedContracts(options: {
       verificationSource: row.verificationSource ?? null,
       updatedAt: toIsoTimestamp(row.lastUpdated),
     })),
-    // drizzle count rows unwrap through sqlCountTotal (the count-shape
-    // note lives there).
     total: sqlCountTotal(countResult),
     q: q !== '' ? q : null,
     offset,
   };
 }
 
-/**
- * Free-text local-cache hits for the global search's additive
- * localContracts field. Unscoped by default: each hit carries its own
- * chainId so clients link to the right chain's page; pass a chainId to
- * scope the match. Returns null when the cache read itself fails — an
- * empty array must keep meaning "no matches", never "could not check" —
- * so callers drop the field instead of asserting a fact they do not know.
- */
 export async function searchLocalContractHits(
   query: string,
   chainId?: number,
@@ -570,52 +442,22 @@ export async function searchLocalContractHits(
   }
 }
 
-// --- Token/label entity hits (curated known tokens + address labels) ---
-//
-// The global search's free-text branch ALSO matches two curated sources
-// this explorer owns outright — no indexer claim, no token registry:
-//   - config/knownTokens.ts: the corroborated per-chain curated list.
-//     Its symbol is a display hint; matching it is a shortcut to the
-//     token page, never a claim the list is complete.
-//   - address_labels rows: the operator's own annotations plus the
-//     builtin labels seeded on first startup.
-// One pure matcher owns every rule below (fixture-testable with no
-// database); searchTokenEntityHits only feeds it DB rows.
-
-// Free-text search surfaces at most this many token/label hits: like the
-// local-contract section, a curated shortcut — not a directory.
 export const TOKEN_ENTITY_SEARCH_LIMIT = 5;
 
-// Label rows read per query before the cap is applied: enough headroom to
-// keep the address dedup honest past the visible cut, bounded because the
-// table is the operator's own (small by construction).
 const TOKEN_ENTITY_LABEL_READ_LIMIT = 50;
 
-export type TokenEntityHitSource = 'known-token' | 'label';
+type TokenEntityHitSource = 'known-token' | 'label';
 
-export type TokenEntityHit = {
+type TokenEntityHit = {
   chainId: number;
   address: string;
   matchText: string;
   source: TokenEntityHitSource;
 };
 
-// Matcher inputs are deliberately plain shapes so fixtures drive the
-// tests without a database (and without the curated config's contents).
 export type KnownTokenEntry = { chainId: number; address: string; symbol: string };
 export type LabelEntry = { chainId: number; address: string; label: string };
 
-/**
- * Pure matcher behind the global search's additive tokenHits field:
- * case-insensitive substring on the curated symbol or the label text.
- * Dedup rule: when one address hits both sources, the label wins — a
- * user/builtin label is authored intent about that address and outranks
- * the curated symbol hint (which is a display hint only). Labels merge
- * first so that precedence is also the visible order; known-token
- * entries skip any (chain, address) already claimed. Ordering within
- * each source is the caller's (labels arrive deterministically ordered
- * by chainId/address from SQL; known tokens keep curated list order).
- */
 export function matchTokenEntityHits(
   query: string,
   knownTokens: readonly KnownTokenEntry[],
@@ -628,8 +470,6 @@ export function matchTokenEntityHits(
   const hits: TokenEntityHit[] = [];
   const seen = new Set<string>();
   const claim = (chainId: number, address: string): boolean => {
-    // Lowercase key: known-token addresses are stored EIP-55 checksummed
-    // while label storage keys are lowercase — same entity either way.
     const key = `${chainId}:${address.toLowerCase()}`;
     if (seen.has(key)) return true;
     seen.add(key);
@@ -661,22 +501,11 @@ export function matchTokenEntityHits(
   return hits;
 }
 
-// Same byte-exact contains() note as contractMatchFilter above: DuckDB's
-// contains() is byte-exact, so both sides are lowered and a '%' in the
-// needle stays a literal percent, not a wildcard.
 const labelMatchFilter = (needle: string) => {
   const lowered = needle.toLowerCase();
   return sql`contains(lower(${addressLabels.label}), ${lowered})`;
 };
 
-/**
- * Token/label hits for the global search's additive tokenHits field:
- * curated known-token symbol matches plus this explorer's address_labels
- * rows (user + builtin), scoped to `chainId` when given — unscoped hits
- * each carry their own chainId so clients link to the right chain (same
- * semantics as localContracts). Returns null when the label read itself
- * fails: an absent field never claims "no matches" was checked.
- */
 export async function searchTokenEntityHits(
   query: string,
   chainId?: number,
@@ -685,9 +514,6 @@ export async function searchTokenEntityHits(
   const q = query.trim();
   if (q === '') return [];
 
-  // Curated known tokens for the scope: one chain's list when scoped,
-  // every curated chain otherwise (integer keys iterate ascending, so
-  // unscoped order is deterministic).
   const knownEntries: KnownTokenEntry[] =
     chainId !== undefined
       ? knownTokensForChain(chainId).map(token => ({ chainId, ...token }))
@@ -708,11 +534,9 @@ export async function searchTokenEntityHits(
           ? and(eq(addressLabels.chainId, chainId), labelMatchFilter(q))
           : labelMatchFilter(q),
       )
-      // Deterministic merge order for the matcher (chainId, address).
       .orderBy(addressLabels.chainId, addressLabels.address)
       .limit(TOKEN_ENTITY_LABEL_READ_LIMIT);
 
-    // Note-only annotations have no label text: they are not label hits.
     return matchTokenEntityHits(
       q,
       knownEntries,

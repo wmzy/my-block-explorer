@@ -1,22 +1,3 @@
-// Per-item RPC read failures in the RPC-direct transaction walk.
-//
-// The walk paged the chain's blocks with `getBlockTransactions(...).catch(()
-// => [])`, i.e. a transport failure on ONE block was indistinguishable from
-// "this block is empty": the walk recorded an empty block, advanced the
-// cursor past it, and the page's `hasMore`/`nextCursor` still claimed the
-// (blockNumber, transactionIndex) sequence tiles with no gap — those
-// transactions were silently unreachable forever. `getLatestBlocks` did the
-// same with `.catch(() => null)` (a silently shorter list).
-//
-// The receipt read had the sibling hole: ANY failure became `null`, which
-// `formatTransaction` reads as status -1 ("no receipt yet"), so a transport
-// hiccup turned a mined transaction into a "receipt unknown" row for the
-// whole page render.
-//
-// A read that is retried once still fails => the failure must surface (the
-// list/feed views already render an error + Retry), never be laundered into
-// an empty block. A read that succeeds on the retry must keep its data.
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   getBlockTransactions,
@@ -94,8 +75,6 @@ describe('getLatestTransactions block-read failures', () => {
       }),
     });
 
-    // The block holds a transaction; dropping it silently loses that tx for
-    // good (the returned cursor pages past it).
     await expect(getLatestTransactions(1, 5)).rejects.toThrow(/block 100/i);
   });
 
@@ -111,7 +90,6 @@ describe('getLatestTransactions block-read failures', () => {
     const page = await getLatestTransactions(1, 5);
 
     expect(page.transactions.map(tx => tx.hash)).toContain(TX_HASH);
-    // The retry is a real second attempt, and only for the flaky block.
     const readsOfFlakyBlock = client.getBlock.mock.calls.filter(
       ([arg]) => (arg as { blockNumber: bigint }).blockNumber === HEAD - 2n,
     );
@@ -153,8 +131,6 @@ describe('receipt-read failures', () => {
 
     const [tx] = await getBlockTransactions(1, HEAD - 2n);
 
-    // No receipt yet: honest status -1, and exactly one attempt (a pending
-    // tx must not cost double RPC traffic).
     expect(tx.status).toBe(-1);
     expect(getTransactionReceipt).toHaveBeenCalledTimes(1);
   });

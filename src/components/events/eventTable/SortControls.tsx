@@ -43,8 +43,6 @@ type SortControlsProps = {
   setShowPerformanceInfo: (show: boolean) => void;
 };
 
-// The toolbar above the table: primary sort field/direction, multi-sort
-// toggles, rows per page, and the client-side sort performance panel.
 export function SortControls({
   currentSortField,
   handleSortFieldChange,
@@ -118,7 +116,6 @@ export function SortControls({
         </div>
       )}
 
-      {/* Performance Info Toggle and Display */}
       {shouldUseClientSideSort && sortingMetrics && (
         <div style={{ position: 'relative' }}>
           <button
@@ -188,9 +185,6 @@ type MultiSortControlsProps = {
   applyMultiSort: () => void;
 };
 
-// Advanced multi-sort controls: the added sort keys as removable tags, plus
-// clear/apply. The parent decides visibility (advanced sort shown and at
-// least one key added).
 export function MultiSortControls({
   availableSortOptions,
   multiSort,

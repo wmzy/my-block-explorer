@@ -1,13 +1,3 @@
-// Entry-gate contract for service discovery:
-//
-//  - SetupRequiredScreen mixed-content honesty: on HTTPS-hosted deployments
-//    (e.g. the GitHub Pages demo) browsers may block the automatic localhost
-//    port scan, so the setup screen must explain why "no service detected"
-//    can be a false negative — but only on HTTPS pages, never on HTTP.
-//  - DiscoveryGate degraded mode: when every probe fails the app still
-//    renders with a dismissible banner; "Open setup" reveals the setup
-//    screen as an overlay; connecting mid-session (manual URL) removes
-//    banner + overlay without remounting the app.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -43,7 +33,6 @@ function renderGate(overrides: Partial<GateProps> = {}, children?: ReactNode) {
     discover,
     children: children ?? <div data-testid="app-content">RPC-only app</div>,
     ...overrides,
-    // children goes through the argument, not the overrides spread
   };
   const view = render(<DiscoveryGate {...props} />);
   return { ...view, setApiUrl, discover, props };
@@ -66,7 +55,6 @@ describe('SetupRequiredScreen', () => {
       renderScreen();
 
       expect(screen.queryByText(/served over HTTPS/)).toBeNull();
-      // Zero behavior change on HTTP: the regular setup screen is intact.
       expect(screen.getByRole('heading', { name: 'Block Explorer Setup' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Install Local Service' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Connect to Remote API' })).toBeInTheDocument();
@@ -118,7 +106,6 @@ describe('SetupRequiredScreen', () => {
       const onDiscover = vi.fn();
       const { unmount } = renderScreen({ onDiscover });
 
-      // The first re-probe waits for a full interval, not mount.
       await act(async () => {
         vi.advanceTimersByTime(3999);
       });
@@ -156,7 +143,6 @@ describe('SetupRequiredScreen', () => {
       });
       expect(onDiscover).not.toHaveBeenCalled();
 
-      // The guard reads the CURRENT prop, so a later round fires again.
       rerender(<SetupRequiredScreen {...baseProps} isConnecting={false} />);
       await act(async () => {
         vi.advanceTimersByTime(4000);
@@ -192,7 +178,6 @@ describe('DiscoveryGate degraded mode', () => {
     expect(screen.getByTestId('app-content')).toBeInTheDocument();
     expect(screen.getByText(BANNER_TEXT)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open setup' })).toBeInTheDocument();
-    // No full-page setup wall: the gate itself renders nothing else.
     expect(screen.queryByRole('heading', { name: 'Block Explorer Setup' })).toBeNull();
   });
 
@@ -210,10 +195,7 @@ describe('DiscoveryGate degraded mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     expect(screen.queryByText(BANNER_TEXT)).toBeNull();
-    // In-memory only: nothing written to web storage, so a reload
-    // necessarily shows the banner again.
     expect(storageKeys()).toEqual(before);
-    // The app keeps running behind the dismissed banner.
     expect(screen.getByTestId('app-content')).toBeInTheDocument();
   });
 
@@ -270,13 +252,11 @@ describe('DiscoveryGate degraded mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open setup' }));
 
     expect(screen.getByRole('heading', { name: 'Block Explorer Setup' })).toBeInTheDocument();
-    // Reused setup copy: install instructions + manual URL form + retry.
     expect(screen.getByRole('heading', { name: 'Install Local Service' })).toBeInTheDocument();
     expect(screen.getByText('npx my-block-explorer')).toBeInTheDocument();
     expect(screen.getByLabelText('API URL')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-    // The app stays in the DOM under the overlay.
     expect(screen.getByTestId('app-content')).toBeInTheDocument();
   });
 
@@ -318,8 +298,6 @@ describe('DiscoveryGate degraded mode', () => {
       </DiscoveryGate>,
     );
 
-    // Connected: banner and overlay are gone, and the very same DOM node
-    // survived the transition — no remount, no reload.
     expect(screen.queryByText(BANNER_TEXT)).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Block Explorer Setup' })).toBeNull();
     expect(screen.getByTestId('app-content')).toBe(appNode);

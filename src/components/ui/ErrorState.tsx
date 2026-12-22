@@ -77,23 +77,10 @@ const offlineCodeStyles = css`
 
 type BackendOfflineStateProps = {
   className?: string;
-  /**
-   * Wired by the hosting surface: re-runs service discovery (the same
-   * reconnect the connection badge uses). Without it the state is purely
-   * informational — a plain Retry would just fast-fail again while the
-   * API base is unset, so no dead retry button is rendered.
-   */
   onRetryConnection?: () => void;
-  /** Disables the retry action while a discovery attempt is in flight. */
   retryConnectionPending?: boolean;
 };
 
-// Attribution variant for backend-unreachable failures (ApiError status 0
-// — no API base discovered, or the network path to it died). Renders the
-// self-help path instead of the raw error message so users stop reading a
-// missing backend as a chain problem. Warning palette matches the
-// degraded-mode banner: an environment state with a recovery path, not a
-// fetch failure.
 export function BackendOfflineState({
   className,
   onRetryConnection,

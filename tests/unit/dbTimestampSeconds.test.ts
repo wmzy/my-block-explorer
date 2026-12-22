@@ -1,22 +1,8 @@
-// DB-served block/transaction timestamps are unix SECONDS (the `timestamp`
-// customType in src/database/db-types.ts is TIMESTAMP_S with
-// fromDriver: seconds). Both row formatters ran the raw seconds through
-// `new Date(...)`, which treats a number as MILLIseconds — so every
-// DB-served block and transaction reported January 1970 instead of its
-// real block time (a ~56-year error), and formatBlockForApi happily
-// serialized the bogus Date as an ISO string.
-//
-// Verified against a real adapter: `db.select().from(blocks)` yields
-// camelCase keys and `timestamp` as a plain number of seconds.
-//
-// The services are exercised through their factories with a faked drizzle
-// client, so the formatter runs on exactly the shape the DB produces.
 import { describe, it, expect } from 'vitest';
 import { createBlockService } from '@/services/BlockService';
 import { createTransactionService } from '@/services/TransactionService';
 import { formatBlockForApi, formatTransactionForApi } from '@/server/serialization';
 
-// 2025-10-01T13:20:23Z — a seconds value no ms/s confusion can fake.
 const SECONDS = 1759324823;
 const ISO = '2025-10-01T13:20:23.000Z';
 
@@ -34,11 +20,6 @@ const row = (extra: Record<string, unknown>): any => ({
   ...extra,
 });
 
-// Minimal fake of the drizzle chain both services drive:
-// select()…from().where().orderBy().limit().offset() — every link returns
-// the same awaitable node, which resolves to the seeded rows. Count
-// queries are indistinguishable in this fake and resolve to the same rows;
-// the assertions only read the formatted rows.
 const fakeDb = (rows: unknown[]) => {
   const chain = (): unknown => {
     const node: Record<string, unknown> = {};
@@ -133,9 +114,6 @@ describe('DB timestamps are unix seconds, not milliseconds', () => {
   });
 
   it('drizzle returns camelCase rows, and every field survives the round-trip', async () => {
-    // The formatter used to read snake_case keys, which drizzle never
-    // produces, so transaction lists served a bare hash + value with
-    // blockNumber, gas fields, status, nonce and timestamp all dropped.
     const service = makeTransactionService([
       row({
         hash: '0xdead',

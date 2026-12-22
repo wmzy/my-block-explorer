@@ -1,8 +1,3 @@
-// Unit tests for the Token Overview slice: the pure classification of
-// name/symbol/decimals/totalSupply reads, BigInt-exact supply formatting,
-// the discovered-holders netting, and the service's Multicall3 batch
-// (honest nulls, caching, in-flight dedup, disabled = zero RPC). No
-// network: the RPC client factory is mocked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -31,10 +26,6 @@ const BOB = '0x2222222222222222222222222222222222222222';
 const CAROL = '0x3333333333333333333333333333333333333333';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-// Per-functionName probe responses for the multicall mock: a listed name
-// answers successfully, anything else reverts (the call-level honesty
-// path). Keying by call identity (not slot index) keeps the mock
-// behavioral — the service must map each probe to its own field.
 const setProbes = (entries: Record<string, unknown>): void => {
   mocks.multicall.mockImplementation(
     async ({ contracts }: { contracts: Array<{ functionName: string }> }) =>
@@ -98,7 +89,6 @@ describe('classifyTokenOverview', () => {
   });
 
   it('labels a name/symbol-only contract a token of unknown standard', () => {
-    // The classic ERC-721 shape: name/symbol answer, decimals() reverts.
     const verdict = classifyTokenOverview({
       name: 'CryptoPunks',
       symbol: 'PUNK',
@@ -231,8 +221,6 @@ describe('computeDiscoveredHolders', () => {
       true,
       2,
     );
-    // BOB nets 110, ALICE 80 (90 in, 10 out), CAROL 50 — the limit cuts
-    // CAROL off.
     expect(result.holders).toEqual([
       { address: BOB, net: 110n },
       { address: ALICE, net: 80n },
@@ -265,10 +253,6 @@ describe('computeDiscoveredHolders', () => {
   });
 
   it('nets token-mode rows exactly like participant rows (direction is ignored)', () => {
-    // Token-mode scan rows: every row carries token === viewed address
-    // and direction 'none' wherever the contract is not a participant —
-    // the netting keys on from/to exclusively, so the mode is invisible
-    // to it. Same ledger as the participant fixtures, relabeled.
     const result = computeDiscoveredHolders(
       [
         row({ from: ZERO, to: ALICE, value: '100', direction: 'none' }),
@@ -278,8 +262,6 @@ describe('computeDiscoveredHolders', () => {
       TOKEN,
       true,
     );
-    // ALICE +70, BOB +20, CAROL +10; the mint/burn zero address never
-    // becomes a holder row.
     expect(result.holders).toEqual([
       { address: ALICE, net: 70n },
       { address: BOB, net: 20n },
@@ -339,7 +321,6 @@ describe('fetchTokenOverview', () => {
     ]);
     expect(second).toEqual(first);
     expect(mocks.multicall).toHaveBeenCalledTimes(1);
-    // Settled entry: a later call reuses the cache.
     await fetchTokenOverview(1, TOKEN);
     expect(mocks.multicall).toHaveBeenCalledTimes(1);
   });

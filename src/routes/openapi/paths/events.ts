@@ -1,8 +1,29 @@
-// OpenAPI path items — event indexing endpoints.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
-import type { PathItemObject } from '../builder';
+import type { ParameterObject, PathItemObject } from '../builder';
 import { AUTH_OPEN, AUTH_OPT_IN, addressParam, arr, bool, chainIdParam, chainProps, error, fields, generatedPaginationParams, int, jsonBody, ok, q, str, tsProp } from '../builder';
+
+const rangeIdParam = (): ParameterObject => ({
+  name: 'rangeId',
+  in: 'path',
+  required: true,
+  description: 'Numeric range id.',
+  schema: int(),
+});
+
+const rangeParams = () => [chainIdParam(), addressParam(), rangeIdParam()];
+
+const rangeOk = () =>
+  ok(fields({ ...chainProps, contractAddress: str(), rangeId: int(), timestamp: tsProp }));
+
+const rangeAccepted = () =>
+  ok(
+    fields({
+      ...chainProps,
+      contractAddress: str(),
+      rangeId: int(),
+      message: str(),
+      timestamp: tsProp,
+    }),
+  );
 
 export const eventsPaths: Record<string, PathItemObject> = {
   '/chains/{chainId}/contracts/{address}/events': {
@@ -249,17 +270,7 @@ export const eventsPaths: Record<string, PathItemObject> = {
       summary: 'Update an indexing range',
       description: AUTH_OPT_IN,
       operationId: 'updateEventIndexingRange',
-      parameters: [
-        chainIdParam(),
-        addressParam(),
-        {
-          name: 'rangeId',
-          in: 'path',
-          required: true,
-          description: 'Numeric range id.',
-          schema: int(),
-        },
-      ],
+      parameters: rangeParams(),
       requestBody: jsonBody(
         fields({
           fromBlock: str('Number or block tag (optional here)'),
@@ -290,21 +301,9 @@ export const eventsPaths: Record<string, PathItemObject> = {
       summary: 'Delete an indexing range',
       description: `400 while the range is indexing; 404 for unknown rangeId. ${AUTH_OPT_IN}`,
       operationId: 'deleteEventIndexingRange',
-      parameters: [
-        chainIdParam(),
-        addressParam(),
-        {
-          name: 'rangeId',
-          in: 'path',
-          required: true,
-          description: 'Numeric range id.',
-          schema: int(),
-        },
-      ],
+      parameters: rangeParams(),
       responses: {
-        200: ok(
-          fields({ ...chainProps, contractAddress: str(), rangeId: int(), timestamp: tsProp }),
-        ),
+        200: rangeOk(),
         400: error('400', 'invalid_state — the range is currently indexing.'),
         404: error('404', 'range_not_found.'),
       },
@@ -316,27 +315,9 @@ export const eventsPaths: Record<string, PathItemObject> = {
       summary: 'Start indexing a range',
       description: `Returns 202 immediately; progress via GET .../events polling. ${AUTH_OPT_IN}`,
       operationId: 'startIndexingRange',
-      parameters: [
-        chainIdParam(),
-        addressParam(),
-        {
-          name: 'rangeId',
-          in: 'path',
-          required: true,
-          description: 'Numeric range id.',
-          schema: int(),
-        },
-      ],
+      parameters: rangeParams(),
       responses: {
-        202: ok(
-          fields({
-            ...chainProps,
-            contractAddress: str(),
-            rangeId: int(),
-            message: str(),
-            timestamp: tsProp,
-          }),
-        ),
+        202: rangeAccepted(),
         400: error(
           '400',
           'abi_unavailable (no ABI for the contract) / invalid_state (already indexing or completed).',
@@ -355,21 +336,9 @@ export const eventsPaths: Record<string, PathItemObject> = {
       summary: 'Pause indexing a range',
       description: AUTH_OPT_IN,
       operationId: 'pauseIndexingRange',
-      parameters: [
-        chainIdParam(),
-        addressParam(),
-        {
-          name: 'rangeId',
-          in: 'path',
-          required: true,
-          description: 'Numeric range id.',
-          schema: int(),
-        },
-      ],
+      parameters: rangeParams(),
       responses: {
-        200: ok(
-          fields({ ...chainProps, contractAddress: str(), rangeId: int(), timestamp: tsProp }),
-        ),
+        200: rangeOk(),
         400: error('400', 'no_active_job.'),
         404: error('404', 'range_not_found.'),
       },
@@ -381,27 +350,9 @@ export const eventsPaths: Record<string, PathItemObject> = {
       summary: 'Resume indexing a paused range',
       description: `Returns 202 immediately. ${AUTH_OPT_IN}`,
       operationId: 'resumeIndexingRange',
-      parameters: [
-        chainIdParam(),
-        addressParam(),
-        {
-          name: 'rangeId',
-          in: 'path',
-          required: true,
-          description: 'Numeric range id.',
-          schema: int(),
-        },
-      ],
+      parameters: rangeParams(),
       responses: {
-        202: ok(
-          fields({
-            ...chainProps,
-            contractAddress: str(),
-            rangeId: int(),
-            message: str(),
-            timestamp: tsProp,
-          }),
-        ),
+        202: rangeAccepted(),
         400: error('400', 'abi_unavailable (no ABI for the contract) / invalid_state (not paused).'),
         404: error('404', 'range_not_found.'),
         503: error(
@@ -411,5 +362,4 @@ export const eventsPaths: Record<string, PathItemObject> = {
       },
     },
   },
-
 };

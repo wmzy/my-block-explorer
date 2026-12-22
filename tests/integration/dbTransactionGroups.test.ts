@@ -1,16 +1,3 @@
-/**
- * Multi-statement DB write groups run in ONE db.transaction, against a
- * REAL in-memory DuckDB (the adapter's begin → BEGIN/COMMIT/ROLLBACK on a
- * dedicated connection). A DDL rename makes one late statement of a group
- * fail; the statements that already ran inside the group must be rolled
- * back — not left half-applied.
- *
- * Groups covered:
- *  - AddressScanService.deleteScanJob (findings + internal txs + job row)
- *  - AddressScanService.createOrReplaceScanJob force-replace group
- *  - ChainCacheService.clearChainCachedData's indexed side
- */
-
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -32,7 +19,6 @@ vi.mock('@/services/ContractSourceService', () => ({ contractSourceService: {} }
 
 const mocks = vi.hoisted(() => ({ client: {} }));
 
-/** 0x + 32 repeated hex bytes, typed like viem’s hashes (no cast — the lint rule flags it). */
 const hashOf = (byte: string): `0x${string}` => `0x${byte.repeat(32)}`;
 
 vi.mock('@/services/RpcManager', () => ({
@@ -71,9 +57,6 @@ const zeroClient = (): PublicClient =>
     request: vi.fn(),
   }) as unknown as PublicClient;
 
-// Hide one table behind a rename: the NEXT statement against it fails with
-// a real DuckDB catalog error, the transaction body rejects, and the
-// adapter must ROLLBACK everything the group already executed.
 const withHiddenTable = async <T>(
   table: string,
   hidden: string,
@@ -161,13 +144,10 @@ describe('AddressScanService.deleteScanJob — one transaction', () => {
       await expect(deleteScanJob(chainId, address)).rejects.toThrow(/address_scan_jobs/);
     });
 
-    // The two deletes that already ran inside the group are undone.
     expect(await getFindings(chainId, address)).toHaveLength(1);
     expect(await getInternalTxs(chainId, address)).toHaveLength(1);
-    // And the row itself is intact (after the rename-back).
     expect((await getJob(chainId, address))?.status).toBe('complete');
 
-    // Not poisoned: the same delete succeeds once the table is back.
     await deleteScanJob(chainId, address);
     expect(await getFindings(chainId, address)).toHaveLength(0);
     expect(await getInternalTxs(chainId, address)).toHaveLength(0);
@@ -186,7 +166,6 @@ describe('AddressScanService.createOrReplaceScanJob — force-replace is one tra
     mocks.client = zeroClient();
 
     await withHiddenTable('address_scan_internal_txs', 'address_scan_internal_txs_hidden', async () => {
-      // force-replace: delete findings → delete internal txs (fails) → upsert.
       await expect(
         createOrReplaceScanJob(chainId, address, {
           fromBlock: 0,
@@ -197,14 +176,12 @@ describe('AddressScanService.createOrReplaceScanJob — force-replace is one tra
       ).rejects.toThrow(/address_scan_internal_txs/);
     });
 
-    // The findings delete rolled back and the old row was never rewritten.
     expect(await getFindings(chainId, address)).toHaveLength(1);
     expect(await getInternalTxs(chainId, address)).toHaveLength(1);
     const job = await getJob(chainId, address);
     expect(job?.toBlock).toBe(100n);
     expect(job?.status).toBe('complete');
 
-    // With every table back, the same replace goes through and resets.
     const replaced = await createOrReplaceScanJob(chainId, address, {
       fromBlock: 0,
       toBlock: 200,
@@ -238,14 +215,11 @@ describe('ChainCacheService.clearChainCachedData — indexed side is one transac
       db.select().from(contractEvents).where(eq(contractEvents.chainId, chainId));
 
     await withHiddenTable('address_scan_jobs', 'address_scan_jobs_hidden', async () => {
-      // Pairs for events → findings → internal txs → ranges run, then the
-      // scan-job count fails.
       await expect(chainCacheService.clearChainCachedData(chainId)).rejects.toThrow(
         /address_scan_jobs/,
       );
     });
 
-    // Everything the transaction already deleted is restored.
     expect(await findEvent()).toHaveLength(1);
     expect(await getFindings(chainId, address)).toHaveLength(1);
     expect(await getJob(chainId, address)).not.toBeNull();

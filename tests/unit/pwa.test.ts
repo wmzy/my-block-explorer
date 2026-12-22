@@ -1,9 +1,3 @@
-// registerPwa contract: production-only registration, BASE_URL-correct
-// script URL, silent failure, and the update flow (waiting worker →
-// persistent toast → SKIP_WAITING on click). The service-worker API is
-// entirely faked — jsdom ships none of it — and haze-ui's toast runs on
-// the setup-level module mock (shared instance, cleared per test).
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { toast } from 'haze-ui';
 import { registerPwa } from '@/util/pwa';
@@ -69,7 +63,7 @@ describe('registerPwa', () => {
   it('registers the base-prefixed worker script on window load', async () => {
     sw.register.mockResolvedValue({ addEventListener: vi.fn(), installing: null });
     registerPwa();
-    expect(sw.register).not.toHaveBeenCalled(); // deferred to load
+    expect(sw.register).not.toHaveBeenCalled();
     fireLoad();
     await vi.waitFor(() => expect(sw.register).toHaveBeenCalledTimes(1));
     expect(sw.register).toHaveBeenCalledWith(`${import.meta.env.BASE_URL}sw.js`);
@@ -80,7 +74,6 @@ describe('registerPwa', () => {
     registerPwa();
     fireLoad();
     await vi.waitFor(() => expect(sw.register).toHaveBeenCalled());
-    // No toast surfaced: the worker is an enhancement, not a feature.
     expect(toast.info).not.toHaveBeenCalled();
   });
 
@@ -94,9 +87,7 @@ describe('registerPwa', () => {
     fireLoad();
     await vi.waitFor(() => expect(sw.register).toHaveBeenCalled());
 
-    // updatefound → installing worker flips to 'installed' while the page
-    // is controlled by the old worker.
-    sw.controller = makeWorker('activated'); // the previous generation
+    sw.controller = makeWorker('activated');
     registration.dispatchEvent(new Event('updatefound'));
     waiting.state = 'installed';
     waiting.dispatchEvent(new Event('statechange'));
@@ -106,10 +97,9 @@ describe('registerPwa', () => {
     if (call === undefined) throw new Error('update toast call missing');
     const [message, options] = call;
     expect(message).toContain('update');
-    expect(options?.duration).toBe(0); // persistent
+    expect(options?.duration).toBe(0);
     expect(options?.action?.label).toBe('Reload');
 
-    // The reload action tells the WAITING worker to take over.
     options?.action?.onClick();
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
   });

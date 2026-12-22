@@ -12,8 +12,6 @@ import { AbiUnlockHint } from './ContractPageStates';
 import type { TabId } from './useContractRouteState';
 import type { RevokeIntent } from './revokeIntent';
 
-// The five tab panels under the tab bar (Source / ABI / Events / Storage /
-// Interact), gated on the active tab.
 type ContractTabPanelsProps = {
   activeTab: TabId;
   contractSource: ContractSource;
@@ -57,9 +55,21 @@ export function ContractTabPanels({
   setAbiFocusSignal,
   revokeIntent,
 }: ContractTabPanelsProps) {
+  const abiUnlockHint = () => (
+    <AbiUnlockHint
+      title="Paste an ABI to unlock this tab"
+      message={
+        implNotVerifiedTier
+          ? 'Implementation not verified — paste its ABI, or switch to the Proxy view to use the proxy\'s own ABI.'
+          : 'No ABI is available for this contract. Use the custom ABI panel below the tab bar to paste one.'
+      }
+      onFocusPanel={() => setAbiFocusSignal(n => n + 1)}
+      onSwitchView={implNotVerifiedTier ? () => setContractTarget('proxy') : undefined}
+    />
+  );
+
   return (
     <>
-      {/* Source Code */}
       {activeTab === 'source' && (
         <div className={cardStyles}>
           <div className={cardHeaderStyles}>
@@ -88,19 +98,9 @@ export function ContractTabPanels({
         </div>
       )}
 
-      {/* ABI */}
       {activeTab === 'abi' &&
         (abiLocked ? (
-          <AbiUnlockHint
-            title="Paste an ABI to unlock this tab"
-            message={
-              implNotVerifiedTier
-                ? 'Implementation not verified — paste its ABI, or switch to the Proxy view to use the proxy\'s own ABI.'
-                : 'No ABI is available for this contract. Use the custom ABI panel below the tab bar to paste one.'
-            }
-            onFocusPanel={() => setAbiFocusSignal(n => n + 1)}
-            onSwitchView={implNotVerifiedTier ? () => setContractTarget('proxy') : undefined}
-          />
+          abiUnlockHint()
         ) : (
           <div className={cardStyles}>
             <h2>
@@ -111,10 +111,6 @@ export function ContractTabPanels({
                 : 'Contract ABI'}
             </h2>
             {customAbiActive ? (
-              // B3: while the pasted ABI drives the tabs, the server
-              // answer is '[]' for unverified contracts — render the
-              // paste itself with its provenance annotation instead
-              // of an empty array that reads as a broken surface.
               <AbiListPanel
                 abi={parseAbiEntries(customAbiRaw ?? '')}
                 rawJson={customAbiRaw ?? ''}
@@ -142,10 +138,6 @@ export function ContractTabPanels({
 
       {activeTab === 'events' && (
         <>
-          {/* Without ABI event definitions the table below shows raw
-              (undecoded) rows; the pointer explains what unlocks
-              decoding + filtering. Indexed ranges and statistics stay
-              reachable either way. */}
           {!abiHasEvents && (
             <AbiUnlockHint
               title="Paste an ABI with event definitions"
@@ -188,21 +180,8 @@ export function ContractTabPanels({
       )}
 
       {activeTab === 'interact' &&
-        // A revoke intent unlocks the tab even without a verified
-        // ABI: its standard-ABI fragment keeps the revoke call
-        // callable (ContractInteract renders the honest
-        // ABI-unavailable note for everything else).
         (abiLocked && revokeIntent === null ? (
-          <AbiUnlockHint
-            title="Paste an ABI to unlock this tab"
-            message={
-              implNotVerifiedTier
-                ? 'Implementation not verified — paste its ABI, or switch to the Proxy view to use the proxy\'s own ABI.'
-                : 'No ABI is available for this contract. Use the custom ABI panel below the tab bar to paste one.'
-            }
-            onFocusPanel={() => setAbiFocusSignal(n => n + 1)}
-            onSwitchView={implNotVerifiedTier ? () => setContractTarget('proxy') : undefined}
-          />
+          abiUnlockHint()
         ) : (
           <ContractInteract
             chainId={currentChainId}

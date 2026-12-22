@@ -1,8 +1,3 @@
-// Pure derivation of the Address page's aggregated coverage badge: one
-// CoverageSource per data channel, folded by aggregateCoverage (worst
-// level wins). Every detail line states what that source's coverage IS —
-// these are the relocated long caveat sentences that used to render
-// inline on the page; the page keeps only their one-liner chips.
 import {
   aggregateCoverage,
   type CoverageSource,
@@ -11,35 +6,22 @@ import {
 import { formatNumber } from '@/util/format';
 
 export type AddressCoverageInputs = {
-  /** Live RPC balance/nonce read (services/addressRealTime). */
   readonly realtime: { readonly loading: boolean; readonly failed: boolean };
-  /** Backend-indexed address details (verification, name, creation). */
   readonly indexed: { readonly loading: boolean; readonly failed: boolean };
-  /** Heuristic transaction-history scan (services/addresses). */
   readonly txHistory: {
-    /** False while the scan is gated off (a transfers-only deep link). */
     readonly active: boolean;
     readonly loading: boolean;
     readonly failed: boolean;
     readonly coverage?: 'complete' | 'partial' | 'none';
     readonly reason?: string;
     readonly searchWindowBlocks?: number;
-    /**
-     * Coverage asserted by the persistent deep-scan job riding the tx
-     * payload (deepScan.coverage): 'complete' ONLY when a genesis-anchored
-     * walk finished — the product's single sanctioned complete path. Any
-     * other job state (or no job at all) leaves the levels below
-     * untouched.
-     */
     readonly deepScanCoverage?: 'complete' | null;
   };
-  /** Opt-in token-transfers log scan (shared with the transfers tab). */
   readonly transfersScan: {
     readonly scanned: boolean;
     readonly loading: boolean;
     readonly failed: boolean;
   };
-  /** Backend-persisted personal labels. */
   readonly labels: { readonly loading: boolean; readonly failed: boolean };
 };
 
@@ -108,11 +90,6 @@ const txHistorySource = ({
   if (loading) {
     return { level: 'partial', detail: 'Transaction history: heuristic scan running…' };
   }
-  // Deep scan lift: a finished genesis-anchored walk proved the external
-  // history exhaustive, so this source upgrades to the deep-scan complete
-  // claim no matter what the heuristic window alone would say. The only
-  // sanctioned complete path in the product — the genesis anchor is what
-  // makes "no activity outside the walk" provable.
   if (deepScanCoverage === 'complete') {
     return {
       level: 'discovered',
@@ -162,8 +139,6 @@ const txHistorySource = ({
       detail: 'Transaction history: no coverage from the discovery scan',
     };
   }
-  // Settled payload without coverage tags (a legacy pre-coverage cache
-  // entry): the source is unknown, so the history may be incomplete.
   return {
     level: 'partial',
     detail:
@@ -199,7 +174,6 @@ const transfersScanSource = ({
   };
 };
 
-// Holdings/NFT aggregate over the SAME scan, so they derive from its state.
 const holdingsSource = (scan: AddressCoverageInputs['transfersScan']): CoverageSource => {
   if (scan.failed) {
     return {

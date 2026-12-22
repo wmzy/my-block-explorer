@@ -1,15 +1,8 @@
-// Client watch-feed contract: subscribeWatchEvents rides the SAME shared
-// EventSource as the block stream (one connection per chain, closed with
-// the last subscriber), `watch` frames parse tolerantly (malformed JSON
-// and wrong shapes are dropped whole; unknown event names simply have no
-// listener), and the SSE payload roundtrip holds — the REAL server
-// shapers' JSON survives the client guard unchanged (db and RpcManager
-// stubbed so the real WatchService module loads without IO). Also pins
-// watchEventKey (the notification/feed dedupe key).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { setApiBase } from '@/util/apiBase';
-import type { LiveBlockPayload, LiveWatchEvent } from '@/services/liveChain';
+import type { LiveBlockPayload } from '@/types/blockchain';
+import type { WatchFeedEvent } from '@/types/watch';
 
 vi.mock('@/database/drizzle', () => ({ db: {} }));
 vi.mock('@/services/RpcManager', () => ({ rpcManager: {} }));
@@ -18,7 +11,7 @@ import {
   subscribeWatchEvents,
   subscribeLiveBlockEvents,
   useWatchEvents,
-  isLiveWatchEvent,
+  isWatchFeedEvent,
 } from '@/services/liveChain';
 import { watchEventKey } from '@/services/watch';
 import { shapeLogEvent, gapMarkerEvent } from '@/services/WatchService';
@@ -50,7 +43,6 @@ class FakeEventSource {
     for (const listener of this.listeners.get(type) ?? []) listener({ data });
   }
 
-  // Prove unknown event names are simply unheard: nobody subscribed.
   heardEventNames(): string[] {
     return [...this.listeners.keys()];
   }
@@ -83,7 +75,7 @@ afterEach(() => {
 
 describe('subscribeWatchEvents', () => {
   it('never opens a connection without a discovered API base', () => {
-    const events: LiveWatchEvent[] = [];
+    const events: WatchFeedEvent[] = [];
     const unsubscribe = subscribeWatchEvents(1, event => events.push(event));
     expect(FakeEventSource.instances).toHaveLength(0);
     unsubscribe();
@@ -107,8 +99,8 @@ describe('subscribeWatchEvents', () => {
 
   it('delivers valid `watch` frames to every listener, dropping malformed ones', () => {
     setApiBase('http://localhost:8201');
-    const seen: LiveWatchEvent[] = [];
-    const seenB: LiveWatchEvent[] = [];
+    const seen: WatchFeedEvent[] = [];
+    const seenB: WatchFeedEvent[] = [];
     const unsubscribeA = subscribeWatchEvents(1, event => seen.push(event));
     const unsubscribeB = subscribeWatchEvents(1, event => seenB.push(event));
 
@@ -129,8 +121,8 @@ describe('subscribeWatchEvents', () => {
     source.emit('watch', JSON.stringify(logEvent));
     source.emit('watch', JSON.stringify(gapEvent));
     source.emit('watch', 'not json');
-    source.emit('watch', JSON.stringify({ kind: 'log', chainId: 1 })); // wrong shape
-    source.emit('watch', JSON.stringify({ ...logEvent, logIndex: '2' })); // wrong type
+    source.emit('watch', JSON.stringify({ kind: 'log', chainId: 1 }));
+    source.emit('watch', JSON.stringify({ ...logEvent, logIndex: '2' }));
 
     expect(seen.map(e => e.kind)).toEqual(['log', 'gap']);
     expect(seen).toEqual([logEvent, gapEvent]);
@@ -142,13 +134,10 @@ describe('subscribeWatchEvents', () => {
 
   it('ignores event names it does not know (tolerant unknown-event contract)', () => {
     setApiBase('http://localhost:8201');
-    const seen: LiveWatchEvent[] = [];
+    const seen: WatchFeedEvent[] = [];
     const unsubscribe = subscribeWatchEvents(1, event => seen.push(event));
     const source = FakeEventSource.instances[0];
 
-    // A newer backend could name other events; unheard names never reach
-    // any listener. The manager subscribes exactly the names it knows:
-    // block + watch frames, plus the server's terminal `error` event.
     expect(source.heardEventNames().sort()).toEqual(['block', 'error', 'watch']);
     source.emit('fancy-new-event', JSON.stringify({ whatever: true }));
     expect(seen).toEqual([]);
@@ -159,7 +148,7 @@ describe('subscribeWatchEvents', () => {
   it('keeps watch delivery independent of the block feed', () => {
     setApiBase('http://localhost:8201');
     const blocks: LiveBlockPayload[] = [];
-    const events: LiveWatchEvent[] = [];
+    const events: WatchFeedEvent[] = [];
     const unsubscribeBlock = subscribeLiveBlockEvents(1, block => blocks.push(block));
     const unsubscribeWatch = subscribeWatchEvents(1, event => events.push(event));
 
@@ -215,22 +204,22 @@ describe('SSE payload roundtrip (server shaper → wire → client guard)', () =
     );
 
     const wire = JSON.parse(JSON.stringify(shaped)) as unknown;
-    expect(isLiveWatchEvent(wire)).toBe(true);
+    expect(isWatchFeedEvent(wire)).toBe(true);
     expect(wire).toEqual(shaped);
   });
 
   it('roundtrips a gap marker (null ids and all)', () => {
     const shaped = gapMarkerEvent(1, ADDRESS, 501n, 9_800n, new Date(0));
     const wire = JSON.parse(JSON.stringify(shaped)) as unknown;
-    expect(isLiveWatchEvent(wire)).toBe(true);
+    expect(isWatchFeedEvent(wire)).toBe(true);
     expect(wire).toEqual(shaped);
   });
 
   it('rejects shapes the guard does not know', () => {
-    expect(isLiveWatchEvent(null)).toBe(false);
-    expect(isLiveWatchEvent('watch')).toBe(false);
-    expect(isLiveWatchEvent({ kind: 'transfer' })).toBe(false);
-    expect(isLiveWatchEvent({ kind: 'log', chainId: '1' })).toBe(false);
+    expect(isWatchFeedEvent(null)).toBe(false);
+    expect(isWatchFeedEvent('watch')).toBe(false);
+    expect(isWatchFeedEvent({ kind: 'transfer' })).toBe(false);
+    expect(isWatchFeedEvent({ kind: 'log', chainId: '1' })).toBe(false);
   });
 });
 

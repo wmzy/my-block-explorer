@@ -14,8 +14,6 @@ import {
 
 const ADDR = '0x0000000000000000000000000000000000000001';
 
-// A reader whose promises settle only when the test decides, giving exact
-// control over what is in flight.
 type ManualCall = {
   slot: Hex;
   resolve: (value: Hex | null) => void;
@@ -33,8 +31,6 @@ const createManualReader = (): { reader: SlotReader; calls: ManualCall[] } => {
   };
 };
 
-// Let queued microtasks (reader resolution -> state transition -> pump)
-// run through at least one macrotask boundary.
 const flush = async (): Promise<void> => {
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -58,11 +54,9 @@ describe('createStorageValueStore', () => {
     calls[0].resolve('0xaa');
     await flush();
 
-    // '0x03', '0x3' and the canonical form all share one entry.
     expect(store.getState('0x03')).toEqual({ status: 'ok', value: '0xaa', error: null });
     expect(store.getState('0x3')).toBe(store.getState('0x03'));
 
-    // Already ok: request() is a noop.
     store.request(['0x3']);
     expect(calls).toHaveLength(1);
   });
@@ -86,8 +80,6 @@ describe('createStorageValueStore', () => {
     const slots = Array.from({ length: 10 }, (_, i) => slotOf(i));
 
     store.request(slots);
-    // Default concurrency 6: exactly 6 readers in flight, 4 still queued
-    // (all 10 requested slots are pending from the consumer's view).
     expect(calls).toHaveLength(6);
     expect(store.pendingCount()).toBe(10);
 
@@ -142,7 +134,6 @@ describe('createStorageValueStore', () => {
 
     store.refresh(['0x5']);
     expect(reader).toHaveBeenCalledTimes(2);
-    // Second refresh while the re-read is pending shares it.
     store.refresh(['0x5']);
     expect(reader).toHaveBeenCalledTimes(2);
     await flush();
@@ -200,11 +191,11 @@ describe('createStorageValueStore', () => {
       error: 'rpc down',
     });
 
-    store.request(['0x1']); // error slots are re-requestable
+    store.request(['0x1']);
     await flush();
     expect(store.getState('0x1').error).toBe('plain string failure');
 
-    store.refresh(['0x1']); // refresh also wakes error slots
+    store.refresh(['0x1']);
     await flush();
     expect(store.getState('0x1')).toEqual({ status: 'ok', value: '0x9', error: null });
     expect(reader).toHaveBeenCalledTimes(3);
@@ -247,7 +238,6 @@ describe('createStorageValueStore', () => {
     const bulk = store.readMany(['0x1', '0x2']);
     expect(calls).toHaveLength(1);
     store.dispose();
-    // The in-flight read resolves after dispose: its value is ignored.
     calls[0].resolve('0xaa');
     expect(await bulk).toEqual([null, null]);
   });
@@ -271,13 +261,12 @@ describe('createStorageValueStore', () => {
     expect(reader).not.toHaveBeenCalled();
     expect(store.getState('0x1')).toEqual({ status: 'idle', value: null, error: null });
 
-    // Imperative bulk reads are explicit calls, not parked by the flag.
     expect(await store.readMany(['0x1'])).toEqual(['0x1']);
 
     store.setEnabled(true);
     store.request(['0x1']);
     await flush();
-    expect(reader).toHaveBeenCalledTimes(2); // readMany + request
+    expect(reader).toHaveBeenCalledTimes(2);
     expect(store.getState('0x1').status).toBe('ok');
   });
 
@@ -288,14 +277,14 @@ describe('createStorageValueStore', () => {
     store.subscribe('0x1', listener);
 
     store.request(['0x1', '0x2']);
-    expect(listener).toHaveBeenCalledTimes(1); // idle -> loading
+    expect(listener).toHaveBeenCalledTimes(1);
 
     store.dispose();
     calls[0].resolve('0xff');
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(calls).toHaveLength(1); // the queued slot never ran
+    expect(calls).toHaveLength(1);
     expect(store.pendingCount()).toBe(0);
     expect(store.getState('0x1').status).toBe('idle');
   });
@@ -308,7 +297,7 @@ describe('createStorageValueStore', () => {
 
     store.request(['0x1']);
     await flush();
-    expect(listener).toHaveBeenCalledTimes(2); // loading + ok
+    expect(listener).toHaveBeenCalledTimes(2);
     unsubscribe();
 
     store.refresh(['0x1']);
@@ -329,15 +318,11 @@ describe('createStorageValueStore', () => {
     calls[1].resolve('0x2');
     await flush();
 
-    // Reads enqueue one slot at a time: 0 -> 1 -> 2, then back down.
     expect(observed).toEqual([1, 2, 1, 0]);
     expect(store.pendingCount()).toBe(0);
   });
 });
 
-// Default-reader wiring: the viem client factory and action are mocked so
-// the data path (createRpcClient -> getStorageAt, undefined word -> null)
-// is asserted without any network.
 const { mockCreateRpcClient, mockGetStorageAt } = vi.hoisted(() => ({
   mockCreateRpcClient: vi.fn(),
   mockGetStorageAt: vi.fn(),
@@ -362,7 +347,6 @@ describe('default reader', () => {
       slot: '0x1',
     });
     expect(store.getState('0x1')).toEqual({ status: 'ok', value: '0xab', error: null });
-    // An undefined word is a valid empty read, not an error.
     expect(store.getState('0x2')).toEqual({ status: 'ok', value: null, error: null });
   });
 });
@@ -434,7 +418,6 @@ describe('StorageValuesProvider and hooks', () => {
     expect(screen.getByTestId('s')).toHaveTextContent(/^ok:0x1:none$/);
 
     rerender(props(2));
-    // New store: the fresh cache re-requests the same slot.
     await waitFor(() => expect(reader).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId('s')).toHaveTextContent(/^ok:0x1:none$/));
   });
@@ -495,8 +478,6 @@ describe('StorageValuesProvider and hooks', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('counted')).toHaveTextContent(/^ok$/));
-    // idle mount, loading transition, ok transition — a notification storm
-    // from unstable snapshots would blow far past this bound.
     expect(renders).toBeLessThan(6);
   });
 });

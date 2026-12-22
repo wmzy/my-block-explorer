@@ -1,25 +1,10 @@
-// Header prev/next navigation wiring for the block detail view: which
-// control is a link vs a disabled boundary, and what each names. The
-// service hook and the RPC client factory are mocked, so the cases pin the
-// view's data flow — the head comes ONLY from the error-path probe the view
-// already runs (happy path: no head call, next stays a link labeled
-// honestly as unknown), genesis disables prev, and a known head at or below
-// the viewed number disables next.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { renderAt } from './helpers/testBed';
+import './helpers/topNavigationMock';
+import './helpers/copyableHashMock';
 import BlockDetail from '@/views/Blocks/Detail';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">chain:{currentChainId}</div>
-  ),
-}));
-
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({ value }: { value: string }) => <span>{value}</span>,
-}));
 
 vi.mock('@/config/chains', () => ({
   getChainInfo: (chainId: number) =>
@@ -84,16 +69,7 @@ const makeBlock = (number: number) => ({
 });
 
 const renderBlockDetail = (path: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([
-        { path: '/chain/:chainId/block/:blockNumber', component: () => BlockDetail },
-      ])}
-      initialEntries={[path]}
-    >
-      <View />
-    </MemoryRouter>,
-  );
+  renderAt(path, '/chain/:chainId/block/:blockNumber', BlockDetail);
 
 describe('BlockDetail header prev/next navigation', () => {
   beforeEach(() => {
@@ -114,10 +90,7 @@ describe('BlockDetail header prev/next navigation', () => {
     renderBlockDetail('/chain/1/block/100');
 
     expect(await screen.findByText('Block Details')).toBeInTheDocument();
-    // Both steps are links to the neighboring numbers.
     expect(screen.getByRole('link', { name: 'Prev' })).toHaveAttribute('href', '/chain/1/block/99');
-    // No head was observed (the probe only runs on the error path), so the
-    // next link stays clickable but its label names the uncertainty.
     expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute(
       'href',
       '/chain/1/block/101',
@@ -126,7 +99,6 @@ describe('BlockDetail header prev/next navigation', () => {
       'title',
       'Chain head unknown — the next block may not exist yet',
     );
-    // The nav adds no head probe of its own.
     expect(mockGetBlockNumber).not.toHaveBeenCalled();
   });
 
@@ -156,7 +128,6 @@ describe('BlockDetail header prev/next navigation', () => {
     const prev = screen.getByRole('button', { name: 'Prev' });
     expect(prev).toBeDisabled();
     expect(prev).toHaveAttribute('title', 'Genesis block');
-    // Next from genesis is still a candidate link (head unobserved).
     expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/chain/1/block/1');
   });
 
@@ -168,14 +139,12 @@ describe('BlockDetail header prev/next navigation', () => {
     });
     mockGetBlockNumber.mockResolvedValue(123n);
     renderBlockDetail('/chain/1/block/999999999');
-    // Settle the error-path head probe.
     await act(async () => {});
 
     expect(await screen.findByText(/does not exist yet/)).toBeInTheDocument();
     const next = screen.getByRole('button', { name: 'Next' });
     expect(next).toBeDisabled();
     expect(next).toHaveAttribute('title', 'Chain head');
-    // Prev keeps pointing one number down.
     expect(screen.getByRole('link', { name: 'Prev' })).toHaveAttribute(
       'href',
       '/chain/1/block/999999998',

@@ -1,15 +1,3 @@
-// Help content model contract: the invariants the /help index and the
-// /help/:topic page both render from. The page render itself is covered
-// by tests/unit/pages/helpPage.test.tsx; this file pins the model —
-// because a model invariant broken here silently degrades the whole
-// section (a duplicate slug is an ambiguous route param, an empty body is
-// a blank page, a link pointing at a slug that does not exist is a dead
-// card).
-//
-// The honesty contract is also asserted mechanically: the help copy must
-// not claim completeness. The words that would break it are listed, so
-// adding one to the content fails here rather than shipping a promise
-// this app cannot keep.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -23,9 +11,6 @@ import {
   relatedHelpTopics,
 } from '@/views/Help/helpContent';
 
-// Wording that would overstate what the app actually knows. "complete"
-// appears legitimately in the deep-scan and overload contexts, so the
-// assertion is scoped to the phrases that make a completeness PROMISE.
 const OVERCLAIMING_PHRASES = [
   'all data',
   'every transaction ever',
@@ -39,9 +24,6 @@ const topicSlugs = HELP_TOPICS.map(topic => topic.slug);
 
 describe('help content model', () => {
   it('exposes the slugs the /help/:topic route is documented against', () => {
-    // The URL for a topic is a public surface (the old standalone
-    // /help/troubleshooting page became this slug and must keep working),
-    // so the set is pinned, not just its shape.
     expect(topicSlugs).toEqual([
       'troubleshooting',
       'getting-started',
@@ -58,13 +40,9 @@ describe('help content model', () => {
     for (const topic of HELP_TOPICS) {
       expect(findHelpTopic(topic.slug)).toBe(topic);
     }
-    // Unknown and absent slugs stay unresolved — the page turns an
-    // undefined topic into the router's 404, never a blank page.
     expect(findHelpTopic('nope')).toBeUndefined();
     expect(findHelpTopic('')).toBeUndefined();
     expect(findHelpTopic(undefined)).toBeUndefined();
-    // Case matters: a hand-typed /help/Troubleshooting is a 404, not a
-    // silent redirect into content.
     expect(findHelpTopic('Troubleshooting')).toBeUndefined();
   });
 
@@ -89,11 +67,6 @@ describe('help content model', () => {
 
   it('never repeats a paragraph inside one topic (duplicates read as bugs)', () => {
     for (const topic of HELP_TOPICS) {
-      // The topic page keys body paragraphs by their first 32
-      // chars (HelpPage.tsx), so the uniqueness this test pins
-      // must be measured over the SAME prefix — a 40-char
-      // uniqueness would let two paragraphs share a 32-char
-      // prefix and collide as React keys while staying green.
       const keys = topic.body.map(paragraph => paragraph.slice(0, 32));
       expect(new Set(keys).size, topic.slug).toBe(keys.length);
     }
@@ -105,10 +78,6 @@ describe('help content model', () => {
 
   it('carries the provider symptoms and the health fields on the troubleshooting topic', () => {
     const topic = findHelpTopic('troubleshooting');
-    // The verbatim symptom strings, quoted as a provider emits them. The
-    // match is over the WHOLE entry (label + meaning): a reader searches
-    // for the method name they saw in the console, and it must be
-    // reachable on this page wherever it lives in the pair.
     const quotes = (topic?.quotes ?? []).map(quote => `${quote.text} ${quote.detail}`);
     for (const expected of [
       /block range too large/,
@@ -127,7 +96,6 @@ describe('help content model', () => {
       expect(quote.detail.trim()).not.toBe('');
     }
 
-    // Every field /api/health actually returns.
     const fields = topic?.table?.rows.map(row => row.label) ?? [];
     expect(fields).toEqual([
       'status',
@@ -144,17 +112,12 @@ describe('help content model', () => {
       expect(related.map(other => other.slug), topic.slug).toEqual(
         topicSlugs.filter(slug => slug !== topic.slug),
       );
-      // Never links to itself, never drops one.
       expect(related.find(other => other.slug === topic.slug)).toBeUndefined();
     }
   });
 
   it('keeps the section identity constants worded once', () => {
     expect(HELP_INDEX_TITLE).toBe('Help');
-    // The og:description derivation and the index subtitle are separate
-    // strings by design (one is the tab/heading, the other the share
-    // blurb); what must hold is that the blurb is non-empty and names
-    // the section.
     expect(HELP_SECTION_DESCRIPTION).toContain('this explorer works');
   });
 
@@ -174,7 +137,6 @@ describe('help content model', () => {
     expect(new Set(terms).size).toBe(terms.length);
     for (const entry of GLOSSARY) {
       expect(entry.meaning.trim(), entry.term).not.toBe('');
-      // Every definition is a sentence, not a label repeated back.
       expect(entry.meaning.length, entry.term).toBeGreaterThan(30);
     }
   });
@@ -192,9 +154,6 @@ describe('help content model', () => {
   });
 
   it('never overclaims completeness anywhere in the help copy', () => {
-    // Word-boundary matched, not substring: "failed-call data" contains
-    // the letters of "all data" and promises nothing. What is banned is
-    // the phrase standing on its own as a completeness claim.
     const everything = JSON.stringify({ HELP_TOPICS, GLOSSARY, FAQ, KEYBOARD_SHORTCUTS });
     for (const phrase of OVERCLAIMING_PHRASES) {
       const pattern = new RegExp(`\\b${phrase}\\b`, 'i');

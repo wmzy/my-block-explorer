@@ -1,13 +1,3 @@
-// A ratio with a zero (or unreadable) denominator is not a measurement,
-// and the raw arithmetic rendered it as one: `(0 / 0 * 100).toFixed(1)`
-// prints "NaN%" and `(15000000 / 0 * 100)` prints "Infinity%". Both
-// reached the page: the block list's gas-usage cell, the Home stats bar's
-// "Gas Used" card, and the block-progress segment widths.
-//
-// The repo already ships formatPercentage, which degrades a non-finite
-// ratio to the shared placeholder. These tests drive the REAL derivation
-// helpers (the ones the views call) rather than re-implementing the
-// arithmetic, so they pin what the user sees.
 import { describe, it, expect } from 'vitest';
 
 import { gasUsageShare, gasUsedPercentLabel } from '@/util/gasShare';
@@ -16,13 +6,10 @@ import { formatPercentage } from '@/util/format';
 
 describe('gas share of a block (gasUsed / gasLimit)', () => {
   it('renders a real share as a percentage', () => {
-    // 15,000,000 of a 30,000,000 limit is exactly 50%.
     expect(gasUsageShare('15000000', '30000000')).toBe('15,000,000 (50.0%)');
   });
 
   it('never prints NaN% when both figures are zero', () => {
-    // A genesis-shaped or quirky-RPC block: 0/0. The old code printed
-    // "NaN%" inside the Gas Used cell.
     expect(gasUsageShare('0', '0')).not.toContain('NaN');
     expect(gasUsageShare('0', '0')).not.toContain('Infinity');
   });
@@ -38,8 +25,6 @@ describe('gas share of a block (gasUsed / gasLimit)', () => {
   });
 
   it('keeps the raw figure visible even when the share cannot be computed', () => {
-    // The honest degrade: the measured number still shows, only the
-    // ratio is omitted.
     expect(gasUsageShare('15000000', '0')).toContain('15,000,000');
   });
 });

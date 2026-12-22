@@ -1,9 +1,3 @@
-/**
- * Static vocabulary scan over a verified contract ABI — honesty contract: a
- * matching signature proves the function exists in the ABI, not that it is
- * reachable or attacker-controlled; this is a name heuristic, not an audit.
- */
-// Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from './isRecord';
 
 export type AbiRiskFlagId =
@@ -14,17 +8,13 @@ export type AbiRiskFlag = {
   label: string;
   severity: 'warning' | 'info';
   detail: string;
-  /** Matching canonical signatures, e.g. 'mint(address,uint256)'. Deduped. */
   evidence: string[];
 };
 
 type AbiFunction = {
   name: string;
-  /** Canonical signature 'name(type,type)'. */
   signature: string;
-  /** Whether the raw inputs array was empty. */
   zeroInputs: boolean;
-  /** stateMutability when present as a string, else null. */
   stateMutability: string | null;
 };
 
@@ -49,7 +39,6 @@ const OWNERSHIP_NAMES = new Set([
 
 const FEE_NAMES = new Set(['setFee', 'setFees', 'setFeeRate']);
 
-/** Fixed output order plus the exact label/severity/detail copy per flag. */
 const FLAG_COPY: ReadonlyArray<{
   id: AbiRiskFlagId;
   label: string;
@@ -94,7 +83,6 @@ const FLAG_COPY: ReadonlyArray<{
   },
 ];
 
-/** Normalize a raw ABI entry into a matched-function candidate, or null. */
 function normalizeFunction(entry: unknown): AbiFunction | null {
   if (!isRecord(entry)) return null;
   if (entry.type !== 'function') return null;
@@ -115,7 +103,6 @@ function normalizeFunction(entry: unknown): AbiFunction | null {
   };
 }
 
-/** Deduped matching signatures in first-seen order. */
 function collectEvidence(
   functions: ReadonlyArray<AbiFunction>,
   matches: (fn: AbiFunction) => boolean,
@@ -135,12 +122,6 @@ function collectEvidence(
 const hasName = (functions: ReadonlyArray<AbiFunction>, name: string): boolean =>
   functions.some(fn => fn.name === name);
 
-/**
- * Statically scan a contract ABI for risk-relevant function names. Accepts a
- * JSON string or an already-parsed array; returns null for missing, empty or
- * unparseable input (never throws) and otherwise the matched flags in fixed
- * id order.
- */
 export function scanAbiRisks(abi: string | unknown[]): AbiRiskFlag[] | null {
   let entries: unknown[];
   if (typeof abi === 'string') {

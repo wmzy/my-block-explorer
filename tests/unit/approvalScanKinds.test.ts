@@ -1,10 +1,3 @@
-// Approval-kind coverage: the pure topic-vector classifier (topic0 names
-// the event family; indexed-topic count splits the ERC-20/ERC-721 Approval
-// signature collision), and the service-level flow for the NFT kinds —
-// ERC-1155 (token, operator) pairs read via isApprovedForAll and ERC-721
-// (token, spender, tokenId) triples read via getApproved — including the
-// honest drops (unapproved / reverted reads) and mixed-kind Multicall3
-// batching. ERC-20 semantics stay pinned by approvalScanService.test.ts.
 import { describe, it, expect } from 'vitest';
 import { encodeEventTopics, erc20Abi, numberToHex, type Address } from 'viem';
 import {
@@ -39,7 +32,6 @@ describe('classifyApprovalTopics - kind from (topic0, topic count)', () => {
       topicAddress(OWNER),
       topicAddress(SPENDER_A),
     ]);
-    // Byte-identical topic0 — only the topic count separates the kinds.
     expect(ERC721_APPROVAL_TOPIC).toBe(APPROVAL_TOPIC);
     const erc721 = classifyApprovalTopics([
       ERC721_APPROVAL_TOPIC,
@@ -75,7 +67,6 @@ describe('classifyApprovalTopics - kind from (topic0, topic count)', () => {
   });
 
   it('rejects wrong topic counts for each family', () => {
-    // 4 topics under ApprovalForAll's topic0 → not a 1155 shape.
     expect(
       classifyApprovalTopics([
         APPROVAL_FOR_ALL_TOPIC,
@@ -84,7 +75,6 @@ describe('classifyApprovalTopics - kind from (topic0, topic count)', () => {
         numberToHex(1n, { size: 32 }),
       ]),
     ).toBeNull();
-    // 5 topics under the Approval topic0 → not a known shape.
     expect(
       classifyApprovalTopics([
         APPROVAL_TOPIC,
@@ -101,32 +91,20 @@ describe('classifyApprovalTopics - kind from (topic0, topic count)', () => {
     expect(
       classifyApprovalTopics([transferTopic, topicAddress(OWNER), topicAddress(SPENDER_A)]),
     ).toBeNull();
-    // Not a 32-byte topic.
     expect(classifyApprovalTopics(['0xdeadbeef'])).toBeNull();
     expect(classifyApprovalTopics([APPROVAL_TOPIC, '0x1234', topicAddress(SPENDER_A)])).toBeNull();
-    // Missing owner/spender slots.
     expect(classifyApprovalTopics([APPROVAL_TOPIC])).toBeNull();
     expect(classifyApprovalTopics([])).toBeNull();
   });
 });
 
-// --- service-level harness -------------------------------------------------
-
 type HarnessOptions = {
   logs?: ScanLog[];
-  // `token:spender` (lowercase) → current ERC-20 allowance; null = revert;
-  // unlisted pairs read 1_000_000n.
   allowances?: Map<string, bigint | null>;
-  // `token:tokenId` → address getApproved returns; null = revert;
-  // unlisted ids read the zero address (unapproved → dropped).
   approvedOf?: Map<string, Address | null>;
-  // `token:operator` (lowercase) → isApprovedForAll; null = revert;
-  // unlisted operators read true (approved).
   operatorApproved?: Map<string, boolean | null>;
 };
 
-// Mirrors the two owner-pinned eth_getLogs queries (event-decided topic0
-// plus the pinned owner topic1) and the per-kind Multicall3 reads.
 const makeHarness = (options: HarnessOptions = {}) => {
   const getLogsCalls: ApprovalLogsArgs[] = [];
   const multicallCalls: { contracts: readonly MulticallContractCall[] }[] = [];
@@ -160,7 +138,6 @@ const makeHarness = (options: HarnessOptions = {}) => {
           if (value === null) return { status: 'failure', error: new Error('reverted') };
           return { status: 'success', result: value ?? ZERO_ADDRESS };
         }
-        // isApprovedForAll
         const operator = String(contract.args[1] ?? '').toLowerCase();
         const value = options.operatorApproved?.get(
           `${contract.address.toLowerCase()}:${operator}`,
@@ -185,7 +162,6 @@ describe('ApprovalScanService - NFT kinds', () => {
     const { service } = makeHarness({
       logs: [
         erc1155Log(TOKEN_NFT, OWNER, OPERATOR_B, true, 20, 0),
-        // A different owner's ApprovalForAll → filtered by the topic slot.
         erc1155Log(TOKEN_NFT, OPERATOR_B, OWNER, true, 25, 1),
       ],
       operatorApproved: new Map([[`${TOKEN_NFT.toLowerCase()}:${OPERATOR_B.toLowerCase()}`, true]]),
@@ -226,10 +202,8 @@ describe('ApprovalScanService - NFT kinds', () => {
   it('discovers erc721 (token, spender, tokenId) triples via getApproved', async () => {
     const { service } = makeHarness({
       logs: [
-        // Two distinct token ids for the same spender → two triples.
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 7n, 30, 0),
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 9n, 20, 1),
-        // Re-approval of id 7 (older block) → same triple, deduped.
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 7n, 5, 2),
       ],
       approvedOf: new Map<string, Address | null>([
@@ -241,9 +215,6 @@ describe('ApprovalScanService - NFT kinds', () => {
     const result = await service.getApprovals(1, OWNER);
 
     expect(result.pairCount).toBe(2);
-    // Newest triple first (id 7's newest sighting at block 30). The
-    // allowance/isMax fields carry the documented 721 scope values ('1'
-    // token granted, not Max).
     expect(result.approvals).toEqual([
       {
         kind: 'erc721',
@@ -272,11 +243,8 @@ describe('ApprovalScanService - NFT kinds', () => {
         erc721Log(TOKEN_NFT, OWNER, OPERATOR_B, 3n, 10, 2),
       ],
       approvedOf: new Map<string, Address | null>([
-        // Revoked (zero address) → dropped.
         [`${TOKEN_NFT.toLowerCase()}:1`, ZERO_ADDRESS],
-        // Re-assigned to another address → this spender's row is dead.
         [`${TOKEN_NFT.toLowerCase()}:2`, OWNER],
-        // Non-standard token: getApproved reverts.
         [`${TOKEN_NFT.toLowerCase()}:3`, null],
       ]),
     });
@@ -293,7 +261,6 @@ describe('ApprovalScanService - NFT kinds', () => {
         erc20Log(TOKEN_20, OWNER, SPENDER_A, 1n, 10, 0),
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 5n, 20, 1),
         erc1155Log(TOKEN_NFT, OWNER, OPERATOR_B, true, 30, 2),
-        // Same token+spender as the erc20 pair, but a 721 triple → distinct.
         erc721Log(TOKEN_20, OWNER, SPENDER_A, 6n, 40, 3),
       ],
       approvedOf: new Map<string, Address | null>([
@@ -306,10 +273,8 @@ describe('ApprovalScanService - NFT kinds', () => {
 
     expect(result.pairCount).toBe(4);
     expect(result.truncated).toBe(false);
-    // Both event families were queried (two queries per chunk).
     const eventNames = new Set(getLogsCalls.map(call => call.event.name));
     expect(eventNames).toEqual(new Set(['Approval', 'ApprovalForAll']));
-    // One mixed batch carrying all three read shapes, newest pair first.
     expect(multicallCalls).toHaveLength(1);
     expect(multicallCalls[0]?.contracts.map(contract => contract.functionName)).toEqual([
       'getApproved',
@@ -317,8 +282,6 @@ describe('ApprovalScanService - NFT kinds', () => {
       'getApproved',
       'allowance',
     ]);
-    // Rows ordered newest-first across kinds; kinds carried per row (NFT
-    // rows carry the documented scope values, erc20 the exact amount).
     expect(result.approvals).toEqual([
       {
         kind: 'erc721',
@@ -354,9 +317,6 @@ describe('ApprovalScanService - NFT kinds', () => {
   });
 
   it('caps the reads across ALL kinds and reports the honest truncated totals', async () => {
-    // 130 mixed pairs (65 tokens × one erc20 pair + one erc1155 operator
-    // each), cap 100. Return-typed helper instead of a template-string
-    // assertion (tsc needs the 0x-template, eslint flags the cast).
     const tokenAt = (index: number): Address => `0x${index.toString(16).padStart(40, '0')}`;
     const logs: ScanLog[] = [];
     for (let i = 0; i < 65; i += 1) {

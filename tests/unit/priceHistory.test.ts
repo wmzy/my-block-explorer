@@ -1,12 +1,3 @@
-// Price-history layer tests: fetchPriceHistory / usePriceHistory in
-// services/prices (the /chart sibling of the spot layer) plus the Token
-// page's pure day-grid mapping. Covered: URL/key building through the
-// EXISTING id maps (incl. the gnosis=xdai quirk), request param
-// computation, series shaping (unsorted input, duplicate timestamps,
-// gaps never fabricated, min/max), the unavailable taxonomy (non-200,
-// timeout, malformed body), TTL positive AND negative caching, in-flight
-// dedupe, and the hook's settle shape. The only network edge — global
-// fetch — is stubbed; the service code under test is real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -21,8 +12,6 @@ import {
 import { toDailyGappedSeries } from '@/views/Token/priceHistorySeries';
 
 const ETH = 'coingecko:ethereum';
-// Real USDT checksum: exercises viem checksumming without hardcoding a
-// made-up case pattern.
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 const DAY = 86_400;
 
@@ -34,8 +23,6 @@ const chartResponse = (coins: Record<string, unknown>): Response =>
 const chartFor = (id: string, prices: Array<{ timestamp: number; price: number }>): Response =>
   chartResponse({ [id]: { symbol: 'ETH', confidence: 0.99, prices } });
 
-// Points safely inside both supported windows (no second-boundary races
-// against the service's own Date.now()).
 const recentPoints = (): Array<{ timestamp: number; price: number }> => {
   const now = Math.floor(Date.now() / 1000);
   return [
@@ -49,9 +36,6 @@ const callUrl = (index = 0): string => String(fetchMock.mock.calls[index]?.[0]);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // mockReset (not just clearAllMocks): the once-implementation queue
-  // must not leak across tests — the negative cache makes a same-subject
-  // second call skip the network, leaving once-mocks unconsumed.
   fetchMock.mockReset();
   resetPricesForTests();
   vi.stubGlobal('fetch', fetchMock);
@@ -165,15 +149,15 @@ describe('shapePriceHistory (pure)', () => {
   it('drops pre-window points and malformed entries', () => {
     const shaped = shapePriceHistory(
       [
-        { timestamp: base - 1, price: 9 }, // searchWidth pre-window neighbor
+        { timestamp: base - 1, price: 9 },
         'nope',
         null,
         { timestamp: 'x', price: 1 },
         { timestamp: base, price: 0 },
         { timestamp: base, price: -3 },
         { timestamp: base, price: 'nope' },
-        { price: 5 }, // no timestamp
-        { timestamp: base + 10, price: 2 }, // the one usable entry
+        { price: 5 },
+        { timestamp: base + 10, price: 2 },
       ],
       base,
     );
@@ -182,7 +166,6 @@ describe('shapePriceHistory (pure)', () => {
   });
 
   it('never fabricates missing days — gaps stay gaps', () => {
-    // Days 0, 2, 4 answered; days 1 and 3 must NOT appear as points.
     const shaped = shapePriceHistory(
       [
         { timestamp: base, price: 1 },
@@ -235,7 +218,6 @@ describe('unavailable taxonomy', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      // A fetch that only ever settles through its abort signal.
       fetchMock.mockImplementation(
         (_input, init) =>
           new Promise<Response>((_resolve, reject) => {
@@ -246,7 +228,7 @@ describe('unavailable taxonomy', () => {
       );
 
       const pending = fetchPriceHistory(1);
-      vi.advanceTimersByTime(8_001); // REQUEST_TIMEOUT_MS is 8s
+      vi.advanceTimersByTime(8_001);
       expect(await pending).toEqual({
         status: 'unavailable',
         reason: 'request failed',
@@ -262,19 +244,13 @@ describe('unavailable taxonomy', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       fetchMock
-        // Non-object JSON.
         .mockResolvedValueOnce({ ok: true, json: async () => [] } as unknown as Response)
-        // coins is not a record.
         .mockResolvedValueOnce({
           ok: true,
           json: async () => ({ coins: 'nope' }),
         } as unknown as Response)
-        // prices is not an array (chain 56 → its own native id).
         .mockResolvedValueOnce(chartResponse({ 'coingecko:binancecoin': { prices: 'nope' } }));
 
-      // Distinct subjects (chainId is part of the cache key): each call
-      // must actually reach the network — the negative cache would
-      // otherwise answer variants 2 and 3 from variant 1's verdict.
       expect(await fetchPriceHistory(1)).toEqual({
         status: 'unavailable',
         reason: 'malformed response',
@@ -298,11 +274,8 @@ describe('unavailable taxonomy', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       fetchMock
-        // Unknown coin: the coins record has no entry for our key.
         .mockResolvedValueOnce(chartResponse({}))
-        // Empty prices array.
         .mockResolvedValueOnce(chartFor(ETH, []))
-        // Every entry unusable (chain 56 → its own native id).
         .mockResolvedValueOnce(
           chartResponse({
             'coingecko:binancecoin': { prices: [{ timestamp: 1, price: 0 }, 'nope'] },
@@ -348,8 +321,6 @@ describe('ok outcomes', () => {
     expect(outcome.symbol).toBe('ETH');
     expect(outcome.confidence).toBe(0.99);
     expect(outcome.windowDays).toBe(30);
-    // start = the service's own now − 30d; the test's base may trail by
-    // a second-boundary tick.
     expect(Math.abs(outcome.start - base)).toBeLessThanOrEqual(1);
   });
 
@@ -491,14 +462,14 @@ describe('usePriceHistory', () => {
 });
 
 describe('toDailyGappedSeries (Token page day grid)', () => {
-  const start = 100 * DAY; // aligned grid origin: UTC day 100
+  const start = 100 * DAY;
 
   it('maps points onto day slots; unanswered days stay null (gaps preserved)', () => {
     const series = toDailyGappedSeries(
       [
-        { timestamp: start, price: 1 }, // day 100 → index 0
-        { timestamp: start + DAY, price: 2 }, // day 101 → index 1
-        { timestamp: start + 3 * DAY, price: 4 }, // day 103 → index 3
+        { timestamp: start, price: 1 },
+        { timestamp: start + DAY, price: 2 },
+        { timestamp: start + 3 * DAY, price: 4 },
       ],
       start,
       7,
@@ -521,9 +492,9 @@ describe('toDailyGappedSeries (Token page day grid)', () => {
   it('drops points outside the grid (defensive — the service already windowed)', () => {
     const series = toDailyGappedSeries(
       [
-        { timestamp: start - DAY, price: 9 }, // before the grid
+        { timestamp: start - DAY, price: 9 },
         { timestamp: start, price: 1 },
-        { timestamp: start + 8 * DAY, price: 9 }, // past the last slot
+        { timestamp: start + 8 * DAY, price: 9 },
       ],
       start,
       7,
@@ -534,7 +505,7 @@ describe('toDailyGappedSeries (Token page day grid)', () => {
   it('handles a mid-day window start (grid anchored to the start DAY)', () => {
     const series = toDailyGappedSeries(
       [{ timestamp: start + DAY, price: 2 }],
-      start + 43_200, // noon of day 100 — still grid day 100
+      start + 43_200,
       7,
     );
     expect(series).toEqual([null, 2, null, null, null, null, null, null]);

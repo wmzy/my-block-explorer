@@ -1,14 +1,3 @@
-// Help index (/help): the section entry point — every topic as a card,
-// then the reference material that is not topic-specific (keyboard
-// shortcuts, the data glossary, and the FAQ), then the honest pointers to
-// the two other explainers this app ships (the data coverage vocabulary
-// and the tools hub).
-//
-// Not chain-scoped: the content is the same on every chain. The top bar
-// still is, so the nav renders with the remembered chain — the same
-// fallback order the other chain-less pages (Tools, Ops, Search) use.
-// Nothing here fetches: it is copy plus a pure model
-// (./helpContent), so it also works with the backend offline.
 import { css } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 
@@ -26,12 +15,6 @@ import {
 } from './helpContent';
 import { sectionCardStyle, proseParagraph, proseLink } from './helpStyles';
 
-// The topic grid is a <ul> (a list of cards is the honest markup), so
-// the UA's default 40px left padding and bullets are reset here —
-// without that the grid starts 40px in and overflows a 375px viewport.
-// min() lets the 280px track shrink below its nominal size on narrow
-// screens instead of forcing horizontal scroll; auto-fill collapses it
-// to a single column there.
 const topicGrid = css`
   list-style: none;
   margin: var(--haze-space-5) 0 0;
@@ -71,8 +54,6 @@ const definitionItem = css`
   gap: var(--haze-space-3);
   align-items: start;
 
-  /* 375px-clean: the term stacks above its meaning, the same single
-     column the health-field and coverage-level rows collapse to. */
   @media (max-width: 768px) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--haze-space-1);
@@ -156,9 +137,6 @@ const pointerList = css`
 `;
 
 export default function Help() {
-  // The help section is chain-agnostic; the topbar it renders is not, so
-  // it follows the remembered chain (hook home: views/chainNav.ts
-  // useChainlessNav) and a chain switch lands on that chain's home.
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   return (

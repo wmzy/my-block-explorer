@@ -1,10 +1,3 @@
-// Shared Approval/ApprovalForAll log fixture family for the approval
-// suite (approvalScanService / approvalScanKinds / approvalHistory — the
-// three files carried byte-identical copies until 2026-11-14). Wire
-// shapes pinned here once: on-chain topics carry the lowercase address
-// bytes, ERC-721 Approval shares the ERC-20 signature topic0 (only the
-// indexed-topic count splits them), and ERC-1155 carries its approved
-// flag in the data word.
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -23,11 +16,8 @@ export const APPROVAL_FOR_ALL_TOPIC = encodeEventTopics({
   abi: erc1155Abi,
   eventName: 'ApprovalForAll',
 })[0];
-// ERC-721 Approval shares the ERC-20 signature hash by construction.
 export const ERC721_APPROVAL_TOPIC = APPROVAL_TOPIC;
 
-// On-chain topics carry the lowercase address bytes. (The cast is needed
-// by tsc — pad wants a 0x-template — and not flagged by eslint.)
 export const topicAddress = (address: Address): Hex =>
   pad(address.toLowerCase() as Address, { size: 32 });
 
@@ -49,7 +39,6 @@ export const erc20Log = (
   logIndex,
 });
 
-// ERC-721 Approval: owner, approved AND tokenId are all indexed → 4 topics.
 export const erc721Log = (
   token: Address,
   owner: Address,
@@ -71,7 +60,6 @@ export const erc721Log = (
   logIndex,
 });
 
-// ERC-1155 ApprovalForAll: owner + operator indexed, the flag in data.
 export const erc1155Log = (
   token: Address,
   owner: Address,

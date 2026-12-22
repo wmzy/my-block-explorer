@@ -3,28 +3,19 @@ import { encodeFunctionData, parseAbi, serializeTransaction, toRlp } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts';
 import { decodeRawTransaction } from '@/util/rawTxDecode';
 
-// Well-known throwaway developer key (anvil/hardhat account #0). Never used
-// for anything real — fixtures only need a consistent signer to recover.
 const SENDER = privateKeyToAccount(
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
 );
 const RECIPIENT = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
-// 4-byte selector + address + uint256 = exactly 68 bytes of calldata — the
-// dataPreview cap boundary (136 hex chars, untruncated at exactly the cap).
 const TRANSFER_CALLDATA = encodeFunctionData({
   abi: parseAbi(['function transfer(address to, uint256 amount) returns (bool)']),
   args: [RECIPIENT, 123456789012345678n],
 });
 
-// EIP-4844 versioned hash: version byte 0x01 (KZG) + 31 bytes. Built through
-// an annotated helper so no `as` assertion is needed (tsc requires the
-// narrowing here, eslint flags the equivalent inline assertion as redundant).
 const toHex = (body: string): `0x${string}` => `0x${body}`;
 const BLOB_VERSIONED_HASH = toHex(`01${'ab'.repeat(31)}`);
 
-// Fixtures are built with viem itself (serialize + sign), never pasted
-// constants, so they track the library's own serialization semantics.
 const legacyPre155 = await SENDER.signTransaction({
   nonce: 7,
   gasPrice: 20_000_000_000n,
@@ -66,7 +57,6 @@ const eip1559 = await SENDER.signTransaction({
   data: TRANSFER_CALLDATA,
 });
 
-// `to` omitted — contract creation.
 const eip1559Creation = await SENDER.signTransaction({
   chainId: 1,
   type: 'eip1559',
@@ -90,7 +80,6 @@ const eip4844 = await SENDER.signTransaction({
   blobVersionedHashes: [BLOB_VERSIONED_HASH],
 });
 
-// Empty authorization list: parses to authorizationListLength 0.
 const eip7702 = await SENDER.signTransaction({
   chainId: 1,
   type: 'eip7702',
@@ -103,7 +92,6 @@ const eip7702 = await SENDER.signTransaction({
   authorizationList: [],
 });
 
-// Unsigned payload: structurally decodable, but `from` must be null.
 const unsignedEip1559 = serializeTransaction({
   chainId: 1,
   type: 'eip1559',
@@ -116,7 +104,6 @@ const unsignedEip1559 = serializeTransaction({
   data: TRANSFER_CALLDATA,
 });
 
-// 100 bytes of data — past the 68-byte preview cap.
 const bigDataEip1559 = await SENDER.signTransaction({
   chainId: 1,
   type: 'eip1559',
@@ -128,7 +115,6 @@ const bigDataEip1559 = await SENDER.signTransaction({
   data: toHex('cd'.repeat(100)),
 });
 
-// Valid RLP, wrong shape for any transaction envelope (3-item list).
 const wrongShapeRlp = toRlp(['0x01', '0x02', '0x03']);
 
 async function decodeOk(raw: string) {
@@ -181,7 +167,6 @@ describe('decodeRawTransaction happy paths', () => {
     expect(tx.gasPrice).toBe(25_000_000_000n);
     expect(tx.accessListLength).toBe(1);
     expect(tx.dataByteLength).toBe(68);
-    // 68 bytes is exactly the preview cap — untruncated.
     expect(tx.dataPreview).toBe(TRANSFER_CALLDATA);
   });
 
@@ -222,7 +207,6 @@ describe('decodeRawTransaction happy paths', () => {
     expect(tx.type).toBe('eip7702');
     expect(tx.chainId).toBe(1);
     expect(tx.authorizationListLength).toBe(0);
-    // The eip7702 envelope carries an (empty) access list: length 0.
     expect(tx.accessListLength).toBe(0);
     expect(tx.from?.toLowerCase()).toBe(SENDER.address.toLowerCase());
     expect(tx.value).toBe(1_000_000_000n);

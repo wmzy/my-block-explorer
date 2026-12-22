@@ -1,26 +1,6 @@
-// Pure logic for the Address page's "Balance over time (discovered)" card.
-//
-// The chart is built from the SAME discovered-transaction set the tx list
-// paginates through (the component's own fetch of the extended
-// /transactions?balanceHistory=1 endpoint rides the backend's canonical
-// ~60s search cache), anchored to the LIVE RPC balance: discovered deltas
-// are applied backwards from the current balance, so the chart's newest
-// point always equals the balance shown elsewhere on the page.
-//
-// Honest by construction:
-// - Discovery is a heuristic (see services/AddressService.ts coverage
-//   semantics) — the card must always render the incompleteness caveat.
-// - When the discovered deltas do not reconcile with the live balance
-//   (older txs the heuristic missed, gas spend the block scan cannot
-//   see), the gap renders as an explicit FIRST step from a 0 origin to
-//   the estimated pre-history balance — never folded silently into the
-//   curve. The card must then say the balance before the oldest
-//   discovered transaction is unknown.
-// - Every sum is BigInt-exact wei; floats only ever touch pixel mapping.
 import { parseDecimalBigInt } from '@/util/strictInteger';
 import { formatNativeDisplay } from '@/util/format';
 
-/** Serialized discovered-tx row as the API returns it (numerics as strings). */
 export type BalanceTxInput = {
   hash?: string;
   blockNumber: string;
@@ -30,56 +10,30 @@ export type BalanceTxInput = {
   timestamp?: string;
 };
 
-/**
- * How a chart point was derived — drives the card's tooltips and the
- * unknown-history markers:
- * - 'gap-origin': the 0 floor before all discovered history (only when
- *   the discovered deltas do NOT reconcile with the live balance)
- * - 'pre-history': estimated balance right before the oldest discovered tx
- * - 'tx': balance immediately after that discovered tx
- * - 'live': single-point series — nothing was discovered, only the
- *   current balance is known
- */
 export type BalancePointKind = 'gap-origin' | 'pre-history' | 'tx' | 'live';
 
 export type BalanceChartPoint = {
-  /** Decimal-string block number (empty for the no-history 'live' anchor). */
   blockNumber: string;
-  /** ISO-8601 UTC block timestamp when known. */
   timestamp: string | undefined;
-  /** Absolute balance (anchored series) or cumulative discovered delta (unanchored). */
   value: bigint;
   kind: BalancePointKind;
 };
 
 export type BalanceSeries = {
-  /** Chronological (oldest first); first point is always an anchor. */
   points: BalanceChartPoint[];
-  /** True when the newest point equals currentBalance (live anchor available). */
   anchored: boolean;
-  /** True when discovered deltas do not sum to the live balance. */
   hasResidualGap: boolean;
-  /** Estimated balance before the oldest discovered tx — null when unanchored or perfectly reconciled. */
   preHistoryBalance: bigint | null;
-  /** Sum of discovered deltas (BigInt-exact wei). */
   totalDelta: bigint;
-  /** Discovered tx count that contributed points. */
   txCount: number;
 };
 
-/** Strictly-parsed tx row (malformed numerics are skipped defensively). */
 type ParsedTx = {
   blockNumber: bigint;
   timestamp: string | undefined;
   delta: bigint;
 };
 
-/**
- * Signed native-value delta of one tx for `address` (case-insensitive):
- * +value incoming, −value outgoing, self-transfers net to zero. Token
- * transfers never appear in this set — discovery scans native-value
- * transactions only.
- */
 function parseTx(tx: BalanceTxInput, lowerAddr: string): ParsedTx | null {
   const blockNumber = parseDecimalBigInt(tx.blockNumber);
   const value = parseDecimalBigInt(tx.value);
@@ -90,29 +44,12 @@ function parseTx(tx: BalanceTxInput, lowerAddr: string): ParsedTx | null {
   return { blockNumber, timestamp: tx.timestamp, delta };
 }
 
-/**
- * Build the balance-over-time chart series from a discovered tx list and
- * the live RPC balance.
- *
- * Anchored (currentBalance ≠ null): discovered deltas are applied
- * backwards from the live balance, so the last point IS the on-screen
- * balance. The first point anchors at the estimated pre-history balance
- * (live − totalDelta); when that residual is non-zero an explicit
- * gap-origin point at 0 precedes it, making the unknown history the
- * first visible step instead of a silent offset.
- *
- * Unanchored (currentBalance = null): the pure cumulative-delta series
- * from a 0 origin — the card must label it as discovered change only.
- * Empty set: a single anchor (the live balance, or nothing without one).
- */
 export function computeBalancePoints(
   txs: readonly BalanceTxInput[],
   currentBalance: bigint | null,
   address: string,
 ): BalanceSeries {
   const lowerAddr = address.toLowerCase();
-  // Normalize to newest→oldest (stable — same-block txs keep their
-  // discovery order), then walk chronologically.
   const sorted = txs
     .map(tx => parseTx(tx, lowerAddr))
     .filter((tx): tx is ParsedTx => tx !== null)
@@ -142,7 +79,6 @@ export function computeBalancePoints(
   }
 
   const oldest = sorted[sorted.length - 1];
-  // Cumulative deltas oldest→newest (sorted is newest-first → walk backwards).
   const txPoints: BalanceChartPoint[] = [];
   let cumulative = 0n;
   for (let i = sorted.length - 1; i >= 0; i--) {
@@ -178,8 +114,6 @@ export function computeBalancePoints(
   const anchoredTxPoints = txPoints.map(point => ({ ...point, value: point.value + residual }));
 
   if (residual === 0n) {
-    // Perfect reconciliation: the 0 anchor IS the pre-history balance —
-    // one anchor point, no fabricated gap step.
     return {
       points: [
         {
@@ -198,8 +132,6 @@ export function computeBalancePoints(
     };
   }
 
-  // Residual gap: the first step (0 → residual) is the unknown history
-  // itself — gas spend and older txs the heuristic cannot see.
   return {
     points: [
       {
@@ -224,30 +156,15 @@ export function computeBalancePoints(
   };
 }
 
-/** Chart pixel geometry for a settled series (hand-rolled SVG, gas-panel pattern). */
-export type BalanceChartGeometry = {
-  /** Per-point pixel x (time-proportional; index-proportional fallback). */
+type BalanceChartGeometry = {
   xs: number[];
-  /** Per-point pixel y (value min-max normalized, inverted: higher = up). */
   ys: number[];
-  /** Polyline path covering every point ('' when fewer than one point). */
   line: string;
-  /** Area fill path under the line ('' when it cannot close). */
   area: string;
-  /** Series extremes in wei (null when no points). */
   min: bigint | null;
   max: bigint | null;
 };
 
-/**
- * Map a chart series into a fixed viewBox. x spans the width
- * proportionally to block TIME (ms since epoch from ISO timestamps);
- * timestamps missing or degenerate (everything in one block) fall back to
- * even index spacing so a chart always renders. y min-max normalizes into
- * [pad, height − pad]; a flat series draws the mid-line. BigInt values
- * only ever enter the normalization RATIO (Number(v−min)/Number(span)) —
- * pixel-relevant precision, never a value computation.
- */
 export function buildBalanceChartGeometry(
   points: readonly BalanceChartPoint[],
   width = 240,
@@ -281,8 +198,6 @@ export function buildBalanceChartGeometry(
 
   const indexDenominator = Math.max(1, points.length - 1);
   const xs = points.map((_, i) => {
-    // A one-point series centers (a left-edge tick would clip half its
-    // width); longer series span the full width.
     const x =
       points.length === 1
         ? width / 2
@@ -305,13 +220,6 @@ export function buildBalanceChartGeometry(
   return { xs, ys, line, area, min, max };
 }
 
-/**
- * formatUnits output trimmed for display: full integer precision kept,
- * trailing fractional zeros cut, a bare sign dropped. BigInt-exact —
- * the shared formatNativeDisplay's 'trim' contract without the sub-floor
- * cutoff (a chart point's exact value is the point). The ''/'-' guard
- * stays: a malformed render never reaches the axis.
- */
 export function formatNativeAmount(value: bigint, decimals: number): string {
   const shown = formatNativeDisplay(value, decimals, { floor: false });
   return shown === '' || shown === '-' ? '0' : shown;

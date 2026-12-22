@@ -1,7 +1,3 @@
-// Unit tests for the Interact form's pure argument parser: composite
-// inputs (arrays, tuples) parsed from JSON-style or bare comma lists with
-// field-level errors naming the parameter and index, the trailing-optional
-// omission rule, and faithful call-error classification.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -205,8 +201,6 @@ describe('parseFunctionArgs empty-input rule', () => {
   it('labels unnamed inputs by position', () => {
     const result = parse([param('', 'address'), param('n', 'uint256')], ['', '5']);
     expect(result.fieldErrors[0]).toBe('arg 0: required');
-    // A hole at index 1 (an empty input with a filled one after it)
-    // names the unnamed parameter by its position.
     const holeAtOne = parse(
       [param('a', 'address'), param('', 'uint256'), param('flag', 'bool')],
       ['', '', 'true'],
@@ -216,8 +210,6 @@ describe('parseFunctionArgs empty-input rule', () => {
 });
 
 describe('parseFunctionArgs overload-aware omission', () => {
-  // A 3-input entry whose abi also carries the 2-input same-name
-  // overload (ERC-223-style transfer family).
   const transferInputs = [
     param('to', 'address'),
     param('amount', 'uint256'),
@@ -231,8 +223,6 @@ describe('parseFunctionArgs overload-aware omission', () => {
   });
 
   it('flags the first empty input when no overload accepts the filled count', () => {
-    // Overloads of 2 and 4 inputs: three filled arguments resolve to
-    // neither — the omission would fabricate an unresolvable call.
     const result = parseFunctionArgs(
       [param('a', 'address'), param('b', 'uint256'), param('c', 'bytes'), param('d', 'bytes')],
       [ADDR_A, '5', '0xdeadbeef', ''],
@@ -243,9 +233,6 @@ describe('parseFunctionArgs overload-aware omission', () => {
   });
 
   it('rejects an empty single-input signature with no shorter overload', () => {
-    // balanceOf(address): counts carry only its own length, so an empty
-    // submit must stop at the field instead of reaching the encoder
-    // (which throws a generic length mismatch).
     const result = parseFunctionArgs([param('account', 'address')], [''], [1]);
     expect(result.isValid).toBe(false);
     expect(result.fieldErrors).toEqual(['account: required']);
@@ -258,8 +245,6 @@ describe('parseFunctionArgs overload-aware omission', () => {
   });
 
   it('keeps the permissive legacy rule when no count set is given', () => {
-    // Callers without a full-ABI view keep the old semantics: the
-    // encoder is the only remaining gate.
     const result = parseFunctionArgs(transferInputs, [ADDR_A, '', '']);
     expect(result.isValid).toBe(true);
     expect(result.values).toEqual([ADDR_A]);
@@ -279,8 +264,6 @@ describe('sameNameInputCounts', () => {
   });
 
   it('treats a same-name event as a resolution candidate (viem parity)', () => {
-    // viem's getAbiItem filters by name only, so a Transfer-style event
-    // named like the function counts toward the set.
     const abi = parseAbi([
       'function balanceOf(address account) view returns (uint256)',
       'event balanceOf(address who)',
@@ -289,8 +272,6 @@ describe('sameNameInputCounts', () => {
   });
 
   it('counts entries with a missing inputs array as zero', () => {
-    // Raw JSON.parse'd ABI entries may omit `inputs` (same guard as
-    // functionSignature).
     const abi = [
       { type: 'function', name: 'f', stateMutability: 'view', outputs: [] },
     ] as unknown as Abi;
@@ -385,8 +366,6 @@ describe('describeRevertedCall / describeCallError revert enrichment', () => {
     args: [100n, 250n],
   });
 
-  // viem-shaped failure: ContractFunctionExecutionError wrapping inner
-  // causes whose `data` property carries the raw revert payload.
   const viemRevertError = () => {
     const inner = Object.assign(new Error('RPC error'), { data: revertData });
     return new Error('The contract function "withdraw" reverted.', { cause: inner });
@@ -405,20 +384,17 @@ describe('describeRevertedCall / describeCallError revert enrichment', () => {
   });
 
   it('keeps the single-argument classification byte-identical even with revert data present', () => {
-    // No ABI supplied: the exact pre-enrichment rendering.
     expect(describeCallError(viemRevertError())).toBe('The contract function "withdraw" reverted.');
     expect(describeRevertedCall(viemRevertError())).toBeNull();
   });
 
   it('keeps existing classification when the payload does not decode', () => {
-    // Unknown selector: nothing in the ABI matches — fall through.
     const unknownData = `0xdeadbeef${'0'.repeat(120)}`;
     const unknownError = () => {
       const inner = Object.assign(new Error('RPC error'), { data: unknownData });
       return new TypeError('fetch failed', { cause: inner });
     };
     expect(describeRevertedCall(unknownError(), errorAbi)).toBeNull();
-    // Transport classification still applies (enrichment, not replacement).
     expect(describeCallError(unknownError(), errorAbi)).toBe('Network error: fetch failed');
   });
 

@@ -1,38 +1,14 @@
-// Pending-transactions page (/chain/:chainId/pending) view-layer tests:
-// the txpool feed mocked with settled TxPoolResult outcomes, the REAL page
-// rendered — all four body states (loading skeleton, ok table, unsupported
-// card, failed + Retry), the honesty contract (no age column, mempool
-// caveat note, visible truncation with full counts, contract-creation
-// cells), the cross-chain no-flash guard, and the unsupported-chain early
-// return.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import './helpers/topNavigationMock';
+import './helpers/copyableHashMock';
+import './helpers/home/unsupportedChainStateMock';
+import { mockUsePendingTransactions } from './helpers/home/txpoolMock';
+import { renderAt } from './helpers/testBed';
 import PendingPage from '@/views/Transactions/Pending';
 import { formatPoolValue, gasPriceCellLabel } from '@/views/Transactions/Pending';
 import type { PoolEntry, TxPoolResult } from '@/services/txpool';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">TopNav chain={currentChainId}</div>
-  ),
-}));
-
-// CopyableHash still takes plain href strings; stubbed here to keep the
-// view test isolated from the shared component internals (blocks-list
-// pattern) while keeping the href contract observable.
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({
-    value,
-    truncated,
-    href,
-  }: {
-    value: string;
-    truncated?: string;
-    href?: string;
-  }) => (href ? <a href={href}>{truncated ?? value}</a> : <span>{truncated ?? value}</span>),
-}));
 
 vi.mock('@/config/chains', () => ({
   getChainInfo: (chainId: number) => {
@@ -45,28 +21,6 @@ vi.mock('@/config/chains', () => ({
     return null;
   },
   getChainName: (chainId: number) => (chainId === 1 ? 'Ethereum' : 'Polygon'),
-}));
-
-vi.mock('@/views/Home/UnsupportedChainState', () => ({
-  UnsupportedChainState: ({ chainId, rawChainId }: { chainId: number; rawChainId?: string }) => (
-    <div data-testid="unsupported-chain">
-      unsupported {chainId} {rawChainId ?? ''}
-    </div>
-  ),
-}));
-
-type FeedHookResult = {
-  data?: TxPoolResult;
-  loading: boolean;
-  fetching?: boolean;
-  error?: Error;
-  refetch?: () => void;
-};
-
-const mockUsePendingTransactions = vi.fn<(...args: unknown[]) => FeedHookResult>();
-
-vi.mock('@/services/txpool', () => ({
-  usePendingTransactions: (...args: unknown[]) => mockUsePendingTransactions(...args),
 }));
 
 const HASH_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1';
@@ -96,15 +50,7 @@ const okResult = (pending: PoolEntry[], queuedCount: number): TxPoolResult => ({
   truncated: false,
 });
 
-const renderPending = (path: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([{ path: '/chain/:chainId/pending', component: () => PendingPage }])}
-      initialEntries={[path]}
-    >
-      <View />
-    </MemoryRouter>,
-  );
+const renderPending = (path: string) => renderAt(path, '/chain/:chainId/pending', PendingPage);
 
 describe('Pending transactions page', () => {
   beforeEach(() => {
@@ -118,7 +64,6 @@ describe('Pending transactions page', () => {
     renderPending('/chain/1/pending');
 
     expect((await screen.findAllByTestId('skeleton')).length).toBeGreaterThan(0);
-    // No table, no counts, no error states while loading.
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-counts')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-unsupported')).not.toBeInTheDocument();
@@ -129,7 +74,6 @@ describe('Pending transactions page', () => {
     mockUsePendingTransactions.mockReturnValue({
       data: okResult(
         [
-          // Legacy entry: flat gasPrice, plain value.
           entry({
             hash: HASH_A,
             value: 500_000_000_000_000_000n,
@@ -137,17 +81,15 @@ describe('Pending transactions page', () => {
             nonce: 7,
             accountNonce: 7,
           }),
-          // EIP-1559 entry: fee cap shown as ≤.
           entry({
             hash: HASH_B,
             from: ADDR_2,
-            value: 10n ** 13n, // below the 0.0001 display floor
+            value: 10n ** 13n,
             maxFeePerGas: 25n * GWEI,
             nonce: 42,
             account: ADDR_2,
             accountNonce: 42,
           }),
-          // Contract creation in flight: to === null.
           entry({ hash: HASH_C, to: null, gasPrice: 1n * GWEI, nonce: 3, accountNonce: 3 }),
         ],
         2,
@@ -161,20 +103,15 @@ describe('Pending transactions page', () => {
     expect(await screen.findByTestId('pending-counts')).toHaveTextContent('3 pending · 2 queued');
 
     const table = screen.getByRole('table');
-    // Honesty contract: pool entries carry no timestamps — the mined-tx
-    // lists' Age column must not appear here.
     expect(within(table).queryByText('Age')).not.toBeInTheDocument();
 
     const rows = within(table).getAllByRole('row');
-    expect(rows).toHaveLength(4); // header + 3 entries
+    expect(rows).toHaveLength(4);
 
-    // Tx hash cells link into the tx detail route.
     expect(
       within(table).getByRole('link', { name: `${HASH_A.slice(0, 10)}...${HASH_A.slice(-8)}` }),
     ).toHaveAttribute('href', `/chain/1/tx/${HASH_A}`);
 
-    // From/to cells link into address pages (ADDR_2 appears as from AND as
-    // to — assert on hrefs, not a single match).
     expect(
       within(table).getAllByRole('link', { name: `${ADDR_1.slice(0, 8)}...${ADDR_1.slice(-6)}` })
         .length,
@@ -187,29 +124,22 @@ describe('Pending transactions page', () => {
       expect(link).toHaveAttribute('href', `/chain/1/address/${ADDR_2}`);
     }
 
-    // Values: exact formatUnits output, dust floored honestly.
     expect(within(table).getByText('0.5 ETH')).toBeInTheDocument();
     expect(within(table).getByText('<0.0001 ETH')).toBeInTheDocument();
     expect(within(table).getByText('0 ETH')).toBeInTheDocument();
 
-    // Gas prices: legacy flat, 1559 fee cap with ≤.
     expect(within(table).getByText('2 gwei')).toBeInTheDocument();
     expect(within(table).getByText('≤ 25 gwei')).toBeInTheDocument();
 
-    // Nonce column carries the tx's own declared nonce.
     expect(within(table).getByText('42')).toBeInTheDocument();
 
-    // Contract creation renders as a stated absence, never a zero-address
-    // link.
     expect(within(table).getByText('Contract creation')).toBeInTheDocument();
 
-    // Standing mempool caveat stays visible in the ok state.
     expect(screen.getByText(/no age column is shown/i)).toBeInTheDocument();
     expect(screen.getByText(/other nodes may hold different entries/i)).toBeInTheDocument();
   });
 
   it('shows the truncation note with full counts when the cap bit', async () => {
-    // 250 entries in the pool, only the first 200 served.
     const many = Array.from({ length: 250 }, (_, i) =>
       entry({
         hash: `0x${String(i).padStart(4, '0')}${'ab'.repeat(30)}`,
@@ -268,7 +198,6 @@ describe('Pending transactions page', () => {
 
     const card = await screen.findByTestId('pending-unsupported');
     expect(card).toHaveTextContent('Transaction pool unavailable');
-    // The provider-unsupported fact, verbatim — never an empty pool claim.
     expect(card).toHaveTextContent('This RPC does not expose the transaction pool');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-failed')).not.toBeInTheDocument();
@@ -295,8 +224,6 @@ describe('Pending transactions page', () => {
 
   it('treats another chain’s settled result as absent (cross-chain guard)', async () => {
     mockUsePendingTransactions.mockReturnValue({
-      // Settled for Polygon while the page shows Ethereum: must not flash
-      // POL rows under the Ethereum header.
       data: {
         status: 'ok',
         chainId: 137,
@@ -310,8 +237,6 @@ describe('Pending transactions page', () => {
 
     renderPending('/chain/1/pending');
 
-    // Absent result + not loading → the defensive failure branch (never a
-    // table, never an unsupported claim).
     expect(await screen.findByTestId('pending-failed')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -333,8 +258,6 @@ describe('Pending transactions page', () => {
   });
 });
 
-// --- pure display helpers (honest formatting contracts) ---
-
 describe('formatPoolValue', () => {
   it('formats exact formatUnits output with trailing zeros cut', () => {
     expect(formatPoolValue(500_000_000_000_000_000n, 18, 'ETH')).toBe('0.5 ETH');
@@ -343,14 +266,12 @@ describe('formatPoolValue', () => {
   });
 
   it('floors dust below the display cutoff instead of printing a zero', () => {
-    // 0.0001 ETH floor = 10^14 wei; anything strictly below is dust.
     expect(formatPoolValue(10n ** 14n, 18, 'ETH')).toBe('0.0001 ETH');
     expect(formatPoolValue(10n ** 13n, 18, 'ETH')).toBe('<0.0001 ETH');
     expect(formatPoolValue(1n, 18, 'ETH')).toBe('<0.0001 ETH');
   });
 
   it('honors non-18 native decimals', () => {
-    // 6-decimal stablecoin-style currency: 5 units.
     expect(formatPoolValue(5_000_000n, 6, 'XTC')).toBe('5 XTC');
     expect(formatPoolValue(1n, 6, 'XTC')).toBe('<0.0001 XTC');
   });

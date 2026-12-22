@@ -1,27 +1,17 @@
-// Transactions list Method column: pure selector extraction and display
-// mapping (empty input → honest em-dash, contract creation, truncated
-// selector fallback, resolved name + openchain provenance), the column's
-// rendering in the view (signature service mocked — the fetch/batching
-// behavior lives in signaturesFrontend.test), and the mobile degradation
-// rules pinned at the source level (linaria is zero-runtime in jsdom).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import '@testing-library/jest-dom';
+import { renderAt } from './helpers/testBed';
+import { mockUseLatestTransactions } from './helpers/lists/latestTransactionsMock';
+import './helpers/topNavigationMock';
+import './helpers/copyableHashMock';
+import './helpers/ensUnresolvedMock';
 
 import TransactionsList from '@/views/Transactions/List';
 import { methodDisplay, pageMethodSelectors } from '@/views/Transactions/methodColumn';
 import type { SignatureOutcome } from '@/services/signatures';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: () => <div data-testid="top-navigation" />,
-}));
-
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({ value }: { value: string }) => <span>{value}</span>,
-}));
 
 vi.mock('@/config/chains', () => ({
   getChainInfo: (chainId: number) =>
@@ -41,12 +31,6 @@ vi.mock('@/util/format', async importOriginal => {
   return { ...actual, formatRelativeTime: () => '5 min ago' };
 });
 
-const mockUseLatestTransactions = vi.fn<(...args: unknown[]) => unknown>();
-
-vi.mock('@/services/chainRpc', () => ({
-  useLatestTransactions: (...args: unknown[]) => mockUseLatestTransactions(...args),
-}));
-
 vi.mock('@/services/homeFeed', () => ({
   useLatestBlocksFeed: () => ({ data: undefined }),
   useLiveHeadGap: () => ({ liveHead: null, newBlockCount: null }),
@@ -58,14 +42,6 @@ vi.mock('@/services/signatures', () => ({
   useSignaturesBatched: (...args: unknown[]) => mockUseSignaturesBatched(...args),
 }));
 
-// From/To cells resolve ENS inline; stubbed to the unresolved state so no
-// test here touches the query layer or the network.
-vi.mock('@/services/ens', () => ({
-  useEnsName: () => ({ data: null, loading: false }),
-}));
-
-// The minimal row shape the Method column consumes (the RPC transaction
-// stub the list renders).
 type TxStub = {
   hash: string;
   blockNumber: string;
@@ -95,16 +71,7 @@ const CALL_INPUT = `0xa9059cbb${'00'.repeat(16)}`;
 const OTHER_INPUT = `0x23b872dd${'11'.repeat(16)}`;
 
 const renderTransactionsList = () =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([
-        { path: '/chain/:chainId/transactions', component: () => TransactionsList },
-      ])}
-      initialEntries={['/chain/1/transactions']}
-    >
-      <View />
-    </MemoryRouter>,
-  );
+  renderAt('/chain/1/transactions', '/chain/:chainId/transactions', TransactionsList);
 
 const serveTransactions = (transactions: TxStub[]) =>
   mockUseLatestTransactions.mockReturnValue({
@@ -122,7 +89,7 @@ describe('pageMethodSelectors - what a page resolves', () => {
   it('collects the distinct selectors of calldata-carrying transactions', () => {
     const selectors = pageMethodSelectors([
       makeTx({ inputData: CALL_INPUT }),
-      makeTx({ inputData: CALL_INPUT }), // duplicate selector collapses
+      makeTx({ inputData: CALL_INPUT }),
       makeTx({ inputData: OTHER_INPUT }),
     ]);
 
@@ -238,8 +205,6 @@ describe('TransactionsList Method column rendering', () => {
     renderTransactionsList();
 
     expect(await screen.findByRole('columnheader', { name: 'Method' })).toBeInTheDocument();
-    // Every rendering pass asks for exactly the page's selector array:
-    // one batched lookup for the whole table, not one per row.
     expect(mockUseSignaturesBatched.mock.calls.length).toBeGreaterThan(0);
     for (const call of mockUseSignaturesBatched.mock.calls) {
       expect(call[0]).toEqual(['0xa9059cbb', '0x23b872dd']);
@@ -248,25 +213,21 @@ describe('TransactionsList Method column rendering', () => {
 
   it('renders the resolved name with the openchain chip, the em-dash transfer and the unresolved selector', async () => {
     serveTransactions([
-      makeTx(), // plain transfer
-      makeTx({ inputData: CALL_INPUT }), // resolved with two candidates
-      makeTx({ inputData: OTHER_INPUT }), // unresolved
+      makeTx(),
+      makeTx({ inputData: CALL_INPUT }),
+      makeTx({ inputData: OTHER_INPUT }),
     ]);
     mockUseSignaturesBatched.mockReturnValue({
       '0xa9059cbb': found(['transfer(address,uint256)', 'foo(address)']),
     });
     renderTransactionsList();
 
-    // Plain transfer row: em-dash, explanation in the title.
     const transferCell = await screen.findByTitle('No input data');
     expect(transferCell).toHaveTextContent('—');
-    // Resolved row: base name, muted extra candidates, provenance chip,
-    // full signature in the title.
     const resolvedCell = screen.getByTitle('transfer(address,uint256)');
     expect(resolvedCell).toHaveTextContent('transfer');
     expect(resolvedCell).toHaveTextContent('(+1 more)');
     expect(screen.getByText('openchain')).toBeInTheDocument();
-    // Unresolved row: truncated selector, full value in the title.
     const unresolvedCell = screen.getByTitle('0x23b872dd');
     expect(unresolvedCell).toHaveTextContent('0x23b872…');
   });

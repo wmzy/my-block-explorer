@@ -1,40 +1,24 @@
-// Page-level tests for the Token view's NFT surfaces: the Items
-// (discovered) grid appears exactly when the scan rows evidence NFT
-// items on a standard-unknown token (and never for a proven ERC-20 —
-// the non-NFT page stays free of the section), and the top-holders list
-// renders holder addresses through EnsInline (a resolved ENS name
-// replaces the address text). Services are mocked to settled results;
-// the pure derivation itself has its own focused test file.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen } from '@testing-library/react';
+import './helpers/topNavigationMock';
+import './helpers/mainnetChainsMock';
+import { renderAtRoutes } from './helpers/renderAtRoutes';
 import '@testing-library/jest-dom/vitest';
+import type { TokenOverviewReads } from '@/services/tokenMetadata';
 
 import TokenPage from '@/views/Token';
 
 const mocks = vi.hoisted(() => {
   const testAddress = '0x1234567890abcdef1234567890abcdef12345678';
-  // Per-case mutable fixtures need widened property types (undefined
-  // resets, per-key reshapes) — via annotated variables, not assertions
-  // (this config flags the equivalent `as` as unnecessary).
   const initialContractCode: string | undefined = '0x600a';
   const initialEnsNames: Record<string, string | null> = {};
-  // Probe-reads shape: per case the settle is NFT-ish (name/symbol
-  // responded, decimals reverts — the classic unknown-standard,
-  // probably ERC-721) or proven ERC-20 (decimals AND totalSupply).
-  type ProbeReads = {
-    name: string | null;
-    symbol: string | null;
-    decimals: number | null;
-    totalSupply: bigint | null;
-  };
-  const nftishReads: ProbeReads = {
+  const nftishReads: TokenOverviewReads = {
     name: 'Wrapped Punks',
     symbol: 'WPUNK',
     decimals: null,
     totalSupply: null,
   };
-  const erc20Reads: ProbeReads = {
+  const erc20Reads: TokenOverviewReads = {
     name: 'DAI Stablecoin',
     symbol: 'DAI',
     decimals: 18,
@@ -46,7 +30,6 @@ const mocks = vi.hoisted(() => {
     erc20Reads,
     reads: nftishReads,
     contractCode: initialContractCode,
-    // Token-mode page-1 rows the holders/items feed consumes.
     transfers: [] as Record<string, unknown>[],
     transfersLoading: false,
     ensNames: initialEnsNames,
@@ -58,23 +41,6 @@ const mocks = vi.hoisted(() => {
     >(),
   };
 });
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">TopNav chain={currentChainId}</div>
-  ),
-}));
-
-vi.mock('@/config/chains', () => ({
-  getChainInfo: (chainId: number) =>
-    chainId === 1 ? { id: 1, name: 'Ethereum', nativeCurrency: { symbol: 'ETH' } } : null,
-  getChainName: (chainId: number) => (chainId === 1 ? 'Ethereum' : 'Unknown'),
-  getChainSymbol: (chainId: number) => (chainId === 1 ? 'ETH' : 'UNKNOWN'),
-  getNativeDecimals: () => 18,
-  isChainSupported: (chainId: number) => chainId === 1,
-  getSortedChains: () => [{ id: 1, name: 'Ethereum' }],
-  POPULAR_CHAINS: [{ id: 1, name: 'Ethereum' }],
-}));
 
 vi.mock('@/services/addressRealTime', () => ({
   useContractCode: () => ({
@@ -137,8 +103,6 @@ vi.mock('@/services/ens', () => ({
   }),
 }));
 
-// Partial: the key builder stays real (NftGrid keys its lookups through
-// it); the network-touching halves are stubbed to settled fixtures.
 vi.mock('@/services/nftMetadata', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/nftMetadata')>();
   return {
@@ -148,22 +112,11 @@ vi.mock('@/services/nftMetadata', async importOriginal => {
   };
 });
 
-const routes = createRoutes([
-  {
-    path: '/chain/:chainId/token/:address',
-    component: () => Promise.resolve(TokenPage),
-  },
-]);
-
 const renderPage = (path = `/chain/1/token/${mocks.testAddress}`) =>
-  render(
-    <MemoryRouter routes={routes} initialEntries={[path]}>
-      <View />
-    </MemoryRouter>,
-  );
+  renderAtRoutes(path, [
+    { path: '/chain/:chainId/token/:address', component: () => Promise.resolve(TokenPage) },
+  ]);
 
-// Token-mode Transfer row builders (the shapes the backend hands the
-// page — see services/TokenTransferService's log mapping).
 const erc721Row = (tokenId: string, blockNumber: number) => ({
   txHash: `0x${'a'.repeat(64)}`,
   blockNumber,
@@ -214,8 +167,6 @@ describe('TokenPage Items (discovered) section', () => {
 
   it('stays absent for a proven ERC-20 even when the rows are 721-shaped', async () => {
     mocks.reads = mocks.erc20Reads;
-    // A pathological emitter: 4-topic rows on a contract whose probes
-    // proved ERC-20 — the section must skip entirely.
     mocks.transfers = [erc721Row('7', 18_000_002)];
     renderPage();
 
@@ -253,7 +204,6 @@ describe('TokenPage holders ENS', () => {
 
   beforeEach(() => {
     mocks.reads = mocks.erc20Reads;
-    // ERC-20 mints to two holders — the holders card ranks both.
     mocks.transfers = [
       erc20Row('100', '0x0000000000000000000000000000000000000000', holderA),
       erc20Row('50', '0x0000000000000000000000000000000000000000', holderB),
@@ -265,7 +215,6 @@ describe('TokenPage holders ENS', () => {
     renderPage();
 
     expect(await screen.findByText('alice.eth')).toBeInTheDocument();
-    // The unnamed holder keeps its short-address fallback.
     expect(screen.getByText('0x222222...222222')).toBeInTheDocument();
   });
 

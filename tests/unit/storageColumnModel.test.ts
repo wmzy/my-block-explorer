@@ -1,19 +1,3 @@
-// Unit tests for the pure column view-model of the storage explorer.
-// Expected slots are computed independently with viem primitives here
-// (never via the module under test); expected slot-expression strings
-// are hard-coded literals.
-//
-// Fixture contract:
-//   contract Vault {
-//     struct Point { uint128 x; uint128 y; }          // packed pair
-//     struct Account { uint256 balance; Point point; bool sealed; }
-//     address owner;                                   // slot 0
-//     mapping(address => Account) accounts;            // slot 1
-//     mapping(string => uint256) names;                // slot 2
-//     address[] whitelist;                             // slot 3
-//     uint128[6] grid;                                 // slot 4
-//     Point[] points;                                  // slot 5
-//   }
 import { describe, expect, it } from 'vitest';
 import { concat, keccak256, pad, toHex } from 'viem';
 import type { Hex } from 'viem';
@@ -113,8 +97,6 @@ const types: TypesMap = {
     label: 'struct Point[]',
     numberOfBytes: '32',
   },
-  // Fixed array of structs — solc labels it 'struct …[N]', which must
-  // classify as an ARRAY (length suffix wins over the struct prefix).
   t_books: {
     encoding: 'inplace',
     label: 'struct Account[3]',
@@ -143,7 +125,6 @@ const k = (key: string): Segment => ({ t: 'k', key });
 const i = (index: number): Segment => ({ t: 'i', index });
 const a = (from: number, to: number): Segment => ({ t: 'a', from, to });
 
-// Independently computed fixture slots (viem, not the module under test).
 const ACCOUNT_SLOT = keccak256(concat([pad(KEY1, { size: 32 }), pad('0x1', { size: 32 })]));
 const NAME_ABC_SLOT = keccak256(concat([keccak256(toHex('abc')), pad('0x2', { size: 32 })]));
 const WHITELIST_DATA = keccak256(pad('0x3', { size: 32 }));
@@ -157,8 +138,6 @@ describe('resolveColumns — root', () => {
     const root = columns[0];
     expect(root.segments).toEqual([]);
     expect(root.pathLabel).toBe('Storage');
-    // The root column carries the storage origin (slot 0) so the header
-    // copy affordances render at root, not only on drilled columns.
     expect(root.slot).toBe(toHex(0n, { size: 32 }));
     expect(root.expr).toBe('0n');
     expect(root.node.kind).toBe('struct');
@@ -205,7 +184,6 @@ describe('resolveColumns — root', () => {
       expect(row.type).toBeNull();
       expect(row.expand).toBe('unknown');
     }
-    // Slots stay absolute and exprs stay literal — no type info needed.
     expect(node.rows[1]).toMatchObject({ slot: '0x1', expr: '/* accounts< */1n/* >*/' });
   });
 });
@@ -234,7 +212,6 @@ describe('resolveColumns — mapping drill', () => {
     expect(account.slot).toBe(ACCOUNT_SLOT);
     expect(account.node.kind).toBe('struct');
     if (account.node.kind !== 'struct') return;
-    // Member slots are relative to the value slot.
     expect(account.node.rows[0]).toMatchObject({ label: 'balance', slot: ACCOUNT_SLOT });
     expect(account.node.rows[1]).toMatchObject({
       label: 'point',
@@ -252,7 +229,6 @@ describe('resolveColumns — mapping drill', () => {
     const accountExpr =
       'keccak256(concat([pad(/* key< */\'0x0000000000000000000000000000000000000001\'/* >*/ as `0x${string}`, { size: 32 }), pad(/* accounts< */1n/* >*/, { size: 32 })]))';
     expect(columns[2].expr).toBe(accountExpr);
-    // balance (slot 0) keeps the base expr; point adds its relative slot.
     const accountNode = columns[2].node;
     if (accountNode.kind !== 'struct') return;
     expect(accountNode.rows[0].expr).toBe(accountExpr);
@@ -270,7 +246,6 @@ describe('resolveColumns — mapping drill', () => {
     const [x, y] = point.node.rows;
     expect(x).toMatchObject({ label: 'x', slot: point.slot, offset: 0 });
     expect(y).toMatchObject({ label: 'y', slot: point.slot, offset: 16 });
-    // Relative slot 0 keeps the base expr untouched.
     expect(x.expr).toBe(point.expr);
     expect(y.expr).toBe(point.expr);
   });
@@ -284,8 +259,6 @@ describe('resolveColumns — mapping drill', () => {
     expect(leaf.expr).toBe(
       'keccak256(concat([pad(toHex(BigInt(/* key< */\'42\'/* >*/)), { size: 32 }), pad(/* quorum< */6n/* >*/, { size: 32 })]))',
     );
-    // Leading-zero keys encode identically ('007' === 7) and stay quoted —
-    // an unquoted 007 would be a forbidden octal literal in the snippet.
     const padded = resolveColumns(layout, [m('quorum'), k('007')])[2];
     const canonical = resolveColumns(layout, [m('quorum'), k('7')])[2];
     expect(padded.slot).toBe(canonical.slot);
@@ -391,7 +364,6 @@ describe('resolveColumns — arrays', () => {
       fixedLength: 3,
       baseLabel: 'struct Account',
     });
-    // 96-byte struct stride: element 2 lands 6 slots past the base.
     const element = resolveColumns(layout, [m('books'), i(2)])[2];
     expect(element.node.kind).toBe('struct');
     expect(element.slot).toBe('0xe');
@@ -401,11 +373,10 @@ describe('resolveColumns — arrays', () => {
   it('re-ranges an array view without changing the resolved context', () => {
     const columns = resolveColumns(layout, [m('grid'), a(2, 6)]);
     const range = columns[2];
-    expect(range.pathLabel).toBe('Storage.grid'); // 'a' adds no label
+    expect(range.pathLabel).toBe('Storage.grid');
     expect(range.segments).toEqual([m('grid'), a(2, 6)]);
     expect(range.slot).toBe('0x4');
     expect(range.node).toEqual(columns[1].node);
-    // Ranging then indexing still works.
     const indexed = resolveColumns(layout, [m('grid'), a(2, 6), i(5)]);
     expect(indexed[3].slot).toBe('0x6');
   });
@@ -493,17 +464,17 @@ describe('encodeStoragePath / decodeStoragePath', () => {
 
 describe('clampRange', () => {
   it.each([
-    [0, 8, 10, 0, 8], // identity
-    [-5, 3, 10, 0, 3], // negative from clamps to 0
-    [8, 99, 10, 8, 10], // to clamps to length
-    [12, 15, 10, 9, 10], // from beyond length clamps to the last element
-    [0, 100, 1000, 0, MAX_COLUMN_SPAN], // span capped at MAX_COLUMN_SPAN
-    [5, 5, 10, 5, 6], // empty window gains min span 1
-    [9, 9, 10, 9, 10], // min span at the very end
-    [3, 1, 10, 3, 4], // inverted window becomes span 1
-    [0, 8, 0, 0, 0], // empty array → empty window
-    [0, 8, -2, 0, 0], // negative length → empty window
-    [2.7, 6.2, 10, 2, 6], // fractional inputs floor
+    [0, 8, 10, 0, 8],
+    [-5, 3, 10, 0, 3],
+    [8, 99, 10, 8, 10],
+    [12, 15, 10, 9, 10],
+    [0, 100, 1000, 0, MAX_COLUMN_SPAN],
+    [5, 5, 10, 5, 6],
+    [9, 9, 10, 9, 10],
+    [3, 1, 10, 3, 4],
+    [0, 8, 0, 0, 0],
+    [0, 8, -2, 0, 0],
+    [2.7, 6.2, 10, 2, 6],
   ])('clamps [%i, %i) of length %i to [%i, %i)', (from, to, length, expectedFrom, expectedTo) => {
     expect(clampRange(from, to, length)).toEqual({ from: expectedFrom, to: expectedTo });
   });
@@ -514,17 +485,7 @@ describe('clampRange', () => {
   });
 });
 
-// ---- evmole label-first augmentation --------------------------------------
-// evmole marks every entry 'inplace' and carries the real shape only in
-// the label; the augmentation pass canonicalizes entries so the resolver
-// treats inferred layouts like verified ones. (Live shape verified on
-// mainnet USDC's evmole layout: padded 0x-less slot strings +
-// everything-inplace types.)
 describe('augmentLayoutTypes', () => {
-  // evmole's wire shape LIES about numberOfBytes (always '32', even for
-  // 20-byte addresses) and marks everything inplace — the literal won't
-  // fit the discriminated templates, so the fixture asserts once to the
-  // map type, exactly like a JSON.parse'd backend response.
   const evmoleTypes = {
     'address': { encoding: 'inplace', label: 'address', numberOfBytes: '32' },
     'bool': { encoding: 'inplace', label: 'bool', numberOfBytes: '32' },
@@ -571,10 +532,9 @@ describe('augmentLayoutTypes', () => {
       { t: 'k', key: KEY1 },
     ]);
     const rootRows = columns[0].node.kind === 'struct' ? columns[0].node.rows : [];
-    expect(rootRows[0].expand).toBe('leaf'); // the string row
+    expect(rootRows[0].expand).toBe('leaf');
     expect(rootRows[0].type?.encoding).toBe('bytes');
-    expect(rootRows[1].expand).toBe('mapping'); // the blacklisted row
-    // The k column resolves the bool LEAF at the keccak slot.
+    expect(rootRows[1].expand).toBe('mapping');
     expect(columns[2].error).toBeUndefined();
     expect(columns[2].node.kind).toBe('leaf');
     const expectedSlot = keccak256(
@@ -601,7 +561,6 @@ describe('augmentLayoutTypes', () => {
     expect(outer?.encoding).toBe('mapping');
     const valueKey = outer && 'value' in outer ? outer.value : '';
     expect(augmented.types?.[valueKey]?.label).toBe('mapping(address => uint8)');
-    // The doubly-nested value resolves too (synthesized recursively).
     const inner = augmented.types?.[valueKey];
     const innerValue = inner && 'value' in inner ? inner.value : '';
     expect(augmented.types?.[innerValue]?.label).toBe('uint8');
@@ -624,17 +583,12 @@ describe('augmentLayoutTypes', () => {
   });
 });
 
-// shortSlot: the slot-chip truncation the column header and member rows
-// share — the byte-identical rendering both local shortHex twins always
-// produced (single '…' glyph, 8 lead + 4 tail, whole value at 14 chars).
 describe('shortSlot', () => {
   it('keeps a slot of 14 chars or fewer whole', () => {
-    // 0x + 12 hex nibbles = exactly 14 chars — the whole-value boundary.
     expect(shortSlot('0x123456789012')).toBe('0x123456789012');
   });
 
   it('truncates at 15 chars: 8 lead + single \'…\' glyph + 4 tail', () => {
-    // 0x + 13 nibbles = exactly 15 chars — the first truncated length.
     const slot: `0x${string}` = '0x1234567890123';
     expect(shortSlot(slot)).toBe(`${slot.slice(0, 8)}…${slot.slice(-4)}`);
   });
@@ -643,8 +597,6 @@ describe('shortSlot', () => {
     const slot: `0x${string}` = `0x${'ab'.repeat(32)}`;
     const expected = `${slot.slice(0, 8)}…${slot.slice(-4)}`;
     expect(shortSlot(slot)).toBe(expected);
-    // The separator is the single '…' glyph — NOT util/format
-    // truncateMiddle's '...' (different threshold AND separator).
     expect(shortSlot(slot)).not.toContain('...');
     expect(shortSlot('0x123456789012345')).not.toBe('0x123456789012345');
   });

@@ -1,13 +1,3 @@
-// ApprovalScanService contract tests: distinct-pair derivation from
-// owner-filtered Approval logs, the 100-pair allowance-read cap with
-// honest truncation totals, Multicall3 batching, the ~60s scan cache with
-// refresh bypass and first-scan scannedAt, and the adaptive chunk sweep —
-// whose provider-ceiling behavior reuses TokenTransferService's shared
-// isRetryableChunkError classification (asserted here by CONFIGURATION:
-// an injected provider error that the shared classifier calls retryable
-// halves the chunk, one it calls fatal aborts with 'scan-failed') — plus
-// the call budget counting ACTUAL getLogs calls issued (two per step),
-// keeping DEFAULT_MAX_SCAN_CALLS' per-scan ceiling honest.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { Address } from 'viem';
 import {
@@ -27,8 +17,6 @@ const SPENDER_B = '0x3333333333333333333333333333333333333333' as Address;
 const TOKEN_A = '0xAaBbCcDdEeFf00112233445566778899aAbBcCdD' as Address;
 const TOKEN_B = '0xB0B0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0' as Address;
 
-// Mirrors viem's event+args filtering: topic0 from the Approval signature
-// the query carries, and the indexed owner pinned into topic1.
 const matchesFilter = (log: ScanLog, args: ApprovalLogsArgs): boolean => {
   if (log.topics[0] !== APPROVAL_TOPIC) return false;
   if (args.args?.owner !== undefined && log.topics[1] !== topicAddress(args.args.owner)) {
@@ -43,23 +31,13 @@ type HarnessOptions = {
   logs?: ScanLog[];
   latest?: bigint;
   maxScanCalls?: number;
-  // Reject any getLogs whose block range exceeds this many blocks with a
-  // provider-shaped "range too large" error (retryable per the shared
-  // classifier).
   rejectRangeAbove?: bigint;
-  // Throw this NON-retryable error from getLogs after N successful calls.
   failAfter?: number;
   failError?: Error;
-  // Pair key `token:spender` (lowercase) → current allowance; null marks
-  // a reverted allowance() call; unlisted pairs read 1_000_000n.
   allowances?: Map<string, bigint | null>;
-  // Transport-level failure of every multicall.
   multicallError?: Error;
 };
 
-// Builds a service wired to an in-memory client that mirrors eth_getLogs
-// filtering and Multicall3 allowance reads over the given fixtures. The
-// clock starts frozen at 0 and is mutable for cache tests.
 const makeHarness = (options: HarnessOptions = {}) => {
   let t = 0;
   const getLogsCalls: ApprovalLogsArgs[] = [];
@@ -140,13 +118,10 @@ describe('ApprovalScanService - distinct pair derivation', () => {
   it('derives distinct (token, spender) pairs, newest-first, and reads each allowance once', async () => {
     const { service, multicallCalls } = makeHarness({
       logs: [
-        // Same pair twice (blocks 20 and 10) → one pair, ordered by its
-        // NEWEST sighting.
         erc20Log(TOKEN_A, OWNER, SPENDER_A, 5n, 20, 0),
         erc20Log(TOKEN_A, OWNER, SPENDER_A, 3n, 10, 1),
         erc20Log(TOKEN_A, OWNER, SPENDER_B, 7n, 15, 2),
         erc20Log(TOKEN_B, OWNER, SPENDER_A, 9n, 12, 3),
-        // Different owner → filtered out by the topic slot entirely.
         erc20Log(TOKEN_A, SPENDER_B, SPENDER_A, 11n, 18, 4),
       ],
     });
@@ -157,14 +132,11 @@ describe('ApprovalScanService - distinct pair derivation', () => {
     expect(result.windowBlocks).toBe(100_000);
     expect(result.pairCount).toBe(3);
     expect(result.truncated).toBe(false);
-    // Newest first: SPENDER_A on TOKEN_A (block 20), then SPENDER_B
-    // (block 15), then TOKEN_B (block 12).
     expect(result.approvals.map(row => `${row.token}:${row.spender}`)).toEqual([
       pairKey(TOKEN_A, SPENDER_A),
       pairKey(TOKEN_A, SPENDER_B),
       pairKey(TOKEN_B, SPENDER_A),
     ]);
-    // One aggregated read per pair — all three in the single first batch.
     expect(multicallCalls).toHaveLength(1);
     expect(multicallCalls[0]?.contracts).toHaveLength(3);
     expect(result.approvals.every(row => row.allowance === '1000000')).toBe(true);
@@ -179,13 +151,9 @@ describe('ApprovalScanService - distinct pair derivation', () => {
         erc20Log(TOKEN_B, OWNER, SPENDER_B, 1n, 10, 3),
       ],
       allowances: new Map<string, bigint | null>([
-        // Revoked to zero → omitted from rows, still counted in pairCount.
         [pairKey(TOKEN_A, SPENDER_A), 0n],
-        // Max-uint sentinel → Max.
         [pairKey(TOKEN_A, SPENDER_B), 2n ** 256n - 1n],
-        // The common "unlimited" convention (>= 2^128) → Max.
         [pairKey(TOKEN_B, SPENDER_A), 2n ** 130n],
-        // A plausible human amount → kept, not Max.
         [pairKey(TOKEN_B, SPENDER_B), 5n],
       ]),
     });
@@ -194,7 +162,7 @@ describe('ApprovalScanService - distinct pair derivation', () => {
 
     expect(result.pairCount).toBe(4);
     const bySpender = new Map(result.approvals.map(row => [row.spender, row]));
-    expect(bySpender.has(SPENDER_A.toLowerCase())).toBe(true); // TOKEN_B row survived
+    expect(bySpender.has(SPENDER_A.toLowerCase())).toBe(true);
     expect(result.approvals).toHaveLength(3);
     expect(result.approvals.find(r => r.token === TOKEN_A.toLowerCase())?.isMax).toBe(true);
     expect(
@@ -217,7 +185,6 @@ describe('ApprovalScanService - distinct pair derivation', () => {
         erc20Log(TOKEN_A, OWNER, SPENDER_B, 1n, 10, 1),
       ],
       allowances: new Map<string, bigint | null>([
-        // Non-standard token: allowance() reverts.
         [pairKey(TOKEN_A, SPENDER_A), null],
       ]),
     });
@@ -232,8 +199,6 @@ describe('ApprovalScanService - distinct pair derivation', () => {
 });
 
 describe('ApprovalScanService - read cap and truncation', () => {
-  // 130 distinct pairs, one per block (1..130): block number doubles as
-  // the recency ordering, so the cap keeps blocks 130..31.
   const manyPairs = (): ScanLog[] =>
     Array.from({ length: 130 }, (_, i) =>
       erc20Log(
@@ -255,13 +220,11 @@ describe('ApprovalScanService - read cap and truncation', () => {
     expect(result.pairCount).toBe(130);
     expect(result.truncated).toBe(true);
     expect(result.approvals).toHaveLength(100);
-    // Batching: two multicalls of 50, newest pair first.
     expect(multicallCalls).toHaveLength(2);
     expect(multicallCalls[0]?.contracts).toHaveLength(50);
     expect(multicallCalls[1]?.contracts).toHaveLength(50);
     const firstToken = multicallCalls[0]?.contracts[0]?.address.toLowerCase();
     expect(firstToken).toBe(`0x${(0x1000 + 129).toString(16).padStart(40, '0')}`);
-    // Blocks 130..31 (pairs 129..30) were read; the 30 oldest were not.
     const readTokens = new Set(
       multicallCalls.flatMap(call => call.contracts.map(c => c.address.toLowerCase())),
     );
@@ -272,12 +235,6 @@ describe('ApprovalScanService - read cap and truncation', () => {
 
 describe('ApprovalScanService - adaptive chunk sizing (shared classification)', () => {
   it('halves on provider range caps, stays under the learned ceiling, and still completes', async () => {
-    // Provider rejects any range above 4_000 blocks. The initial 5_000
-    // chunk is rejected (retryable per the SHARED classifier), halves to
-    // 2_500, and growth after clean chunks stays under the learned
-    // provider ceiling — without that memory the chunk would oscillate
-    // back up and burn the default 40-call budget before covering the
-    // window.
     const { service, counts } = makeHarness({
       logs: [erc20Log(TOKEN_A, OWNER, SPENDER_A, 1n, 9_999, 0)],
       rejectRangeAbove: 4_000n,
@@ -295,9 +252,6 @@ describe('ApprovalScanService - adaptive chunk sizing (shared classification)', 
   it('aborts with scan-failed on a NON-retryable provider error, keeping earlier finds', async () => {
     const { service } = makeHarness({
       logs: [erc20Log(TOKEN_A, OWNER, SPENDER_A, 1n, 9_999, 0)],
-      // First chunk succeeds (finds the log), the second call hits a
-      // fatal provider error — not range-shaped, so the shared
-      // classifier must NOT retry it.
       failAfter: 1,
       failError: new Error('invalid request: nonsense'),
     });
@@ -323,15 +277,9 @@ describe('ApprovalScanService - adaptive chunk sizing (shared classification)', 
   });
 
   it('counts ACTUAL getLogs calls against the budget, not scan steps', async () => {
-    // Regression pin: the budget used to count one per STEP while each
-    // step issues TWO getLogs (Approval + ApprovalForAll), silently
-    // doubling the per-scan RPC ceiling to 80. With the honest count the
-    // sweep stops at exactly DEFAULT_MAX_SCAN_CALLS issued calls (two
-    // queries per step → 20 steps) on a 50M-block window that 20 chunks
-    // of ≤10k blocks can never cover.
     const { service, getLogsCalls } = makeHarness({
       latest: 50_000_000n,
-      maxScanCalls: 40, // production default
+      maxScanCalls: 40,
     });
 
     const result = await service.getApprovals(1, OWNER, 50_000_000);
@@ -354,11 +302,9 @@ describe('ApprovalScanService - scan cache and refresh', () => {
 
     expect(cached.scannedAt).toBe(first.scannedAt);
     expect(cached.scannedAt).toBe(new Date(0).toISOString());
-    // No re-scan on the cache hit.
     expect(getLogsCalls.length).toBeGreaterThan(0);
     const callsAfterHit = getLogsCalls.length;
 
-    // Past the TTL the entry is gone: a new scan with a new scannedAt.
     setNow(61_000);
     const rescanned = await service.getApprovals(1, OWNER);
     expect(rescanned.scannedAt).toBe(new Date(61_000).toISOString());
@@ -379,7 +325,6 @@ describe('ApprovalScanService - scan cache and refresh', () => {
     expect(getLogsCalls.length).toBeGreaterThan(callsAfterFirst);
     expect(refreshed.scannedAt).toBe(new Date(5_000).toISOString());
 
-    // The overwrite is now the served entry: same scannedAt, no rescan.
     const served = await service.getApprovals(1, OWNER);
     const callsAfterRefresh = getLogsCalls.length;
     expect(served.scannedAt).toBe(refreshed.scannedAt);
@@ -396,8 +341,6 @@ describe('ApprovalScanService - scan cache and refresh', () => {
     const clampedHigh = await service.getApprovals(1, OWNER, 999_999_999);
     expect(clampedHigh.windowBlocks).toBe(50_000_000);
 
-    // Different window → different cache key → a fresh scan; same window
-    // again → served from the entry written by that scan.
     const callsAfterClamps = getLogsCalls.length;
     const again = await service.getApprovals(1, OWNER, 999_999_999);
     expect(again.windowBlocks).toBe(50_000_000);
@@ -421,18 +364,12 @@ describe('ApprovalScanService - allowance read honesty', () => {
   });
 });
 
-// Scan-timeout timer hygiene (statsRouteTimeout.test.ts pattern): the
-// withTimeout race around each sweep must clear its losing timer on BOTH
-// outcomes — a winning sweep leaves no 25-30s timer keeping the loop
-// alive, and a timed-out sweep leaves nothing pending after the honest
-// fallback result is served.
 describe('ApprovalScanService - scan timeout timer hygiene', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
 
   afterEach(() => {
-    // Nothing pending may leak past a test — the whole point of the fix.
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
@@ -447,8 +384,6 @@ describe('ApprovalScanService - scan timeout timer hygiene', () => {
     const result = await pending;
 
     expect(result.coverage).toBe('complete');
-    // Far past the race window: the losing 30s timer was cleared, not
-    // left to fire (getTimerCount below is the no-pending-timer proof).
     await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -456,7 +391,7 @@ describe('ApprovalScanService - scan timeout timer hygiene', () => {
   it('fires the race guard on a hung provider and leaves nothing pending', async () => {
     const client: ApprovalScanClient = {
       getBlockNumber: async () => 10_000n,
-      getLogs: () => new Promise<ScanLog[]>(() => {}), // hangs forever
+      getLogs: () => new Promise<ScanLog[]>(() => {}),
       multicall: async () => [],
     };
     const service = createApprovalScanService({
@@ -466,7 +401,7 @@ describe('ApprovalScanService - scan timeout timer hygiene', () => {
     });
 
     const pending = service.getApprovals(1, OWNER);
-    await vi.advanceTimersByTimeAsync(6_000); // scanTimeoutMs + 5s grace
+    await vi.advanceTimersByTimeAsync(6_000);
     const result = await pending;
 
     expect(result.coverage).toBe('scan-failed');

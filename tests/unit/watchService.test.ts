@@ -1,9 +1,3 @@
-// WatchService pure-part contract: the scan planner (gap-cap math),
-// the event shapers (bigint → decimal string, gap-marker copy), the ring
-// buffer (newest-first, capacity eviction) and the row→view shaping.
-// The db and RpcManager modules are stubbed so the real module loads
-// without any IO (its pure helpers are the test target; the interval
-// only starts via start(), which these tests never call).
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/database/drizzle', () => ({ db: {} }));
@@ -73,7 +67,6 @@ describe('planSubscriptionScan — gap-cap math', () => {
   });
 
   it('scans only the newest cap blocks and reports the skipped range one block over', () => {
-    // gap 201: one block beyond the cap is honestly skipped.
     expect(planSubscriptionScan(799n, 1_000n)).toEqual({
       action: 'scan',
       from: 801n,
@@ -84,7 +77,6 @@ describe('planSubscriptionScan — gap-cap math', () => {
   });
 
   it('caps a huge gap at the newest cap blocks', () => {
-    // 10,000-block outage: scan 9,801..10,000, skip 501..9,800.
     expect(planSubscriptionScan(500n, 10_000n)).toEqual({
       action: 'scan',
       from: 10_000n - BigInt(WATCH_GAP_BLOCK_CAP) + 1n,
@@ -161,7 +153,6 @@ describe('WatchEventRing — ring buffer semantics', () => {
     const events = [1n, 2n, 3n].map(n => gapMarkerEvent(1, ADDRESS, n, n));
     for (const event of events) ring.push(event);
     expect(ring.size).toBe(2);
-    // The newest two survive; the oldest fell off.
     expect(ring.newestFirst(10)).toEqual([events[2], events[1]]);
   });
 

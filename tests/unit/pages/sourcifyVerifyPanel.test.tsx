@@ -1,85 +1,24 @@
-// Sourcify verify panel: the unverified-contract affordance in the
-// Contract view (toggle renders only in the unverified branch), and the
-// panel's own behavior — client-side metadata.json requirement, file
-// chips, submission result mapping (success banner + refetch, verbatim
-// sourcify refusals, admin-token/502/offline attributions). The HTTP
-// layer and the query hooks are mocked — no network.
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import './helpers/topNavigationMock';
+import './helpers/token/verifyPanelMocks';
+import {
+  VERIFY_ADDRESS as ADDRESS,
+  mockHookResult,
+  renderContractView,
+  resetVerifyPanelState,
+  unverifiedSourceResponse,
+} from './helpers/token/verifyPanelHarness';
 
-import Contract from '@/views/Contract';
 import { SourcifyVerifyPanel } from '@/views/Contract/SourcifyVerifyPanel';
 import { post } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
+import { useContractSource } from '@/services/contracts';
 
-// jsdom implements neither Element.scrollIntoView nor :focus scrolling.
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
-
-vi.mock('@/services/contracts', () => ({
-  useContractSource: vi.fn(),
-  useContractCreation: vi.fn(),
-  useStorageLayout: vi.fn(),
-}));
-
-vi.mock('@/components/TopNavigation', async () => {
-  const React = await import('react');
-  return {
-    default: () => React.createElement('div', { 'data-testid': 'top-navigation' }),
-  };
-});
-
-vi.mock('@/components/SourceCodeViewer', async () => {
-  const React = await import('react');
-  return {
-    SourceCodeViewer: () => React.createElement('div'),
-  };
-});
-
-vi.mock('@/components/RpcConfig', async () => {
-  const React = await import('react');
-  return { default: () => React.createElement('div') };
-});
-
-vi.mock('@/util/http', async importOriginal => {
-  // Keep the real isBackendUnreachable: a pure predicate over ApiError
-  // that the panel's offline attribution branch depends on.
-  const actual = await importOriginal<typeof import('@/util/http')>();
-  return {
-    ...actual,
-    post: vi.fn(async () => ({})),
-  };
-});
-
-// The view's on-chain proxy probe reaches the browser RPC client; the
-// factory mock keeps it out of jsdom (the probe's own behavior is covered
-// in contractPage.test.tsx).
-vi.mock('@/util/realTimeData', () => ({
-  createRpcClient: vi.fn(),
-}));
-
-const mockReconnect = vi.fn(async (): Promise<{ url: string } | null> => null);
-vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
-  useServiceDiscovery: () => ({ reconnect: mockReconnect }),
-}));
-
-const ADDRESS = '0xabc0000000000000000000000000000000000001';
-
-const unverifiedSourceResponse = {
-  contractSource: {
-    chainId: 1,
-    address: ADDRESS,
-    sourceCode: '',
-    abi: '',
-    verificationStatus: 'unverified',
-    verificationSource: 'none',
-    lastChecked: '2026-01-01T00:00:00Z',
-  },
-};
 
 const verifiedSourceResponse = {
   contractSource: {
@@ -90,20 +29,6 @@ const verifiedSourceResponse = {
   },
 };
 
-const mockHookResult = (data: unknown) =>
-  ({ data, loading: false, error: undefined, refetch: vi.fn() }) as unknown as never;
-
-function renderAt(path: string) {
-  const routes = createRoutes([
-    { path: '/chain/:chainId/contract/:address', component: () => Contract },
-  ]);
-  return render(
-    <MemoryRouter routes={routes} initialEntries={[path]}>
-      <View />
-    </MemoryRouter>,
-  );
-}
-
 const metadataFile = () =>
   new File([JSON.stringify({ compiler: { version: '0.8.20' } })], 'metadata.json', {
     type: 'application/json',
@@ -112,21 +37,13 @@ const sourceFile = () =>
   new File(['pragma solidity ^0.8.20;\ncontract Storage {}\n'], 'contracts/Storage.sol');
 
 beforeEach(() => {
-  sessionStorage.clear();
-  localStorage.clear();
-  vi.mocked(post).mockReset();
-  vi.mocked(post).mockResolvedValue({});
-  mockReconnect.mockReset();
-  mockReconnect.mockResolvedValue(null);
-  vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
-  vi.mocked(useContractCreation).mockReturnValue(mockHookResult({ found: false }));
-  vi.mocked(useStorageLayout).mockReturnValue(mockHookResult(undefined));
+  resetVerifyPanelState();
 });
 
 describe('Contract view - verify affordance', () => {
   it('offers the in-page panel in the unverified branch and opens it', async () => {
     const user = userEvent.setup();
-    renderAt(`/chain/1/contract/${ADDRESS}`);
+    renderContractView(`/chain/1/contract/${ADDRESS}`);
 
     const toggle = await screen.findByRole('button', { name: 'Verify in this page' });
     await user.click(toggle);
@@ -137,7 +54,7 @@ describe('Contract view - verify affordance', () => {
 
   it('renders no verify affordance for a verified contract', async () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(verifiedSourceResponse));
-    renderAt(`/chain/1/contract/${ADDRESS}`);
+    renderContractView(`/chain/1/contract/${ADDRESS}`);
 
     await screen.findByText('TestToken');
     expect(screen.queryByRole('button', { name: 'Verify in this page' })).not.toBeInTheDocument();

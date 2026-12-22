@@ -16,23 +16,13 @@ import { selectorOf } from '@/util/txDecode';
 import { ResolvedSignatureName } from './ResolvedSignatureName';
 import { safeCaveatStyle } from './styles';
 
-// Safe-style multisig decode of an execTransaction payload: the INNER call
-// (target link, forwarded value, operation badge, inner selector) plus the
-// signature-blob summary. Detection is purely selector+shape based on the
-// calldata — the caveat states that explicitly, so the card never implies
-// the target contract was verified to be a Gnosis Safe. The inner method
-// name reuses the page's openchain lookup (ResolvedSignatureName) — the
-// ABI-decode path cannot apply because the verified ABI belongs to the
-// Safe, not the inner target.
 export function SafeMultisigCard({
   chainId,
   decoded,
   resolvedInner,
 }: {
   chainId: number;
-  /** null when the calldata is not an execTransaction payload — card hidden. */
   decoded: DecodedSafeExecTransaction | null;
-  /** Openchain outcome for the inner call's selector; undefined while loading. */
   resolvedInner: SignatureOutcome | undefined;
 }) {
   if (decoded === null) return null;
@@ -53,14 +43,11 @@ export function SafeMultisigCard({
             </TypedLink>
           </InfoItem>
           <InfoItem label="Inner Value">
-            {/* Exact wei rides the title, same contract as the Value row. */}
             <span title={`${decoded.value} wei`}>
               {formatValue(decoded.value, getChainSymbol(chainId), nativeDecimals)}
             </span>
           </InfoItem>
           <InfoItem label="Operation">
-            {/* DELEGATECALL replaces the target's code context — the
-                warning tone marks the escalated trust it implies. */}
             {decoded.operation === 'DELEGATECALL' ? (
               <Badge variant="warning" size="sm">
                 DELEGATECALL
@@ -80,7 +67,6 @@ export function SafeMultisigCard({
             )}
           </InfoItem>
           <InfoItem label="Signatures">
-            {/* Full blob stays one hover away behind the summary. */}
             <span className={monoStyle} title={decoded.signatures}>
               {`≈${decoded.approximateSignatureCount} ${
                 decoded.approximateSignatureCount === 1 ? 'signature' : 'signatures'

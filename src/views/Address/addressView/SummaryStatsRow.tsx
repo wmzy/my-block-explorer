@@ -17,9 +17,6 @@ import {
 } from '@/views/Address/addressView/styles/overviewCard';
 import { blockTimestampCache } from '@/views/Address/addressView/blockTimestampCache';
 
-// The row-carrying boundary wins as-is; a boundary whose row carried no
-// timestamp reads the RPC lookup cache (number → date, null/absent → the
-// "Block N" fallback below).
 const withCachedTimestamp = (
   chainId: number,
   seen: { blockNumber: number; timestamp?: number },
@@ -31,8 +28,6 @@ const withCachedTimestamp = (
     : { blockNumber: seen.blockNumber, timestamp: cached };
 };
 
-// Exported for its focused test file (the same pattern as
-// InvalidAddressError): pure props + one lazy RPC effect, no router.
 export function SummaryStatsRow({
   chainId,
   address,
@@ -43,18 +38,13 @@ export function SummaryStatsRow({
 }: {
   chainId: number;
   address: string;
-  // Structural minimum: satisfied by both the tx tab's TxRecord and the
-  // balance-history page's BalanceTxInput (the current data source).
   rows: readonly SummaryTxRow[];
   symbol: string;
   decimals: number;
-  /** Full discovered count for the window — rows may be a capped slice; the caveat says which. */
   discoveredTotal?: number;
 }) {
   const stats = useMemo(() => computeAddressSummaryStats(rows, address), [rows, address]);
 
-  // Boundaries still needing a timestamp: the row carried none and no
-  // cached lookup (success or failure) answered yet.
   const pendingBlocks = [stats.firstSeen, stats.lastSeen].reduce<number[]>((acc, boundary) => {
     if (
       boundary !== null &&
@@ -67,8 +57,6 @@ export function SummaryStatsRow({
     return acc;
   }, []);
   const pendingKey = `${chainId}:${pendingBlocks.join(',')}`;
-  // Lookup outcomes only re-render the strip (the cache itself is the
-  // display's source of truth above).
   const [, bumpLookupTick] = useState(0);
   useEffect(() => {
     if (pendingBlocks.length === 0) return;
@@ -91,11 +79,9 @@ export function SummaryStatsRow({
     return () => {
       cancelled = true;
     };
-    // pendingKey pins the exact (chain, blocks) request set.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingKey]);
 
-  // Clean absence: no discovered rows → no strip, never zeros-as-facts.
   if (stats.txCount === 0 || stats.firstSeen === null || stats.lastSeen === null) {
     return null;
   }

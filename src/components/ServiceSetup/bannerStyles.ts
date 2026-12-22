@@ -1,7 +1,3 @@
-// Shared Linaria styles for the fixed top warning strips of the service
-// discovery gate (DegradedModeBanner, SwitchedBackendBanner). One source
-// keeps the family visually identical by construction; new gate banners
-// must consume these instead of forking their own copies.
 import { css } from '@linaria/core';
 
 export const bannerStyle = css`

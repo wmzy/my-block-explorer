@@ -1,14 +1,10 @@
-// Address view label row: the "+ add label" affordance, the inline editor
-// (input + note), the Save roundtrip through the mocked service, the 403
-// admin-token hint, the network-failure path (editor stays open with the
-// honest error), and the saved chip state. Plus the Export CSV toolbar
-// affordance (href carries the window param; disabled-with-reason while
-// the tx list is unsettled). Page-test style: services mocked, jsdom.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes, useMatched, useSearchParams } from '@native-router/react';
+import { MemoryRouter, View, createRoutes, useMatched } from '@native-router/react';
 import { navigate } from '@native-router/core';
 import '@testing-library/jest-dom/vitest';
+import { SearchProbe } from './helpers/testBed';
+import './helpers/ensUnresolvedMock';
 import AddressView from '@/views/Address';
 import { ApiError } from '@/util/apiError';
 import { getAddress } from 'viem';
@@ -17,7 +13,6 @@ const mocks = vi.hoisted(() => {
   const testAddress = '0x1234567890abcdef1234567890abcdef12345678';
   return {
     testAddress,
-    // Per-case label-query state (reshaped below per test).
     labelQuery: {
       data: undefined as
       | {
@@ -35,10 +30,8 @@ const mocks = vi.hoisted(() => {
     },
     saveLabel: vi.fn(),
     deleteLabel: vi.fn(),
-    // Per-case tx-list state for the export affordance.
     txLoading: false,
     txError: undefined as Error | undefined,
-    // Per-case discovered API base ('' = degraded/no backend).
     apiBase: 'http://localhost:8201',
   };
 });
@@ -119,10 +112,6 @@ vi.mock('@/services/addressRealTime', () => ({
   }),
 }));
 
-vi.mock('@/services/ens', () => ({
-  useEnsName: () => ({ data: null, loading: false }),
-}));
-
 vi.mock('@/services/tokenTransfers', () => ({
   useTokenTransfers: () => ({
     data: undefined,
@@ -134,10 +123,6 @@ vi.mock('@/services/tokenTransfers', () => ({
   requestTokenTransfersRefresh: () => undefined,
 }));
 
-// EOAs arm no token probes; undefined reads = "not a token / unsettled",
-// so the Token Overview card stays out of these tests' way. The approvals
-// section resolves token labels through useTokenMetadata — the loading
-// shape (undefined) keeps it out of the way the same way.
 vi.mock('@/services/tokenMetadata', () => ({
   useTokenOverview: () => undefined,
   useTokenMetadata: () => undefined,
@@ -152,8 +137,6 @@ vi.mock('@/util/apiBase', () => ({
   getApiBase: () => mocks.apiBase,
 }));
 
-// Partial mock: the pure target-guard stays real, the network-touching
-// pieces become per-test spies.
 vi.mock('@/services/labels', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/labels')>();
   return {
@@ -171,11 +154,6 @@ const routes = createRoutes([
   },
 ]);
 
-function SearchProbe() {
-  const [params] = useSearchParams();
-  return <div data-testid="search-probe">{params.toString()}</div>;
-}
-
 const renderPage = (path = `/chain/1/address/${mocks.testAddress}`) =>
   render(
     <MemoryRouter routes={routes} initialEntries={[path]}>
@@ -184,16 +162,11 @@ const renderPage = (path = `/chain/1/address/${mocks.testAddress}`) =>
     </MemoryRouter>,
   );
 
-// Param-driven host: navigating between addresses changes params WITHOUT
-// remounting the view — the same-route scenario the real Address route
-// runs, and the reuse that lets per-address editor state leak.
 const OTHER_ADDRESS = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
 function AddressLabelHost() {
   const { router } = useMatched();
   return (
     <>
-      {/* The real view reads :chainId/:address from the route itself, so
-          this host is just the view plus a navigation button. */}
       <AddressView />
       <button
         type="button"
@@ -268,7 +241,6 @@ describe('Address label row', () => {
     expect(chip).toHaveTextContent('Cold wallet');
     expect(chip).toHaveAttribute('title', 'hardware backup');
     expect(screen.getByTestId('label-edit')).toBeInTheDocument();
-    // User-authored: no built-in provenance marker.
     expect(screen.queryByTestId('label-builtin-mark')).not.toBeInTheDocument();
   });
 
@@ -287,14 +259,12 @@ describe('Address label row', () => {
       'title',
       'Bundled with the explorer — edit or delete to make it yours',
     );
-    // The edit affordance renders for seeds exactly as for user labels.
     expect(screen.getByTestId('label-edit')).toBeInTheDocument();
     expect(screen.getByTestId('label-chip')).toHaveTextContent('Uniswap V3: SwapRouter02');
   });
 
   it('happy path: edit → save (trimmed) → refetch → chip appears', async () => {
     mocks.saveLabel.mockImplementation(async () => {
-      // Simulate the refetched query state after a successful PUT.
       mocks.labelQuery.data = {
         chainId: 1,
         address: mocks.testAddress,
@@ -309,7 +279,6 @@ describe('Address label row', () => {
     fireEvent.click(await screen.findByTestId('label-add'));
     const input = await screen.findByTestId('label-input');
     const note = screen.getByTestId('label-note-input');
-    // React controlled inputs: change events, not value assignment.
     fireEvent.change(input, { target: { value: '  Cold wallet  ' } });
     fireEvent.change(note, { target: { value: 'hardware backup' } });
     fireEvent.click(screen.getByTestId('label-save'));
@@ -322,7 +291,6 @@ describe('Address label row', () => {
         'hardware backup',
       ),
     );
-    // PUT → refetch → chip replaces the editor.
     expect(await screen.findByTestId('label-chip')).toHaveTextContent('Cold wallet');
     expect(screen.queryByTestId('label-input')).not.toBeInTheDocument();
     expect(mocks.labelQuery.refetch).toHaveBeenCalled();
@@ -340,7 +308,6 @@ describe('Address label row', () => {
 
     const hint = await screen.findByTestId('label-editor-hint');
     expect(hint).toHaveTextContent('Set the admin token in ⚙ RPC settings to edit labels');
-    // Editor (and the typed value) survive for a retry after settings.
     expect(screen.getByTestId('label-input')).toBeInTheDocument();
     expect(screen.getByTestId('label-input')).toHaveValue('Nope');
     expect(mocks.labelQuery.refetch).not.toHaveBeenCalled();
@@ -371,8 +338,6 @@ describe('Address label row', () => {
     expect(save).toHaveAttribute('title', 'Enter a label or a note');
     expect(mocks.saveLabel).not.toHaveBeenCalled();
 
-    // Merged semantics: the former private note is this row's note — a
-    // note-only annotation is valid (label saved as null).
     fireEvent.change(screen.getByTestId('label-note-input'), {
       target: { value: '  note only  ' },
     });
@@ -410,8 +375,6 @@ describe('Address label row', () => {
         'legacy hardware note',
       ),
     );
-    // Local copy clears only after the PUT succeeded; the refetched chip
-    // shows the note (label null).
     await waitFor(() =>
       expect(localStorage.getItem(`be:privateNote:1:${getAddress(mocks.testAddress)}`)).toBeNull(),
     );
@@ -434,11 +397,6 @@ describe('Address label row', () => {
     await waitFor(() => expect(mocks.labelQuery.refetch).toHaveBeenCalled());
   });
 
-  // The Address route reuses this view's component instance across address
-  // changes (native-router composes matched elements without a key), so an
-  // open editor must not survive into the next address: the Save path
-  // writes to the (chainId, address) the row renders for, and a draft
-  // typed for the previous address would land on the new one.
   it('drops an open editor when the address changes so no draft crosses over', async () => {
     mocks.labelQuery.data = {
       chainId: 1,
@@ -453,7 +411,6 @@ describe('Address label row', () => {
     fireEvent.change(screen.getByTestId('label-input'), { target: { value: 'For A only' } });
     expect(screen.getByTestId('label-input')).toBeInTheDocument();
 
-    // Same component instance, new :address param (the route is reused).
     fireEvent.click(screen.getByRole('button', { name: 'go other address' }));
 
     await screen.findByTestId('label-add');

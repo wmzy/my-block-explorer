@@ -3,11 +3,6 @@ import { Button } from './Button';
 import { cloneElement, isValidElement } from 'react';
 import type { ReactNode } from 'react';
 
-// Shared card shell every table sits in. DataTable draws a hairline
-// border on it; other tables (EventTable) compose the same shell with a
-// shadow instead. Wide tables scroll inside the card instead of being
-// clipped (the old overflow:hidden cropped the right-hand columns on
-// phones) or squeezing the page into horizontal body scroll.
 export const tableShellStyle = css`
   background: var(--haze-color-bg);
   border-radius: var(--haze-radius-lg);
@@ -22,10 +17,6 @@ const tableContainer = cx(
   `,
 );
 
-// Shared table skeleton: sizing and collapse behaviour common to every
-// table. Content defines the floor: below it the table keeps its natural
-// width and scrolls in the container above, rather than compressing
-// columns.
 export const tableBaseStyle = css`
   width: 100%;
   min-width: max-content;
@@ -38,8 +29,6 @@ const tableStyle = cx(
     font-family: var(--haze-font-sans);
     font-size: var(--haze-text-sm);
     color: var(--haze-color-text);
-    /* Equal-width digits: amount/percentage columns stop wobbling between
-       rows (mono hash cells are unaffected — mono glyphs are uniform). */
     font-variant-numeric: tabular-nums;
 
     th {
@@ -60,8 +49,6 @@ const tableStyle = cx(
       border-bottom: 1px solid var(--haze-color-bg-muted);
       font-size: var(--haze-text-sm);
       color: var(--haze-color-text);
-      /* Row hover glides instead of snapping; the duration token zeroes
-         itself under prefers-reduced-motion via the motion scope. */
       transition: background-color var(--haze-duration-fast, 0.12s) var(--haze-ease, ease);
     }
 
@@ -75,9 +62,6 @@ const tableStyle = cx(
   `,
 );
 
-// Shared pager bar chrome: layout, spacing, and the card's footer edge.
-// DataTable adds its mobile-only wrap below; EventTable composes the same
-// bar with an always-on wrap — the shared declarations stay single-sourced.
 export const paginationBarStyle = css`
   display: flex;
   justify-content: space-between;
@@ -90,10 +74,6 @@ export const paginationBarStyle = css`
 const paginationStyle = cx(
   paginationBarStyle,
   css`
-    /* Narrow screens: the long page-info sentence ("Page 1 of 40 • At
-       least 1,000 transactions discovered") and the Prev/Next pair never
-       share one ~340px row — wrap (info line first, buttons beneath)
-       instead of overflowing the card. */
     @media (max-width: 768px) {
       flex-wrap: wrap;
       gap: var(--haze-space-2);
@@ -126,15 +106,6 @@ export const monoStyle = css`
   font-size: var(--haze-text-xs);
 `;
 
-// --- Screen-reader table structure (additive a11y pass) ---
-//
-// Column-header cells gain scope="col" unconditionally: every current
-// DataTable consumer renders thead>tr>th, and scope is universally
-// correct for that shape with zero visual impact. The rewrite walks ONLY
-// the thead subtree — a th inside tbody would be a ROW header, and
-// scope="col" there would be wrong, so tbody passes through untouched
-// (element identity preserved, no cloning). Clones keep keys, classNames
-// and children; only the scope attribute is added.
 type ScopedElement = { children?: ReactNode; scope?: string };
 
 const tagColumnCells = (node: ReactNode): ReactNode => {
@@ -143,8 +114,6 @@ const tagColumnCells = (node: ReactNode): ReactNode => {
   if (node.type === 'th') {
     return cloneElement(node, { scope: 'col' });
   }
-  // Structural descent stops at <tr> — anything deeper inside a thead is
-  // not a column header, so it keeps its own attributes.
   if (node.type === 'tr') {
     return cloneElement(node, undefined, tagColumnCells(node.props.children));
   }
@@ -163,17 +132,7 @@ const withColumnScopes = (node: ReactNode): ReactNode => {
 type DataTableProps = {
   children: ReactNode;
   className?: string;
-  /**
-   * Accessible table name (aria-label). Omitted from the DOM entirely
-   * when absent — callers that pass nothing render markup identical to
-   * the pre-a11y table in every other respect.
-   */
   ariaLabel?: string;
-  /**
-   * Screen-reader-only <caption> naming the table's context, rendered as
-   * the table's first child (its required position). Absent → no caption
-   * element at all. Uses the global .sr-only utility from theme.css.
-   */
   caption?: string;
 };
 
@@ -209,11 +168,6 @@ export function Pagination({
   prevLabel = 'Prev',
   nextLabel = 'Next',
 }: PaginationProps) {
-  // A11y audit (this pass): both pager buttons carry VISIBLE text labels
-  // (defaults 'Prev'/'Next'; call sites use 'Newer'/'Older') and no
-  // icon-only variant exists, so no aria-labels are needed — the visible
-  // text is the accessible name. There are no sort controls here to
-  // audit; if one is ever added icon-only it must ship an aria-label.
   return (
     <div className={paginationStyle}>
       <span className={pageInfoStyle}>{pageInfo ?? `Page ${page}`}</span>

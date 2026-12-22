@@ -4,53 +4,34 @@ import { createLogger } from '../../server/logger';
 import { checksumAddress, isValidAddress } from '../../util/address';
 import { ageHours } from '../../util/negativeCache';
 import type { Address } from 'viem';
-import type { ContractCreationInfo, ContractFile, ContractSource, ProxyType } from './types';
+import type { ContractFile, ProxyType, VerificationSource } from '@/types/contractSource';
+import type { ContractCreationInfo, ContractSource } from './types';
+
+const creationInfoKey = (chainId: number, address: Address) =>
+  and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address));
+
+const findCreationInfoRow = async (chainId: number, address: Address) =>
+  (await db.select().from(contractCreationInfo).where(creationInfoKey(chainId, address)).limit(1))[0];
 
 const logger = createLogger('contract-source-service');
 
-// Cache TTL tiers (in hours) for contract source records.
-// Verified non-proxy source code is immutable on-chain, so it caches long.
 export const VERIFIED_CACHE_TTL_HOURS = 24 * 30;
-// A proxy's implementation can change at any time via an upgrade, so
-// "immutable" does not hold for proxy entries — keep them short-lived
-// even when the proxy itself is verified.
 export const PROXY_CACHE_TTL_HOURS = 24;
-// Unverified contracts may get verified later; re-check soon. The lookup
-// is one cheap Sourcify/Blockscan round trip, and a verification done in
-// another tab should surface here within the hour — the contract page's
-// Force Refresh covers the in-between window.
 export const UNVERIFIED_CACHE_TTL_HOURS = 1;
-// Failed contract-creation searches must not stick forever: a contract
-// queried seconds before its deployment would otherwise stay "not found"
-// until the row is manually cleared.
 export const CREATION_FAILURE_CACHE_TTL_HOURS = 24;
 
-// Load cached creation info from the database
 export async function getCachedCreationInfo(
   chainId: number,
   address: Address,
 ): Promise<ContractCreationInfo | null> {
   try {
-    const result = await db
-      .select()
-      .from(contractCreationInfo)
-      .where(
-        and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-      )
-      .limit(1);
+    const row = await findCreationInfoRow(chainId, address);
 
-    if (result.length === 0) {
+    if (!row) {
       return null;
     }
 
-    const row = result[0];
-
-    // Check whether this is a cached failed search
     if (!row.creationTxHash) {
-      // Failure rows expire after CREATION_FAILURE_CACHE_TTL_HOURS: a
-      // contract queried seconds before deployment/verification must not
-      // stay "not found" forever. lastUpdated is the failure timestamp;
-      // a null one reads as expired (util/negativeCache), never fresh.
       const failureAgeHours = ageHours(row.lastUpdated);
       if (failureAgeHours < CREATION_FAILURE_CACHE_TTL_HOURS) {
         logger.info(
@@ -61,12 +42,9 @@ export async function getCachedCreationInfo(
           },
           'Found fresh cached failed search',
         );
-        // Throw a sentinel error marking a cached failure
         throw new Error(`CACHED_FAILURE:${row.creationMethod ?? 'unknown'}`);
       }
 
-      // Expired failure entry: drop it so the fresh search below can run
-      // and re-cache (cacheFailedSearch skips inserts when a row exists).
       logger.info(
         {
           address,
@@ -75,14 +53,7 @@ export async function getCachedCreationInfo(
         },
         'Cached failed search expired, removing entry',
       );
-      await db
-        .delete(contractCreationInfo)
-        .where(
-          and(
-            eq(contractCreationInfo.chainId, chainId),
-            eq(contractCreationInfo.address, address),
-          ),
-        );
+      await db.delete(contractCreationInfo).where(creationInfoKey(chainId, address));
       return null;
     }
 
@@ -95,9 +66,6 @@ export async function getCachedCreationInfo(
       gasPrice: BigInt(0),
     };
   } catch (error) {
-    // The failure sentinel must reach the caller's CACHED_FAILURE handler
-    // so a fresh failure row short-circuits the search; swallowing it here
-    // would make the failure cache a no-op.
     if (error instanceof Error && error.message.startsWith('CACHED_FAILURE:')) {
       throw error;
     }
@@ -106,23 +74,13 @@ export async function getCachedCreationInfo(
   }
 }
 
-// Cache creation info in the database
 export async function cacheCreationInfo(
   chainId: number,
   address: Address,
   creationInfo: ContractCreationInfo,
 ): Promise<void> {
   try {
-    // Check for an existing row first
-    const existing = await db
-      .select()
-      .from(contractCreationInfo)
-      .where(
-        and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
+    if (await findCreationInfoRow(chainId, address)) {
       logger.info({ address }, 'Creation info already cached, skipping');
       return;
     }
@@ -140,35 +98,23 @@ export async function cacheCreationInfo(
     });
   } catch (error) {
     logger.warn({ err: error, address }, 'Failed to cache creation info');
-    // Do not throw: a caching failure must not break the main flow
   }
 }
 
-// Cache a failed search result
 export async function cacheFailedSearch(
   chainId: number,
   address: Address,
   reason: string,
 ): Promise<void> {
   try {
-    // Check for an existing row first
-    const existing = await db
-      .select()
-      .from(contractCreationInfo)
-      .where(
-        and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address)),
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      return; // row already exists; skip the insert
+    if (await findCreationInfoRow(chainId, address)) {
+      return;
     }
 
-    // Insert a failure row (null creationTxHash means the search failed)
     await db.insert(contractCreationInfo).values({
       chainId,
       address,
-      creationTxHash: null, // null marks a failed search
+      creationTxHash: null,
       creationBlockNumber: null,
       creatorAddress: null,
       factoryAddress: null,
@@ -181,7 +127,6 @@ export async function cacheFailedSearch(
   }
 }
 
-// Load cached contract info from the database
 export async function getFromDatabase(chainId: number, address: Address): Promise<ContractSource | null> {
   try {
     const rows = await db
@@ -203,9 +148,6 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
         // ignore malformed JSON
       }
     }
-    // Restore the persisted facet list (EIP-2535 diamonds). Rows written
-    // before the column existed have NULL here — read that back as
-    // undefined rather than failing the whole cache hit.
     let implementationAddresses: Address[] | undefined;
     if (row.implementationAddresses) {
       try {
@@ -235,9 +177,7 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
       abi: row.abi ?? '',
       constructorArguments: row.constructorArguments ?? undefined,
       verificationStatus: row.isVerified ? 'verified' : 'unverified',
-      verificationSource:
-        (row.verificationSource as
-          'sourcify' | 'blockscan' | 'manual' | 'local-compile' | 'unknown') ?? 'unknown',
+      verificationSource: (row.verificationSource as VerificationSource) ?? 'unknown',
       verifiedAt: row.verificationDate ?? undefined,
       lastChecked: row.lastUpdated ?? new Date(),
       isProxy: row.proxy ? true : false,
@@ -246,16 +186,11 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
       implementationAddresses,
     };
   } catch (error) {
-    // A cache miss is null; a cache that could not be READ is not. This
-    // is the failure that made getContractSource answer "no deployed
-    // code" (404 not_a_contract) for a real contract whenever DuckDB was
-    // unhappy. Malformed stored JSON above still degrades on its own.
     logger.error({ err: error }, 'Database query error');
     throw error;
   }
 }
 
-// Persist to the database
 export async function saveToDatabase(contractSource: ContractSource): Promise<void> {
   try {
     const implAddress: `0x${string}` | null = contractSource.implementationAddress
@@ -272,59 +207,39 @@ export async function saveToDatabase(contractSource: ContractSource): Promise<vo
       ? JSON.stringify(contractSource.sourceFiles)
       : null;
 
-    // Facet list (EIP-2535 diamonds): persisted so a cache hit keeps the
-    // multi-implementation view instead of degrading to facet[0].
     const implementationAddressesJson = contractSource.implementationAddresses?.length
       ? JSON.stringify(contractSource.implementationAddresses)
       : null;
 
+    const row: typeof contractSources.$inferInsert = {
+      chainId: contractSource.chainId,
+      address: contractSource.address,
+      contractName: contractSource.name ?? null,
+      compilerVersion: contractSource.compilerVersion ?? null,
+      evmVersion: contractSource.evmVersion ?? null,
+      optimizationUsed: contractSource.optimizationEnabled ?? null,
+      runs: contractSource.optimizationRuns ?? null,
+      sourceCode: contractSource.sourceCode ?? null,
+      sourceFiles: sourceFilesJson,
+      abi: contractSource.abi ?? null,
+      constructorArguments: constructorArgs,
+      isVerified: contractSource.verificationStatus === 'verified',
+      verificationSource: contractSource.verificationSource ?? null,
+      proxy: contractSource.proxyType ?? null,
+      implementation: implAddress,
+      implementationAddresses: implementationAddressesJson,
+      verificationDate: contractSource.verifiedAt ?? new Date(),
+      lastUpdated: contractSource.lastChecked ?? new Date(),
+    };
+
     await db
       .insert(contractSources)
-      .values({
-        chainId: contractSource.chainId,
-        address: contractSource.address,
-        contractName: contractSource.name ?? null,
-        compilerVersion: contractSource.compilerVersion ?? null,
-        evmVersion: contractSource.evmVersion ?? null,
-        optimizationUsed: contractSource.optimizationEnabled ?? null,
-        runs: contractSource.optimizationRuns ?? null,
-        sourceCode: contractSource.sourceCode ?? null,
-        sourceFiles: sourceFilesJson,
-        abi: contractSource.abi ?? null,
-        constructorArguments: constructorArgs,
-        isVerified: contractSource.verificationStatus === 'verified',
-        verificationSource: contractSource.verificationSource ?? null,
-        proxy: contractSource.proxyType ?? null,
-        implementation: implAddress,
-        implementationAddresses: implementationAddressesJson,
-        verificationDate: contractSource.verifiedAt ?? new Date(),
-        lastUpdated: contractSource.lastChecked ?? new Date(),
-      })
+      .values(row)
       .onConflictDoUpdate({
         target: [contractSources.chainId, contractSources.address],
-        set: {
-          contractName: contractSource.name ?? null,
-          compilerVersion: contractSource.compilerVersion ?? null,
-          evmVersion: contractSource.evmVersion ?? null,
-          optimizationUsed: contractSource.optimizationEnabled ?? null,
-          runs: contractSource.optimizationRuns ?? null,
-          sourceCode: contractSource.sourceCode ?? null,
-          sourceFiles: sourceFilesJson,
-          abi: contractSource.abi ?? null,
-          constructorArguments: constructorArgs,
-          isVerified: contractSource.verificationStatus === 'verified',
-          verificationSource: contractSource.verificationSource ?? null,
-          proxy: contractSource.proxyType ?? null,
-          implementation: implAddress,
-          implementationAddresses: implementationAddressesJson,
-          verificationDate: contractSource.verifiedAt ?? new Date(),
-          lastUpdated: contractSource.lastChecked,
-        },
+        set: { ...row, lastUpdated: contractSource.lastChecked },
       });
   } catch (error) {
-    // The cache is an optimization; a failed WRITE degrades to a
-    // re-fetch, not to a wrong answer. Swallowing it here meant a
-    // database outage looked like a successful unverified lookup.
     logger.error({ err: error }, 'Failed to save contract source');
     throw error;
   }
@@ -354,9 +269,6 @@ export async function saveProxyInfo(
   }
 }
 
-// Pushes a stale manual mark's TTL window forward after a Sourcify
-// re-probe missed, so the ~1/h probe cadence from isCacheValid holds
-// without re-writing the whole row.
 export async function refreshManualMark(chainId: number, address: Address): Promise<void> {
   try {
     await db
@@ -373,21 +285,9 @@ export async function refreshManualMark(chainId: number, address: Address): Prom
   }
 }
 
-// Check whether the cache entry is still valid
 export function isCacheValid(contractSource: ContractSource): boolean {
   const hoursDiff = ageHours(contractSource.lastChecked);
 
-  // Cache TTL policy (see the *_CACHE_TTL_HOURS constants above):
-  // - Verified non-proxy contracts: 30 days (source code cannot change)
-  // - Verified proxies: 24 hours — the implementation address can change
-  //   at any time via an upgrade, so "immutable" does not hold even for
-  //   a verified proxy
-  // - Unverified/partial contracts: 1 hour — they may get verified at
-  //   Sourcify at any moment, and that motive dominates the proxy flag
-  //   (an unverified proxy has no cached source an upgrade could stale)
-  // - Manual marks: 1 hour — a local trust annotation is not an
-  //   immutable fact, so the GET pipeline re-probes Sourcify on the
-  //   unverified cadence and lets a real match supersede it
   let maxHours: number;
 
   if (contractSource.verificationSource === 'manual') {

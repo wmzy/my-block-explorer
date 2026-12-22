@@ -1,6 +1,3 @@
-// The BigInt-safe JSON replacer leaf: import-free so any graph (browser,
-// server, mcp) can adopt it; bigint → decimal string, everything else
-// passes through untouched (key excluded).
 import { describe, it, expect } from 'vitest';
 import { bigintJsonReplacer } from '@/util/jsonReplacer';
 

@@ -1,6 +1,3 @@
-// Unit tests for the MCP REST client: URL construction, envelope error
-// mapping, and the backend-unreachable advice that tool callers see.
-
 import { describe, expect, it, vi } from 'vitest';
 import { ExplorerApi, McpApiError, McpBackendUnreachableError } from '@/mcp/rest';
 

@@ -1,29 +1,11 @@
-// IndexingRangeManager wave-2 P1 fixes: creation-block honesty (a
-// null/undefined/0 creationBlock renders as "unknown", never a fabricated
-// #0), the one-click Catch up to head action (visibility against the chain
-// head, in-flight disable, create+start flow, verbatim 400 surfacing), the
-// manual form's To-Block placeholder pointing at the chain head instead of
-// the furthest already-indexed block, and the transient Pausing… state that
-// outlives the pause POST until the polled status flips away from
-// 'indexing'. Quick-button pre-disable pins First Blocks (unknown creation)
-// and Continue (empty range list) disabling before their backing POST can
-// 400. The HTTP layer is mocked and haze-ui toasts run on the setup-level mock so backend calls and
-// surfaced errors are observable. The client-side overlap precheck
-// describe block pins the two-click gate (warning + 'Create anyway') for
-// the manual form and the gated quick modes, the catchup/continue
-// exemptions (both re-touch only the inclusive furthest-toBlock boundary),
-// and the reset-on-input-change semantics. The staleness describes pin
-// the honest banner: only walked data counts, an all-pending list says
-// 'Nothing indexed yet' instead of a fabricated block 0.
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import IndexingRangeManager, {
-  describeMutationError,
   estimateRangeEta,
   furthestIndexedBlock,
   recordEtaSample,
 } from '@/components/events/IndexingRangeManager';
+import { describeApiError } from '@/util/adminGate';
 import { toast } from 'haze-ui';
 import { ApiError } from '@/util/apiError';
 import { clearAllCaches } from '@/util/useQuery';
@@ -87,17 +69,12 @@ const range = (
   updatedAt: null,
 });
 
-// Mutable fixtures the URL-dispatching get mock reads from, so tests can
-// flip the polled state (e.g. 'indexing' → 'paused') between fetches.
 let rangesFixture: RangeFixture[] = [];
 let headFixture = 0;
 
 beforeEach(() => {
   rangesFixture = [];
   headFixture = 0;
-  // The shared ranges cache (services/eventsRanges.ts) outlives a
-  // component tree; every test mounts against a cold cache so the previous
-  // test's payload cannot stale-serve into this one.
   clearAllCaches();
   mockGet.mockReset().mockImplementation(async (url: string) => {
     if (url === rangesUrl) return { ranges: rangesFixture };
@@ -184,8 +161,6 @@ describe('Catch up to head', () => {
     headFixture = 500;
     mockPost.mockImplementation(async (url: string) => {
       if (url === quickUrl) {
-        // The backend persisted the new range AND started it; the next
-        // poll sees it.
         rangesFixture = [...rangesFixture, range(9, 400, 500, 'indexing', 405)];
         return { rangeId: 9, fromBlock: 400, toBlock: 500, started: true };
       }
@@ -195,8 +170,6 @@ describe('Catch up to head', () => {
     render(<IndexingRangeManager chainId={CHAIN_ID} contractAddress={ADDRESS} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Catch up to head' }));
 
-    // One request: quick create auto-starts server-side, so the manager
-    // must not POST /start itself (it would hit 'already being indexed').
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith(quickUrl, {
         mode: 'catchup',
@@ -208,7 +181,6 @@ describe('Catch up to head', () => {
     await waitFor(() =>
       expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Indexing started: blocks 400 - 500'),
     );
-    // Once the new range reaches the head, the action disappears.
     await screen.findByText('#400 - 500');
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Catch up to head' })).toBeNull(),
@@ -269,7 +241,6 @@ describe('First Blocks with unknown creation', () => {
     expect(firstBlocks).toBeDisabled();
     expect(firstBlocks).toHaveAttribute('title', 'Contract creation block unknown');
 
-    // A disabled button cannot select the mode, so nothing is ever posted.
     fireEvent.click(firstBlocks);
     expect(mockPost).not.toHaveBeenCalled();
   });
@@ -327,17 +298,13 @@ describe('Pause transient state', () => {
     headFixture = 400;
 
     render(<IndexingRangeManager chainId={CHAIN_ID} contractAddress={ADDRESS} />);
-    // Settle the initial fetch (findBy* is unreliable under fake timers).
     await act(async () => {});
 
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await act(async () => {});
 
-    // The pause POST resolved but the polled status is still 'indexing'
-    // (the job is mid-batch): the button must stay disabled on Pausing….
     expect(screen.getByRole('button', { name: 'Pausing...' })).toBeDisabled();
 
-    // The 3s poll sees the flip to 'paused' and clears the transient state.
     rangesFixture = [range(5, 300, 400, 'paused', 350)];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
@@ -441,11 +408,11 @@ describe('admin-token 403 guidance', () => {
   });
 
   it('surfaces non-403 API errors verbatim and non-API errors via the fallback', () => {
-    expect(describeMutationError(new ApiError('boom', 500), 'Failed to add range')).toBe('boom');
-    expect(describeMutationError(new Error('network'), 'Failed to add range')).toBe(
+    expect(describeApiError(new ApiError('boom', 500), 'Failed to add range')).toBe('boom');
+    expect(describeApiError(new Error('network'), 'Failed to add range')).toBe(
       'Failed to add range',
     );
-    expect(describeMutationError('nope', 'Failed to delete range')).toBe('Failed to delete range');
+    expect(describeApiError('nope', 'Failed to delete range')).toBe('Failed to delete range');
   });
 });
 
@@ -516,9 +483,6 @@ describe('cold-start empty state quick actions', () => {
 
 describe('full-history gate (Index everything)', () => {
   it('arms the gate before any POST when the known head makes the span huge', async () => {
-    // Ranges load the chain head (20M); deleting the last range keeps that
-    // head in state, so the empty-state Index everything button can weigh
-    // its span locally. The creation block is unknown -> span = 20M blocks.
     rangesFixture = [range(1, 300, 400, 'completed', 400)];
     headFixture = 20_000_000;
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -532,7 +496,6 @@ describe('full-history gate (Index everything)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Index everything' }));
 
-    // The first click only reveals the warning — nothing POSTed yet.
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Full history spans about 20M blocks (20,000,000) — indexing may take hours to days.',
@@ -540,11 +503,9 @@ describe('full-history gate (Index everything)', () => {
     const checkbox = screen.getByRole('checkbox');
     expect(checkbox).not.toBeChecked();
 
-    // Unchecked, the submit stays blocked…
     fireEvent.click(screen.getByRole('button', { name: 'Index everything' }));
     expect(mockPost).not.toHaveBeenCalled();
 
-    // …ticking the box is the explicit confirmation the POST carries.
     fireEvent.click(checkbox);
     mockPost.mockResolvedValue({ rangeId: 5, fromBlock: 0, toBlock: 20_000_000, started: true });
     fireEvent.click(screen.getByRole('button', { name: 'Index everything' }));
@@ -561,9 +522,6 @@ describe('full-history gate (Index everything)', () => {
   });
 
   it('arms the gate from the backend refusal when the local head is unknown (cold start)', async () => {
-    // No ranges -> the head is never fetched -> the first POST doubles as
-    // the probe and the backend answers with the gate 400 (its facts ride
-    // on ApiError.details via the route's details channel).
     mockPost.mockImplementation((url: string) => {
       if (url === quickUrl) {
         return Promise.reject(
@@ -586,14 +544,12 @@ describe('full-history gate (Index everything)', () => {
     render(<IndexingRangeManager chainId={CHAIN_ID} contractAddress={ADDRESS} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Index everything' }));
 
-    // The probe POST went out without the confirmation bit…
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
     expect(mockPost).toHaveBeenCalledWith(quickUrl, {
       mode: 'all',
       blockCount: undefined,
       abi: undefined,
     });
-    // …and the refusal armed the same gate instead of surfacing an error.
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Full history spans about 20M blocks/,
     );
@@ -657,7 +613,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.change(toInput, { target: { value: '45000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Range' }));
 
-    // The first click only reveals the warning — nothing POSTed yet.
     expect(mockPost).not.toHaveBeenCalled();
     expect(
       screen.getByText(
@@ -666,7 +621,6 @@ describe('client-side overlap precheck', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create anyway' })).toBeEnabled();
 
-    // The explicit second click performs the original submit unchanged.
     fireEvent.click(screen.getByRole('button', { name: 'Create anyway' }));
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
     expect(mockPost).toHaveBeenCalledWith(rangesUrl, {
@@ -704,12 +658,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-    // The backend continues from the furthest toBlock (40000) INCLUSIVE —
-    // the same semantics catchup uses — so the would-be range
-    // [40000, 41000] re-touches exactly one boundary block by
-    // construction. Gating it made every Continue demand a 'Create
-    // anyway' click for a warning ('indexed twice') that was not true;
-    // it must POST in a single click, like catchup.
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith(quickUrl, {
         mode: 'continue',
@@ -734,7 +682,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Index All' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-    // 'all' spans [creation, head] = [1000, 50000], which covers range #7.
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.getByText(/Overlaps existing range #7/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create anyway' })).toBeEnabled();
@@ -750,8 +697,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Recent Blocks' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-    // The recent window [head - 1000, head] = [49000, 50000] exactly
-    // re-covers range #8, so the gate must fire.
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.getByText(/Overlaps existing range #8/)).toBeInTheDocument();
 
@@ -774,8 +719,6 @@ describe('client-side overlap precheck', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Catch up to head' }));
 
-    // Catchup extends the furthest existing toBlock to the head — it is
-    // overlap-free by construction, so it POSTs in a single click.
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith(quickUrl, {
         mode: 'catchup',
@@ -800,9 +743,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Range' }));
     expect(screen.getByRole('button', { name: 'Create anyway' })).toBeEnabled();
 
-    // Editing From Block drops the gate: warning gone, label back — and
-    // the next submit re-runs the precheck (still overlapping → re-gated,
-    // still no POST).
     fireEvent.change(fromInput, { target: { value: '36000' } });
     expect(screen.queryByText(/Overlaps existing range/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Add Range' })).toBeEnabled();
@@ -824,8 +764,6 @@ describe('client-side overlap precheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(screen.getByText(/Overlaps existing range #7/)).toBeInTheDocument();
 
-    // Switching to First Blocks drops the gate; its [1000, 2000] window
-    // is far below #7 (49000–50000), so Create POSTs directly.
     fireEvent.click(screen.getByRole('button', { name: 'First Blocks' }));
     expect(screen.queryByText(/Overlaps existing range/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
@@ -842,11 +780,6 @@ describe('client-side overlap precheck', () => {
   });
 });
 
-// Typed block bounds must not be prefix-parsed. parseInt('4e4') is 40000,
-// so the form used to create a range at a boundary the user never typed
-// (and the from<to check silently passed because the parsed pair was
-// 40000/45000). Junk is the same input class the block tag path already
-// rejects with a toast — one rule for the field, not two.
 describe('typed block bounds are parsed strictly', () => {
   it('rejects scientific notation in From Block instead of creating block 40000', async () => {
     headFixture = 50000;
@@ -928,12 +861,6 @@ describe('typed block bounds are parsed strictly', () => {
   });
 });
 
-// Staleness banner honesty (B5): furthest-indexedBlock folds only ranges
-// with real walked data — pending ranges contribute nothing (the old fold
-// treated their null currentBlock as block 0 and rendered 'Indexed through
-// block 0' for an all-pending list), completed ranges count through their
-// far bound, and checkpointed ranges count direction-aware, mirroring the
-// coverage intervals EventStatistics unions.
 describe('staleness furthest-indexed-block', () => {
   it('returns null when nothing has been indexed (all pending, or no ranges)', () => {
     expect(furthestIndexedBlock([])).toBeNull();
@@ -961,9 +888,6 @@ describe('staleness furthest-indexed-block', () => {
   });
 
   it('counts a backward walk through its covered high side (toBlock)', () => {
-    // A backward range [30000, 40000] walked down to 35000 has covered
-    // [35000, 40000] — the furthest indexed block is 40000, not the
-    // current checkpoint.
     expect(
       furthestIndexedBlock([{ ...range(1, 30000, 40000, 'paused', 35000), direction: 'backward' }]),
     ).toBe(40000);
@@ -997,12 +921,6 @@ describe('staleness banner honesty', () => {
   });
 });
 
-// Indexing-rate ETA: the 3s poll doubles as a speedometer. recordEtaSample
-// folds one polled observation into a per-range window (pure, so the reset
-// rules are directly testable); estimateRangeEta extrapolates the remaining
-// walk time from that window and refuses to promise a date it cannot
-// support. Range bounds are bigints exactly as the polled model delivers
-// them — the Number() conversions live inside the estimators.
 describe('indexing-rate ETA sampling', () => {
   const forward = { fromBlock: 0n, toBlock: 200_000n, direction: 'forward' as const };
   const backward = { fromBlock: 100_000n, toBlock: 900_000n, direction: 'backward' as const };
@@ -1026,7 +944,6 @@ describe('indexing-rate ETA sampling', () => {
       { t: 5_999, block: 160_000 },
     ];
     expect(estimateRangeEta(samples, { ...forward, currentBlock: 160_000n })).toBeNull();
-    // One more millisecond of span tips it over the threshold.
     expect(
       estimateRangeEta(
         [
@@ -1039,7 +956,6 @@ describe('indexing-rate ETA sampling', () => {
   });
 
   it('extrapolates a forward walk from the sampled rate', () => {
-    // 10,000 blocks walked in 10s → 1,000 blocks/s; 40,000 remaining → 40s.
     const eta = estimateRangeEta(
       [
         { t: 0, block: 150_000 },
@@ -1053,8 +969,6 @@ describe('indexing-rate ETA sampling', () => {
   });
 
   it('extrapolates a backward walk toward fromBlock', () => {
-    // Walking down from 720,000 to 700,000 in 15s → ~1,333 blocks/s;
-    // 600,000 blocks above fromBlock remain → 450s.
     const eta = estimateRangeEta(
       [
         { t: 0, block: 720_000 },
@@ -1077,8 +991,6 @@ describe('indexing-rate ETA sampling', () => {
   });
 
   it('returns null for an implausible burst rate (checkpoint jump misread as speed)', () => {
-    // 100,000 blocks in 6s is 16,666 blocks/s — past the plausibility
-    // ceiling, so no date is promised off it.
     expect(
       estimateRangeEta(
         [
@@ -1091,7 +1003,6 @@ describe('indexing-rate ETA sampling', () => {
   });
 
   it('returns null when the extrapolated wait exceeds 30 days', () => {
-    // 5 blocks in 10s → 0.5 blocks/s; ~10M blocks left → ~231 days.
     expect(
       estimateRangeEta(
         [
@@ -1107,15 +1018,11 @@ describe('indexing-rate ETA sampling', () => {
     let tracker = recordEtaSample(undefined, indexing(100n), 0);
     tracker = recordEtaSample(tracker, indexing(200n), 4_000);
     tracker = recordEtaSample(tracker, indexing(300n), 8_000);
-    // Pre-pause the window is long enough to promise a date…
     expect(estimateRangeEta(tracker.samples, { ...forward, currentBlock: 300n })).not.toBeNull();
 
-    // …the pause drops every sample…
     tracker = recordEtaSample(tracker, { ...indexing(300n), status: 'paused' }, 9_000);
     expect(tracker).toEqual({ status: 'paused', samples: [] });
 
-    // …and the resume starts from one fresh observation, so the stale
-    // pre-pause rate cannot leak into the new run's estimate.
     tracker = recordEtaSample(tracker, indexing(310n), 10_000);
     expect(tracker.samples).toEqual([{ t: 10_000, block: 310 }]);
     expect(estimateRangeEta(tracker.samples, { ...forward, currentBlock: 310n })).toBeNull();
@@ -1126,8 +1033,6 @@ describe('indexing-rate ETA sampling', () => {
     tracker = recordEtaSample(tracker, indexing(200n), 6_000);
     expect(tracker.samples).toHaveLength(2);
 
-    // A drop against the walk direction means the range was re-created
-    // from scratch: the old samples would poison the slope.
     tracker = recordEtaSample(tracker, indexing(50n), 9_000);
     expect(tracker.samples).toEqual([{ t: 9_000, block: 50 }]);
     expect(estimateRangeEta(tracker.samples, { ...forward, currentBlock: 50n })).toBeNull();
@@ -1149,41 +1054,29 @@ describe('indexing-rate ETA rendering', () => {
     headFixture = 100_000;
 
     render(<IndexingRangeManager chainId={CHAIN_ID} contractAddress={ADDRESS} />);
-    // Settle the initial fetch (findBy* is unreliable under fake timers).
     await act(async () => {});
 
-    // One observation so far: progress renders, no ETA promised.
     expect(screen.getByText(/Progress: 10%/)).toBeInTheDocument();
     expect(screen.queryByText(/remaining \(est\.\)/)).toBeNull();
 
-    // t+3s poll: one more observation, but the span so far (mount → now)
-    // is 3s — under the 6s minimum span, still no estimate.
     rangesFixture = [range(7, 0, 1_000_000, 'indexing', 103_000)];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
     });
     expect(screen.queryByText(/remaining \(est\.\)/)).toBeNull();
 
-    // t+6s poll: the window spans mount → now = 6s at a steady 1,000
-    // blocks/s (the shared-cache restructure feeds the sampler the mount
-    // payload too, so the window forms one tick earlier than the old
-    // tick-only sampling); ~897,000 blocks remain ≈ 15 minutes.
     rangesFixture = [range(7, 0, 1_000_000, 'indexing', 106_000)];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
     });
     expect(screen.getByText(/— ~15m remaining \(est\.\)/)).toBeInTheDocument();
 
-    // t+9s poll: the spanned window keeps the same steady rate — still
-    // ~15 minutes (891,000 blocks at 1,000/s).
     rangesFixture = [range(7, 0, 1_000_000, 'indexing', 109_000)];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
     });
     expect(screen.getByText(/— ~15m remaining \(est\.\)/)).toBeInTheDocument();
 
-    // Pause flips the status: the walked progress line stays, the ETA goes
-    // — a paused range has no live rate and must not keep the old promise.
     rangesFixture = [range(7, 0, 1_000_000, 'paused', 109_000)];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
@@ -1193,9 +1086,6 @@ describe('indexing-rate ETA rendering', () => {
   });
 });
 
-// Invariant 9: a failed ranges read is an error state with a way out —
-// never the "nothing configured" empty state, which is a verdict the
-// failed read cannot support.
 describe('failed ranges read', () => {
   it('renders an error state with Retry instead of the empty state, and recovers', async () => {
     mockGet.mockImplementation(async (url: string) => {
@@ -1211,7 +1101,6 @@ describe('failed ranges read', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/No indexing ranges configured/)).toBeNull();
 
-    // Retry re-asks the ranges endpoint once the backend answers again.
     mockGet.mockImplementation(async (url: string) => {
       if (url === rangesUrl) return { ranges: rangesFixture };
       if (url === statusUrl) return { latestBlock: headFixture };

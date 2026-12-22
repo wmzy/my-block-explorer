@@ -1,24 +1,3 @@
-// Falsy-zero on the DB write path: a quantity that can legitimately be 0
-// must be tested for PRESENCE, not truthiness — `0n` and `0` are falsy.
-//
-// `indexTransaction` mapped two viem fields with truthiness:
-//
-//   blockNumber: tx.blockNumber ? BigInt(tx.blockNumber) : null
-//   nonce:       tx.nonce       ? BigInt(tx.nonce)       : null
-//
-// Both are always present on a transaction: `nonce` is 0 for the FIRST
-// transaction of every account, and `blockNumber` is 0n for any transaction
-// in genesis. So the row was written with block_number = NULL / nonce = NULL
-// for exactly those transactions — indistinguishable, in the stored data and
-// in the API payload (formatTransactionForApi drops null fields), from a
-// transaction whose position the indexer did not know. The sibling fields in
-// the same object already use `??` correctly, which is what makes this pair
-// the exception rather than the rule.
-//
-// These tests drive the real service factory through its public entry
-// point and capture the row handed to drizzle, so they assert what is
-// actually persisted, not what a helper would return.
-
 import { describe, it, expect, vi } from 'vitest';
 import { createTransactionService } from '@/services/TransactionService';
 import { formatTransactionForApi } from '@/server/serialization';
@@ -43,16 +22,8 @@ const genesisTx = {
   input: '0x',
 } as unknown as Transaction;
 
-/**
- * Fake drizzle that captures inserted rows and serves them back on the
- * read-after-write, so the real formatter runs on what was persisted.
- */
 const makeTransactionService = (client: unknown) => {
   const inserted: Array<Record<string, unknown>> = [];
-  // Every chainable link returns the SAME node, so the terminal await
-  // resolves the rows captured when the builder started. (Binding the
-  // methods straight to the factory would feed each link's own argument —
-  // `.limit(1)` -> rows = 1 — into the row slot.)
   const chain = (rows: unknown[]): unknown => {
     const node: Record<string, unknown> = {};
     for (const method of ['from', 'where', 'orderBy', 'limit', 'offset', 'groupBy']) {
@@ -66,7 +37,6 @@ const makeTransactionService = (client: unknown) => {
     inserted,
     service: createTransactionService({
       db: {
-        // Selects with a field list are the count queries; plain ones read rows.
         select: (...args: unknown[]) => {
           const withFields = args.length > 0;
           return chain(
@@ -101,7 +71,6 @@ describe('indexing a genesis transaction', () => {
     const stored = await service.getTransactionByHash(CHAIN_ID, HASH);
 
     expect(inserted).toHaveLength(1);
-    // null here is indistinguishable from "the indexer did not know".
     expect(inserted[0].blockNumber).toBe(0n);
     const payload = formatTransactionForApi(stored);
     expect(payload?.blockNumber).toBe('0');
@@ -128,13 +97,6 @@ describe('indexing a genesis transaction', () => {
   });
 
   it('resolves the block timestamp for a GENESIS receipt and stores seconds, not an ISO string', async () => {
-    // A mined genesis receipt: blockNumber 0n is falsy, so the old
-    // truthiness guard skipped the timestamp lookup entirely; and when it
-    // did run, it handed the column an ISO string — the timestamp
-    // customType's toDriver multiplies by 1000, so `'<iso>' * 1000` is
-    // NaN and every insert threw inside drizzle (swallowed upstream as
-    // "failed to cache/index"). The row must carry SECONDS (a number),
-    // the column's own contract.
     const genesisReceipt = {
       blockNumber: 0n,
       status: 'success',
@@ -146,8 +108,6 @@ describe('indexing a genesis transaction', () => {
       transactionIndex: 0,
       type: 'eip1559',
     };
-    // Field-list selects are the blocks-table timestamp probe in this
-    // flow; plain selects read transaction rows (empty until the insert).
     const chain = (rows: unknown[]): unknown => {
       const node: Record<string, unknown> = {};
       for (const method of ['from', 'where', 'orderBy', 'limit', 'offset', 'groupBy']) {

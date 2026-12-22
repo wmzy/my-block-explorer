@@ -1,9 +1,3 @@
-// Route-table contract: the exact path set, the landing redirect, loader
-// wiring on the immutable contract routes, and that each path resolves to
-// the intended view module (catches path typos and swapped lazy imports
-// without rendering — per-view rendering is covered by the page tests;
-// the sole render case is the static /about/coverage deep link, which has
-// no page test of its own).
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, View } from '@native-router/react';
@@ -57,18 +51,12 @@ describe('route table', () => {
   });
 
   it('keeps the static copy routes loader-free (no data fetching at all)', () => {
-    // The help section and the coverage explainer are pure copy: they
-    // must not gain a loader, or a deep link to them would wait on a
-    // request that has nothing to request.
     for (const path of ['/help', '/help/:topic', '/about/coverage']) {
       expect(byPath(path).data, path).toBeUndefined();
     }
   });
 
   it('renders the dynamic landing component on \'/\' (remembered-chain redirect)', async () => {
-    // Landing replaces the old static `redirect: {path: '/chain/1'}`: the
-    // target is resolved at runtime (remembered chain → preferred chain),
-    // so the route table must no longer hardcode any chain target.
     expect(children.every(r => r.redirect === undefined)).toBe(true);
     const load = byPath('/').component as LazyView;
     const mod = await load();
@@ -81,9 +69,6 @@ describe('route table', () => {
   });
 
   it('resolves each path to its intended view module', async () => {
-    // Every registered route, keyed by path, with the module it must load.
-    // Identity (not "is a function") is the contract: a swapped or renamed
-    // lazy import fails here, and a route missing from this map fails too.
     const expectedViews = {
       '/': () => import('@/views/Home/Landing'),
       '/chain/:chainId': () => import('@/views/Home'),
@@ -128,8 +113,6 @@ describe('/about/coverage deep link', () => {
       </MemoryRouter>,
     );
 
-    // The lazy view chunk resolves async; every level renders as a term
-    // (glyph + chip word) with its definition and example below it.
     const terms = ['Live', 'Cached', 'Discovered', 'Sampled', 'Partial', 'Unavailable'];
     for (const term of terms) {
       expect(await screen.findByText(term)).toBeInTheDocument();

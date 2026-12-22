@@ -3,7 +3,6 @@ import { css, cx } from '@linaria/core';
 import { indeterminateSweepBase, panelEnterBase } from '@/components/ui/motion';
 
 type ScanningScreenProps = {
-  /** Candidate ports, all probed concurrently. */
   ports: readonly number[];
 };
 
@@ -16,9 +15,6 @@ const containerStyle = css`
   background: var(--haze-color-bg);
 `;
 
-// The card rides the shared enter-rise (components/ui/motion
-// panelEnterBase), pinned to this screen's original taller, slower
-// rise: 20px over 0.6s with the slight 0.98 scale.
 const cardStyle = cx(
   panelEnterBase,
   css`
@@ -149,10 +145,6 @@ const progressBarBgStyle = css`
   overflow: hidden;
 `;
 
-// Indeterminate bar: the probes run concurrently, so there is no N-of-M
-// progress to show — the shared sweep (components/ui/motion
-// indeterminateSweepBase) carries the activity shimmer, the per-probe
-// timeout bounds the wait.
 const progressBarFillStyle = cx(
   indeterminateSweepBase,
   css`
@@ -184,8 +176,6 @@ const portDotStyle = css`
   transition: all 0.3s ease;
 `;
 
-// Every port is being probed at once, so every dot is live for the whole
-// (sub-2s) scan.
 const portDotActiveStyle = css`
   background-color: var(--haze-color-primary);
   box-shadow: 0 0 8px var(--haze-color-primary);

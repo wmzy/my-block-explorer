@@ -18,8 +18,6 @@ import type { PaginationState } from './types';
 type PaginationControlsProps = {
   pagination: PaginationState;
   totalPages: number;
-  // Rows on the current page — the "Showing a–b" fallback while the
-  // response's endIndex is not in state yet.
   pageRowCount: number;
   loading: boolean;
   handleFirstPage: () => void;
@@ -35,9 +33,6 @@ type PaginationControlsProps = {
   exportHref: string;
 };
 
-// Pager bar under the table: the "Showing x–y of n" counts, first/prev/next/
-// last, the jump-to-page input (when there is more than one page) and the
-// CSV export link with its preflight notices.
 export function PaginationControls({
   pagination,
   totalPages,
@@ -140,9 +135,6 @@ export function PaginationControls({
 
         {pagination.total > 0 && (
           <>
-            {/* Export preflight: the query total is known here, so
-                refuse above the cap up front instead of letting the
-                click hit the backend 400. */}
             {exportExceedsLimit && (
               <span className={exportLimitNotice}>
                 Too many rows ({formatNumber(pagination.total)}) — narrow the block range

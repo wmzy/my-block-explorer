@@ -1,6 +1,3 @@
-// OpenAPI path items — ops, SQL console, cached-data reset, debug.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
 import type { PathItemObject } from '../builder';
 import { AUTH_OPT_IN, AUTH_STRICT, arr, bool, chainIdParam, error, fields, int, jsonBody, ok, str } from '../builder';
 
@@ -177,8 +174,6 @@ export const opsPaths: Record<string, PathItemObject> = {
     },
   },
 
-  // The one documented path outside the /api prefix — resolve it against
-  // the second server entry (url: '/'), not the /api one.
   '/debug/db/query': {
     post: {
       tags: ['Debug'],

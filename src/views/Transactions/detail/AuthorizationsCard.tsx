@@ -9,10 +9,6 @@ import { formatNumber } from '@/util/format';
 
 import { transferRowStyle } from './styles';
 
-// EIP-7702 delegation list: each authorization lets the signing EOA (the
-// authority) run the delegate contract's code. The authority is only known
-// when the node surfaces it (receipts do, some tx objects do not) — an
-// absent authority is stated, not guessed from the signature.
 export function AuthorizationsCard({
   chainId,
   authorizations,

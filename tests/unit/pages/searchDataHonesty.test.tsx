@@ -1,111 +1,20 @@
-// Search view honesty contract for failures and chain-less suggestions:
-// suggestion lines link only to a chain the response itself names (its
-// suggestionsChainId), falling back to the resolved search context — with
-// neither, every line renders as inert text instead of linking to a
-// guessed chain (the old hardcode linked them to mainnet). A backend that
-// cannot be reached at all renders the attribution copy with a Retry that
-// re-runs the search, never a bare transport error. An ENS 'no-rpc'
-// outcome (missing Ethereum RPC configuration) renders its honest copy
-// WITHOUT a Retry — retrying cannot conjure an endpoint. Chain-picker
-// options and example badges are keyboard-operable (Enter/Space trigger
-// exactly like a click).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes, useMatched } from '@native-router/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-
-import Search from '@/views/Search';
-import { ApiError } from '@/util/apiError';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">chain:{currentChainId}</div>
-  ),
-}));
-
-const {
+import './helpers/topNavigationMock';
+import {
   mockFetchSearch,
   mockFetchChainSearch,
-  mockResolveEnsAddress,
   mockRecordHistory,
   mockReadRememberedChainId,
-} = vi.hoisted(() => ({
-  mockFetchSearch: vi.fn(),
-  mockFetchChainSearch: vi.fn(),
-  mockResolveEnsAddress: vi.fn(),
-  mockRecordHistory: vi.fn(),
-  mockReadRememberedChainId: vi.fn(),
-}));
+} from './helpers/home/searchMocks';
+import { mockResolveEnsAddress } from './helpers/home/ensForwardMock';
+import { TX_HASH, VITALIK, needsChainResponse } from './helpers/home/searchFixtures';
+import { renderSearch } from './helpers/home/renderSearch';
+import { ApiError } from '@/util/apiError';
 
-vi.mock('@/services/search', () => ({
-  fetchSearch: mockFetchSearch,
-  fetchChainSearch: mockFetchChainSearch,
-}));
-
-vi.mock('@/services/ensForward', async importOriginal => {
-  // Only the RPC-backed resolution is stubbed; the pure destination
-  // decision stays the real one.
-  const actual = await importOriginal<typeof import('@/services/ensForward')>();
-  return { ...actual, resolveEnsAddress: mockResolveEnsAddress };
-});
-
-vi.mock('@/services/searchHistory', () => ({
-  recordSearchHistoryEntry: mockRecordHistory,
-}));
-
-vi.mock('@/views/Home/Landing', () => ({
-  readRememberedChainId: mockReadRememberedChainId,
-}));
-
-const TX_HASH = '0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060';
 const RECENT_TX = `0x${'1'.repeat(64)}`;
-const VITALIK = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
 
-const needsChainResponse = {
-  found: false,
-  needsChain: true,
-  type: 'transaction',
-  query: TX_HASH,
-  scope: 'popular',
-  supportedChains: [
-    { chainId: 1, name: 'Ethereum', symbol: 'ETH' },
-    { chainId: 137, name: 'Polygon', symbol: 'MATIC' },
-  ],
-};
-
-// Page stubs expose the chain they were opened on, so tests can assert
-// not just "navigated" but WHICH chain's page.
-const AddressPage = () => {
-  const { params } = useMatched();
-  return <div data-testid={`address-chain-${params.chainId}`}>address-page</div>;
-};
-const TxPage = () => {
-  const { params } = useMatched();
-  return <div data-testid={`tx-chain-${params.chainId}`}>tx-page</div>;
-};
-const BlockPage = () => {
-  const { params } = useMatched();
-  return <div data-testid={`block-chain-${params.chainNumber}`}>block-page</div>;
-};
-
-const renderSearch = (initial: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([
-        { path: '/search', component: () => Search },
-        { path: '/chain/:chainId/address/:address', component: () => AddressPage },
-        { path: '/chain/:chainId/tx/:hash', component: () => TxPage },
-        { path: '/chain/:chainId/block/:blockNumber', component: () => BlockPage },
-      ])}
-      initialEntries={[initial]}
-    >
-      <View />
-    </MemoryRouter>,
-  );
-
-// A miss whose suggestions name their own chain. searchedChainId is
-// deliberately absent: nothing on the page claims a chain context, so the
-// links below can only come from suggestionsChainId itself.
 const suggestionsOnOwnChain = {
   found: false,
   type: 'unknown',
@@ -141,9 +50,7 @@ describe('Search view failure/suggestion honesty', () => {
     });
     expect(hrefs).toContain('/chain/137/block/42');
     expect(hrefs).toContain(`/chain/137/tx/${RECENT_TX}`);
-    // The old behavior hard-linked chain 1 here — none of that survives.
     expect(hrefs.every(href => !href.startsWith('/chain/1/'))).toBe(true);
-    // No chain was claimed for the page itself (no searchedChainId echo).
     expect(screen.queryByText(/^Searched on /)).not.toBeInTheDocument();
     expect(mockRecordHistory).not.toHaveBeenCalled();
   });
@@ -155,7 +62,6 @@ describe('Search view failure/suggestion honesty', () => {
     await waitFor(() => {
       expect(screen.getByText('Latest block number: 42')).toBeInTheDocument();
     });
-    // Not a single link — including none to mainnet.
     expect(container.querySelectorAll('a')).toHaveLength(0);
   });
 
@@ -166,7 +72,6 @@ describe('Search view failure/suggestion honesty', () => {
     expect(
       await screen.findByText('Search unavailable — cannot reach the explorer backend'),
     ).toBeInTheDocument();
-    // The raw transport message must not be the user-facing copy.
     expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

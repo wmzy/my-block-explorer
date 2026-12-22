@@ -1,7 +1,3 @@
-// Signature lookup routes: batched openchain-backed resolution of unknown
-// function selectors and event topic0 hashes, served from the DuckDB cache
-// first. Read-only by design — no admin gate (the same data is public on
-// openchain, and the browser page enhances raw hex with it).
 import { Hono } from 'hono';
 import { createLogger } from '../server/logger';
 import { signatureService, type SelectorLookup } from '../services/SignatureService';
@@ -11,15 +7,8 @@ const logger = createLogger('signatures-routes');
 
 const app = new Hono();
 
-// One request may carry both kinds; the total (deduped) selector count is
-// capped so a single call bounds both the DuckDB read and the upstream
-// openchain round trip.
 const MAX_SELECTORS = 25;
 
-// Selector shapes: function selectors are 4 bytes (8 hex chars), event
-// topic0 hashes 32 bytes (64 hex chars). Lowercase-only after
-// normalization — the storage convention and the openchain API both use
-// lowercase.
 const FUNCTION_SELECTOR_RE = /^0x[0-9a-f]{8}$/;
 const EVENT_TOPIC0_RE = /^0x[0-9a-f]{64}$/;
 
@@ -28,11 +17,6 @@ const shapeError = (kind: 'function' | 'event', raw: string) =>
     kind === 'function' ? '4-byte (8 hex character)' : '32-byte (64 hex character)'
   } value`;
 
-// GET /signatures — repeatable `function` and `event` query params, each
-// also accepting comma-batched values (openchain's own convention), mixed
-// freely. Response: { results: { [selector]: outcome } } with per-selector
-// outcomes {kind, signatures, source} | {kind, signatures: [], notFound} |
-// {unavailable: true}.
 app.get('/signatures', async c => {
   const paramGroups = [
     ['function', c.req.queries('function') ?? []],
@@ -44,8 +28,6 @@ app.get('/signatures', async c => {
     for (const value of values) {
       for (const segment of value.split(',')) {
         const selector = segment.trim().toLowerCase();
-        // Empty segments (trailing commas, a bare `function=`) are treated
-        // as absent, matching the events routes' filter convention.
         if (selector === '') continue;
         const wellFormed =
           kind === 'function'
@@ -59,8 +41,6 @@ app.get('/signatures', async c => {
     }
   }
 
-  // Dedupe first: the cap guards upstream/database work, which duplicates
-  // do not multiply.
   const unique = new Map<string, SelectorLookup>();
   for (const request of parsed) unique.set(`${request.kind}:${request.selector}`, request);
   if (unique.size > MAX_SELECTORS) {

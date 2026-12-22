@@ -1,11 +1,3 @@
-// Registry override semantics: a registered custom chain resolves
-// through every chain-config lookup — getChainInfo/getChainName/
-// getChainSymbol/getDefaultRpcUrl/isChainSupported — and WINS over viem
-// for its id, which is what makes the registered RPC actually serve
-// (viem 2.56 ships anvil/hardhat/foundry at id 31337 with loopback
-// placeholder defaults; a registration over them is the advertised
-// path). Real viem networks stay protected at the route layer
-// (isBuiltInChainProtected), and removal restores viem's answer exactly.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   registerCustomChain,
@@ -27,9 +19,7 @@ import {
   isBuiltInChainProtected,
 } from '@/config/chains';
 
-// viem's local-dev placeholder id (anvil/hardhat/foundry all share it).
 const ANVIL_ID = 31337;
-// An id viem does not ship at all.
 const UNKNOWN_ID = 42424242;
 
 const anvil = (): CustomChain => ({
@@ -49,7 +39,6 @@ describe('custom-chain registry', () => {
     expect(getCustomChain(ANVIL_ID)).toBeUndefined();
     expect(listCustomChains()).toEqual([]);
     expect(listCustomChainIds()).toEqual([]);
-    // viem ships the anvil placeholder; a truly unknown id stays unknown.
     expect(getBuiltInChainInfo(ANVIL_ID)?.name).toBe('Anvil');
     expect(getBuiltInChainInfo(UNKNOWN_ID)).toBeNull();
     expect(getChainInfo(UNKNOWN_ID)).toBeNull();

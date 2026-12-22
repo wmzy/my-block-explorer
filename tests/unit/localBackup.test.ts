@@ -1,9 +1,3 @@
-// Pure-layer contract for the backup format (util/localBackup.ts):
-// serialize→parse round-trip fidelity, typed rejection of wrong-version
-// and malformed files (no partial guess), and the merge planner's exact
-// write plan (skip-equal keys, overwrites flag, lowercased label PUT
-// keys, chain POST inputs). Everything here is pure — localStorage is
-// only ever seen through the injected reader.
 import { describe, it, expect } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -168,8 +162,6 @@ describe('parseBackup rejections (typed, whole-file)', () => {
   });
 
   it('rejects customAbis keys that do not spell custom-abi:<chainId>:<lowercase address>', () => {
-    // The pattern is the restore's safety rail: a backup must not be
-    // able to write arbitrary localStorage keys (e.g. be:theme).
     const smuggled = {
       ...base,
       browser: { ...base.browser, customAbis: [{ key: 'be:theme', abi: 'x' }] },
@@ -222,16 +214,12 @@ describe('planRestore merge planner', () => {
   it('plans every write against an empty browser', () => {
     const plan = planRestore(file, emptyStorage());
 
-    // v3: watchlist/notes are server data — no local writes for them.
     expect(plan.storageWrites).toEqual([
       { key: THEME_STORAGE_KEY, value: 'dark', overwrites: false },
       { key: IPFS_GATEWAY_STORAGE_KEY, value: 'https://pin.mydomain.dev', overwrites: false },
       { key: abiKey, value: PARTS.browser.customAbis[0].abi, overwrites: false },
     ]);
-    // The legacy watchlist cannot be mapped to a chain — reported, not
-    // guessed. Legacy notes restore as label rows (label null).
     expect(plan.legacyWatchlistSkipped).toBe(PARTS.browser.watchlist?.length ?? 0);
-    // Labels: all rows, storage-key lowercase.
     expect(plan.labelPuts).toEqual([
       {
         chainId: 1,
@@ -240,7 +228,6 @@ describe('planRestore merge planner', () => {
         note: 'hardware backup in safe',
       },
       { chainId: 137, address: PARTS.labels[1].address, label: 'Binance 14', note: null },
-      // Legacy browser note → note-only annotation row.
       {
         chainId: 1,
         address: NOTE_ADDRESS.toLowerCase(),
@@ -248,14 +235,12 @@ describe('planRestore merge planner', () => {
         note: PARTS.browser.privateNotes[0].note,
       },
     ]);
-    // Chains: one POST per row, chain id from the probe.
     expect(plan.chainPosts).toEqual([
       {
         chainId: 31337,
         input: { rpcUrl: 'http://127.0.0.1:8545', name: 'Anvil', symbol: 'ETH', decimals: 18 },
       },
     ]);
-    // v4: RPC endpoint overrides restore through the same write API.
     expect(plan.rpcConfigPosts).toEqual([
       {
         input: {
@@ -271,8 +256,8 @@ describe('planRestore merge planner', () => {
 
   it('skips keys already holding the backup value and flags real overwrites', () => {
     const current = new Map<string, string>([
-      [THEME_STORAGE_KEY, 'light'], // different → overwrite
-      [abiKey, '[]'], // different → overwrite
+      [THEME_STORAGE_KEY, 'light'],
+      [abiKey, '[]'],
     ]);
     const plan = planRestore(file, key => current.get(key) ?? null);
 
@@ -313,8 +298,6 @@ describe('planRestore merge planner', () => {
         labels: [
           {
             chainId: 1,
-            // Checksummed (mixed-case) form — valid for the regex, must
-            // still restore through the lowercase storage key.
             address: '0xAbCdEf0123456789012345678901234567890123',
             label: 'Mixed',
             note: null,
@@ -402,8 +385,6 @@ describe('private notes (v2 section)', () => {
   const emptyStorage = (): ((key: string) => string | null) => () => null;
 
   it('round-trips notes through the JSON wire, checksum-normalizing addresses', () => {
-    // A lowercase (checksum-less) note address exports from a
-    // hand-normalized file and parses back as the checksummed form.
     const lowercased = JSON.parse(JSON.stringify(noteFile)) as typeof noteFile;
     lowercased.browser.privateNotes[0].address = NOTE_ADDRESS.toLowerCase();
     const parsed = parseBackup(JSON.stringify(lowercased));
@@ -415,10 +396,6 @@ describe('private notes (v2 section)', () => {
     v1.version = 1;
     delete (v1.browser as Record<string, unknown>).privateNotes;
     const parsed = parseBackup(JSON.stringify(v1));
-    // A v1 file IS a v2 file with no notes — normalized on parse, so a
-    // re-export upgrades it losslessly.
-    // v1 predates both optional server/browser sections: the parsed form is
-    // the current layout with rpcConfigs and privateNotes empty.
     expect(parsed).toEqual({
       ok: true,
       file: {
@@ -428,9 +405,6 @@ describe('private notes (v2 section)', () => {
       },
     });
 
-    // A v1 file carrying a hand-added privateNotes section ignores it
-    // (v1 readers ignore unknown sections; half-trusting hand-added v1
-    // data would be worse than dropping it).
     const smuggled = JSON.parse(JSON.stringify(v1)) as Record<string, unknown>;
     (smuggled.browser as Record<string, unknown>).privateNotes = [
       { chainId: 1, address: NOTE_ADDRESS, note: 'smuggled' },
@@ -455,9 +429,6 @@ describe('private notes (v2 section)', () => {
     expect(bad({ chainId: 0, address: NOTE_ADDRESS, note: 'n' })).toBe(true);
     expect(bad({ chainId: 1.5, address: NOTE_ADDRESS, note: 'n' })).toBe(true);
     expect(bad({ chainId: 1, address: '0xzz', note: 'n' })).toBe(true);
-    // Mixed-case body that is NOT the EIP-55 spelling — rejected even
-    // though the hex shape is fine (the planned write key is built from
-    // this value; a wrong checksum must die at parse time).
     expect(
       bad({ chainId: 1, address: '0x2345678901AbCdEf2345678901abCdEf23456789', note: 'n' }),
     ).toBe(true);
@@ -467,7 +438,6 @@ describe('private notes (v2 section)', () => {
     ).toBe(true);
     expect(bad({ chainId: 1, address: NOTE_ADDRESS, note: 7 })).toBe(true);
     expect(bad({ chainId: 1, address: NOTE_ADDRESS })).toBe(true);
-    // Duplicates (same chainId + address, case-insensitive) reject.
     const dup = JSON.parse(JSON.stringify(noteFile)) as typeof noteFile;
     dup.browser.privateNotes = [
       { chainId: 1, address: NOTE_ADDRESS, note: 'a' },
@@ -477,8 +447,6 @@ describe('private notes (v2 section)', () => {
   });
 
   it('plans legacy notes as note-only annotation PUTs, never as storage writes', () => {
-    // v3: a file's legacy note rows restore through the labels API with a
-    // null label — no localStorage key is written for them at all.
     const plan = planRestore(noteFile, emptyStorage());
     expect(plan.storageWrites.some(write => write.key.startsWith(PRIVATE_NOTE_KEY_PREFIX))).toBe(
       false,

@@ -1,10 +1,3 @@
-// Component tests for the Finder-style storage explorer. The store's slot
-// reads are injected through StorageValuesProvider's reader prop (via
-// StorageExplorer's own reader passthrough) — no service mocking. The
-// fixture reuses the Vault contract from storageColumnModel.test.ts,
-// extended with a root struct member (`settings`) so struct drills are
-// reachable from the root column. Expected slots are recomputed
-// independently with viem primitives, never via the module under test.
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -124,12 +117,9 @@ const layout: StorageLayout = {
   types,
 };
 
-// Independently computed fixture slots (viem, not the module under test).
 const NAME_ABC_SLOT = keccak256(concat([keccak256(toHex('abc')), pad('0x2', { size: 32 })]));
 const OWNER_ADDR = '0x1111111111111111111111111111111111111111';
 
-// Fake reader keyed by canonical slot hex; unlisted slots read as the
-// zero word (a valid empty read, exactly like a live node answers).
 const createFakeReader = (map: Record<string, Hex>) => {
   const calls: Hex[] = [];
   const reader: SlotReader = async slot => {
@@ -161,8 +151,6 @@ const renderExplorer = (opts: {
     />,
   );
 
-// The Open button inside a specific member row (rows are located by the
-// title attribute on their truncated label span).
 const openButtonInRow = (label: string): HTMLElement => {
   const labelSpan = screen.getByTitle(label);
   const rowTop = labelSpan.parentElement as HTMLElement;
@@ -180,16 +168,11 @@ describe('StorageExplorer', () => {
     for (const label of ['owner', 'accounts', 'names', 'whitelist', 'grid', 'points', 'settings']) {
       expect(screen.getByTitle(label)).toBeInTheDocument();
     }
-    // Slot chips and type chips for the first members.
     expect(screen.getByRole('button', { name: 'slot 0' })).toBeInTheDocument();
     expect(screen.getByText('mapping(address => struct Account)')).toBeInTheDocument();
-    // The root column carries no close button, and mounting it reads
-    // exactly the leaf slots it displays (owner only) — arrays/mappings
-    // read nothing until drilled.
     expect(screen.queryByRole('button', { name: /Close / })).not.toBeInTheDocument();
     await waitFor(() => expect(reader).toBeTruthy());
     expect(await screen.findByText(getAddress(OWNER_ADDR))).toBeInTheDocument();
-    // No interaction yet: the ?sv writer stays silent.
     expect(onPathChange).not.toHaveBeenCalled();
   });
 
@@ -198,18 +181,12 @@ describe('StorageExplorer', () => {
     renderExplorer({ reader });
     const user = userEvent.setup();
 
-    // Root header carries the base-slot trio (slot 0) — previously these
-    // rendered only on drilled columns.
     expect(
       screen.getByTitle('Copy a runnable viem snippet reading this column\'s base slot'),
     ).toBeInTheDocument();
     expect(screen.getByTitle(/Copy the foundry-cast command/)).toBeInTheDocument();
 
-    // Every member row copies its own viem snippet; owner is slot 0.
     const ownerViem = screen.getByTitle('Copy a runnable viem snippet reading owner (slot 0)');
-    // Stub the async clipboard API (present in this jsdom) to capture
-    // exactly what the button placed on the clipboard; removing the
-    // instance-level stub afterwards restores the pristine surface.
     const payloads: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -224,15 +201,11 @@ describe('StorageExplorer', () => {
       await user.click(ownerViem);
       expect(await screen.findByText('Copied ✓')).toBeInTheDocument();
     } finally {
-      // The instance-level stub shadows any prototype getter — removing
-      // it restores the pristine surface either way.
       delete (navigator as { clipboard?: unknown }).clipboard;
     }
     expect(payloads).toHaveLength(1);
     expect(payloads[0]).toContain('getStorageAt');
     expect(payloads[0]).toContain(`address: '${ADDR}'`);
-    // owner sits at slot 0: the snippet's symbolic expression is the
-    // marker-idiom base literal (substitutable), not a derived hash.
     expect(payloads[0]).toContain('const slot = /* owner< */0n/* >*/;');
   });
 
@@ -245,7 +218,6 @@ describe('StorageExplorer', () => {
     await user.click(openButtonInRow('settings'));
 
     expect(await screen.findByTitle('Storage.settings')).toBeInTheDocument();
-    // The struct's members render inside the new column.
     expect(screen.getByTitle('admin')).toBeInTheDocument();
     expect(screen.getByTitle('inner')).toBeInTheDocument();
     expect(onPathChange).toHaveBeenLastCalledWith('m.settings');
@@ -262,7 +234,6 @@ describe('StorageExplorer', () => {
     expect(await screen.findByText('Invalid address')).toBeInTheDocument();
     const keyRow = input.parentElement as HTMLElement;
     expect(within(keyRow).getByRole('button', { name: 'Open ▸' })).toBeDisabled();
-    // No key was encoded → no slot was ever read for this mapping.
     expect(screen.queryByTitle('Storage.accounts[nothex]')).not.toBeInTheDocument();
   });
 
@@ -277,8 +248,6 @@ describe('StorageExplorer', () => {
     const input = screen.getByLabelText('Mapping key for mapping(string => uint256)');
     await user.type(input, 'abc');
 
-    // The value appears under the input, decoded from the keccak-derived
-    // value slot; no column is opened and no path is emitted.
     expect(await screen.findByText('123')).toBeInTheDocument();
     expect(calls).toContain(NAME_ABC_SLOT);
     expect(screen.queryByTitle('Storage.names[abc]')).not.toBeInTheDocument();
@@ -297,13 +266,9 @@ describe('StorageExplorer', () => {
     expect(await screen.findByText('length: 3')).toBeInTheDocument();
     expect(calls).toContain('0x3');
 
-    // Before the length lands the default window is 0..8; once it lands
-    // the rendered window clamps to the live length.
     await waitFor(() => expect(screen.queryByTitle('[7]')).not.toBeInTheDocument());
     expect(screen.getByTitle('[2]')).toBeInTheDocument();
 
-    // Commit a new start index; the end stays — the span shrinks with the
-    // clamped window and the 'a' segment lands in the URL path.
     const from = screen.getByLabelText('Range start index');
     await user.clear(from);
     await user.type(from, '1');
@@ -340,7 +305,6 @@ describe('StorageExplorer', () => {
 
     expect(screen.getByTitle('Storage')).toBeInTheDocument();
     expect(screen.queryByTitle('Storage.garbage')).not.toBeInTheDocument();
-    // Root only: no column offers a close button.
     expect(screen.queryByRole('button', { name: /Close / })).not.toBeInTheDocument();
   });
 
@@ -351,14 +315,11 @@ describe('StorageExplorer', () => {
     renderExplorer({ reader });
     const user = userEvent.setup();
 
-    // Mount reads the root's single leaf value.
     await screen.findByText(getAddress(OWNER_ADDR));
     expect(calls).toEqual(['0x0']);
 
     await user.click(screen.getByRole('button', { name: /Values: on/ }));
 
-    // Drilling after the toggle mounts a new leaf (settings.admin at
-    // slot 9) — with reads gated it must never reach the reader.
     await user.click(openButtonInRow('settings'));
     expect(await screen.findByTitle('Storage.settings')).toBeInTheDocument();
     await flush();
@@ -366,8 +327,6 @@ describe('StorageExplorer', () => {
   });
 
   it('restores a deep-linked array range from the URL path', async () => {
-    // No open handler ever ran for this path — the array column's length
-    // slot must be DERIVED from the parent row (member slot 3).
     const { reader, calls } = createFakeReader({
       '0x3': pad(toHex(3n), { size: 32 }),
     });
@@ -376,8 +335,6 @@ describe('StorageExplorer', () => {
     expect(screen.getByTitle('Storage.whitelist')).toBeInTheDocument();
     expect(await screen.findByText('length: 3')).toBeInTheDocument();
     expect(calls).toContain('0x3');
-    // The governing 'a' view renders ONCE (the 'a'-created duplicate is
-    // skipped) with the URL's window: [1] and [2], never [0].
     expect(screen.getByTitle('[1]')).toBeInTheDocument();
     expect(screen.getByTitle('[2]')).toBeInTheDocument();
     expect(screen.queryByTitle('[0]')).not.toBeInTheDocument();
@@ -385,9 +342,6 @@ describe('StorageExplorer', () => {
   });
 
   it('drills an element mapping with index and key together', async () => {
-    // flags: dynamic array of mappings — element rows carry the key-input
-    // pattern and Open must push BOTH the index and the key (the 'k'
-    // resolves against the element's mapping-shell column).
     const registryLayout: StorageLayout = {
       storage: [member(1, 'flags', '0', 't_flags')],
       types: {
@@ -425,26 +379,18 @@ describe('StorageExplorer', () => {
     await user.click(openButtonInRow('flags'));
     expect(await screen.findByText('length: 2')).toBeInTheDocument();
 
-    // Both element rows ([0] and [1]) carry the same key input label —
-    // DOM order makes the first one element [0].
     const input = screen.getAllByLabelText('Mapping key for mapping(uint256 => struct Point)')[0];
     await user.type(input, '7');
     await user.click(
       within(input.parentElement as HTMLElement).getByRole('button', { name: 'Open ▸' }),
     );
 
-    // The pushed path is index-then-key; the value column resolves the
-    // Point struct at the keccak-derived slot.
     expect(await screen.findByTitle('Storage.flags[0][7]')).toBeInTheDocument();
     expect(screen.getByTitle('x')).toBeInTheDocument();
     expect(onPathChange).toHaveBeenLastCalledWith('m.flags/i.0/k.7');
   });
 
   it('drills a composite mapping from a struct row via m+k segments', async () => {
-    // Regression: a mapping row inside a struct column (root included)
-    // must push 'm' (locate the mapping shell) AND 'k' (the key) — a bare
-    // 'k' cannot pick a mapping out of a multi-member column and used to
-    // render an error card instead of the value.
     const { reader } = createFakeReader({});
     const onPathChange = vi.fn();
     renderExplorer({ reader, onPathChange });
@@ -460,7 +406,6 @@ describe('StorageExplorer', () => {
     expect(
       await screen.findByTitle('Storage.accounts[0x1111111111111111111111111111111111111111]'),
     ).toBeInTheDocument();
-    // The value column shows the Account struct's members.
     expect(screen.getByTitle('balance')).toBeInTheDocument();
     expect(screen.getByTitle('sealed')).toBeInTheDocument();
     expect(onPathChange).toHaveBeenLastCalledWith(
@@ -469,10 +414,6 @@ describe('StorageExplorer', () => {
   });
 
   it('drills a nested mapping from the shell column without re-pushing m', async () => {
-    // Regression: a mapping shell (single-mapping column produced by m/k)
-    // is already located — its key drill must push ONLY 'k'. Pushing 'm'
-    // again duplicated the path label (allowance.allowance) and the ?sv
-    // segment list.
     const nestTypes: TypesMap = {
       t_addr: { encoding: 'inplace', label: 'address', numberOfBytes: '20' },
       t_inner: {
@@ -518,23 +459,16 @@ describe('StorageExplorer', () => {
     await user.click(
       within(outer.parentElement as HTMLElement).getByRole('button', { name: 'Open ▸' }),
     );
-    // The shell column lands with the outer key in its breadcrumb.
     expect(await screen.findByTitle(`Storage.spends[${k1}]`)).toBeInTheDocument();
     expect(onPathChange).toHaveBeenLastCalledWith(`m.spends/k.${k1}`);
 
-    // The shell's own mapping has a uint256 LEAF value: no column, no
-    // Open button — the value resolves INLINE under the key input.
     const inner = await screen.findByLabelText('Mapping key for mapping(address => uint256)');
     await user.type(inner, k2);
-    expect(await screen.findByText('0')).toBeInTheDocument(); // zero word (fake reader default)
-    // Inline resolution pushes no path segment.
+    expect(await screen.findByText('0')).toBeInTheDocument();
     expect(onPathChange).toHaveBeenLastCalledWith(`m.spends/k.${k1}`);
   });
 
   it('decodes a short string to exactly its on-chain bytes (no NUL padding)', async () => {
-    // Regression: the short-bytes data occupies the HIGH-order bytes of
-    // the word; slicing must take `length` bytes from the front, never
-    // `32 - length` (which leaks the right-side zero padding).
     const shortTypes: TypesMap = {
       t_string: { encoding: 'bytes', label: 'string', numberOfBytes: '32' },
     };
@@ -542,8 +476,7 @@ describe('StorageExplorer', () => {
       storage: [member(1, 'name', '0', 't_string')],
       types: shortTypes,
     };
-    const text = 'Wrapped Ether'; // 13 bytes → last byte = 26 (0x1a)
-    // data (13) + zero padding (18) + length byte (1) = one 32-byte word
+    const text = 'Wrapped Ether';
     const word = concat([toHex(text), pad('0x0', { size: 32 - 13 - 1 }), toHex(26n)]);
     const { reader } = createFakeReader({ '0x0': word });
     render(

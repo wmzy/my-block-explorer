@@ -13,11 +13,6 @@ import { decodeFunctionCall, formatCallArgs, selectorOf } from '@/util/txDecode'
 
 import { ResolvedSignatureName } from './ResolvedSignatureName';
 
-// Selector + ABI-decoded signature + always-visible raw input hex. Rendered
-// only for contract calls (non-empty input, known target); missing/failed
-// ABI decode degrades to the selector + raw hex — never an error state —
-// with the openchain-resolved name (when the backend cache has one) shown
-// next to the raw selector, chipped to mark its database provenance.
 export function FunctionCallCard({
   chainId,
   inputData,
@@ -29,7 +24,6 @@ export function FunctionCallCard({
   inputData: string | undefined;
   toAddress: string | undefined;
   abi: Abi | null;
-  /** Openchain outcome for this call's selector; undefined while loading. */
   resolvedFunction: SignatureOutcome | undefined;
 }) {
   const hasInput = inputData !== undefined && inputData !== '' && inputData !== '0x';

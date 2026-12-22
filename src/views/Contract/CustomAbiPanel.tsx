@@ -6,10 +6,6 @@ import type { ContractABI } from './types';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
 import { errorMessage } from '@/util/errorHandler';
 
-// Parses a raw JSON ABI string into the ContractABI shape the view's tabs
-// and panels consume (functions/events/errors split, plus the raw string
-// kept for viem-based decoding). Returns null for unparseable input so
-// callers can treat it as "no ABI".
 export function parseAbiString(abiString: string, verificationStatus: string): ContractABI | null {
   try {
     const abi = JSON.parse(abiString) as Abi;
@@ -59,13 +55,8 @@ type AbiValidation =
 
 const ABI_SHAPE_ERROR = 'ABI must be a JSON array of entries with a string "type" field';
 
-// Entry types that pass structural validation but are not callable through
-// the explorer: they are dropped when the ABI is parsed for the tabs.
 const NON_CALLABLE_TYPES = new Set(['constructor', 'fallback', 'receive']);
 
-// Structural guard for one pasted ABI entry: a non-null object carrying a
-// string `type` field. `name` is intentionally not required — constructor,
-// fallback and receive entries legitimately omit it.
 function isAbiEntry(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -74,11 +65,7 @@ function isAbiEntry(value: unknown): value is Record<string, unknown> {
   );
 }
 
-// Validates a pasted ABI before it is applied: it must JSON-parse, be an
-// array, and every entry must be shaped like an ABI member. The ok result
-// also reports how many entries are non-callable (constructor/fallback/
-// receive) so the feedback can disclose what will be silently dropped.
-export function validateAbiJson(raw: string): AbiValidation {
+function validateAbiJson(raw: string): AbiValidation {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -159,7 +146,6 @@ const actionButtonStyles = css`
     opacity: 0.6;
   }
 
-  /* Same recipe as the shared warningActionButton family in ./styles. */
   &.primary {
     background: var(--haze-color-warning);
     border-color: var(--haze-color-warning-hover);
@@ -198,20 +184,6 @@ const activeChipStyles = css`
   font-weight: 600;
 `;
 
-// Clipboard copy lives in the shared util (async Clipboard API plus a
-// legacy execCommand fallback for non-secure origins and embedded
-// webviews); it returns whether the copy verifiably happened so the
-// button can report failure honestly.
-
-// Paste-ABI unlock for contracts without a server-side ABI: the textarea
-// holds a draft, Validate checks it, Apply persists it through onApply and
-// Clear discards it through onClear. The parent owns persistence; this
-// panel only edits the raw string. focusSignal lets the locked ABI/Interact
-// tab panels jump the user here: each increment focuses the textarea and
-// scrolls it into view. unlockReason selects the explanatory note's tier:
-// 'impl-unverified' (a proxy whose implementation is unverified while the
-// proxy itself still has a server ABI) must not claim the whole contract
-// has no ABI anywhere.
 const panelHeaderStyles = css`
   display: flex;
   justify-content: space-between;
@@ -238,16 +210,12 @@ export function CustomAbiPanel({
 }) {
   const [draft, setDraft] = useState(storedRaw);
   const [validation, setValidation] = useState<AbiValidation | null>(null);
-  // Transient Copy ABI outcome: the label swaps to Copied!/Copy failed and
-  // back after the reset timeout (cleared on unmount).
   const { state: copyState, copy } = useCopyFeedback();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const trimmed = draft.trim();
   const active = storedRaw.trim() !== '';
 
-  // Imperative focus driven by the parent's signal counter (increments
-  // only — the initial 0 never triggers).
   useEffect(() => {
     if (focusSignal > 0) {
       textareaRef.current?.focus();
@@ -255,10 +223,6 @@ export function CustomAbiPanel({
     }
   }, [focusSignal]);
 
-  // Resync the editor when the stored raw changes from the outside (the
-  // tab-bar Clear action, or a chain/address switch re-reading
-  // sessionStorage). The validation message survives when the change is
-  // this panel's own Apply (stored raw equals the current draft).
   useEffect(() => {
     setDraft(storedRaw);
     if (storedRaw !== draft.trim()) setValidation(null);
@@ -277,8 +241,6 @@ export function CustomAbiPanel({
     setValidation(null);
   };
 
-  // Copies what the panel currently holds: the applied raw when one is
-  // stored, otherwise the pasted draft.
   const copySource = active ? storedRaw : trimmed;
 
   const handleCopy = () => void copy(copySource);

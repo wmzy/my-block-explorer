@@ -1,9 +1,3 @@
-// Responsive degradation pins (G1): linaria is zero-runtime, so jsdom sees
-// class names but never applies CSS — real 375px viewport verification is
-// the browser-smoke pass owned by the integration round. What these tests
-// pin is that the degradation rules exist in the stylesheets at all: each
-// wide surface must keep its scroll/wrap/stack rule, so a refactor cannot
-// silently drop mobile usability back to clipped tables and crushed rows.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,8 +20,6 @@ describe('DataTable horizontal scroll (mobile table degradation)', () => {
       </DataTable>,
     );
     const table = screen.getByRole('table');
-    // The container div (border + radius + now the horizontal scroller)
-    // wraps the table directly.
     expect(table.parentElement).toBe(table.closest('div'));
     expect(table.parentElement?.className).not.toBe('');
   });
@@ -36,7 +28,6 @@ describe('DataTable horizontal scroll (mobile table degradation)', () => {
     const styles = src('src/components/ui/DataTable.tsx');
     expect(styles).toContain('overflow-x: auto');
     expect(styles).toContain('-webkit-overflow-scrolling: touch');
-    // The table must keep its natural width instead of squeezing columns.
     expect(styles).toContain('min-width: max-content');
   });
 });
@@ -60,8 +51,6 @@ describe('narrow-screen stacking rules exist where wide layouts break', () => {
 
   it('Contract page scrolls its tab strip and wraps its header address', () => {
     const styles = src('src/views/Contract/index.tsx');
-    // tabsStyles: horizontal scroller for the five tabs; headerStyles:
-    // breakable address chip.
     expect(styles).toContain('overflow-x: auto');
     expect(styles).toContain('word-break: break-all');
     expect(styles.match(/@media \(max-width: 768px\)/g)?.length).toBeGreaterThanOrEqual(2);
@@ -69,7 +58,6 @@ describe('narrow-screen stacking rules exist where wide layouts break', () => {
 
   it('IndexingRangeManager stacks its rows and wraps its add form', () => {
     const styles = src('src/components/events/indexingRangeManager/styles.ts');
-    // headerStyles + rangeItemStyles + addFormStyles each carry one.
     expect(styles.match(/@media \(max-width: 768px\)/g)?.length).toBeGreaterThanOrEqual(3);
     expect(styles).toContain('flex-wrap: wrap');
     expect(styles).toContain('flex-direction: column');

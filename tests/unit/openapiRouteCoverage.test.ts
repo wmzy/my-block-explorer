@@ -1,25 +1,3 @@
-// Route-coverage guard for the hand-maintained OpenAPI document
-// (src/routes/openapi.ts): every route mounted by src/api-app.ts must have
-// a spec entry, and every spec entry must correspond to a real route
-// declaration. The spec is hand-maintained, so it CAN drift — this test
-// makes drift a failure instead of a silent gap for consumers.
-//
-// How the mounted surface is derived (code is the source of truth):
-// - src/api-app.ts source is parsed for (a) `import <name> from
-//   './routes/<file>'` (local-name → file mapping) and (b) the
-//   `app.route('<prefix>', <name>)` sub-app mounts plus the direct
-//   `app.<method>('<path>')` registrations on the root app itself.
-// - each mounted route module's source is parsed for
-//   `app.<method>('<path>'` registrations; the mount prefix is prepended.
-// - `:param` path segments are normalized to OpenAPI `{param}` style.
-// - spec path keys resolve against the document's servers array (the /api
-//   prefix, plus the host-root entry used by the conditionally-mounted
-//   debug path — see the ENABLE_DEBUG_API annotation check below).
-//
-// The extraction regexes are deliberately tolerant (either quote style,
-// arbitrary whitespace/newlines between the parenthesis and the path
-// literal) so prettier reformatting or multi-line registrations cannot
-// break them. app.use(...) middleware is intentionally not collected.
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,18 +8,12 @@ type HttpMethod = (typeof HTTP_METHODS)[number];
 
 type MountedRoute = { method: HttpMethod; path: string };
 
-// app.get('/path', …) — a method call whose first argument is a path
-// string literal starting with '/'. Single/double/backtick quotes and
-// multiline call layouts both match.
 const ROUTE_RE = /\bapp\.(get|post|put|patch|delete)\(\s*(['"`])(\/[^'"`\n]*)\2/g;
 
-// app.route('/api', someRoutes) — sub-app mount.
 const MOUNT_RE = /\bapp\.route\(\s*(['"`])(\/[^'"`\n]*)\1\s*,\s*([A-Za-z_$][\w$]*)\s*\)/g;
 
-// import someRoutes from './routes/some' — local name → module file.
 const IMPORT_RE = /import\s+([A-Za-z_$][\w$]*)\s+from\s+'\.\/routes\/([\w-]+)'/g;
 
-/** `:param` path segments → OpenAPI `{param}` style. */
 const normalizePath = (path: string): string => path.replace(/:([A-Za-z_$][\w$]*)/g, '{$1}');
 
 const extractRegistrations = (source: string): MountedRoute[] => {
@@ -52,7 +24,6 @@ const extractRegistrations = (source: string): MountedRoute[] => {
   return routes;
 };
 
-/** Every route a fresh boot of the api-app could serve (debug included). */
 const collectMountedRoutes = async (): Promise<MountedRoute[]> => {
   const apiAppSource = await readFile(join(process.cwd(), 'src/api-app.ts'), 'utf8');
 
@@ -61,7 +32,6 @@ const collectMountedRoutes = async (): Promise<MountedRoute[]> => {
     moduleFiles.set(match[1], `src/routes/${match[2]}.ts`);
   }
 
-  // Direct registrations on the root app (GET /api, GET /api/health).
   const mounted: MountedRoute[] = [...extractRegistrations(apiAppSource)];
 
   for (const match of apiAppSource.matchAll(MOUNT_RE)) {
@@ -93,17 +63,11 @@ const specOperations = (): Array<{ path: string; method: HttpMethod; description
   return found;
 };
 
-/** The mounted forms a spec path key resolves to (one per server URL). */
 const specCandidates = (key: string): string[] =>
   openApiDocument.servers.map(server =>
-    // RFC 3986 join: an absolute path key replaces the server's path. The
-    // host-root server ('/') therefore passes the key through, while the
-    // /api server prefixes it. A trailing slash is meaningless for Hono
-    // route matching, so comparisons strip it ('/api/' === '/api').
     `${server.url.replace(/\/+$/, '')}${key}`,
   );
 
-/** Trailing-slash-insensitive comparison form. */
 const comparable = (path: string): string => path.replace(/\/+$/, '');
 
 const loadCoverage = async () => {
@@ -134,19 +98,14 @@ const loadCoverage = async () => {
 describe('openapi route coverage', () => {
   it('extracts a plausible mounted surface (guards against regex rot)', async () => {
     const { mounted } = await loadCoverage();
-    // If the extraction regexes silently break, both diff sets below go
-    // empty and the suite would pass vacuously — this floor (plus the
-    // spot memberships) makes that impossible.
     expect(mounted.length).toBeGreaterThanOrEqual(70);
     const keys = new Set(mounted.map(r => `${r.method} ${r.path}`));
     expect(keys.has('get /api/health')).toBe(true);
     expect(keys.has('get /api/openapi.json')).toBe(true);
     expect(keys.has('post /api/sql/query')).toBe(true);
-    // A known multi-line registration (storage.ts formats it across lines).
     expect(keys.has('delete /api/chains/{chainId}/contracts/{address}/storage-layout/cache')).toBe(
       true,
     );
-    // The conditionally-mounted debug surface counts as mounted too.
     expect(keys.has('post /debug/db/query')).toBe(true);
   });
 

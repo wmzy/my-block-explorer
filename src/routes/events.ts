@@ -4,7 +4,6 @@ import { HTTPException } from 'hono/http-exception';
 import type { Abi } from 'viem';
 import { createLogger } from '../server/logger';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { getChainName } from '../config/chains';
 import { setChainNameHeader } from './chain-name-header';
 import {
   parseChainAndAddressParams,
@@ -38,7 +37,7 @@ import {
   fetchFilteredEventsForExport,
   getFilteredEventCount,
 } from '../services/EventExportService';
-import { safeJsonResponse } from '../server/serialization';
+import { chainEnvelope } from '../server/serialization';
 import { csvAttachmentHeaders } from '../util/csv';
 import {
   createApiError,
@@ -57,18 +56,9 @@ const app = new Hono();
 
 const VALID_BLOCK_TAGS = ['latest', 'finalized', 'safe', 'earliest'];
 
-// Range bounds arrive as concrete block numbers or one of the supported
-// block tags; the service resolves tags to concrete numbers before storing.
 const isValidBlockBound = (value: unknown): value is BlockTagInput =>
   typeof value === 'number' || (typeof value === 'string' && VALID_BLOCK_TAGS.includes(value));
 
-// Loose wire shapes for the range write bodies: the guards inside each
-// handler are the actual runtime validation (bounds, mode, blockCount);
-// direction/priority/abi pass through to the service unvalidated, exactly
-// as they did when c.req.json() returned any — these types only write
-// that implied contract down. The direction union mirrors
-// EventIndexingService's RangeDirection; a drift fails at the service
-// call, not silently.
 type RangeWriteBody = {
   fromBlock?: BlockTagInput;
   toBlock?: BlockTagInput;
@@ -88,13 +78,6 @@ type QuickRangeBody = {
 const validateChainAndAddress = (chainIdStr: string, addressStr: string) => {
   const parsed = parseChainAndAddressParams(chainIdStr, addressStr);
   if ('error' in parsed) {
-    // Chain failures keep today's surface: the HTTPException escapes this
-    // helper and the app-level onError renders it as the canonical JSON
-    // envelope (the short message doubles as the machine-readable error
-    // code). Address failures convert to the JSON error shape used across
-    // this file instead — the two-tier verdict's message rides along
-    // (all-lowercase/all-uppercase pass as the checksum-less convention,
-    // a mixed-case address must carry a correct EIP-55 checksum).
     if (parsed.error === 'invalid_chain_id' || parsed.error === 'unsupported_chain') {
       throw new HTTPException(400, { message: parsed.message });
     }
@@ -104,18 +87,9 @@ const validateChainAndAddress = (chainIdStr: string, addressStr: string) => {
     };
   }
 
-  // Storage keys stay lowercase (C-3): rows written before checksum-tight
-  // validation remain reachable.
   return parsed;
 };
 
-// The :rangeId URL segment, once for every range route that addresses a
-// specific range (PATCH/DELETE/start/pause/resume). Strict decimal
-// parse (parseStrictInteger): parseInt() accepted a valid prefix, so
-// `…/ranges/3abc` addressed range 3, `…/ranges/0x10` range 16 and
-// `…/ranges/1e3` range 1 — a mutating request could delete, start or
-// pause a range the caller never named. Junk is 400 before any service is
-// reached, same rule as every other numeric route param.
 type ApiErrorBody = ReturnType<typeof createApiError>;
 
 const readRangeIdParam = (
@@ -127,12 +101,20 @@ const readRangeIdParam = (
     : { rangeId };
 };
 
-// The :rangeId routes' shared param prologue, once: chain+address
-// validation first (the same precedence as every other route in this
-// file — chain errors throw HTTPException, address errors return the
-// 400), then the strict rangeId parse. Takes the raw strings (not `c`)
-// so callers keep their route-typed `c.req.param(...)` inference — a
-// generic Context here would widen the params to `string | undefined`.
+// The shared failure answer of the add/update range writes: a lookup failure is a
+// retryable 503, anything else the 400 overlap refusal carrying the overlapping ranges.
+const respondRangeWriteFailure = (
+  c: Context,
+  response: { error?: string; errorCode?: string; overlaps?: unknown[] },
+) => {
+  if (response.errorCode !== undefined) {
+    return respondError(c, 503, response.errorCode, response.error ?? '');
+  }
+  return respondError(c, 400, 'range_overlap', response.error ?? '', {
+    overlaps: response.overlaps,
+  });
+};
+
 const resolveRangeParams = (
   chainIdStr: string,
   addressStr: string,
@@ -149,12 +131,6 @@ const resolveRangeParams = (
   };
 };
 
-// Query params shared by the events list and export endpoints. Malformed
-// argFilters fail loudly with 400 instead of being ignored: silently dropping
-// them would present unfiltered results as if they were filtered. The same
-// goes for non-scalar filter values — a typo like {a: [1,2]} must not run the
-// query unfiltered and return a wrong answer that looks right — and for junk
-// block bounds, which must not be treated as absent.
 type ParsedEventFilters =
   | (EventArgFiltersOwner & { topics?: EventTopicFilters })
   | { error: ApiErrorBody; status: 400 };
@@ -167,19 +143,12 @@ type EventArgFiltersOwner = {
 };
 
 const parseEventFilters = (searchParams: URLSearchParams): ParsedEventFilters => {
-  // Same loud-400 contract as page/pageSize above: junk like 'abc' used to
-  // be treated as absent, silently dropping the bound. Empty string and
-  // missing stay absent, and only plain decimal is honored — hex block
-  // numbers were never meaningful input (parseInt with radix 10 reads
-  // '0x10' as 0) and the UI only ever sends Number.prototype.toString().
   const parseBlock = (
     key: string,
     errorCode: string,
   ): number | undefined | { error: ApiErrorBody; status: 400 } => {
     const raw = searchParams.get(key);
     if (raw === null || raw === '') return undefined;
-    // Strict decimal parse: parseInt() accepted a valid prefix, so
-    // `?fromBlock=100abc` filtered from block 100 instead of 400-ing.
     const parsed = parseStrictInteger(raw);
     if (parsed === null) {
       return {
@@ -252,13 +221,6 @@ const parseEventFilters = (searchParams: URLSearchParams): ParsedEventFilters =>
   };
 };
 
-// ABI resolution shared by the start/resume/quick routes: an explicit
-// request-body ABI wins, then the server-side contract source
-// (implementation side first); { ok: true, abi: [] } when neither has
-// one. A lookup that FAILED is not "no ABI": the DuckDB read, Sourcify
-// fallback or JSON parse failing answers { ok: false, cause } so callers
-// report a retryable backend failure instead of telling the user to
-// verify a contract that may already be verified (invariant 9).
 type IndexingAbiResolution =
   | { ok: true; abi: unknown[] }
   | { ok: false; cause: unknown };
@@ -279,11 +241,6 @@ const resolveIndexingAbi = async (
   return { ok: true, abi: [] };
 };
 
-// Quick-create auto-start: a freshly created 'pending' range reads as
-// "indexing started" in the UI, so mirror the /start route's semantics and
-// kick the background job off immediately. The returned outcome rides
-// along on the quick response instead of failing the create: a missing
-// ABI keeps the range pending and startable later.
 const autoStartQuickRange = async (
   chainId: number,
   address: `0x${string}`,
@@ -293,9 +250,6 @@ const autoStartQuickRange = async (
   const resolved = await resolveIndexingAbi(bodyAbi, chainId, address);
 
   if (!resolved.ok) {
-    // The range itself was created; a failed lookup only keeps it pending
-    // and is reported with its own wording so the user retries the lookup
-    // instead of chasing a "verify the contract" instruction.
     logger.error(
       { err: resolved.cause, chainId, address, rangeId },
       'ABI lookup failed for quick-created range',
@@ -319,15 +273,12 @@ const autoStartQuickRange = async (
     return { started: false, startError: 'Range is already being indexed' };
   }
 
-  // Indexing a range can run for hours: acknowledge immediately and let
-  // the loop continue in the background, exactly like the /start route.
   void startIndexingRange(chainId, address, rangeId, resolved.abi as Abi).catch(err =>
     logger.error({ err }, 'Background indexing failed'),
   );
   return { started: true };
 };
 
-// GET /chains/:chainId/contracts/:address/events/statistics
 app.get('/chains/:chainId/contracts/:address/events/statistics', async c => {
   const result = validateChainAndAddress(c.req.param('chainId'), c.req.param('address'));
   if ('error' in result) return c.json(result.error, result.status);
@@ -341,12 +292,9 @@ app.get('/chains/:chainId/contracts/:address/events/statistics', async c => {
     c.header('Cache-Control', 'public, max-age=30');
 
     return c.json(
-      safeJsonResponse({
-        chainId,
-        chainName: getChainName(chainId),
+      chainEnvelope(chainId, {
         contractAddress: address,
         ...stats,
-        timestamp: new Date().toISOString(),
       }),
     );
   } catch (error) {
@@ -360,7 +308,6 @@ app.get('/chains/:chainId/contracts/:address/events/statistics', async c => {
   }
 });
 
-// GET /chains/:chainId/contracts/:address/events/indexing-status
 app.get('/chains/:chainId/contracts/:address/events/indexing-status', async c => {
   const result = validateChainAndAddress(c.req.param('chainId'), c.req.param('address'));
   if ('error' in result) return c.json(result.error, result.status);
@@ -377,8 +324,6 @@ app.get('/chains/:chainId/contracts/:address/events/indexing-status', async c =>
     return c.json(status);
   } catch (error) {
     logger.error({ err: error, chainId, address }, 'Event indexing status API error');
-    // 503 + error envelope: answering 200 with zeroed counters would
-    // fabricate an "indexed nothing" state the database never reported.
     return c.json(
       createApiError(
         503,
@@ -390,17 +335,12 @@ app.get('/chains/:chainId/contracts/:address/events/indexing-status', async c =>
   }
 });
 
-// GET /chains/:chainId/contracts/:address/events — query indexed events
 app.get('/chains/:chainId/contracts/:address/events', async c => {
   const result = validateChainAndAddress(c.req.param('chainId'), c.req.param('address'));
   if ('error' in result) return c.json(result.error, result.status);
 
   const { chainId, address } = result;
 
-  // Unified list pagination: offset+limit (same contract as the address
-  // list). Junk would otherwise flow into the SQL offset and surface as a
-  // 500; a '-' spelling is junk. A NUMERIC below-one limit clamps to 1
-  // (only non-numeric input 400s), preserving the legacy pageSize rule.
   const { offset, limit } = parsePaginationParams(
     c.req.query('offset'),
     c.req.query('limit'),
@@ -438,26 +378,17 @@ app.get('/chains/:chainId/contracts/:address/events', async c => {
     c.header('Cache-Control', 'public, max-age=10');
 
     return c.json(
-      safeJsonResponse({
-        chainId,
-        chainName: getChainName(chainId),
+      chainEnvelope(chainId, {
         contractAddress: address,
         ...data,
-        timestamp: new Date().toISOString(),
       }),
     );
   } catch (error) {
     logger.error({ err: error, chainId, address }, 'Contract events API error');
-    // Error envelope, never a success shape: a 500 body that looks like an
-    // empty result page invites clients to render backend failures as
-    // "no events found".
     return respondError(c, 500, 'internal_error', 'Failed to query contract events');
   }
 });
 
-// GET /chains/:chainId/contracts/:address/events/export — CSV of the filtered set
-// CSV export re-runs the filtered query and serializes up to 100k rows, so
-// it carries the tightest limit in the API: 5/min with a burst of 2.
 const exportRateLimiter = createRateLimiter({
   name: 'events-export',
   requestsPerMinute: 5,
@@ -473,7 +404,6 @@ app.get('/chains/:chainId/contracts/:address/events/export', exportRateLimiter, 
   if ('error' in parsedFilters) return c.json(parsedFilters.error, parsedFilters.status);
 
   try {
-    // Refuse instead of truncating: a silently capped CSV would look complete.
     const count = await getFilteredEventCount(chainId, address, parsedFilters);
     if (count > EXPORT_MAX_ROWS) {
       return respondError(
@@ -503,7 +433,6 @@ app.get('/chains/:chainId/contracts/:address/events/export', exportRateLimiter, 
   }
 });
 
-// GET /chains/:chainId/contracts/:address/events/ranges — get all ranges
 app.get('/chains/:chainId/contracts/:address/events/ranges', async c => {
   const result = validateChainAndAddress(c.req.param('chainId'), c.req.param('address'));
   if ('error' in result) return c.json(result.error, result.status);
@@ -517,12 +446,9 @@ app.get('/chains/:chainId/contracts/:address/events/ranges', async c => {
     c.header('Cache-Control', 'public, max-age=10');
 
     return c.json(
-      safeJsonResponse({
-        chainId,
-        chainName: getChainName(chainId),
+      chainEnvelope(chainId, {
         contractAddress: address,
         ranges,
-        timestamp: new Date().toISOString(),
       }),
     );
   } catch (error) {
@@ -536,20 +462,12 @@ app.get('/chains/:chainId/contracts/:address/events/ranges', async c => {
   }
 });
 
-// The seven mutating range routes (create/quick/PATCH/DELETE/start/pause/
-// resume) share one 6/min burst-3 bucket: like the address-scan writes
-// they are admin-opt-in gated AND kick off long-lived RPC walks (range
-// creation resolves bounds; start/resume launch indexing jobs). Burst 3
-// (not the scan panel's 2) because the range manager's realistic rapid
-// sequence is create → start → pause/delete back-to-back — that must not
-// 429; a GET poll (the UI polls every 3s) never touches this bucket.
 const eventRangeWriteLimiter = createRateLimiter({
   name: 'event-range-write',
   requestsPerMinute: 6,
   burst: 3,
 });
 
-// POST /chains/:chainId/contracts/:address/events/ranges — add new range
 app.post(
   '/chains/:chainId/contracts/:address/events/ranges',
   requireAdminTokenIfConfigured,
@@ -560,8 +478,6 @@ app.post(
 
     const { chainId, address } = result;
 
-    // Malformed JSON must answer the repo-wide 400 invalid_json envelope,
-    // not this handler's generic 500 internal_error arm.
     const body = await readJsonBody<RangeWriteBody>(c);
 
     try {
@@ -583,31 +499,16 @@ app.post(
         priority,
       });
 
-      if (!response.success) {
-        // A retryable backend failure (the service tags it with errorCode,
-        // e.g. a failed creation-block lookup) is never a 400 "overlap":
-        // the validation never ran.
-        if (response.errorCode !== undefined) {
-          return respondError(c, 503, response.errorCode, response.error);
-        }
-        return respondError(c, 400, 'range_overlap', response.error, {
-          overlaps: response.overlaps,
-        });
-      }
+      if (!response.success) return respondRangeWriteFailure(c, response);
 
       setChainNameHeader(c, chainId);
 
       return c.json(
-        safeJsonResponse({
-          chainId,
-          chainName: getChainName(chainId),
+        chainEnvelope(chainId, {
           contractAddress: address,
           rangeId: response.rangeId,
           overlaps: response.overlaps,
-          // Present when the service clamped a numeric toBlock to the chain
-          // head — the UI turns it into an inline notice.
           truncatedToBlock: response.truncatedToBlock,
-          timestamp: new Date().toISOString(),
         }),
         201,
       );
@@ -623,7 +524,6 @@ app.post(
   },
 );
 
-// POST /chains/:chainId/contracts/:address/events/ranges/quick — quick creation modes
 app.post(
   '/chains/:chainId/contracts/:address/events/ranges/quick',
   requireAdminTokenIfConfigured,
@@ -634,8 +534,6 @@ app.post(
 
     const { chainId, address } = result;
 
-    // Malformed JSON must answer the repo-wide 400 invalid_json envelope,
-    // not this handler's generic 500 internal_error arm.
     const body = await readJsonBody<QuickRangeBody>(c);
 
     try {
@@ -660,8 +558,6 @@ app.post(
           'blockCount is required and must be a positive number for mode: recent, first, continue',
         );
       }
-      // Guard-proven number for the modes that consume it below (TS cannot
-      // correlate the mode array membership with the switch narrowing).
       const resolvedBlockCount = blockCount!;
 
       let response:
@@ -683,7 +579,6 @@ app.post(
           response = await createRangeAll(chainId, address, {
             direction,
             priority,
-            // Strict true: only an explicit confirmation unlocks full history.
             confirmFullHistory: confirmFullHistory === true,
           });
           break;
@@ -705,20 +600,12 @@ app.post(
       }
 
       if (!response?.success) {
-        // A retryable backend failure (the service tags it with errorCode,
-        // e.g. a failed creation-block lookup) is never a 400 about the
-        // request: the validation never ran.
         if (response?.errorCode !== undefined) {
           return respondError(c, 503, response.errorCode, response.error);
         }
-        // Catchup without history has its own contract error body.
         if (response?.error === 'No previous range found. Cannot catch up.') {
           return respondError(c, 400, 'no_previous_range', response.error);
         }
-        // The full-history gate is a confirmation prompt, not a failure:
-        // mirror the span facts into `details` — the frontend HTTP layer
-        // (toApiError) only surfaces message/code/details, so that is the
-        // channel the UI reads the reason from.
         if (response?.reason === 'full-history-unconfirmed') {
           return c.json(
             createApiError(
@@ -745,18 +632,13 @@ app.post(
 
       setChainNameHeader(c, chainId);
 
-      // Auto-start the created range right away — same semantics the /start
-      // route applies (body ABI → contract-source ABI, background job). A
-      // start failure keeps the range pending and is reported, not thrown.
       const autoStart =
         typeof response.rangeId === 'number'
           ? await autoStartQuickRange(chainId, address, response.rangeId, abi)
           : { started: false as const };
 
       return c.json(
-        safeJsonResponse({
-          chainId,
-          chainName: getChainName(chainId),
+        chainEnvelope(chainId, {
           contractAddress: address,
           rangeId: response.rangeId,
           fromBlock: response.fromBlock,
@@ -765,7 +647,6 @@ app.post(
           mode,
           started: autoStart.started,
           startError: autoStart.startError,
-          timestamp: new Date().toISOString(),
         }),
         201,
       );
@@ -781,7 +662,6 @@ app.post(
   },
 );
 
-// PATCH /chains/:chainId/contracts/:address/events/ranges/:rangeId — update range
 app.patch(
   '/chains/:chainId/contracts/:address/events/ranges/:rangeId',
   requireAdminTokenIfConfigured,
@@ -792,8 +672,6 @@ app.patch(
 
     const { chainId, address, rangeId } = params;
 
-    // Malformed JSON must answer the repo-wide 400 invalid_json envelope,
-    // not this handler's generic 500 internal_error arm.
     const body = await readJsonBody<RangeWriteBody>(c);
 
     try {
@@ -818,28 +696,15 @@ app.patch(
         priority,
       });
 
-      if (!response.success) {
-        // A retryable backend failure (the service tags it with errorCode,
-        // e.g. a failed creation-block lookup) is never a 400 "overlap":
-        // the validation never ran.
-        if (response.errorCode !== undefined) {
-          return respondError(c, 503, response.errorCode, response.error);
-        }
-        return respondError(c, 400, 'range_overlap', response.error, {
-          overlaps: response.overlaps,
-        });
-      }
+      if (!response.success) return respondRangeWriteFailure(c, response);
 
       setChainNameHeader(c, chainId);
 
       return c.json(
-        safeJsonResponse({
-          chainId,
-          chainName: getChainName(chainId),
+        chainEnvelope(chainId, {
           contractAddress: address,
           rangeId,
           overlaps: response.overlaps,
-          timestamp: new Date().toISOString(),
         }),
       );
     } catch (error) {
@@ -854,7 +719,6 @@ app.patch(
   },
 );
 
-// DELETE /chains/:chainId/contracts/:address/events/ranges/:rangeId — delete range
 app.delete(
   '/chains/:chainId/contracts/:address/events/ranges/:rangeId',
   requireAdminTokenIfConfigured,
@@ -869,9 +733,6 @@ app.delete(
       const response = await deleteIndexingRange(chainId, address, rangeId);
 
       if (!response.success) {
-        // A missing range is the same 404 resource state the pause/start/
-        // resume routes return; other failures (e.g. deleting while
-        // indexing) are state conflicts and stay 400.
         if (response.error === 'Range not found') {
           return respondError(c, 404, 'range_not_found', 'Range not found');
         }
@@ -881,13 +742,10 @@ app.delete(
       setChainNameHeader(c, chainId);
 
       return c.json(
-        safeJsonResponse({
-          chainId,
-          chainName: getChainName(chainId),
+        chainEnvelope(chainId, {
           contractAddress: address,
           rangeId,
           deleted: true,
-          timestamp: new Date().toISOString(),
         }),
       );
     } catch (error) {
@@ -902,14 +760,6 @@ app.delete(
   },
 );
 
-// The start and resume routes are the same request from prologue to tail:
-// both validate the params, read the optional body ABI (swallowing a
-// missing/invalid body), resolve it against the cached contract source,
-// reject while a job is already active or the range is missing, kick the
-// (potentially hours-long) indexing loop in the background and answer the
-// same 202. Only the middle status gate differs — start refuses a
-// completed range, resume requires paused|error — so the per-kind facts
-// live in one table and everything else is shared.
 const START_RESUME_KINDS = {
   start: {
     statusRejected: (status: string) => status === 'completed',
@@ -930,9 +780,6 @@ const START_RESUME_KINDS = {
 const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME_KINDS) => {
   const shape = START_RESUME_KINDS[kind];
 
-  // Generic Context widens param() to `string | undefined`; both routes
-  // carry all three params in their patterns, so the fallback only maps
-  // the impossible case onto the same 400 the validators already emit.
   const params = resolveRangeParams(
     c.req.param('chainId') ?? '',
     c.req.param('address') ?? '',
@@ -948,10 +795,6 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
 
     const resolved = await resolveIndexingAbi(bodyAbi, chainId, address);
     if (!resolved.ok) {
-      // The lookup itself failed (DuckDB / Sourcify / corrupt cached ABI):
-      // a retryable 503, never the 400 "verify the contract" guidance —
-      // that would tell the user to fix a contract that may already be
-      // verified (invariant 9).
       logger.error(
         { err: resolved.cause, chainId, address, rangeId },
         'Indexing ABI lookup failed',
@@ -976,8 +819,6 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
       );
     }
 
-    // Fail fast on invalid states so clients still get actionable 400s
-    // before the (potentially hours-long) indexing work is kicked off.
     if (getActiveRangeJob(chainId, address, rangeId)) {
       return respondError(c, 400, 'invalid_state', 'Range is already being indexed');
     }
@@ -986,9 +827,6 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
     const range = ranges.find(r => r.rangeId === rangeId);
 
     if (!range) {
-      // Mirrors the pause route: a missing range is a 404 resource state,
-      // while state conflicts (already indexing/completed/not paused)
-      // stay 400.
       return respondError(c, 404, 'range_not_found', 'Range not found');
     }
 
@@ -996,9 +834,6 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
       return respondError(c, 400, 'invalid_state', shape.statusMessage);
     }
 
-    // Indexing (or resuming) a range can run for hours: acknowledge
-    // immediately and let the loop continue in the background. Progress
-    // is observable via the ranges and indexing-status endpoints.
     void shape.kick(chainId, address, rangeId, abi as Abi).catch(err =>
       logger.error({ err }, 'Background indexing failed'),
     );
@@ -1022,7 +857,6 @@ const startOrResumeIndexing = async (c: Context, kind: keyof typeof START_RESUME
   }
 };
 
-// POST /chains/:chainId/contracts/:address/events/ranges/:rangeId/start — start indexing
 app.post(
   '/chains/:chainId/contracts/:address/events/ranges/:rangeId/start',
   requireAdminTokenIfConfigured,
@@ -1030,7 +864,6 @@ app.post(
   async c => startOrResumeIndexing(c, 'start'),
 );
 
-// POST /chains/:chainId/contracts/:address/events/ranges/:rangeId/pause — pause indexing
 app.post(
   '/chains/:chainId/contracts/:address/events/ranges/:rangeId/pause',
   requireAdminTokenIfConfigured,
@@ -1060,16 +893,6 @@ app.post(
             range.direction === 'forward' ? currentBlock >= toBlock : currentBlock <= fromBlock;
 
           if (isComplete) {
-            // Consume the CAS result instead of ignoring it: the service
-            // refuses status flips on rows still in live 'indexing' (the
-            // indexing loop's compare-and-set writes own that row's final
-            // status, possibly from a peer process sharing the database).
-            // Answering the canned 'completed' body anyway would overstate
-            // the outcome while the row actually stays 'indexing', so the
-            // refusal surfaces as 400 invalid_state — the state-invalid
-            // convention this file uses per AGENTS.md (no 409s anywhere) —
-            // and a row deleted in the race surfaces as the same 404 the
-            // other range routes return.
             const flip = await updateRangeStatus(chainId, address, rangeId, 'completed');
             if (!flip.success) {
               if (flip.error === 'Range not found') {
@@ -1083,14 +906,11 @@ app.post(
               );
             }
             return c.json(
-              safeJsonResponse({
-                chainId,
-                chainName: getChainName(chainId),
+              chainEnvelope(chainId, {
                 contractAddress: address,
                 rangeId,
                 status: 'completed',
                 message: 'Range was already complete, status updated',
-                timestamp: new Date().toISOString(),
               }),
             );
           }
@@ -1104,13 +924,10 @@ app.post(
       setChainNameHeader(c, chainId);
 
       return c.json(
-        safeJsonResponse({
-          chainId,
-          chainName: getChainName(chainId),
+        chainEnvelope(chainId, {
           contractAddress: address,
           rangeId,
           status: 'paused',
-          timestamp: new Date().toISOString(),
         }),
       );
     } catch (error) {
@@ -1125,7 +942,6 @@ app.post(
   },
 );
 
-// POST /chains/:chainId/contracts/:address/events/ranges/:rangeId/resume — resume indexing
 app.post(
   '/chains/:chainId/contracts/:address/events/ranges/:rangeId/resume',
   requireAdminTokenIfConfigured,

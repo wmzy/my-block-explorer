@@ -1,12 +1,3 @@
-// util/scanParams: the shared scan-route query readers — refreshSchema
-// (exact-literal '1' cache-bypass; every other spelling degrades to a
-// cache-serving read), readStrictInt (tri-kind absent/value/invalid
-// strict decimal parse; valid-prefix junk like '0x10'/'1e2'/' 7 ' is
-// invalid, never a silently reinterpreted page) and windowParam (strict
-// 1..50_000_000 window; junk and out-of-range degrade to the tiered
-// default, never a Number()-coerced sweep). The route suites
-// (transfersRouteMode / approvalsRoute / tokenTransfersRefresh) pin the
-// wiring; this pins the module's own contract.
 import { describe, it, expect } from 'vitest';
 
 import { readStrictInt, refreshSchema, windowParam } from '@/util/scanParams';

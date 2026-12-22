@@ -1,10 +1,3 @@
-// Pending-transaction serialization tests (A1): a transaction that has not
-// been mined yet carries blockNumber/transactionIndex null from the RPC,
-// and the serializer must keep them null — the old '0'/0 fallbacks rendered
-// "Block Number: 0" and produced /block/0 links. The real walk in
-// util/blockRpcData runs against a mocked RPC client (the only network
-// edge), so getTransactionByHash exercises the genuine formatTransaction
-// path for both the pending and the mined shape.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { getTransactionByHash } from '@/util/blockRpcData';
@@ -16,8 +9,6 @@ vi.mock('@/util/realTimeData', () => ({
 
 const TX_HASH = '0xabc0000000000000000000000000000000000000000000000000000000000def';
 
-// Minimal viem-shaped transaction objects — formatTransaction reads them
-// as records, so only the fields under test need to be realistic.
 const pendingRpcTx = {
   hash: TX_HASH,
   blockNumber: null,
@@ -53,19 +44,15 @@ describe('getTransactionByHash block-position serialization', () => {
     const getBlock = vi.fn();
     vi.mocked(createRpcClient).mockResolvedValue({
       getTransaction: vi.fn().mockResolvedValue(pendingRpcTx),
-      // No receipt yet: the RPC rejects and the fetch degrades to null.
       getTransactionReceipt: vi.fn().mockRejectedValue(new Error('not found')),
       getBlock,
     } as never);
 
     const tx = await getTransactionByHash(1, TX_HASH);
 
-    // The core A1 contract: pending position is null, never '0'/0.
     expect(tx.blockNumber).toBeNull();
     expect(tx.transactionIndex).toBeNull();
-    // Pending status rides the same honest-null story: -1, not failed.
     expect(tx.status).toBe(-1);
-    // No block to read a timestamp from — and none is requested.
     expect(tx.timestamp).toBeUndefined();
     expect(getBlock).not.toHaveBeenCalled();
   });

@@ -1,6 +1,3 @@
-// Host allowlist contract: loopback names always work (the default local
-// topology), a rebinding hostname is rejected with the canonical envelope,
-// and ALLOWED_HOSTS/HOST are the only ways to widen reachability.
 import { describe, it, expect, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { hostGuard, isAllowedHost, isLoopbackBind } from '@/middleware/host-check';
@@ -62,12 +59,6 @@ describe('host guard', () => {
   });
 });
 
-// Rate-limit posture comes from the BIND ADDRESS ONLY (isLoopbackBind): the
-// default HOST is loopback and a loopback bind is not reachable from the
-// network regardless of what Host header a client sends or what ALLOWED_HOSTS
-// lists. A wildcard or non-loopback bind's requests all share the few local
-// buckets, so they get the public ceiling (the proxy caveat is documented in
-// middleware/rate-limit.ts).
 describe('isLoopbackBind — bind-address posture', () => {
   it('unset/empty HOST means the default loopback bind → local', () => {
     delete process.env.HOST;

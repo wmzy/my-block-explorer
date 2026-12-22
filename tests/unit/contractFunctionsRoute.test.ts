@@ -1,10 +1,3 @@
-// Route contract for GET .../contracts/:address/functions: the response
-// carries the REAL Cache-Control header ('public, max-age=300') so shared
-// caches may hold the (immutable per deployed bytecode) function list —
-// this pins the header name after a historical 'X-Cache-Control' typo
-// shipped a header no cache ever reads. Services are stubbed at the
-// module boundary (same set as contractBodyValidation.test.ts) so no RPC
-// or DuckDB access happens.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -54,8 +47,6 @@ describe('GET .../functions cache headers', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
-    // The typo'd name must be gone — a stale duplicate would confuse every
-    // client that greps for it.
     expect(res.headers.get('X-Cache-Control')).toBeNull();
   });
 
@@ -72,8 +63,6 @@ describe('GET .../functions cache headers', () => {
     const res = await app.request(`/chains/1/contracts/${CONTRACT}/functions`);
 
     expect(res.status).toBe(200);
-    // The implementation's ABI is what got classified, not the proxy stub's
-    // (getValidatedAddress checksums the param — hence the uppercase form).
     expect(mocks.getContractFunctions).toHaveBeenCalledWith(
       1,
       '0xABC0000000000000000000000000000000000001',

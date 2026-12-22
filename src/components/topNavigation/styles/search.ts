@@ -1,15 +1,11 @@
 import { css } from '@linaria/core';
 
 export const searchArea = css`
-  /* Primary row's flexible member: takes whatever the brand and the
-     controls leave over, but never collapses below a usable width (the old
-     single-row bar left it 112px, 26px of which was the input itself). */
   flex: 1 1 auto;
   min-width: 240px;
   max-width: 640px;
   position: relative;
 
-  /* Narrow screens: the search box owns a full row of the wrapped bar. */
   @media (max-width: 768px) {
     flex: 1 1 100%;
     max-width: none;
@@ -20,15 +16,11 @@ export const searchRow = css`
   display: flex;
   gap: var(--haze-space-2);
 
-  /* The haze Input renders a bare <input>, whose intrinsic (20-character)
-     width otherwise wins: let it fill the row instead. */
   input {
     flex: 1 1 auto;
     min-width: 0;
   }
 
-  /* Narrow screens: grow both the input and the search Button to the 44px
-     touch target. */
   @media (max-width: 768px) {
     input {
       min-height: 44px;
@@ -71,8 +63,6 @@ export const searchNoticeLink = css`
   }
 `;
 
-// Right-hand action group of the notice box: primary action first,
-// alternates (ENS destination on the viewing chain) to its right.
 export const searchNoticeActions = css`
   display: flex;
   align-items: center;
@@ -80,7 +70,6 @@ export const searchNoticeActions = css`
   flex-shrink: 0;
 `;
 
-// Search history styles
 export const historyDropdown = css`
   position: absolute;
   top: 100%;

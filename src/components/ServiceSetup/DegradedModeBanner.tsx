@@ -6,10 +6,6 @@ type DegradedModeBannerProps = {
   onDismiss: () => void;
 };
 
-// Top strip shown when the app runs without a backend (all discovery probes
-// failed). RPC-backed pages keep working; only indexed surfaces are down.
-// Dismissal is per-session (in-memory in DiscoveryGate) so a reload always
-// re-shows the banner.
 export function DegradedModeBanner({ onOpenSetup, onDismiss }: DegradedModeBannerProps) {
   return (
     <div className={bannerStyle} role="status" aria-live="polite">

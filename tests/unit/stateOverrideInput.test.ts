@@ -1,8 +1,3 @@
-// Parser tests for the Interact state-override editor: empty input is a
-// no-op (byte-identical wire), valid maps round-trip into the shared
-// rulebook's structure, every invalid shape comes back as field-path'd
-// sentences with the server's exact wording, and the verdicts stay in
-// lockstep with the shared server-side validator on the same inputs.
 import { describe, it, expect } from 'vitest';
 
 import { parseStateOverride, type StateOverride } from '@/util/stateOverride';
@@ -94,8 +89,6 @@ describe('parseStateOverrideInput invalid shapes', () => {
   });
 
   it('rejects a leading-zero nonce, odd-length code, and a short state slot', () => {
-    // Long raw values are echoed truncated at 42 characters in the
-    // server's error sentences (preview()); the short slot is one.
     const shortSlot = SLOT.slice(0, 63);
     const result = parseStateOverrideInput(
       `{"${ADDR}":{"nonce":"0x01","code":"0x608","state":{"${shortSlot}":"${VALUE}"}}}`,
@@ -178,8 +171,6 @@ describe('parseStateOverrideInput invalid shapes', () => {
 });
 
 describe('parseStateOverrideInput stays in lockstep with the server validator', () => {
-  // The textarea content is the server's JSON body verbatim, so every
-  // shared-rulebook input must produce the identical verdict on both ends.
   const corpus: Array<Record<string, unknown>> = [
     { [ADDR]: { balance: '0x1' } },
     { [ADDR]: { balance: '0x1', nonce: '0x2a', code: '0x6080', state: { [SLOT]: VALUE } } },

@@ -1,8 +1,3 @@
-// The verify route's real rate limiter (not mocked here, unlike
-// verifyRoutes.test.ts): one external Sourcify POST per submission with a
-// 30s upstream budget, so the endpoint gets 3/min with a burst of 1 —
-// the first request passes, an immediate second 429s, and a fresh token
-// arrives only after a full 20s refill period.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -36,7 +31,6 @@ beforeEach(() => {
   resetRateLimiterState();
   delete process.env.ADMIN_TOKEN;
   submitSpy.mockReset();
-  // A domain refusal keeps each probe request cheap (no source refresh).
   submitSpy.mockResolvedValue({ ok: false, kind: 'rejected', message: 'x' });
 });
 
@@ -57,18 +51,14 @@ describe('POST .../verify - rate limiting', () => {
   });
 
   it('refills at 3/min: a new request passes only after a full 20s period', async () => {
-    // Only Date is faked — the bucket math is pure Date.now() arithmetic
-    // and the request path needs no timers.
     vi.useFakeTimers({ toFake: ['Date'] });
 
     expect((await post()).status).toBe(200);
     expect((await post()).status).toBe(429);
 
-    // One token shy: 19s into the minute the bucket has not refilled.
     vi.setSystemTime(Date.now() + 19_000);
     expect((await post()).status).toBe(429);
 
-    // At 20s the third-of-a-minute token lands.
     vi.setSystemTime(Date.now() + 1_000);
     expect((await post()).status).toBe(200);
   });

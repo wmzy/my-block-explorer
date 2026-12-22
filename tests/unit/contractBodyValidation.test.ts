@@ -1,15 +1,3 @@
-// Route-level contract for the POST bodies of /simulate and /estimate-gas
-// beyond the stateOverride field (see stateOverrideRoute.test.ts): junk
-// must fail loudly with a specific 400, never escape the generic catch as
-// an opaque 500 'Failed to simulate/estimate'. Pins:
-// - malformed JSON body → 400 invalid_json (rpc-config.ts contract);
-// - wei `value` outside the 0x-hex / decimal-integer grammar ('1.5',
-//   'abc', fractional numbers) → 400 invalid_value;
-// - valid quantities (decimal string, 0x-hex string, integer number,
-//   absent) reach the service converted to bigint exactly like the old
-//   inline BigInt() call — absent stays undefined.
-// Services are stubbed at the module boundary (same set as
-// stateOverrideRoute.test.ts) so no RPC or DuckDB access happens.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getRateLimitStats, resetRateLimiterState } from '@/middleware/rate-limit';
 
@@ -63,8 +51,6 @@ const estimateParams = () => vi.mocked(mocks.estimateContractGasWithABI).mock.ca
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // In-process limiter buckets are shared across tests (module scope);
-  // starting each test at full tokens keeps the burst math below exact.
   resetRateLimiterState();
   mocks.getContractSource.mockResolvedValue({
     abi: JSON.stringify([
@@ -107,10 +93,6 @@ describe('POST .../simulate value validation', () => {
   });
 
   it('rejects a lossy JSON number value with 400 invalid_value', async () => {
-    // The body literal 1000000000000000001 was already rounded by
-    // JSON.parse to 1000000000000000000 before the handler saw it, so an
-    // isInteger-only check forwards a wei amount the caller never wrote —
-    // the eth_call would be made with a different value than requested.
     const res = await simulate({ functionName: 'mint', value: 1000000000000000000 });
 
     expect(res.status).toBe(400);
@@ -202,8 +184,6 @@ describe('POST .../estimate-gas rate limiting — 60/min, burst 20', () => {
     expect(responses.slice(0, 20).map(r => r.status)).toEqual(Array.from({ length: 20 }, () => 200));
     expect(responses[20].status).toBe(429);
     expect(responses[20].headers.get('Retry-After')).toMatch(/^\d+$/);
-    // The 429 answers before any handler: the 21st call must not have
-    // reached the service at all.
     expect(mocks.estimateContractGasWithABI).toHaveBeenCalledTimes(20);
   });
 

@@ -1,10 +1,3 @@
-// Focused tests for the Address Overview's summary stats PURE module
-// (src/views/Address/summaryStats.ts). The stats are over the CURRENT
-// WINDOW's discovered set — the tests pin that honesty contract: missing
-// timestamps stay undefined (block fallback), creation rows count on
-// neither side, and values stay BigInt-exact past
-// Number.MAX_SAFE_INTEGER. Rendering behavior lives in
-// addressSummaryStatsRow.test.tsx.
 import { describe, it, expect } from 'vitest';
 import {
   computeAddressSummaryStats,
@@ -25,8 +18,6 @@ const row = (overrides: Partial<SummaryTxRow>): SummaryTxRow => ({
   ...overrides,
 });
 
-// Deterministic case-swap helper: flips the hex case so the
-// case-insensitivity tests cannot accidentally pass on identical strings.
 function otherCase(address: string): string {
   return address
     .split('')
@@ -90,8 +81,6 @@ describe('computeAddressSummaryStats', () => {
       ],
       ADDRESS,
     );
-    // Boundaries come from the FIRST row on the tie — including its
-    // timestamp, never the later row's.
     expect(stats.firstSeen).toEqual({
       blockNumber: 77,
       timestamp: Date.parse('2024-05-05T00:00:00Z'),
@@ -100,7 +89,6 @@ describe('computeAddressSummaryStats', () => {
       blockNumber: 77,
       timestamp: Date.parse('2024-05-05T00:00:00Z'),
     });
-    // The tie never leaks into the totals: both rows still count.
     expect(stats.totalIn).toBe(3n);
   });
 
@@ -109,8 +97,6 @@ describe('computeAddressSummaryStats', () => {
       [
         row({ blockNumber: 10, fromAddress: CREATOR, toAddress: null, value: '99' }),
         row({ blockNumber: 11, fromAddress: CREATOR, toAddress: '', value: '98' }),
-        // A creation FROM the viewed address is outgoing (its value left);
-        // a null/empty recipient simply never credits totalIn.
         row({ blockNumber: 12, fromAddress: ADDRESS, toAddress: null, value: '1' }),
       ],
       ADDRESS,
@@ -132,8 +118,6 @@ describe('computeAddressSummaryStats', () => {
   it('matches addresses case-insensitively', () => {
     const stats = computeAddressSummaryStats(
       [
-        // A case-swapped self-transfer: both sides match the viewed
-        // address despite none of the three strings being identical.
         row({ fromAddress: ADDRESS.toUpperCase(), toAddress: otherCase(ADDRESS), value: '3' }),
         row({ fromAddress: OTHER, toAddress: ADDRESS.toLowerCase(), value: '4' }),
       ],
@@ -144,7 +128,6 @@ describe('computeAddressSummaryStats', () => {
   });
 
   it('keeps totals BigInt-exact beyond Number.MAX_SAFE_INTEGER', () => {
-    // 2^60 + 1 twice: any Number coercion would lose the +2.
     const huge = 2n ** 60n + 1n;
     const stats = computeAddressSummaryStats(
       [row({ blockNumber: 1, value: huge.toString() }), row({ blockNumber: 2, value: huge })],
@@ -164,7 +147,6 @@ describe('computeAddressSummaryStats', () => {
       ADDRESS,
     );
     expect(stats.firstSeen?.timestamp).toBe(Date.parse('2024-01-01T00:00:00Z'));
-    // Unparsable stays undefined — never NaN and never a fabricated epoch.
     expect(stats.lastSeen?.timestamp).toBeUndefined();
   });
 });
@@ -177,20 +159,15 @@ describe('formatNativeTotal', () => {
 
   it('renders 4 decimals with grouped integer digits', () => {
     expect(formatNativeTotal(1_500_000_000_000_000_000n, 18, 'ETH')).toBe('1.5000 ETH');
-    // 1234.567890123456789 ETH, wei-scaled.
     expect(formatNativeTotal(1_234_567_890_123_456_789_000n, 18, 'ETH')).toBe('1,234.5678 ETH');
   });
 
   it('uses the chain decimals — never a hardcoded 18', () => {
-    // A 6-decimal native currency: 12.5 units is 12,500,000 base units.
     expect(formatNativeTotal(12_500_000n, 6, 'POL')).toBe('12.5000 POL');
-    // Dust floor scales with the decimals too (10^(decimals-4) = 100).
     expect(formatNativeTotal(99n, 6, 'POL')).toBe('<0.0001 POL');
   });
 
   it('stays grouped past the range where Number formatting goes exponential', () => {
-    // A 16-digit integer part (10^33 wei = 10^15 ETH): Number#toLocaleString
-    // would flip to exponential notation; the string path keeps every digit.
     const value = 10n ** 33n + 500_000_000_000_000_000n;
     expect(formatNativeTotal(value, 18, 'ETH')).toBe('1,000,000,000,000,000.5000 ETH');
   });

@@ -32,9 +32,6 @@ type EventStatisticsProps = {
 type RangeStatus = 'pending' | 'indexing' | 'paused' | 'completed' | 'error';
 type RangeDirection = 'forward' | 'backward';
 
-// Range row shape as serialized by the /events/ranges endpoint (the same one
-// IndexingRangeManager consumes): block numbers may arrive as strings
-// (bigint serialization), so both forms are accepted and coerced.
 type IndexingRangeSummary = {
   fromBlock: number | string;
   toBlock: number | string;
@@ -43,28 +40,14 @@ type IndexingRangeSummary = {
   direction: RangeDirection;
 };
 
-export type IndexingCoverage = {
+type IndexingCoverage = {
   coveredBlocks: number;
   spanBlocks: number;
   coverage: number;
 };
 
-// Statuses that keep a walked-block checkpoint. Paused and errored ranges
-// persist currentBlock (both resume from it instead of restarting), so the
-// blocks they already walked are indexed and queryable — the backend's own
-// range aggregation counts them the same way.
 const CHECKPOINTED_STATUSES: ReadonlySet<RangeStatus> = new Set(['indexing', 'paused', 'error']);
 
-/**
- * Union-of-ranges coverage over the span [min fromBlock, max toBlock].
- * Overlapping ranges must not double-count, so the covered intervals are
- * sweep-merged before summing. A completed range covers its full span; a
- * checkpointed range (indexing, paused, or errored) covers the blocks
- * already walked (direction-aware, clipped to the range bounds). Only
- * pending ranges contribute nothing — matching the walked-progress fill the
- * SegmentedProgressBar renders for checkpointed segments in
- * IndexingRangeManager.
- */
 export const computeIndexingCoverage = (ranges: IndexingRangeSummary[]): IndexingCoverage => {
   if (ranges.length === 0) return { coveredBlocks: 0, spanBlocks: 0, coverage: 0 };
 
@@ -80,15 +63,11 @@ export const computeIndexingCoverage = (ranges: IndexingRangeSummary[]): Indexin
     if (range.status === 'completed') {
       intervals.push([from, to]);
     } else if (CHECKPOINTED_STATUSES.has(range.status) && range.currentBlock !== null) {
-      // Walked position clipped into the range bounds; the covered side runs
-      // from the boundary the direction started at down/up to it.
       const current = Math.min(Math.max(Number(range.currentBlock), from), to);
       intervals.push(range.direction === 'backward' ? [current, to] : [from, current]);
     }
   }
 
-  // Sweep-merge by start; an interval starting at or before the running end
-  // only extends coverage by whatever lies past that end.
   intervals.sort((a, b) => a[0] - b[0]);
   let coveredBlocks = 0;
   let mergedEnd: number | null = null;
@@ -135,8 +114,6 @@ const metricValueStyle = css`
   color: var(--haze-color-text);
 `;
 
-// Denominator hint for the coverage metric: 100% means "all of the
-// configured ranges", never "complete contract history".
 const coverageScopeStyle = css`
   font-size: 11px;
   color: var(--haze-color-text-secondary);
@@ -196,7 +173,7 @@ const errorTextStyle = css`
   font-size: 12px;
 `;
 
-export const EventStatistics = ({
+const EventStatistics = ({
   chainId,
   contractAddress,
   className,
@@ -205,20 +182,8 @@ export const EventStatistics = ({
 }: EventStatisticsProps) => {
   const [stats, setStats] = useState<IndexingStatus | null>(null);
   const [loading, setLoading] = useState(false);
-  // True when the status endpoint itself failed (503 from the honest
-  // error envelope) — the bar then says "Status unavailable" instead of
-  // silently disappearing, and good /ranges data still renders coverage.
   const [statusFailed, setStatusFailed] = useState(false);
   const prevEventsRef = useRef(0);
-  // Generation guard (shared claim-based hook, util/useGenerationGuard):
-  // the Contract route reuses this component across a contract switch, so
-  // a status fetch started for the previous contract can settle after the
-  // new one answered and would paint the old contract's status and outage
-  // state over the new contract's. Every run claims the current identity;
-  // only the newest run may write, and a contract change restarts the
-  // "events grew" counter so the new contract's total is compared against
-  // its own baseline (its count can legitimately be lower than the
-  // previous contract's).
   const statusGuard = useGenerationGuard();
   const identityRef = useRef(`${chainId}:${contractAddress}`);
 
@@ -228,26 +193,11 @@ export const EventStatistics = ({
     prevEventsRef.current = 0;
   }
 
-  // Ranges half: the shared query-cache service (services/eventsRanges.ts)
-  // — ONE cache entry and ONE 3s poll loop shared with
-  // IndexingRangeManager. EventStatistics passes the aggregate-status leg
-  // of its poll gate here (the legacy status can index without range
-  // rows); the any-range-indexing leg the hook derives from its own data.
   const rangesQuery = useEventRanges(chainId, contractAddress, stats?.status === 'indexing');
   const { refetch: refetchRanges, fetching: rangesFetching } = rangesQuery;
   const ranges = rangesQuery.data?.ranges ?? [];
 
-  // Indexing status drives the status/event metrics; the ranges feed the
-  // coverage metric through the shared service above. The old
-  // Promise.allSettled pair's independence guarantee survives the split:
-  // a status outage keeps the last good stats and the coverage metric
-  // keeps rendering from the shared ranges cache — one endpoint failing
-  // still cannot drag the other's good data down with it.
   const fetchStatus = useCallback(async () => {
-    // Claim a NEW generation for this run: an id merely READ from the ref
-    // is shared by every overlapping tick, so isCurrent() could not tell
-    // a superseded run from the newest one and a stale 3s tick was able
-    // to paint over fresher status (and clear the spinner).
     const requestId = statusGuard.claim();
     const isCurrent = () => statusGuard.isCurrent(requestId);
     try {
@@ -263,11 +213,8 @@ export const EventStatistics = ({
         onEventsUpdated?.();
       }
     } catch {
-      // Keep the last good stats (if any); mark the outage honestly.
       if (isCurrent()) setStatusFailed(true);
     } finally {
-      // Only the newest run owns the spinner: a superseded run must not
-      // clear the flag its successor set.
       if (isCurrent()) setLoading(false);
     }
   }, [chainId, contractAddress, onEventsUpdated, statusGuard]);
@@ -275,17 +222,10 @@ export const EventStatistics = ({
   useEffect(() => {
     fetchStatus();
     return () => {
-      // Unmount / identity change invalidates in-flight runs.
       statusGuard.invalidate();
     };
   }, [fetchStatus, statusGuard]);
 
-  // Poll the status endpoint at the shared 3s cadence while anything is
-  // indexing (the aggregate status OR any individual range — the legacy
-  // status row can lag a freshly started range job); the ranges half
-  // polls on the same cadence inside the shared service, so the coverage
-  // bar advances in step with the segmented range view. Idle stays
-  // unpolled as before.
   const anyRangeIndexing = ranges.some(r => r.status === 'indexing');
 
   useEffect(() => {
@@ -297,24 +237,14 @@ export const EventStatistics = ({
 
   const handleRefresh = useCallback(() => {
     fetchStatus();
-    // The old single refresh re-fetched BOTH halves of the allSettled
-    // pair; the split keeps that — the shared ranges entry refreshes too.
     void refetchRanges();
     onRefresh?.();
   }, [fetchStatus, refetchRanges, onRefresh]);
 
-  // Spinner/disabled state covers both halves of the old allSettled pair:
-  // the local status flag and the shared ranges fetch (fetching is true
-  // during every shared tick — exactly when the old combined fetch showed
-  // its spinner).
   const busy = loading || rangesFetching;
 
   if (!stats && !statusFailed) return null;
 
-  // Honest progress metric: how much of the span between the lowest range
-  // start and the highest range end is covered by the union of covered
-  // range intervals. The old creation→latest linear percentage overstated
-  // progress whenever ranges did not span the full distance.
   const coverage = computeIndexingCoverage(ranges);
 
   const statusColor =

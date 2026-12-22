@@ -18,13 +18,11 @@ export type AbiError = {
   inputs: Array<{ type: string; name?: string }>;
 };
 
-// Generate function signatures
 export function generateFunctionSignature(func: AbiFunction): string {
   const inputs = func.inputs?.map(input => input.type).join(', ') ?? '';
   return `${func.name}(${inputs})`;
 }
 
-// Generate event signatures
 export function generateEventSignature(event: AbiEvent): string {
   const inputs = event.inputs?.map(input => input.type).join(', ') ?? '';
   return `${event.name}(${inputs})`;

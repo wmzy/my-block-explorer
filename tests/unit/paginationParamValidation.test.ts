@@ -10,10 +10,6 @@ vi.mock('@/services/AddressService', () => ({
   },
 }));
 
-// Pagination validation is the behavior under test; the per-client rate
-// limiter wired onto the addresses route has dedicated coverage in
-// rateLimit.test.ts and would collapse these bursts into its shared
-// fallback bucket.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -24,7 +20,6 @@ import { addressService } from '@/services/AddressService';
 const addressesApp = new Hono();
 addressesApp.route('/', addressesRoutes);
 
-// All-digit address: viem's checksum leaves it byte-identical.
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 
 beforeEach(() => {
@@ -51,7 +46,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — offset/limit 
       20,
       0,
       undefined,
-      // Additive balance-history option (off without ?balanceHistory=1).
       { includeBalancePoints: false },
     );
   });

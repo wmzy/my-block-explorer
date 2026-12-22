@@ -1,12 +1,8 @@
-// Route data convergence factory: produces the loader / useData / queryFn
-// triplet sharing one cache, with a DEV identity check tying the hook to its
-// route's data declaration.
 import { useData as useRouteData, useMatched } from '@native-router/react';
 
 import { withCache, type LoaderCtx } from './loaderCache';
 import { bindQueryFn, type EntityCache, type QueryFn } from './useQuery';
 
-// Loose LoaderCtx: createRoutes Route members reject narrower ctx shapes.
 type DataLoader<T> = (ctx: LoaderCtx) => Promise<T>;
 
 type UseData<T> = {
@@ -17,8 +13,6 @@ type UseData<T> = {
 export function createDataLoader<T, K extends unknown[], Ctx extends LoaderCtx = LoaderCtx>(spec: {
   fetch: (...args: [...K, signal?: AbortSignal]) => Promise<T>;
   cache: EntityCache<T, K>;
-  // The single place a key is defined (keyOf's return is compile-checked
-  // against K / the fetch parameter tuple).
   keyOf: (ctx: Ctx) => K;
   staleTime?: number;
 }): [DataLoader<T>, UseData<T>, QueryFn<T, K>] {
@@ -31,8 +25,6 @@ export function createDataLoader<T, K extends unknown[], Ctx extends LoaderCtx =
     staleTime !== undefined ? { staleTime } : undefined,
   ) as DataLoader<T>;
 
-  // DEV identity check route.data === loader; useMatched is called
-  // unconditionally (rules of hooks).
   const useDataHook = (opts?: { optional?: boolean }): T | undefined => {
     const value = useRouteData<T>();
     const matched = useMatched();

@@ -1,13 +1,3 @@
-// IdeService source-export containment: Standard JSON 'sources' keys are
-// caller-supplied filenames that flow verbatim into the IDE export
-// directory, so the write path refuses absolute paths, empty names and
-// '..' segments with a named, honest error (no silent skip), while
-// ordinary relative paths like 'contracts/Foo.sol' pass and land inside
-// the export dir. The pure resolver is pinned directly; the write path
-// runs against a real per-test tmpdir (writeSourceExport is the write
-// site openInIde delegates to — exercising it here needs no IDE spawn),
-// and openInIde is covered end to end on the rejection path, where it
-// throws before ever spawning.
 import { describe, it, expect } from 'vitest';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +12,6 @@ import {
 
 const ADDRESS = '0xDeadBeefDeadBeefDeadBeefDeadBeefDeadBeef';
 
-// Fresh real directory per test, cleaned up afterwards.
 const newDir = async (): Promise<string> =>
   mkdtemp(join(tmpdir(), 'ide-service-test-'));
 
@@ -46,7 +35,6 @@ describe('resolveContainedSourcePath', () => {
     expect(() => resolveContainedSourcePath(DIR, 'contracts/../../evil.sol')).toThrow(
       /\.\.\/\.\.\/evil\.sol/,
     );
-    // Even a '..' that nominally stays inside is refused, not reasoned about.
     expect(() => resolveContainedSourcePath(DIR, 'a/../b.sol')).toThrow(/\.\./);
   });
 
@@ -95,7 +83,6 @@ describe('writeSourceExport (the write site openInIde delegates to)', () => {
         writeSourceExport(dir, '// single', 'Test', twoFiles(['contracts/Foo.sol', '../../evil']), 'README'),
       ).rejects.toThrow(/evil/);
 
-      // The export is refused as a unit: no partial bundle on disk.
       expect(await readdir(dir)).toEqual([]);
     } finally {
       await rm(dir, { recursive: true, force: true });

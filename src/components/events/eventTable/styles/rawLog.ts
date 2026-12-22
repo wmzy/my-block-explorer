@@ -8,8 +8,6 @@ export const rawLogToggleCell = css`
   text-align: center;
 `;
 
-// Native button: keyboard operable out of the box (Enter/Space), and
-// aria-expanded carries the disclosure state.
 export const rawLogToggleButton = css`
   display: inline-flex;
   align-items: center;
@@ -98,8 +96,6 @@ export const rawLogHexValue = cx(
   `,
 );
 
-// Muted placeholder for a raw field the stored row does not carry — a
-// stated absence, never a fabricated value.
 export const notStoredValue = css`
   color: var(--haze-color-text-muted);
   font-style: italic;
@@ -128,8 +124,7 @@ export const rawLogTopicLabel = cx(
   `,
 );
 
-// Chip chrome shared by both topic0 markers (resolved name / lookup link).
-export const rawLogChipBase = css`
+const rawLogChipBase = css`
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 10px;
@@ -139,7 +134,6 @@ export const rawLogChipBase = css`
   flex-shrink: 0;
 `;
 
-// Resolved event name chip next to topic0 when the row decoded successfully.
 export const rawLogChip = cx(
   rawLogChipBase,
   css`
@@ -148,7 +142,6 @@ export const rawLogChip = cx(
   `,
 );
 
-// Unknown topic0: link out to the signature lookup page instead of a chip.
 export const rawLogLookupChip = cx(
   rawLogChipBase,
   css`
@@ -169,8 +162,6 @@ export const rawLogDataRow = css`
   min-width: 0;
 `;
 
-// Scrollable mono pre (RawJson preStyle pattern): the unbroken data hex
-// scrolls inside the box instead of stretching the table sideways.
 export const rawLogPre = cx(
   monoStyle,
   css`
@@ -189,8 +180,6 @@ export const rawLogPre = cx(
   `,
 );
 
-// Shared copy-button chrome plus this table's deltas (12px text, no
-// shrink inside the meta rows).
 export const rawLogCopyButton = cx(
   copyButtonBase,
   css`
@@ -199,8 +188,6 @@ export const rawLogCopyButton = cx(
   `,
 );
 
-// Honest degrade: the row predates raw-log storage (or was supplied without
-// raw fields) — a stated absence, never an error state.
 export const rawLogNote = css`
   margin: 0;
   font-size: 13px;

@@ -1,17 +1,8 @@
-// viemScript builder tests: the Interact form's "Copy as viem" output is
-// a complete runnable TypeScript snippet — read functions use
-// createPublicClient + readContract, writes use createWalletClient +
-// writeContract with a literal '<ENTER_YOUR_KEY>' placeholder, the ten
-// popular chains import viem/chains while every other id gets an inline
-// defineChain, the abi const embeds the panel's error entries verbatim,
-// int args render as bigint literals and composites as nested arrays,
-// and unbuildable states (invalid/empty-required/null args) surface as
-// reasons instead of fabricated scripts.
 import { describe, it, expect } from 'vitest';
 
 import { buildViemScript, type ViemChainInfo } from '@/util/viemScript';
 import { getDefaultRpcUrl } from '@/config/chains';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
+import { makeFunc, type TestFunction } from './scriptFixtures';
 
 const ADDR_A = '0x1111111111111111111111111111111111111111';
 const ADDR_B = '0x2222222222222222222222222222222222222222';
@@ -32,30 +23,12 @@ const CHAIN_137: ViemChainInfo = {
   rpcUrls: ['https://polygon-rpc.com'],
 };
 
-// Base Sepolia: a real viem chain that is NOT one of the ten curated
-// popular ids — the case that must take the defineChain fallback.
 const CHAIN_84532: ViemChainInfo = {
   id: 84532,
   name: 'Base Sepolia',
   nativeSymbol: 'ETH',
   rpcUrls: ['https://sepolia.base.org'],
 };
-
-type TestFunction = EnhancedContractFunction;
-
-const makeFunc = (
-  inputs: ContractFunctionInput[],
-  name: string,
-  stateMutability: TestFunction['stateMutability'] = 'view',
-): TestFunction => ({
-  name,
-  type: 'function',
-  inputs,
-  outputs: [],
-  stateMutability,
-  interactionType: stateMutability === 'view' || stateMutability === 'pure' ? 'read' : 'write',
-  source: 'impl',
-});
 
 const build = (
   func: TestFunction,
@@ -102,13 +75,10 @@ describe('buildViemScript read functions', () => {
       expect(script).toContain('await client.readContract({');
       expect(script).toContain(`address: '${CONTRACT}'`);
       expect(script).toContain('functionName: \'register\'');
-      // Scalar address, bigint literal for the int, array literal for the
-      // address[] — the shapes viem's strict arg types accept verbatim.
       expect(script).toContain(`'${ADDR_A}'`);
       expect(script).toContain('1000n');
       expect(script).toContain(`['${ADDR_A}', '${ADDR_B}']`);
       expect(script).toContain('console.log(result)');
-      // A read never mentions keys or wallet plumbing.
       expect(script).not.toContain('privateKeyToAccount');
       expect(script).not.toContain('writeContract');
     }
@@ -133,8 +103,6 @@ describe('buildViemScript read functions', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // The parser yields a positional array for tuples; the snippet
-      // keeps it positional, ints inside as bigint literals.
       expect(result.script).toContain(`args: [\n    [5n, '${ADDR_A}']\n  ],`);
     }
   });
@@ -169,7 +137,6 @@ describe('buildViemScript write functions', () => {
         'import { createWalletClient, http, privateKeyToAccount } from \'viem\'',
       );
       expect(script).toContain('const account = privateKeyToAccount(\'<ENTER_YOUR_KEY>\');');
-      // One-line trailing comment telling the user to replace it.
       expect(script).toContain('// Replace with your own private key');
       expect(script).toContain('const client = createWalletClient({');
       expect(script).toContain('  account,');
@@ -179,7 +146,6 @@ describe('buildViemScript write functions', () => {
       expect(script).toContain('100n');
       expect(script).toContain('console.log(hash)');
       expect(script).not.toContain('readContract');
-      // Nonpayable: no value line even though other fields are present.
       expect(script).not.toContain('value:');
     }
   });
@@ -193,14 +159,12 @@ describe('buildViemScript write functions', () => {
       expect(withValue.script).toContain('value: 1000000000000000000n,');
     }
 
-    // Payable but the form's value field is empty — no value line.
     const withoutValue = build(deposit, []);
     expect(withoutValue.ok).toBe(true);
     if (withoutValue.ok) {
       expect(withoutValue.script).not.toContain('value:');
     }
 
-    // A wei amount on a nonpayable write must not leak into the call.
     const nonpayable = build(transfer, [ADDR_A, '1'], { valueWei: '5' });
     expect(nonpayable.ok).toBe(true);
     if (nonpayable.ok) {
@@ -242,11 +206,6 @@ describe('buildViemScript chain selection', () => {
       expect(script).toContain('transport: http(\'https://sepolia.base.org\')');
     }
   });
-
-  // The curated id→name table itself (exactly POPULAR_CHAINS ids, every
-  // mapped name a real viem/chains export) is pinned by
-  // tests/unit/util/viemChainExports.test.ts — buildViemScript now
-  // deep-imports that leaf instead of carrying its own copy.
 });
 
 describe('buildViemScript abi const', () => {
@@ -277,7 +236,6 @@ describe('buildViemScript abi const', () => {
       expect(script).toContain('"type": "error"');
       expect(script).toContain('"name": "TransferRejected"');
       expect(script).toContain('"name": "InsufficientBalance"');
-      // The comment flags the error block and carries no trailing comma.
       expect(script).toContain(
         '\n    // Contract error entries (verbatim) so a revert decodes to its name and args.\n',
       );

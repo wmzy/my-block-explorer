@@ -1,10 +1,3 @@
-// Token-directory service tests: the viewed-token store (checksumming,
-// newest-first dedupe, firstSeen preservation, hint merging, the 50-entry
-// cap, corrupt-payload degradation, best-effort writes), the pure
-// merge/filter helpers, and the ONE-Multicall3 enrichment fetch (honest
-// nulls for reverted calls, a rejecting transport failure, the disabled
-// key). The only network edge — the viem client from util/realTimeData —
-// is mocked; the service code under test is real.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAddress } from 'viem';
 
@@ -30,9 +23,9 @@ vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 
-const TOKEN = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'; // mainnet WETH (checksummed)
+const TOKEN = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2';
 const TOKEN_LOWER = TOKEN.toLowerCase();
-const OTHER = getAddress(`0x${'bb'.repeat(20)}`); // checksummed via the lowercase convention
+const OTHER = getAddress(`0x${'bb'.repeat(20)}`);
 const OTHER_LOWER = OTHER.toLowerCase();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
@@ -44,8 +37,6 @@ type MulticallParams = {
 
 const multicall = vi.fn<(params: MulticallParams) => Promise<readonly unknown[]>>();
 
-// Map-backed storage double: proves the injected-storage seam keeps the
-// real localStorage untouched (GettingStarted's convention).
 const fakeStorage = (): ViewedTokenStorage & { backing: Map<string, string> } => {
   const backing = new Map<string, string>();
   return {
@@ -69,7 +60,6 @@ beforeEach(() => {
   vi.mocked(createRpcClient).mockResolvedValue({ multicall } as never);
 });
 
-// viem's allowFailure success shape: the decoded value wrapped with status.
 const ok = (result: unknown): { status: 'success'; result: unknown } => ({
   status: 'success',
   result,
@@ -85,7 +75,6 @@ describe('viewed-token store', () => {
     expect(entries).toHaveLength(2);
     expect(entries[0]).toMatchObject({ address: OTHER });
     expect(entries[1]).toMatchObject({ address: TOKEN, symbol: 'WETH', name: 'Wrapped Ether' });
-    // Stored checksummed even from a lowercase input.
     expect(entries[1].address).toBe(TOKEN);
     expect(typeof entries[0].firstSeen).toBe('string');
   });
@@ -98,7 +87,6 @@ describe('viewed-token store', () => {
 
     expect(second).toHaveLength(1);
     expect(second[0].firstSeen).toBe(originalFirstSeen);
-    // The revisit resolved only the name — the earlier symbol hint survives.
     expect(second[0]).toMatchObject({ symbol: 'WETH', name: 'Wrapped Ether' });
   });
 
@@ -109,7 +97,6 @@ describe('viewed-token store', () => {
     }
     const entries = readViewedTokens(1);
     expect(entries).toHaveLength(VIEWED_TOKENS_MAX_ENTRIES);
-    // The very first (oldest) entry was pushed out by the cap.
     expect(entries.some(e => e.address.toLowerCase() === TOKEN_LOWER)).toBe(false);
   });
 
@@ -130,8 +117,6 @@ describe('viewed-token store', () => {
   });
 
   it('normalizes a wrong-checksum mixed-case input to its checksummed form', () => {
-    // viem's getAddress silently corrects hex-shaped input (the watchlist
-    // store's convention) — the directory only ever stores checksummed.
     const wrongChecksum = `0x${'c0'.repeat(19)}Ab`;
     const entries = recordViewedToken(1, wrongChecksum, { symbol: 'X' });
     expect(entries).toHaveLength(1);
@@ -146,7 +131,6 @@ describe('viewed-token store', () => {
     localStorage.setItem('be:viewedTokens:1', JSON.stringify([{ address: 'nope' }, 7, null]));
     expect(readViewedTokens(1)).toEqual([]);
 
-    // Rows that fail validation are dropped; valid ones survive.
     localStorage.setItem(
       'be:viewedTokens:1',
       JSON.stringify([
@@ -267,7 +251,6 @@ describe('tokenDirectoryAddressesKey', () => {
 
 describe('fetchTokenDirectoryReads', () => {
   it('reads name/symbol/decimals/totalSupply for every token in ONE multicall', async () => {
-    // The key's sorted order (OTHER 'bb…' < WETH 'c0…') governs the batch.
     multicall.mockResolvedValue([
       ok('Other'),
       ok('OTH'),
@@ -295,7 +278,6 @@ describe('fetchTokenDirectoryReads', () => {
       'decimals',
       'totalSupply',
     ]);
-    // The key's sorted order governs the call order.
     expect(params.contracts.map(contract => contract.address)).toEqual([
       OTHER_LOWER,
       OTHER_LOWER,

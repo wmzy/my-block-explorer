@@ -1,7 +1,3 @@
-// Same-origin mode: the API-served document must not scan ports, show the
-// setup screen, or refuse its own /api requests. The marker meta tag is the
-// contract shared by the CLI's static handler (og-meta) and the Vite dev
-// bridge plugin.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -74,7 +70,6 @@ describe('useAutoDiscovery in same-origin mode', () => {
     ]);
 
     const { result } = renderHook(() => useAutoDiscovery());
-    // Synchronous initializer: no scanning gate flash.
     expect(result.current.status).toBe('found');
     expect(result.current.serviceInfo?.url).toBe(window.location.origin);
 
@@ -83,7 +78,6 @@ describe('useAutoDiscovery in same-origin mode', () => {
     expect(apiBase.getApiBase()).toBe(window.location.origin);
     expect(fetchSpy.mock.calls.every(([url]) => String(url) === HEALTH)).toBe(true);
 
-    // Reconnect keeps the same origin even with a stale stored manual base.
     vi.stubGlobal('localStorage', localStorage);
     localStorage.setItem('my-block-explorer-api-url', 'http://192.168.1.9:9999');
     await result.current.reconnect();

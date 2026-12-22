@@ -1,10 +1,3 @@
-// Suggestions chain attribution: every miss response that carries
-// actionable suggestion lines (latest block number/hash, recent tx hashes)
-// also names the chain those lines were resolved on (suggestionsChainId),
-// so clients never guess a chain to link them to — the exact chain the
-// service searched, even when a caller picked it implicitly. Chain-less
-// suggestion sets (the static ENS note) must stay unattributed: linking
-// them anywhere would be fabrication.
 import { describe, it, expect, vi } from 'vitest';
 
 const { okBlock, okTx, okAddress } = vi.hoisted(() => ({
@@ -50,7 +43,6 @@ describe('suggestionsChainId', () => {
     const r = await svc.search(8453, '999999999');
 
     expect(r.found).toBe(false);
-    // The suggestion data (latest block) is data OF that chain.
     expect(r.suggestions).toContain('Latest block number: 42');
     expect(r.suggestionsChainId).toBe(8453);
   });

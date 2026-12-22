@@ -1,25 +1,12 @@
-// Shared runtime primitives for the persisted background jobs (event
-// ranges, address deep scans, watch ticks). The three job kinds keep their
-// own tables and state machines, but they all need the same three things:
-// a global concurrency cap that hands slots over FIFO, a way for long
-// synchronous stretches to yield to the API event loop, and a registry the
-// server can abort before closing DuckDB (a write into a closing handle is
-// the one shutdown shape that cannot be retried).
 export const yieldToEventLoop = (): Promise<void> =>
   new Promise<void>(resolve => setImmediate(resolve));
 
-export type JobSlots = {
+type JobSlots = {
   acquire(): Promise<void>;
   release(): void;
   activeCount(): number;
 };
 
-/**
- * Counting semaphore with FIFO hand-off. `acquire` resolves immediately
- * while capacity remains; otherwise the caller waits in arrival order.
- * A release transfers the slot to the next waiter without dropping the
- * active count, so `activeCount` never exceeds `limit`.
- */
 export function createJobSlots(limit: number): JobSlots {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new Error(`createJobSlots: limit must be a positive integer, got ${String(limit)}`);
@@ -37,7 +24,7 @@ export function createJobSlots(limit: number): JobSlots {
     release: () => {
       const next = waiters.shift();
       if (next !== undefined) {
-        next(); // hand the slot over without changing the count
+        next();
         return;
       }
       active = Math.max(0, active - 1);
@@ -46,13 +33,7 @@ export function createJobSlots(limit: number): JobSlots {
   };
 }
 
-/**
- * A live persisted job. `abort` flags the walk; the walk itself owns the
- * checkpoint write and resolves `done` only after it has persisted its
- * close-out state (paused / error / completed), so awaiting `done` is the
- * contract that lets shutdown close DuckDB safely.
- */
-export type RegisteredJob = {
+type RegisteredJob = {
   readonly kind: 'event-range' | 'address-scan';
   readonly id: string;
   abort(): void;
@@ -61,7 +42,6 @@ export type RegisteredJob = {
 
 const registeredJobs = new Set<RegisteredJob>();
 
-/** Register a live job; returns the idempotent unregister. */
 export function registerJob(job: RegisteredJob): () => void {
   registeredJobs.add(job);
   return () => {
@@ -69,15 +49,6 @@ export function registerJob(job: RegisteredJob): () => void {
   };
 }
 
-export function activeJobCount(): number {
-  return registeredJobs.size;
-}
-
-/**
- * Abort every live job and wait (bounded) for their close-out writes.
- * Never throws: a job whose abort handler misbehaves must not block the
- * others or the shutdown sequence.
- */
 export async function abortAllJobs(timeoutMs = 3500): Promise<void> {
   const jobs = [...registeredJobs];
   if (jobs.length === 0) return;

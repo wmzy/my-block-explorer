@@ -1,11 +1,3 @@
-// jsdom tests for the Approvals (discovered) section: settled rows with
-// metadata-formatted allowances and the Max badge, the mandatory
-// window/scan caveat copy, raw fallback when decimals are unknown, the
-// honest degraded/empty states, the error state (e.g. rate-limit 429)
-// and its inline Retry (a settled error is cached until refetch), the
-// revoke.cash external link, and the gated-key null. The HTTP layer
-// and the token-metadata hook are mocked — these pin VIEW behavior, not
-// the endpoint (covered in approvalsRoute.test.ts).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { getAddress } from 'viem';
@@ -20,8 +12,6 @@ import { ApiError } from '@/util/apiError';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
-  // Stand-in for the shared metadata hook: a Map (keyed by lowercase
-  // token) once "resolved", undefined while loading.
   metas: undefined as Map<string, { symbol: string | null; decimals: number | null }> | undefined,
 }));
 
@@ -36,8 +26,6 @@ vi.mock('@/services/tokenMetadata', () => ({
   useTokenMetadata: () => mocks.metas,
 }));
 
-// Distinct per test: the query layer's cache is keyed by (chainId,
-// address, window), so a shared address would serve a stale settle.
 const addressOf = (seed: string): string => `0x${seed.padEnd(40, '0').slice(0, 40)}`;
 
 const TOKEN_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -45,8 +33,6 @@ const TOKEN_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const SPENDER_A = '0xcccccccccccccccccccccccccccccccccccccccc';
 const SPENDER_B = '0xdddddddddddddddddddddddddddddddddddddddd';
 
-// Mirror of the view's short-address rendering (block, tx, token, spender
-// cells all shorten the same way).
 const shortOf = (a: string) => `${a.slice(0, 8)}...${a.slice(-6)}`;
 
 const pageOf = (address: string, overrides: Partial<ApprovalsPage> = {}): ApprovalsPage => ({
@@ -57,7 +43,6 @@ const pageOf = (address: string, overrides: Partial<ApprovalsPage> = {}): Approv
     {
       token: TOKEN_B,
       spender: SPENDER_B,
-      // max-uint
       allowance: '115792089237316195423570985008687907853269984665640564039457584007913129639935',
       isMax: true,
     },
@@ -76,8 +61,6 @@ const metasOf = (): Map<string, { symbol: string | null; decimals: number | null
     [TOKEN_B, { symbol: 'MAX', decimals: 18 }],
   ]);
 
-// The section's history rows use TypedLink — a Router context is part of
-// its rendering contract (the Address page always provides one).
 const NullView = () => null;
 const hostRoutes = createRoutes([{ path: '/', component: () => NullView }]);
 
@@ -103,20 +86,15 @@ describe('ApprovalSection — settled data', () => {
 
     const rows = await screen.findAllByTestId('approval-row');
     expect(rows).toHaveLength(2);
-    // Token symbols resolved through the shared metadata cache.
     expect(screen.getByText('TKN')).toBeInTheDocument();
-    // Decimals-formatted, BigInt-exact amount with symbol.
     expect(screen.getByText('1.5 TKN')).toBeInTheDocument();
-    // Effectively-unlimited grant: badge instead of a formatted amount.
     expect(screen.getByTestId('approval-max-badge')).toHaveTextContent('Max');
-    // Mandatory honesty caveat, always present with a list.
     expect(screen.getByTestId('approvals-caveats').textContent).toContain(
       'Discovered from the scanned window; current values read at the latest block',
     );
     expect(screen.getByTestId('approvals-caveats').textContent).toContain(
       'most recent 100,000 blocks',
     );
-    // Spenders render shortened with the full address on the title.
     expect(
       screen.getByText(`${SPENDER_A.slice(0, 8)}...${SPENDER_A.slice(-6)}`),
     ).toBeInTheDocument();
@@ -125,7 +103,6 @@ describe('ApprovalSection — settled data', () => {
   it('shows the RAW allowance when token decimals are unknown — never a guessed amount', async () => {
     const address = addressOf('2222');
     mocks.get.mockResolvedValue(pageOf(address));
-    // Metadata still loading (undefined): raw decimal string fallback.
     mocks.metas = undefined;
 
     renderSection(1, address);
@@ -252,15 +229,12 @@ describe('ApprovalSection — loading, error and null', () => {
 
     renderSection(1, address);
 
-    // The query layer caches the settled error — only refetch re-issues
-    // the request (the second fetch below IS the refetch call).
     const error = await screen.findByTestId('approvals-error');
     expect(error).toHaveTextContent('Approvals unavailable');
     expect(mocks.get).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('approvals-retry'));
 
-    // Recovery renders the unchanged success state: rows, not the error.
     expect(await screen.findAllByTestId('approval-row')).toHaveLength(2);
     expect(mocks.get).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('approvals-error')).not.toBeInTheDocument();
@@ -328,10 +302,8 @@ describe('ApprovalSection — approval history sub-section', () => {
     renderSection(1, address);
 
     await screen.findAllByTestId('approval-row');
-    // Accessible name carries the badge count ("Approval history 3").
     const header = screen.getByRole('button', { name: /Approval history 3/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
-    // Collapsible contract: content stays mounted but hidden.
     expect(
       screen.getByTestId('approval-history-table').closest('[aria-hidden="true"]'),
     ).not.toBeNull();
@@ -353,11 +325,9 @@ describe('ApprovalSection — approval history sub-section', () => {
     expandHistory();
 
     const rows = screen.getAllByTestId('approval-history-row');
-    // Newest-first as delivered by the backend.
     expect(rows[0]).toHaveTextContent('19,000,123');
 
     const [erc20, erc721, erc1155] = rows;
-    // Tx TypedLink and token link per row.
     expect(within(erc20).getByRole('link', { name: /0x1111/ })).toHaveAttribute(
       'href',
       `/chain/1/tx/${TX_A}`,
@@ -366,14 +336,10 @@ describe('ApprovalSection — approval history sub-section', () => {
       'href',
       `/chain/1/token/${TOKEN_A}`,
     );
-    // Decimals-formatted grant amount, as-at-the-time (not the snapshot).
     expect(erc20).toHaveTextContent('1.5 TKN');
     expect(within(erc20).getByText(shortOf(SPENDER_A))).toBeInTheDocument();
     expect(within(erc20).getByText('ERC-20')).toBeInTheDocument();
 
-    // NFT kinds: no value to format — the honest em dash, kind chips say
-    // which standard, and the token link uses the resolved symbol (MAX
-    // here) with the token-page href.
     expect(within(erc721).getByText('ERC-721')).toBeInTheDocument();
     expect(within(erc721).getByText('—')).toBeInTheDocument();
     expect(within(erc721).getByRole('link', { name: 'MAX' })).toHaveAttribute(
@@ -412,7 +378,6 @@ describe('ApprovalSection — approval history sub-section', () => {
     await screen.findAllByTestId('approval-row');
     expect(screen.queryByTestId('approval-history-table')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approval history/ })).not.toBeInTheDocument();
-    // Same single fetch — the history rides it or does not exist.
     expect(mocks.get).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,19 +12,12 @@ import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
 import { linkStyle } from '@/components/ui/DataTable';
 import { holdingsMuted, holdingsRow } from '@/views/Address/addressView/styles/holdings';
 
-// Per-kind label of one holding row. The verified branch only applies to
-// ERC-20 rows (the only standard the on-chain balanceOf batch checks);
-// erc721/erc1155/unclassified rows render the discovered aggregate.
 function holdingRowContent(
   holding: TokenHolding,
   meta: TokenMeta | undefined,
   verifiedBalance: bigint | undefined,
 ): { text: ReactNode; title: string | undefined } {
   if (holding.kind === 'erc20') {
-    // classifyShared only returns 'erc20' when decimals resolved, so the
-    // formatted amount is normally available; the raw net string is the
-    // honest fallback for an incomplete metadata record (never a guessed
-    // 18-decimal formatting).
     const formatAmount = (amount: bigint): string =>
       formatRawUnits(amount, meta?.decimals, meta?.symbol);
     if (verifiedBalance === undefined) {
@@ -34,8 +27,6 @@ function holdingRowContent(
       };
     }
     if (verifiedBalance !== holding.net) {
-      // Chain truth is primary; the discovered net stays visible next to
-      // it (muted) — the scan-derived value is never dropped.
       return {
         text: (
           <>
@@ -54,8 +45,6 @@ function holdingRowContent(
   if (holding.kind === 'erc721') {
     return {
       text: `${holding.heldIds.length} id(s)`,
-      // Every counted id, comma-joined — the row itself only reports the
-      // count.
       title: holding.heldIds.join(', '),
     };
   }
@@ -71,12 +60,6 @@ function holdingRowContent(
   };
 }
 
-// Discovered-holdings list for the Overview card. Renders one contract
-// link per holding and, for the top ERC-20 holdings (already sorted by
-// transfer count), verifies balances against the chain through one
-// Multicall3 batch. Only successful slots that decode to a bigint are
-// recorded; a transport-level failure records nothing — a verified
-// balance is never invented.
 export function HoldingsList({
   chainId,
   address,
@@ -88,9 +71,6 @@ export function HoldingsList({
   holdings: TokenHolding[];
   metas: Record<string, TokenMeta | undefined>;
 }) {
-  // The first five ERC-20 tokens (the aggregator sorts by transfer count,
-  // so these are the most active ones). Memoized on `holdings` so the
-  // verification effect can depend on the array itself.
   const verifyTokens = useMemo(
     () =>
       holdings
@@ -106,9 +86,6 @@ export function HoldingsList({
     void (async () => {
       try {
         const client = await createRpcClient(chainId);
-        // Typed like services/tokenMetadata.ts (the same client): the
-        // untyped client cannot infer per-contract return types, so the
-        // outcomes are narrowed defensively below.
         const contracts: ContractFunctionParameters[] = [];
         for (const token of verifyTokens) {
           contracts.push({
@@ -118,10 +95,6 @@ export function HoldingsList({
             args: [address],
           });
         }
-        // The viem client built by util/realTimeData is not tied to one
-        // chain type, so the multicall address (the canonical
-        // MULTICALL3_ADDRESS import) cannot be inferred from chain
-        // config — it is passed explicitly.
         const outcomes = await client.multicall({
           contracts,
           allowFailure: true,

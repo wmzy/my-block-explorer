@@ -1,10 +1,3 @@
-// The compile-execution boundary: solc compiles run inside a
-// worker_threads Worker (WorkerSolcRunner) with a hard timeout, and the
-// service caps resident compilers with LRU eviction. No real solc is
-// ever downloaded here — the worker loads fake soljson/wrapper .cjs
-// fixtures from a per-test tmpdir through the exact production
-// bootstrap (eval'd worker + absolute CommonJS paths in workerData), so
-// the delivery mechanism itself is what these tests exercise.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,12 +14,6 @@ import {
   type SolcCompileRunner,
 } from '@/services/CompileVerifyService';
 
-// Fake soljson mimicking the emscripten Module surface the inline
-// wrapper consumes: the exported _solidity_* symbols, cwrap, function-
-// pointer registration, and the UTF8/pointer helpers the import-refusal
-// path writes through. compileImpl replaces solidity_compile's body and
-// closes over the module-scope probe state (registered, lastWritten,
-// resetCalls, compileArity) so tests can assert the wrapper wiring.
 const fakeSoljsonCjs = (
   compileImpl: string,
   version = '0.8.99-test+commit.fake',
@@ -112,8 +99,6 @@ describe('WorkerSolcRunner', () => {
         `return JSON.stringify({ echo: JSON.parse(input), registered: registered !== null, arity: compileArity });`,
       ),
     );
-    // threadId > 0 proves execution happened on a worker thread (the
-    // main thread is always thread 0).
     const runner = await WorkerSolcRunner.start({
       solcPath,
       longVersion: '0.8.99-test',
@@ -127,7 +112,6 @@ describe('WorkerSolcRunner', () => {
         arity: number;
       };
       expect(output.echo.language).toBe('Solidity');
-      // Modern solc wiring: callback registered, three-argument form.
       expect(output.registered).toBe(true);
       expect(output.arity).toBe(3);
     } finally {
@@ -208,8 +192,6 @@ describe('WorkerSolcRunner', () => {
       timeoutMs: 10_000,
     });
     const compilePromise = runner.compile('{}');
-    // A 30ms main-thread sleep must not be stretched by the worker's
-    // infinite loop — the exact stall this worker exists to prevent.
     const startedAt = Date.now();
     await new Promise(resolve => setTimeout(resolve, 30));
     const stretch = Date.now() - startedAt - 30;
@@ -235,7 +217,6 @@ describe('WorkerSolcRunner', () => {
     expect(error.message).toContain('timed out after');
     expect(error.message).toContain('0.8.99-hang');
     expect(runner.isDead()).toBe(true);
-    // The dead runner refuses further work instead of posting into the void.
     await expect(runner.compile('{}')).rejects.toThrow('terminated');
   });
 
@@ -269,7 +250,7 @@ describe('WorkerSolcRunner', () => {
       timeoutMs: 10_000,
     });
     const inFlight = runner.compile('{}');
-    runner.dispose(); // deferred: a compile is active
+    runner.dispose();
     await expect(inFlight).resolves.toBe('"slow-ok"');
     await vi.waitFor(() => expect(runner.isDead()).toBe(true));
     await expect(runner.compile('{}')).rejects.toThrow('terminated');
@@ -295,10 +276,6 @@ describe('WorkerSolcRunner', () => {
     expect(error.message).toContain('solidity_compile');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Service level — runner injection, timeout propagation, LRU eviction
-// ---------------------------------------------------------------------------
 
 const CHAIN_ID = 31337;
 const ADDRESS = '0x1111111111111111111111111111111111111111' as Address;
@@ -326,8 +303,6 @@ const buildOf = (longVersion: string): ResolvedSolcBuild => ({
   fileName: `soljson-v${longVersion}.js`,
 });
 
-// Pre-writes every soljson cache file so loadCompiler takes the
-// cache-hit path and never fetches: only the runner layer is live.
 const seedCache = async (cacheDir: string, versions: string[]): Promise<void> => {
   for (const v of versions) await writeFile(join(cacheDir, `soljson-v${v}.cjs`), 'fixture-bytes');
 };
@@ -381,8 +356,6 @@ describe('CompileVerifyService runner integration', () => {
     try {
       await seedCache(cacheDir, [VERSIONS[0]]);
       const factory = vi.fn(async (): Promise<SolcCompileRunner> => ({
-        // Simulates the WorkerSolcRunner timeout behavior: typed error,
-        // worker terminated (dead).
         compile: () =>
           Promise.reject(
             compileTimedOut('The solc compile timed out after 60s and was terminated'),
@@ -402,8 +375,6 @@ describe('CompileVerifyService runner integration', () => {
           standardJsonInput: standardInput(),
         });
       await expect(verify()).rejects.toMatchObject({ status: 504, code: 'compile_timeout' });
-      // The dead runner must not be reused: the next request builds a
-      // fresh one instead of answering from the terminated worker.
       await expect(verify()).rejects.toMatchObject({ status: 504, code: 'compile_timeout' });
       expect(factory).toHaveBeenCalledTimes(2);
     } finally {
@@ -431,29 +402,24 @@ describe('CompileVerifyService runner integration', () => {
       });
       const loadCompiler = loadCompilerOf(service);
 
-      // Fill to capacity: no eviction yet.
       await loadCompiler(buildOf(VERSIONS[0]));
       await loadCompiler(buildOf(VERSIONS[1]));
       await loadCompiler(buildOf(VERSIONS[2]));
       expect(factory).toHaveBeenCalledTimes(3);
       expect(disposed).toEqual([]);
 
-      // One over capacity evicts the least-recently-used (VERSIONS[0]).
       await loadCompiler(buildOf(VERSIONS[3]));
       expect(factory).toHaveBeenCalledTimes(4);
       expect(disposed).toEqual([VERSIONS[0]]);
 
-      // Hits never re-create and refresh recency: VERSIONS[1] is now LRU.
       await loadCompiler(buildOf(VERSIONS[3]));
       await loadCompiler(buildOf(VERSIONS[2]));
       expect(factory).toHaveBeenCalledTimes(4);
 
-      // Re-loading the evicted version re-creates it and evicts VERSIONS[1].
       await loadCompiler(buildOf(VERSIONS[0]));
       expect(factory).toHaveBeenCalledTimes(5);
       expect(disposed).toEqual([VERSIONS[0], VERSIONS[1]]);
 
-      // The survivors are still usable through their cached runners.
       const runner = await loadCompiler(buildOf(VERSIONS[3]));
       await expect(runner.compile('{}')).resolves.toBe('{}');
       expect(factory).toHaveBeenCalledTimes(5);

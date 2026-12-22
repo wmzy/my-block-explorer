@@ -1,10 +1,3 @@
-// NFT-metadata service tests: {id} substitution, IPFS gateway rewriting,
-// field picking, gateway preference persistence, and the batch resolver's
-// honesty split (definitive answers cached for the TTL, transport
-// failures uncached), in-flight dedupe, and the useNftMetadata hook's
-// digest stability. The network edges — the viem client from
-// util/realTimeData and global fetch — are mocked; the service code
-// under test is real. Zero network.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -83,7 +76,6 @@ describe('substituteUriId', () => {
 
   it('returns a URI without {id} unchanged', () => {
     expect(substituteUriId(`ipfs://${CID}/15.json`, '15')).toBe(`ipfs://${CID}/15.json`);
-    // Even with an unparseable id: no placeholder means nothing to break.
     expect(substituteUriId('https://meta.example/t/15.json', 'abc')).toBe(
       'https://meta.example/t/15.json',
     );
@@ -135,9 +127,7 @@ describe('resolveIpfsUri', () => {
   it('resolves garbage and CID-like-but-wrong shapes to null', () => {
     expect(resolveIpfsUri('hello world', GATEWAY)).toBeNull();
     expect(resolveIpfsUri('Qmabc', GATEWAY)).toBeNull();
-    // 45 chars: one short of a CIDv0.
     expect(resolveIpfsUri(CID.slice(0, 45), GATEWAY)).toBeNull();
-    // CIDv1-shaped but too short after the baf prefix.
     expect(resolveIpfsUri('bafkreia1b2', GATEWAY)).toBeNull();
     expect(resolveIpfsUri('ipfs://', GATEWAY)).toBeNull();
   });
@@ -224,7 +214,6 @@ describe('isContractRevertError', () => {
     });
     expect(isContractRevertError(wrapped)).toBe(true);
     expect(isContractRevertError(new Error('RPC down'))).toBe(false);
-    // Non-Error input falls back to String() (gasHistory errorChainText).
     expect(isContractRevertError('execution reverted')).toBe(true);
     expect(isContractRevertError('RPC down')).toBe(false);
   });
@@ -271,9 +260,6 @@ describe('fetchNftMetadataBatch', () => {
       tokenId: 15n,
     });
     expect(fetchJson).toHaveBeenCalledWith(`https://meta.example/t/${HEX_15}.json`);
-    // Sparse metadata (missing image/description) is still real metadata.
-    // The 1155 identity is its own entry (the erc721 lookup above does not
-    // share it).
     expect(out.get(nftMetadataKey(CONTRACT, '15', 'erc1155'))).toEqual({
       status: 'ok',
       name: 'Edition 15',
@@ -468,10 +454,8 @@ describe('fetchNftMetadataBatch', () => {
 
     expect(out.get(KEY)).toEqual({ status: 'unavailable' });
     expect(out.get(other)).toEqual({ status: 'unavailable' });
-    // One createRpcClient per batch invocation, shared across its items.
     expect(createRpcClient).toHaveBeenCalledTimes(1);
 
-    // Unavailable is uncached: the next batch retries the client.
     await fetchNftMetadataBatch(1, [item721()]);
     expect(createRpcClient).toHaveBeenCalledTimes(2);
   });
@@ -493,9 +477,6 @@ describe('fetchNftMetadataBatch', () => {
   });
 
   it('resolves both standards of a hybrid contract in one batch', async () => {
-    // A contract emitting both 721- and 1155-shaped logs for one id: the
-    // two shapes are DIFFERENT questions (tokenURI vs uri), so one batch
-    // carrying both must not collapse them into one answer.
     readUri.mockImplementation(async call =>
       call.functionName === 'uri' ? `ipfs://${CID}/1155.json` : `ipfs://${CID}/721.json`,
     );
@@ -516,12 +497,9 @@ describe('fetchNftMetadataBatch', () => {
     );
     fetchJson.mockResolvedValue({ name: 'Hybrid' });
 
-    // The 1155 answer is cached for the TTL...
     await fetchNftMetadataBatch(1, [item1155()], { readUri, fetchJson });
     expect(readUri).toHaveBeenCalledTimes(1);
 
-    // ...and must NOT satisfy an erc721 lookup of the same (contract, id):
-    // tokenURI is a different question, so it genuinely resolves again.
     await fetchNftMetadataBatch(1, [item721()], { readUri, fetchJson });
 
     expect(readUri.mock.calls.map(call => call[0].functionName)).toEqual(['uri', 'tokenURI']);
@@ -554,7 +532,6 @@ describe('useNftMetadata', () => {
 
     const { result } = renderHook(() => useNftMetadata(1, [item721()]));
 
-    // Undefined while the batch is in flight.
     expect(result.current).toBeUndefined();
 
     await waitFor(() => expect(result.current).toBeDefined());
@@ -581,7 +558,6 @@ describe('useNftMetadata', () => {
     await waitFor(() => expect(result.current).toBeDefined());
     expect(readContract).toHaveBeenCalledTimes(1);
 
-    // Same content, new array identity — the digest key is unchanged.
     rerender({ items: [item721()] });
     expect(readContract).toHaveBeenCalledTimes(1);
   });

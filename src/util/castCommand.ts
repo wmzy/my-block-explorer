@@ -1,26 +1,3 @@
-// Foundry `cast` command builder for the contract Interact form.
-//
-// The Interact tab only simulates calls in the browser; users who want to
-// run the same call from a terminal (or broadcast a write with their own
-// key) get a paste-ready `cast` command here. Two shapes are produced:
-//
-//  - signature form: `cast call <address> "name(type,...)" <args...>` —
-//    used whenever every filled argument is a scalar the cast CLI can
-//    parse inline;
-//  - calldata form: `cast call <address> 0x<calldata>` — the fallback for
-//    array/tuple arguments (the cast CLI cannot express composites
-//    inline), encoded with viem's encodeFunctionData so the bytes are
-//    exactly what this form's submit path sends through readContract /
-//    simulateContract.
-//
-// Write functions select `cast send` and carry a literal
-// `<ENTER_YOUR_KEY>` private-key placeholder: the command is complete and
-// honest about the one secret it cannot supply — never a fabricated key.
-//
-// Everything here is pure string assembly over the SAME validation the
-// form uses (paramParsing.parseFunctionArgs), so the command is buildable
-// exactly when the form's submit would encode successfully.
-
 import { encodeFunctionData } from 'viem';
 import type { AbiFunction, AbiParameter } from 'viem';
 import { errorMessage } from './errorHandler';
@@ -32,19 +9,16 @@ import {
   type ParamDescriptor,
 } from './paramParsing';
 
-// Subset of EnhancedContractFunction the builder needs; the full form
-// function object satisfies it structurally.
 export type CastableFunction = {
   name: string;
   inputs: readonly ParamDescriptor[];
   stateMutability: 'pure' | 'view' | 'nonpayable' | 'payable';
 };
 
-export type CastCommand =
+type CastCommand =
   | {
     ok: true;
     mode: 'call' | 'send';
-    /** 'signature' = inline CLI args, 'calldata' = raw 0x fallback. */
     form: 'signature' | 'calldata';
     command: string;
     calldata: string;
@@ -54,11 +28,6 @@ export type CastCommand =
     reason: string;
   };
 
-// Build the cast command for one function's current form state. `rawArgs`
-// are the form's raw input strings; a null/undefined entry is a missing
-// value and makes the command unbuildable (the caller disables its copy
-// button with the reason). `valueWei` carries a payable function's parsed
-// wei amount (cast interprets a bare --value as wei).
 export function buildCastCommand({
   func,
   rawArgs,
@@ -72,15 +41,8 @@ export function buildCastCommand({
   contractAddress: string;
   rpcUrl: string;
   valueWei?: string;
-  /** Same-name overload input counts (`sameNameInputCounts` output). */
   overloadInputCounts?: readonly number[];
 }): CastCommand {
-  // Shared preamble (parseFormArgsForBuild): null-argument refusal, the
-  // form's own parseFunctionArgs validation, and the effective-inputs
-  // slice of the trailing-empty omission rule. The command mirrors the
-  // omission on both fronts — its argument list AND its signature use the
-  // shortened inputs, so calldata and signature agree with what submit
-  // sends and never encode a selector the abi does not carry.
   const parsed = parseFormArgsForBuild(func, rawArgs, overloadInputCounts);
   if (!parsed.ok) return { ok: false, reason: parsed.reason };
   const { values, effectiveInputs } = parsed;
@@ -125,22 +87,14 @@ export function buildCastCommand({
   };
 }
 
-// cast cannot express arrays or tuples as inline CLI arguments — any such
-// input forces the pre-encoded calldata form.
 function isCompositeType(type: string): boolean {
   return type === 'tuple' || ARRAY_SUFFIX_PATTERN.test(type);
 }
 
-// Canonical name(types) signature over the EFFECTIVE inputs, matching the
-// shortened signature viem's overload selection would encode.
 function canonicalSignature(name: string, inputs: readonly ParamDescriptor[]): string {
   return `${name}(${inputs.map(input => input.type).join(',')})`;
 }
 
-// One CLI word per argument: address/int/bool go bare (cast parses them
-// natively, and the form has already validated their shape); strings,
-// bytes, and any exotic passthrough type are single-quoted so spaces and
-// punctuation survive the shell.
 function formatCastArg(type: string, value: unknown): string {
   if (type === 'bool') {
     return value === true ? 'true' : 'false';
@@ -151,16 +105,10 @@ function formatCastArg(type: string, value: unknown): string {
   return shellQuote(String(value));
 }
 
-// POSIX single-quoting: wrap in '…' and splice every embedded quote as
-// '\'' so the pasted command survives any POSIX shell.
 function shellQuote(text: string): string {
   return `'${text.replaceAll('\'', '\'\\\'\'')}'`;
 }
 
-// Single-entry ABI for viem's encoder, built from the same input
-// descriptors the form validates against (tuple components preserved).
-// Shared with viemScript — both builders must embed the exact entry the
-// form's encode path would produce.
 export function toAbiFunction(
   func: CastableFunction,
   inputs: readonly ParamDescriptor[],
@@ -174,8 +122,6 @@ export function toAbiFunction(
   };
 }
 
-// Nested tuple members may be unnamed (ParamComponent.name is optional);
-// the encoder ignores names, so positional '' keeps the ABI entry valid.
 function toAbiParameter(input: ParamComponent): AbiParameter {
   return input.components === undefined
     ? { name: input.name ?? '', type: input.type }

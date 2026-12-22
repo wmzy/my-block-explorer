@@ -1,8 +1,3 @@
-// Theme preference core (TopNavigation cycle control + pre-mount init in
-// src/index.tsx): the cycle order, the pure preference → data-theme
-// attribute mapping (System = removal, the contract that lets the OS media
-// query decide again), and the best-effort storage behavior (unusable or
-// unavailable storage degrades to 'system', never throws).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   THEME_STORAGE_KEY,

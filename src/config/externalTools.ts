@@ -5,10 +5,6 @@ export type ExternalTool = {
   url: string;
 };
 
-// The explorer + Routescan pair every entity kind shares: the chain's
-// own explorer (when it declares one) plus the universal Routescan
-// fallback, both under the kind's path segment. Address adds the EVMole
-// row on top (it is address-specific); tx/block have no third tool.
 function explorerLinks(chainId: number, segment: 'address' | 'tx' | 'block', value: string): ExternalTool[] {
   const chain = getChainInfo(chainId);
   const links: ExternalTool[] = [];

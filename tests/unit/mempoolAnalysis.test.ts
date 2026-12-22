@@ -1,9 +1,3 @@
-// Pure mempool-analysis tests (util/mempoolAnalysis): the conflict
-// grouping ((from, nonce), case-insensitive), the likely-winner heuristic
-// (effective cap with the 1559 tip tie-break, legacy gasPrice, mixed
-// groups, fee-less entries), the BigInt-exact index-pick percentiles
-// (empty / 1 / 2 / 3 / n entries, values past 2^53), the honest counts,
-// and the render plan the grouped view consumes.
 import { describe, it, expect } from 'vitest';
 
 import { analyzeMempool } from '@/util/mempoolAnalysis';
@@ -11,7 +5,6 @@ import type { PoolEntry } from '@/services/txpool';
 
 const GWEI = 1_000_000_000n;
 
-// Same address in two casings — EIP-55 is presentation, not identity.
 const ADDR_LOWER = '0xabc1111111111111111111111111111111111111';
 const ADDR_UPPER = '0xABC1111111111111111111111111111111111111';
 const ADDR_OTHER = '0x2222222222222222222222222222222222222222';
@@ -42,9 +35,6 @@ describe('effective cap / tip semantics (via analyzeMempool)', () => {
       entry({ hash: hashOf('c'), nonce: 3 }),
     ]);
 
-    // The 1559 cap (30), not its legacy gasPrice shadow (1); the legacy
-    // price (10); the bare entry contributes no cap — never a fabricated
-    // 0 — and lands in the no-fee-data count instead.
     expect(analysis.capStats).toEqual({
       count: 2,
       min: 10n * GWEI,
@@ -64,7 +54,6 @@ describe('effective cap / tip semantics (via analyzeMempool)', () => {
         maxPriorityFeePerGas: 2n * GWEI,
       }),
       entry({ hash: hashOf('b'), nonce: 2, gasPrice: 10n * GWEI }),
-      // A 1559 tx whose tip the node omitted: honest absence.
       entry({ hash: hashOf('d'), nonce: 3, maxFeePerGas: 5n * GWEI }),
     ]);
 
@@ -76,11 +65,8 @@ describe('analyzeMempool — grouping', () => {
   it('groups only exact (from, nonce) collisions, case-insensitively', () => {
     const analysis = analyzeMempool([
       entry({ hash: hashOf('a'), nonce: 5 }),
-      // Same sender, different casing, same nonce → same slot.
       entry({ hash: hashOf('b'), from: ADDR_UPPER, nonce: 5 }),
-      // Same sender, different nonce → its own slot.
       entry({ hash: hashOf('c'), nonce: 6 }),
-      // Different sender, same nonce → its own slot.
       entry({ hash: hashOf('d'), from: ADDR_OTHER, nonce: 5, account: ADDR_OTHER }),
     ]);
 
@@ -92,7 +78,6 @@ describe('analyzeMempool — grouping', () => {
     const group = analysis.groups[0];
     expect(group.size).toBe(2);
     expect(group.nonce).toBe(5);
-    // from is reported casing of the first member, not a normalized one.
     expect(group.from).toBe(ADDR_LOWER);
     expect(group.members.map(m => m.hash)).toEqual([hashOf('a'), hashOf('b')]);
   });
@@ -114,7 +99,6 @@ describe('analyzeMempool — grouping', () => {
       winnerHash: hashOf('win'),
       isWinner: false,
     });
-    // Unopposed entries carry no verdict object at all.
     const solo = analyzeMempool([entry({ hash: hashOf('solo') })]);
     expect(solo.entries[0].conflict).toBeNull();
     expect(solo.groups).toEqual([]);
@@ -167,8 +151,6 @@ describe('analyzeMempool — winner selection', () => {
       entry({ hash: hashOf('f1559'), nonce: 7, maxFeePerGas: 30n * GWEI }),
     ]);
 
-    // The legacy entry's 40 gwei cap beats the 1559 cap of 30 — fee type
-    // confers no bonus, only the cap compared.
     expect(analysis.groups[0].winnerHash).toBe(hashOf('legacy40'));
   });
 
@@ -179,15 +161,12 @@ describe('analyzeMempool — winner selection', () => {
     ]);
     expect(analysis.groups[0].winnerHash).toBe(hashOf('capped'));
 
-    // No member reports a fee: the first in snapshot order heads the
-    // group — deterministic, never invented.
     const allBlind = analyzeMempool([
       entry({ hash: hashOf('first'), nonce: 4 }),
       entry({ hash: hashOf('second'), nonce: 4 }),
     ]);
     expect(allBlind.groups[0].winnerHash).toBe(hashOf('first'));
 
-    // Identical caps and tips also fall back to snapshot order.
     const tied = analyzeMempool([
       entry({
         hash: hashOf('t1'),
@@ -229,7 +208,6 @@ describe('analyzeMempool — percentiles (BigInt-exact index picks)', () => {
   });
 
   it('picks the lower middle for an even count (exact index math)', () => {
-    // n = 2: p25 → floor(0.25·1) = 0, median → floor(0.5·1) = 0, max → 1.
     const analysis = analyzeMempool([
       entry({ hash: hashOf('hi'), gasPrice: 20n * GWEI }),
       entry({ hash: hashOf('lo'), gasPrice: 10n * GWEI }),
@@ -245,8 +223,6 @@ describe('analyzeMempool — percentiles (BigInt-exact index picks)', () => {
   });
 
   it('picks exact indexes for odd counts (n = 3)', () => {
-    // n = 3: p25 → floor(0.25·2) = 0, median → floor(0.5·2) = 1, max → 2.
-    // Input order scrambled — the stats sort, the listing does not.
     const analysis = analyzeMempool([
       entry({ hash: hashOf('mid'), gasPrice: 20n * GWEI }),
       entry({ hash: hashOf('lo'), gasPrice: 10n * GWEI }),
@@ -260,14 +236,10 @@ describe('analyzeMempool — percentiles (BigInt-exact index picks)', () => {
       median: 20n * GWEI,
       max: 30n * GWEI,
     });
-    // The listing itself keeps the snapshot order untouched.
     expect(analysis.entries.map(e => e.hash)).toEqual([hashOf('mid'), hashOf('lo'), hashOf('hi')]);
   });
 
   it('picks exact indexes for n = 5 and stays exact past 2^53', () => {
-    // n = 5: p25 → floor(0.25·4) = 1, median → floor(0.5·4) = 2, max → 4.
-    // Caps beyond Number precision: an averaging/Number path would fold
-    // 2^60 + 1 onto 2^60 and fail the exact pick.
     const huge = 2n ** 60n;
     const analysis = analyzeMempool([
       entry({ hash: hashOf('e5'), gasPrice: 2n ** 61n }),
@@ -285,18 +257,13 @@ describe('analyzeMempool — percentiles (BigInt-exact index picks)', () => {
 
   it('computes tips over 1559 entries only, skipping tip-less 1559 and legacy alike', () => {
     const analysis = analyzeMempool([
-      // Legacy: cap counts, tip never.
       entry({ hash: hashOf('l1'), gasPrice: 10n * GWEI }),
-      // 1559 with a tip.
       entry({ hash: hashOf('c1'), maxFeePerGas: 30n * GWEI, maxPriorityFeePerGas: 3n * GWEI }),
-      // 1559 whose tip the node omitted: cap counts, tip skipped.
       entry({ hash: hashOf('c2'), maxFeePerGas: 20n * GWEI }),
-      // 1559 with another tip.
       entry({ hash: hashOf('c3'), maxFeePerGas: 40n * GWEI, maxPriorityFeePerGas: 1n * GWEI }),
     ]);
 
     expect(analysis.capStats.count).toBe(4);
-    // Tips: [1, 3] gwei → p25 = 1, median = 1 (lower-middle convention).
     expect(analysis.tipStats).toEqual({ count: 2, p25: 1n * GWEI, median: 1n * GWEI });
   });
 });
@@ -305,7 +272,6 @@ describe('analyzeMempool — counts', () => {
   it('splits 1559 / legacy / no-fee and counts accounts case-insensitively', () => {
     const analysis = analyzeMempool([
       entry({ hash: hashOf('a'), maxFeePerGas: 1n * GWEI }),
-      // Both fields present: 1559 semantics own the cap.
       entry({
         hash: hashOf('b'),
         from: ADDR_UPPER,
@@ -321,7 +287,6 @@ describe('analyzeMempool — counts', () => {
     expect(analysis.legacyCount).toBe(1);
     expect(analysis.noFeeDataCount).toBe(1);
     expect(analysis.distinctAccounts).toBe(2);
-    // The no-fee entry stays out of the cap statistics.
     expect(analysis.capStats.count).toBe(3);
   });
 });
@@ -340,8 +305,6 @@ describe('analyzeMempool — render plan', () => {
     expect(analysis.renderPlan[0].kind === 'solo' && analysis.renderPlan[0].entry.hash).toBe(
       hashOf('solo1'),
     );
-    // The group unit sits where its FIRST member appeared, members
-    // winner-first (win caps 9 > lose's 1).
     const groupUnit = analysis.renderPlan[1];
     expect(groupUnit.kind).toBe('group');
     expect(groupUnit.kind === 'group' && groupUnit.group.members.map(m => m.hash)).toEqual([

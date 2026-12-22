@@ -1,13 +1,3 @@
-// WatchService webhook-delivery wiring: the tick loop's per-event POSTs
-// for subscriptions with a webhookUrl (generic payload vs Discord
-// embed), the retry budget, honest status recording
-// (webhookStatus/webhookLastAt on the row), replay dedupe on the
-// chain:txHash:logIndex basis, event-name resolution for non-canonical
-// topic0s through the injected resolver seam, never-fatal failures —
-// and the pinned byte-identity of the zero-webhook path (exactly
-// today's one cursor update, no sender calls). db and RpcManager are
-// stubbed; the webhook sender is injected as a fake (the seam
-// WatchService's constructor exposes for exactly this).
 import { describe, it, expect, vi } from 'vitest';
 import { getEventSelector, toHex, type Log } from 'viem';
 
@@ -76,7 +66,6 @@ const transferLog = (): Log =>
     removed: false,
   }) satisfies Log;
 
-// A subscription row due for a 99→100 sweep (one log inside).
 const subscriptionRow = (webhookUrl: string | null): Record<string, unknown> => ({
   chainId: 1,
   address: ADDRESS,
@@ -142,8 +131,6 @@ describe('WatchService webhook delivery — happy path', () => {
     expect((body as { eventName: string | null }).eventName).toBe('Transfer');
     expect((body as { args: { value: string } }).args.value).toBe('5');
 
-    // Delivery status update first (inside the at-least-once window),
-    // then the cursor move.
     expect(state.updates).toHaveLength(2);
     expect(state.updates[0].set.webhookStatus).toBe('ok');
     expect(state.updates[0].set.webhookLastAt).toBeInstanceOf(Date);
@@ -162,7 +149,6 @@ describe('WatchService webhook delivery — happy path', () => {
     expect(typeof message.content).toBe('string');
     expect(message.embeds).toHaveLength(1);
     expect(message.embeds[0].title).toBe('Transfer');
-    // Chain 1's default explorer link (config/externalTools).
     expect(message.embeds[0].url).toBe(`https://etherscan.io/tx/${TX_HASH}`);
   });
 });
@@ -187,7 +173,6 @@ describe('WatchService webhook delivery — honest failures', () => {
       getBlockNumber: async () => 100n,
       getLogs: async () => [transferLog(), secondLog],
     };
-    // First event: fail both attempts. Second event: delivered.
     const sender = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, reason: 'HTTP 429' })
@@ -219,23 +204,14 @@ describe('WatchService webhook delivery — replay dedupe', () => {
     const service = makeService(sender);
 
     await service.tick();
-    // The mocked db never persists the cursor, so the second tick
-    // replays the SAME range (the at-least-once crash window): the SSE
-    // feed sees the events again, but the webhook must not.
     await service.tick();
 
     expect(sender).toHaveBeenCalledTimes(1);
-    // And no second status update — nothing was attempted.
     const statusUpdates = state.updates.filter(update => 'webhookStatus' in update.set);
     expect(statusUpdates).toHaveLength(1);
   });
 
   it('does NOT remember a failed delivery: a replayed range retries the POST, success pins the id', async () => {
-    // The crash window this pins: failed delivery + failed cursor write
-    // replays the range next tick. Remembering the id up front would
-    // skip the event FOREVER while webhookStatus honestly says 'failed'
-    // — a lost notification. The id must be pinned only by a successful
-    // POST, so the replay retries it.
     const sender = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, reason: 'HTTP 500' })
@@ -244,18 +220,13 @@ describe('WatchService webhook delivery — replay dedupe', () => {
     primeOneSub(WEBHOOK_URL);
     const service = makeService(sender);
 
-    // Tick 1: both attempts fail — the id is NOT remembered.
     await service.tick();
     expect(sender).toHaveBeenCalledTimes(2);
 
-    // Tick 2 (cursor write never landed, same range replays): the event
-    // is retried and now delivered — only then is the id remembered.
     await service.tick();
     expect(sender).toHaveBeenCalledTimes(3);
     expect((sender.mock.calls[2] as unknown[])[0]).toBe(WEBHOOK_URL);
 
-    // Tick 3 (still replaying): delivered id is skipped, nothing
-    // attempted, no third status row.
     await service.tick();
     expect(sender).toHaveBeenCalledTimes(3);
     const statusUpdates = state.updates.filter(update => 'webhookStatus' in update.set);
@@ -309,9 +280,6 @@ describe('WatchService webhook delivery — event-name resolution seam', () => {
         ]),
       );
     primeOneSub(WEBHOOK_URL);
-    // One canonical Transfer + two logs of one unknown event + one of
-    // another: the resolver must see the two DISTINCT unknown topic0s
-    // only — never the canonical one.
     state.client = {
       getBlockNumber: async () => 100n,
       getLogs: async () => [
@@ -332,7 +300,6 @@ describe('WatchService webhook delivery — event-name resolution seam', () => {
       call => (call[1] as { eventName: string | null }).eventName,
     );
     expect(names).toEqual(['Transfer', 'OrderFilled', 'OrderFilled', 'Swap']);
-    // Resolved names never fabricate args: the raw envelope rides along.
     const resolvedPayload = sender.mock.calls[1][1] as { args: Record<string, unknown> };
     expect(resolvedPayload.args).toEqual({
       topics: [UNKNOWN_TOPIC0, `0x${'11'.repeat(32)}`],

@@ -1,8 +1,3 @@
-// WatchService sweep vs provider getLogs range caps: the window is fetched
-// as consecutive sub-spans bounded by the shared 'getLogs' ceiling; a
-// rejected span halves and retries the SAME sub-span (no skipped blocks),
-// the learned span is recorded, and the cursor only advances when every
-// block of the window was actually queried.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getEventSelector, toHex, type Log } from 'viem';
 
@@ -47,8 +42,6 @@ vi.mock('@/services/RpcManager', () => ({
   },
 }));
 
-// Capture the learned-ceiling writes and serve a scripted remembered
-// ceiling (the real store is exercised by providerCeilings tests).
 vi.mock('@/services/providerCeilings', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/providerCeilings')>();
   return {
@@ -115,7 +108,6 @@ beforeEach(() => {
 
 describe('WatchService sweep — provider getLogs range caps', () => {
   it('halves the span until the provider accepts it and covers every block exactly once', async () => {
-    // Provider rejects any span above 50 blocks (range-cap error shape).
     state.client.getLogs = async args => {
       state.calls.push({ fromBlock: args.fromBlock, toBlock: args.toBlock });
       const span = args.toBlock - args.fromBlock + 1n;
@@ -126,8 +118,6 @@ describe('WatchService sweep — provider getLogs range caps', () => {
 
     await service.tick();
 
-    // 801..1000 (200) rejected → 801..900 (100) rejected → 50 accepted,
-    // then consecutive 50-block sub-spans to the head.
     expect(state.calls).toEqual([
       { fromBlock: 801n, toBlock: 1000n },
       { fromBlock: 801n, toBlock: 900n },
@@ -136,16 +126,12 @@ describe('WatchService sweep — provider getLogs range caps', () => {
       { fromBlock: 901n, toBlock: 950n },
       { fromBlock: 951n, toBlock: 1000n },
     ]);
-    // The rejected spans were remembered (same shared store as event
-    // indexing); the accepted span fed the success streak.
     expect(state.recordedCeilings).toEqual([
       { chainId: CHAIN_ID, kind: 'getLogs', span: 100n },
       { chainId: CHAIN_ID, kind: 'getLogs', span: 50n },
     ]);
     expect(state.recordedSuccesses.map(s => s.span)).toEqual([50n, 50n, 50n, 50n]);
 
-    // Every block covered: one log per sub-span top, no gap marker, and the
-    // cursor moved to the head only after all sub-spans succeeded.
     const events = service.recentEvents(CHAIN_ID, 10);
     expect(events.map(e => e.blockNumber)).toEqual(['951', '901', '851', '801']);
     expect(events.every(e => e.kind === 'log')).toBe(true);
@@ -186,7 +172,6 @@ describe('WatchService sweep — provider getLogs range caps', () => {
   });
 
   it('stops at the window-scan floor: a sub-floor cap fails the sweep instead of shrinking forever', async () => {
-    // Provider accepts at most 2 blocks — below util/scanLadder's floor.
     state.client.getLogs = async args => {
       state.calls.push({ fromBlock: args.fromBlock, toBlock: args.toBlock });
       if (args.toBlock - args.fromBlock + 1n > 2n) throw new Error('block range limit exceeded');
@@ -204,7 +189,6 @@ describe('WatchService sweep — provider getLogs range caps', () => {
       10n,
     ]);
     expect(state.recordedCeilings.at(-1)?.span).toBe(10n);
-    // Failure is honest: nothing published, cursor unchanged.
     expect(state.updates).toEqual([]);
   });
 });

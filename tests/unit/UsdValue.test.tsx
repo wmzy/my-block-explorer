@@ -1,9 +1,3 @@
-// UsdValue component tests: formatting boundaries (cents, thousands,
-// compact millions), the provenance tooltip, and above all the honesty
-// gate — unavailable/stale/non-finite inputs render NOTHING. The last
-// describe drives the real service hook with a stubbed fetch to prove
-// the compose path used by every USD surface: a failed price fetch
-// leaves zero USD nodes in the rendered output.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -87,9 +81,6 @@ describe('UsdValue rendering', () => {
   });
 });
 
-// The exact compose shape every USD surface uses: the hook result gates
-// the render and feeds the amount. A rejected fetch must leave the DOM
-// with zero USD nodes — the fetch-failure → zero-DOM-diff contract.
 describe('hook + UsdValue composition (fetch stubbed)', () => {
   it('a failed price fetch renders no USD node', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

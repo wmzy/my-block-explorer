@@ -1,12 +1,6 @@
-// deriveContractCoverage unit tests: the Contract page's badge summary is
-// a pure fold over source-ABI verification state, the local events index
-// provenance, and the (lazily visited) storage-layout lookup.
 import { describe, it, expect } from 'vitest';
 import { deriveContractCoverage, type ContractCoverageInputs } from '@/views/Contract/coverage';
 
-// Verified contract, storage tab not opened yet: source/ABI and storage
-// are cached-immutable channels, but events ride the local index — the
-// discovered level wins the aggregate, so the chip never reads "live".
 const verified: ContractCoverageInputs = {
   source: { loading: false, failed: false, verificationStatus: 'verified' },
   storage: { visited: false, loading: false, failed: false, found: false, inferred: false },
@@ -51,7 +45,7 @@ describe('deriveContractCoverage', () => {
       ...verified,
       source: { loading: false, failed: false, verificationStatus: 'partial' },
     });
-    expect(summary.level).toBe('discovered'); // events still dominates
+    expect(summary.level).toBe('discovered');
     expect(summary.detail[0]).toContain('partially verified');
   });
 
@@ -61,8 +55,6 @@ describe('deriveContractCoverage', () => {
       source: { loading: false, failed: false, verificationStatus: undefined },
     });
     expect(summary.detail[0]).toContain('verification status unknown');
-    // 'sampled' sits between discovered and partial in severity — the
-    // unknown-status line must outrank the events index.
     expect(summary.level).toBe('partial');
 
     const unrecognized = deriveContractCoverage({

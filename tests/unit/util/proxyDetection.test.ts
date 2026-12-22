@@ -16,8 +16,6 @@ const IMPL_ADDRESS = '0x1234567890abcdef1234567890abcdef123456cd';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const MINIMAL_PROXY_PREFIX = '363d3d373d3d3d363d73';
 const MINIMAL_PROXY_SUFFIX = '5af43d82803e903d91602b57fd5bf3';
-// The canonical OpenZeppelin BeaconProxy dispatcher prefix, inlined as
-// independent test data (the module keeps its copy private).
 const BEACON_PROXY_PREFIX = '0x60806040526040523615600b5760e01c8063';
 
 const buildMinimalProxyRuntime = (impl: string) =>
@@ -114,7 +112,6 @@ describe('proxyDetection', () => {
     });
 
     it('does not match when one early nibble differs', () => {
-      // Same prefix with the first nibble changed from 6 to 7.
       const code = asHex('70806040526040523615600b5760e01c8063515afa');
       expect(classifyProxyCode(code)).toBeNull();
     });

@@ -1,9 +1,3 @@
-// Per-route document.title (G2): every tab used to read the static
-// index.html title. deriveDocumentTitle pins the derivation for every route
-// shape (pure function, no harness); the DocumentTitle component test pins
-// the wiring — mounted at the same Router-children position as in App, it
-// must set the title for the initial location and follow in-app
-// navigations (the router's history listener, not a remount).
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes, useRouter } from '@native-router/react';
@@ -16,8 +10,6 @@ import { HELP_SECTION_DESCRIPTION, HELP_TOPICS } from '@/views/Help/helpContent'
 const TX_HASH = '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd';
 const ADDRESS = '0x9876543210abcdef9876543210abcdef9876543210';
 
-// The generic blurb unknown shapes fall back to (mirrors the static
-// index.html description family).
 const FALLBACK_BLURB =
   'A modern blockchain explorer for Ethereum and compatible networks — blocks, transactions, addresses and contracts.';
 
@@ -33,7 +25,6 @@ describe('deriveDocumentTitle', () => {
     expect(deriveDocumentTitle(`/chain/8453/contract/${ADDRESS}`, '')).toBe(
       `Contract ${ADDRESS.slice(0, 10)}… · Base`,
     );
-    // The /events subpath is the same contract page.
     expect(deriveDocumentTitle(`/chain/8453/contract/${ADDRESS}/events`, '')).toBe(
       `Contract ${ADDRESS.slice(0, 10)}… · Base`,
     );
@@ -43,15 +34,12 @@ describe('deriveDocumentTitle', () => {
     expect(deriveDocumentTitle('/chain/1', '')).toBe('Ethereum Explorer');
     expect(deriveDocumentTitle('/chain/137/blocks', '')).toBe('Polygon Blocks');
     expect(deriveDocumentTitle('/chain/8453/transactions', '')).toBe('Base Transactions');
-    // The pending-pool page is entity-first ("Pending Transactions · …"),
-    // not the list-page "{chain} Transactions" shape.
     expect(deriveDocumentTitle('/chain/1/pending', '')).toBe('Pending Transactions · Ethereum');
   });
 
   it('titles search with its chain context when ?chain= rides the URL', () => {
     expect(deriveDocumentTitle('/search', '?chain=1')).toBe('Search · Ethereum');
     expect(deriveDocumentTitle('/search', '?q=vitalik&chain=137')).toBe('Search · Polygon');
-    // No chain context: the generic suffix.
     expect(deriveDocumentTitle('/search', '')).toBe('Search · Explorer');
     expect(deriveDocumentTitle('/search', '?q=0xdead')).toBe('Search · Explorer');
   });
@@ -63,14 +51,11 @@ describe('deriveDocumentTitle', () => {
   it('titles the tools hub and the help section with the app name', () => {
     expect(deriveDocumentTitle('/tools', '')).toBe('Tools — My Block Explorer');
     expect(deriveDocumentTitle('/help', '')).toBe('Help — My Block Explorer');
-    // Exact shapes only — deeper paths are unknown and keep the fallback.
     expect(deriveDocumentTitle('/tools/extra', '')).toBe('My Block Explorer');
     expect(deriveDocumentTitle('/help/nope', '')).toBe('My Block Explorer');
   });
 
   it('titles a help topic page with the topic its slug names', () => {
-    // A shared link to one page of the help section must unfurl as that
-    // page, read from the same content model the page renders.
     for (const topic of HELP_TOPICS) {
       expect(deriveDocumentTitle(`/help/${topic.slug}`, ''), topic.slug).toBe(
         `${topic.title} — My Block Explorer`,
@@ -82,10 +67,7 @@ describe('deriveDocumentTitle', () => {
     expect(deriveDocumentTitle('/', '')).toBe('My Block Explorer');
     expect(deriveDocumentTitle('/chain/1/unknown-section', '')).toBe('My Block Explorer');
     expect(deriveDocumentTitle('/chain/abc', '')).toBe('My Block Explorer');
-    // Detail routes without their param keep the fallback too.
     expect(deriveDocumentTitle('/chain/1/tx', '')).toBe('My Block Explorer');
-    // The /about family is exact-matched: deeper or sibling paths are
-    // unknown shapes.
     expect(deriveDocumentTitle('/about', '')).toBe('My Block Explorer');
     expect(deriveDocumentTitle('/about/coverage/extra', '')).toBe('My Block Explorer');
   });
@@ -109,7 +91,6 @@ describe('deriveMetaDescription', () => {
     expect(deriveMetaDescription(`/chain/1/contract/${ADDRESS}`, '')).toBe(
       `View contract ${ADDRESS.slice(0, 10)}… on Ethereum — source, ABI, events and interaction.`,
     );
-    // The /events subpath shares the plain contract blurb.
     expect(deriveMetaDescription(`/chain/1/contract/${ADDRESS}/events`, '')).toBe(
       `View contract ${ADDRESS.slice(0, 10)}… on Ethereum — source, ABI, events and interaction.`,
     );
@@ -143,8 +124,6 @@ describe('deriveMetaDescription', () => {
   });
 
   it('keeps the route family blurb with "the chain" when chainId is malformed', () => {
-    // The family is recognizable from the path alone; only the noun slot
-    // degrades (never the whole blurb) for an unparseable chainId.
     expect(deriveMetaDescription(`/chain/abc/tx/${TX_HASH}`, '')).toBe(
       `View transaction ${TX_HASH.slice(0, 10)}… on the chain — block, gas, status and decoded calls.`,
     );
@@ -157,15 +136,10 @@ describe('deriveMetaDescription', () => {
   });
 
   it('describes the help section and each topic page', () => {
-    // The section blurb is the shared constant, not a second wording.
     expect(deriveMetaDescription('/help', '')).toBe(HELP_SECTION_DESCRIPTION);
-    // A topic page unfurls as that topic, reusing the summary the page
-    // itself shows — one string, no drift between the card and the card's
-    // share preview.
     for (const topic of HELP_TOPICS) {
       expect(deriveMetaDescription(`/help/${topic.slug}`, ''), topic.slug).toBe(topic.summary);
     }
-    // An unknown topic is a 404: the section blurb, never a topic's.
     expect(deriveMetaDescription('/help/nope', '')).toBe(HELP_SECTION_DESCRIPTION);
   });
 
@@ -173,15 +147,10 @@ describe('deriveMetaDescription', () => {
     expect(deriveMetaDescription('/', '')).toBe(FALLBACK_BLURB);
     expect(deriveMetaDescription('/chain/1/unknown-section', '')).toBe(FALLBACK_BLURB);
     expect(deriveMetaDescription('/chain/1/tx', '')).toBe(FALLBACK_BLURB);
-    // A recognizable family without its param keeps the fallback too.
     expect(deriveMetaDescription('/chain/1/address', '')).toBe(FALLBACK_BLURB);
   });
 });
 
-// A view stub that can navigate the harness router on demand: the click
-// exercises the history-listener path (title follows an in-app navigation
-// without any remount of DocumentTitle). Routes need a component TYPE, so
-// the factory closes over the target.
 const makeNavigateStub = (to: string) =>
   function NavigateStub() {
     const router = useRouter();
@@ -192,8 +161,6 @@ const makeNavigateStub = (to: string) =>
     );
   };
 
-// Captures the harness router so a test can navigate after the subject
-// unmounted (late-listener proof).
 function RouterCapture({ onRouter }: { onRouter: (router: ReturnType<typeof useRouter>) => void }) {
   onRouter(useRouter());
   return null;
@@ -213,8 +180,6 @@ function renderTitleHarness(initial: string, navTarget?: string) {
   );
 }
 
-// Share-card tags the component maintains (jsdom reads .content off the
-// living document.head).
 const shareTags = () => ({
   ogTitle: document.head.querySelector<HTMLMetaElement>('meta[property="og:title"]'),
   ogDescription: document.head.querySelector<HTMLMetaElement>('meta[property="og:description"]'),
@@ -225,8 +190,6 @@ const shareTags = () => ({
 describe('DocumentTitle component', () => {
   beforeEach(() => {
     document.title = '';
-    // The maintained tags live in the shared jsdom head; strip them so
-    // each case observes its own lifecycle from a clean slate.
     document.head
       .querySelectorAll('meta[property^="og:"], meta[name="twitter:card"]')
       .forEach(tag => tag.remove());
@@ -252,7 +215,6 @@ describe('DocumentTitle component', () => {
     renderTitleHarness(`/chain/1/tx/${TX_HASH}`, '/chain/137');
 
     expect(document.title).toBe(`Tx ${TX_HASH.slice(0, 10)}… · Ethereum`);
-    // The view (and its button) resolve asynchronously.
     fireEvent.click(await screen.findByRole('button', { name: 'go' }));
 
     await waitFor(() => expect(document.title).toBe('Polygon Explorer'));
@@ -272,8 +234,6 @@ describe('DocumentTitle component', () => {
   });
 
   it('is idempotent: updates tags in place instead of duplicating them across renders and navigations', async () => {
-    // Seed a stale og:title (e.g. left in the head before the app booted):
-    // the sync must rewrite it, never append a sibling.
     const stale = document.createElement('meta');
     stale.setAttribute('property', 'og:title');
     stale.setAttribute('content', 'stale');
@@ -287,7 +247,6 @@ describe('DocumentTitle component', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'go' }));
     await waitFor(() => expect(shareTags().ogTitle?.content).toBe('Polygon Explorer'));
 
-    // The navigation re-synced every tag in place: still exactly one per key.
     expect(document.head.querySelectorAll('meta[property="og:title"]')).toHaveLength(1);
     expect(document.head.querySelectorAll('meta[property="og:description"]')).toHaveLength(1);
     expect(document.head.querySelectorAll('meta[property="og:type"]')).toHaveLength(1);
@@ -316,7 +275,6 @@ describe('DocumentTitle component', () => {
       await navigate(router, '/chain/8453').catch(() => undefined);
     }
 
-    // The listener is gone: the stale title survives the late navigation.
     expect(document.title).toBe('Ethereum Explorer');
   });
 });

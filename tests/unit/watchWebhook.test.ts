@@ -1,11 +1,3 @@
-// Webhook helpers contract (util/webhooks.ts): the generic payload
-// builder (exact key set, honest eventName/args for known vs unknown
-// topic0 — including the caller-resolved name map for non-canonical
-// events — bigint→decimal-string args, chain:txHash:logIndex id), the
-// Discord message shape, the URL predicate, the local canonical-name
-// predicate + signature-name extractor, and the fetch sender's
-// never-throw behavior with its ONE-retry wrapper (fetch is stubbed;
-// the timeout classification is exercised through a tiny budget).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getAddress, getEventSelector, toHex, type Log } from 'viem';
 import {
@@ -98,7 +90,6 @@ describe('buildWebhookPayload — generic shape', () => {
       to: getAddress(COUNTERPARTY),
       value: '1000000',
     });
-    // The whole payload must survive a JSON round-trip (bigint-free).
     expect(() => JSON.stringify(payload)).not.toThrow();
     expect(JSON.parse(JSON.stringify(payload)).args.value).toBe('1000000');
   });
@@ -287,8 +278,6 @@ describe('fetchWebhookSender — never throws', () => {
   });
 
   it('classifies an abort within the budget as a timeout', async () => {
-    // A fetch implementation that honors the abort signal the way
-    // undici does (rejects on abort); a 10ms budget keeps it fast.
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -334,9 +323,6 @@ describe('sendWebhookWithRetry — one retry, then record', () => {
   });
 
   it('propagates a throwing sender (the per-delivery catch lives in WatchService)', async () => {
-    // sendWebhookWithRetry trusts the sender's never-throw contract; a
-    // broken sender surfaces to WatchService's per-delivery try/catch,
-    // which records it as a failed status (watchWebhookDelivery.test.ts).
     const sender = vi.fn().mockRejectedValue(new Error('sender exploded'));
     await expect(sendWebhookWithRetry('https://x.example/hook', {}, sender)).rejects.toThrow(
       'sender exploded',

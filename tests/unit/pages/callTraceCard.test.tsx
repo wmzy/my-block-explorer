@@ -1,9 +1,3 @@
-// CallTraceCard: the tx-detail call-trace card's lazy fetch and honest
-// degradation states, end-to-end at the component layer. The browser RPC
-// client is mocked (traces are ephemeral node data the card fetches via
-// debug_traceTransaction); every state — lazy expand, settled tree reuse,
-// unsupported-method info, retryable failure, frameless result — is pinned
-// without any network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
@@ -21,16 +15,13 @@ const SENDER = '0x1111111111111111111111111111111111111111';
 const TARGET = '0x2222222222222222222222222222222222222222';
 const READER = '0x4444444444444444444444444444444444444444';
 
-// Two-level fixture: root CALL transferring 1 ETH with an ERC-20 selector,
-// one STATICCALL child reading totalSupply(), a deep grandchild that
-// reverted — the full shape the tree renders.
 const traceFixture = () => ({
   type: 'CALL',
   from: SENDER,
   to: TARGET,
-  value: '0xde0b6b3a7640000', // 1 ETH
+  value: '0xde0b6b3a7640000',
   gas: '0x8ac6f0',
-  gasUsed: '0x186a0', // 100000
+  gasUsed: '0x186a0',
   input: `0xa9059cbb${'00'.repeat(64)}`,
   output: '0x',
   calls: [
@@ -39,7 +30,7 @@ const traceFixture = () => ({
       from: TARGET,
       to: READER,
       gas: '0x1d4c0',
-      gasUsed: '0x5208', // 21000
+      gasUsed: '0x5208',
       input: '0x18160ddd',
       output: `0x${'00'.repeat(31)}01`,
       calls: [
@@ -48,7 +39,7 @@ const traceFixture = () => ({
           from: READER,
           to: '0x5555555555555555555555555555555555555555',
           gas: '0x5208',
-          gasUsed: '0x2b46', // 11078
+          gasUsed: '0x2b46',
           input: '0x',
           error: 'execution reverted',
           revertReason: 'INSUFFICIENT_ALLOWANCE',
@@ -58,8 +49,6 @@ const traceFixture = () => ({
   ],
 });
 
-// The card renders address links through TypedLink, so it needs a router
-// with the routes those links target.
 const Blank = () => null;
 const routes = createRoutes([
   { path: '/chain/:chainId/address/:address', component: () => Promise.resolve(Blank) },
@@ -87,25 +76,20 @@ describe('CallTraceCard', () => {
     requestMock.mockResolvedValue(traceFixture());
     renderCard();
 
-    // Collapsed mount: no RPC traffic at all.
     expect(vi.mocked(createRpcClient)).not.toHaveBeenCalled();
     expect(requestMock).not.toHaveBeenCalled();
     expect(screen.queryByText('STATICCALL')).not.toBeInTheDocument();
 
     expand();
 
-    // The callTracer request against the shared browser RPC client.
     expect(vi.mocked(createRpcClient)).toHaveBeenCalledWith(1);
 
-    // Tree contents: type badges at both depths, address links, exact
-    // value, selector, gas with its share of the tx's gasUsed.
     expect(await screen.findByText('STATICCALL')).toBeVisible();
     expect(requestMock).toHaveBeenCalledTimes(1);
     expect(requestMock).toHaveBeenCalledWith({
       method: 'debug_traceTransaction',
       params: [TX_HASH, { tracer: 'callTracer' }],
     });
-    // Root frame plus the reverting grandchild are both CALL frames.
     expect(screen.getAllByText('CALL')).toHaveLength(2);
     expect(screen.getByRole('link', { name: '0x222222…222222' })).toHaveAttribute(
       'href',
@@ -120,10 +104,8 @@ describe('CallTraceCard', () => {
     expect(screen.getByText('gas 100,000 · 100.0%')).toBeVisible();
     expect(screen.getByText('gas 21,000 · 21.0%')).toBeVisible();
 
-    // Settled header summary: 3 frames, 2 levels deep, 1 failed.
     expect(screen.getByText('3 calls · depth 2 · 1 failed')).toBeVisible();
 
-    // The deep revert is highlighted, not swallowed.
     expect(screen.getByText('error: execution reverted')).toBeVisible();
     expect(screen.getByText('revert: INSUFFICIENT_ALLOWANCE')).toBeVisible();
   });
@@ -135,10 +117,10 @@ describe('CallTraceCard', () => {
     expand();
     expect(await screen.findByText('STATICCALL')).toBeVisible();
 
-    expand(); // collapse — content unmounts, settled state survives
+    expand();
     expect(screen.queryByText('STATICCALL')).not.toBeInTheDocument();
 
-    expand(); // re-expand reuses the trace: still exactly one request
+    expand();
     expect(await screen.findByText('STATICCALL')).toBeVisible();
     expect(requestMock).toHaveBeenCalledTimes(1);
   });
@@ -158,8 +140,6 @@ describe('CallTraceCard', () => {
 
     const info = await screen.findByTestId('call-trace-unsupported');
     expect(info).toHaveTextContent('Call trace not supported by this RPC');
-    // An unsupported method is a capability statement, not a failure —
-    // no error card, nothing to retry.
     expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
@@ -198,23 +178,16 @@ describe('CallTraceCard', () => {
     expect(await screen.findByText('STATICCALL')).toBeVisible();
     expect(screen.getByTestId('call-trace-header')).toHaveAttribute('aria-expanded', 'true');
 
-    // The flat tx route reuses the SAME card instance when only :txHash
-    // changes (native-router composes matched elements without a key) —
-    // exactly what a rerender with new props reproduces.
     rerender(
       <MemoryRouter routes={routes} initialEntries={['/chain/1/tx/0xdeadbeef']}>
         <CallTraceCard chainId={1} txHash={TX_B} txGasUsed="100000" />
       </MemoryRouter>,
     );
 
-    // The previous transaction's trace must not linger under the new hash:
-    // collapsed and showing nothing of tx A.
     expect(screen.getByTestId('call-trace-header')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('STATICCALL')).not.toBeInTheDocument();
     expect(screen.queryByText('3 calls · depth 2 · 1 failed')).not.toBeInTheDocument();
 
-    // ...and expanding genuinely fetches THIS tx's trace (the fetch-once
-    // latch belongs to the tx, not to the component instance).
     expand();
     expect(await screen.findByText('STATICCALL')).toBeVisible();
     expect(requestMock).toHaveBeenLastCalledWith({

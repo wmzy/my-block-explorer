@@ -1,8 +1,3 @@
-// Watchlist panel behavior with the SERVER as the single source of truth:
-// entries come from useWatchSubscriptions, adds/deletes go through the
-// watch API, and the live-match scanner runs against the same rows.
-// Honest notification-permission states and the block-scan cost guard are
-// preserved. Notification + RPC client are faked.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -153,7 +148,6 @@ describe('Watchlist panel - server-backed entries', () => {
 
     expect(screen.getByTitle(WATCHED)).toBeInTheDocument();
     expect(screen.getByText(/Addresses come from the backend subscriptions/)).toBeInTheDocument();
-    // No local store is read or written.
     expect(localStorage.getItem('be:watchlist')).toBeNull();
   });
 
@@ -172,9 +166,6 @@ describe('Watchlist panel - server-backed entries', () => {
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
     expect(localStorage.getItem('be:watchlist')).toBeNull();
 
-    // The single-add form clears itself after a successful save. This is
-    // a programmatic reset, so it only reaches the real Input through its
-    // Control.
     expect(screen.getByLabelText('Address to watch')).toHaveValue('');
     expect(screen.getByLabelText('Watch label')).toHaveValue('');
   });

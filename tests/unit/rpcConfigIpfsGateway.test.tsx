@@ -1,9 +1,3 @@
-// Focused jsdom tests for the IPFS gateway field in the RPC settings
-// modal: the field edits the browser-local 'be:ipfsGateway' preference
-// the NFT metadata service consumes. Pins the same input pattern as the
-// admin-token field (label + input + save), normalization on save
-// (trailing slashes trimmed, https:// defaulted), reset-to-default, and
-// the disabled states that keep Save honest (nothing to persist).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -19,8 +13,6 @@ import {
   setIpfsGateway,
 } from '@/services/nftMetadata';
 
-// Same contract-level stubs as rpcConfig.test.tsx: the dialog's data flow
-// is under test, not the transport.
 const { mockGetRpcConfigs, mockHttpGet } = vi.hoisted(() => ({
   mockGetRpcConfigs: vi.fn(),
   mockHttpGet: vi.fn(),
@@ -41,9 +33,6 @@ vi.mock('@/config/chains', () => ({
   getChainName: () => 'Ethereum',
 }));
 
-// RpcConfig takes a Control<boolean> for its open state. Wrapped in a
-// MemoryRouter with the coverage route registered because the modal's
-// footer now carries a TypedLink to /about/coverage (needs router context).
 const BlankPage = () => null;
 function OpenRpcConfig() {
   const [, , control] = useControl<boolean>(true);
@@ -73,9 +62,7 @@ describe('RpcConfig IPFS gateway field', () => {
 
     const input = await screen.findByLabelText(LABEL);
     expect(input).toHaveValue(DEFAULT_IPFS_GATEWAY);
-    // Nothing stored → reset has nothing to undo.
     expect(screen.getByRole('button', { name: 'Reset to default' })).toBeDisabled();
-    // Value equals the stored default → nothing to save.
     expect(screen.getByRole('button', { name: 'Save gateway' })).toBeDisabled();
   });
 
@@ -90,7 +77,6 @@ describe('RpcConfig IPFS gateway field', () => {
     expect(localStorage.getItem(IPFS_GATEWAY_STORAGE_KEY)).toBe('https://gw.example.com');
     expect(getIpfsGateway()).toBe('https://gw.example.com');
     expect(toast.success).toHaveBeenCalledWith('IPFS gateway saved.');
-    // The input reflects the normalized value and Save goes quiet again.
     expect(screen.getByLabelText(LABEL)).toHaveValue('https://gw.example.com');
     expect(screen.getByRole('button', { name: 'Save gateway' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reset to default' })).toBeEnabled();

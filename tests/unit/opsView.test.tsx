@@ -1,10 +1,3 @@
-// Ops dashboard view contract: cards render from a full summary (backend
-// meta + storage/indexing/watch/rate-limit/deep-scan sections, backup
-// guidance), degraded sections render honestly with their own Retry, the
-// OPT-IN gate's 403 face renders the setup card (not the dashboard), the
-// backend-offline attribution renders the self-help card, and empty states
-// say so plainly. The service layer is stubbed so the view's own state
-// machine is what is under test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -20,9 +13,6 @@ const { mockUseOpsSummary, mockFetchPreview, mockRequestUninstall } = vi.hoisted
   mockRequestUninstall: vi.fn(),
 }));
 
-// The page now recovers from backend-offline failures through the
-// discovery layer's reconnect (util/useReconnectRefetch); stub the context
-// hook like the contract-page family does.
 const { mockReconnect } = vi.hoisted(() => ({ mockReconnect: vi.fn() }));
 
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
@@ -32,8 +22,6 @@ vi.mock('@/components/TopNavigation', () => ({
   default: () => <div data-testid="top-navigation" />,
 }));
 
-// The danger-zone card's fetchers are stubbed too (the dialog is only
-// opened by an explicit click — these just keep the module surface whole).
 vi.mock('@/services/opsSummary', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/opsSummary')>();
   return {
@@ -44,8 +32,6 @@ vi.mock('@/services/opsSummary', async importOriginal => {
   };
 });
 
-// The view only reads the remembered chain for topbar context; pinning it
-// keeps the test independent of localStorage state.
 vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => 1,
 }));
@@ -113,8 +99,6 @@ const summaryQuery = (data: OpsSummary | undefined, error: Error | undefined = u
 
 const routes = createRoutes([{ path: '/ops', component: () => Ops }]);
 
-// The router resolves the route component asynchronously, so every test
-// must first settle on the page header before asserting on the view.
 const renderOps = async () => {
   render(
     <MemoryRouter routes={routes} initialEntries={['/ops']}>
@@ -144,12 +128,10 @@ describe('cards render from a full summary', () => {
   it('renders the storage card: sizes, per-chain files, odd names flagged', async () => {
     await renderOps();
 
-    expect(screen.getByText('20.83 MB')).toBeInTheDocument(); // main db
+    expect(screen.getByText('20.83 MB')).toBeInTheDocument();
     expect(screen.getByText('ethereum (1)')).toBeInTheDocument();
-    // Both files sit under the mainnet/ chain-type directory.
     expect(screen.getAllByText('mainnet')).toHaveLength(2);
     expect(screen.getByText('4 MB')).toBeInTheDocument();
-    // The unparseable name keeps its stem and says the id is unknown.
     expect(screen.getByText('backups-2026')).toBeInTheDocument();
     expect(screen.getByText('(id unknown)')).toBeInTheDocument();
   });
@@ -190,8 +172,6 @@ describe('cards render from a full summary', () => {
         /Event indexes are hours of compute: stop the server and copy the data\/ directory for a cold backup\./,
       ),
     ).toBeInTheDocument();
-    // Server data includes labels (backend-persisted) — the old copy
-    // misfiled them under browser-local data.
     expect(screen.getByText(/address labels/)).toBeInTheDocument();
     expect(
       screen.getByText(/lives in this browser only: theme, value unit, IPFS/i),
@@ -212,7 +192,6 @@ describe('honest degraded and empty states', () => {
 
     expect(screen.getByText(/Watch status unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/migrations apply at server boot/)).toBeInTheDocument();
-    // Healthy sections still render alongside the degraded one.
     expect(screen.getByText('1.2.3')).toBeInTheDocument();
     expect(screen.getByText(/2 completed, 1 error/)).toBeInTheDocument();
 
@@ -239,7 +218,6 @@ describe('honest degraded and empty states', () => {
     expect(screen.getByText(/Watch status unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Rate-limit status unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Deep-scan status unavailable/)).toBeInTheDocument();
-    // The meta card and the backup guidance never depend on collectors.
     expect(screen.getByText('1.2.3')).toBeInTheDocument();
     expect(screen.getByText(/copy the data\/ directory/)).toBeInTheDocument();
   });
@@ -278,7 +256,6 @@ describe('page-level failure states', () => {
     expect(await screen.findByText(/Ops dashboard is locked/)).toBeInTheDocument();
     expect(screen.getByText(/ADMIN_TOKEN configured/)).toBeInTheDocument();
     expect(screen.getByText(/⚙️ RPC/)).toBeInTheDocument();
-    // The dashboard itself is not offered behind the gate.
     expect(screen.queryByText('1.2.3')).not.toBeInTheDocument();
   });
 
@@ -289,9 +266,6 @@ describe('page-level failure states', () => {
     await renderOps();
 
     expect(await screen.findByText(/Backend offline/)).toBeInTheDocument();
-    // The button re-runs service discovery first; a backend answering is
-    // what triggers the summary refetch (the recovery idiom the old plain
-    // refetch fast-failed on).
     mockReconnect.mockResolvedValue({ baseUrl: 'http://127.0.0.1:8201' });
     fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));

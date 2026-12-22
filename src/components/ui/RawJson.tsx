@@ -7,38 +7,18 @@ import { ErrorState } from './ErrorState';
 import { LazyCollapsibleHeader } from './LazyCollapsibleHeader';
 import { useLazyExpand } from '@/util/useLazyExpand';
 
-// One raw-RPC payload section of the Raw JSON card. `load` receives the
-// section's abort signal so a collapse mid-flight cancels the request;
-// `note` renders an honest placeholder instead of fetching (e.g. a pending
-// transaction's "no receipt yet" — a stated absence, not an error).
 export type RawJsonFetcher = {
-  /** Section heading, e.g. "Transaction". */
   label: string;
-  /** Loads the raw payload for this section. */
   load: (signal?: AbortSignal) => Promise<unknown>;
-  /** When set, the section renders this note instead of ever fetching. */
   note?: string;
 };
 
 type RawJsonProps = {
-  /** Card heading, e.g. "Raw JSON". */
   title: string;
   fetchers: RawJsonFetcher[];
-  /**
-   * Identity of the entity whose payloads this card shows (e.g.
-   * `${chainId}:${txHash}`). Required: the tx and block routes reuse the
-   * mounted card when only the param changes (no remount), and every piece
-   * of the card's state — the expanded flag and each section's settled
-   * latch — belongs to ONE entity. Without it the next entity would render
-   * the previous one's payload and never refetch.
-   */
   identity: string;
 };
 
-// Sections stay MOUNTED while collapsed (hidden, not unmounted): their
-// settled payloads survive collapse/expand as a cache, while the hidden
-// card pays for nothing — the per-section fetch effect is gated on the
-// active flag and aborts in-flight requests when it flips false.
 const contentStyle = css`
   display: flex;
   flex-direction: column;
@@ -67,9 +47,6 @@ const sectionHeaderStyle = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Plain pre with internal scrolling: long JSON lines (unbroken hex blobs
-// inside quoted strings) scroll inside the box instead of stretching the
-// page. Dark syntax highlighting is deliberately out of scope.
 const preStyle = css`
   margin: 0;
   max-height: 420px;
@@ -95,8 +72,6 @@ const statusStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
-// Shared copy-button chrome plus this card's deltas (xs text, no shrink
-// inside the section header row).
 const copyButtonStyle = cx(
   copyButtonBase,
   css`
@@ -105,8 +80,6 @@ const copyButtonStyle = cx(
   `,
 );
 
-// JSON.stringify(undefined) is undefined (not a string) and BigInt values
-// make it throw; both collapse to a rendering instead of a crash.
 const prettyPrint = (data: unknown): string => {
   try {
     return JSON.stringify(data, null, 2) ?? 'null';
@@ -128,22 +101,13 @@ type RawJsonSectionProps = {
   label: string;
   load: (signal?: AbortSignal) => Promise<unknown>;
   note: string | undefined;
-  /** True while the card is expanded: sections only fetch while visible. */
   active: boolean;
 };
 
-// One fetch-on-expand section: loading / payload / retryable error, or the
-// honest note placeholder. A section that settled once never refetches on
-// later expands (the settled payload is the cache); a request aborted by
-// collapsing never settled, so the next expand refetches it.
 function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
   const [phase, setPhase] = useState<SectionPhase>({ kind: 'idle' });
-  // Retry nonce: each click re-arms exactly one fetch attempt.
   const [attempts, setAttempts] = useState(0);
-  // Latch: a settled payload survives collapse/expand untouched.
   const settledRef = useRef(false);
-  // Latest load without retriggering the effect on caller identity churn
-  // (consumers rebuild fetcher arrays on unrelated re-renders).
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -164,8 +128,6 @@ function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
     );
     return () => {
       controller.abort();
-      // Collapsed or unmounted mid-flight: nothing settled, so nothing is
-      // cached — back to idle so a later expand refetches honestly.
       setPhase(prev => (prev.kind === 'loading' ? { kind: 'idle' } : prev));
     };
   }, [active, note, attempts]);
@@ -201,17 +163,7 @@ function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
   );
 }
 
-// "Raw JSON" card: a collapsed-by-default appendix for the verbatim RPC
-// payloads behind a detail page (browser-fetched ephemeral data — the
-// data-separation rule). Sections fetch on the first expand only and cache
-// across collapse/expand; each failure degrades to its own retryable
-// error, never affecting siblings or the page.
 export function RawJsonCard({ title, fetchers, identity }: RawJsonProps) {
-  // Lazy-expand machine (util/useLazyExpand): the toggle plus the
-  // route-change reset — the tx and block routes reuse this card across
-  // entities, and the expanded flag must belong to exactly ONE. The
-  // sections themselves remount through the identity in their keys below,
-  // which resets their own settled latches.
   const { expanded, toggle: handleToggle, handleKeyDown } = useLazyExpand(identity);
 
   return (
@@ -240,5 +192,3 @@ export function RawJsonCard({ title, fetchers, identity }: RawJsonProps) {
     </Card>
   );
 }
-
-export default RawJsonCard;

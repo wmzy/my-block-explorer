@@ -1,8 +1,15 @@
-// OpenAPI path items — contract endpoints.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
 import type { PathItemObject } from '../builder';
 import { AUTH_OPEN, AUTH_OPT_IN, addressParam, arr, bool, chainIdParam, chainProps, error, fields, int, jsonBody, ok, q, str, tsProp } from '../builder';
+
+// The call routes share one request body; only the from/stateOverride notes differ.
+const callBodyFields = (fromDescription: string, stateOverrideDescription: string) =>
+  fields({
+    functionName: str('Required'),
+    args: arr(str(), 'Positional arguments (default [])'),
+    value: str('msg.value in wei'),
+    from: str(fromDescription),
+    stateOverride: fields({}, stateOverrideDescription),
+  });
 
 export const contractsPaths: Record<string, PathItemObject> = {
   '/chains/{chainId}/contracts': {
@@ -245,15 +252,7 @@ export const contractsPaths: Record<string, PathItemObject> = {
           }`,
       operationId: 'simulateContractCall',
       parameters: [chainIdParam(), addressParam()],
-      requestBody: jsonBody(
-        fields({
-          functionName: str('Required'),
-          args: arr(str(), 'Positional arguments (default [])'),
-          value: str('msg.value in wei'),
-          from: str('Simulated sender address'),
-          stateOverride: fields({}, 'Address → { balance?, nonce?, code?, state?, stateDiff? }'),
-        }),
-      ),
+      requestBody: jsonBody(callBodyFields('Simulated sender address', 'Address → { balance?, nonce?, code?, state?, stateDiff? }')),
       responses: {
         200: ok(
           fields({
@@ -280,15 +279,7 @@ export const contractsPaths: Record<string, PathItemObject> = {
           `this call only. Support depends on the upstream RPC. ${AUTH_OPEN}`,
       operationId: 'estimateContractGas',
       parameters: [chainIdParam(), addressParam()],
-      requestBody: jsonBody(
-        fields({
-          functionName: str('Required'),
-          args: arr(str(), 'Positional arguments (default [])'),
-          value: str('msg.value in wei'),
-          from: str(),
-          stateOverride: fields({}, 'Same foundry-style map as simulate'),
-        }),
-      ),
+      requestBody: jsonBody(callBodyFields('', 'Same foundry-style map as simulate')),
       responses: {
         200: ok(
           fields({

@@ -1,34 +1,3 @@
-// Search admitted RAW address casing into storage keyed by the
-// CHECKSUMMED form.
-//
-// Two key conventions coexist in this repo, each internally documented:
-// CHECKSUMMED (viem getAddress) for indexed_addresses, contract_sources
-// and storage_layouts; LOWERCASE for address_labels, watch_subscriptions,
-// address_scan_* and the events/indexing routes.
-//
-// Every :address route param is normalized by getValidatedAddress
-// (server/validation.ts) before it reaches a service, so the checksummed
-// convention holds there. SearchService.searchAddress validated only the
-// SHAPE (`/^0x[a-fA-F0-9]{40}$/`, case-insensitive) and passed the raw
-// query straight to addressService.getAddressInfo — the one entry point
-// that lets user-typed casing choose a storage key.
-//
-// indexed_addresses is keyed (chain_id, address) as a varchar, so the key
-// is case-SENSITIVE. Searching an address in lowercase therefore:
-//
-//  - MISSES the row the address page already wrote under the checksummed
-//    key, re-running the RPC + Sourcify/Blockscan work, and
-//  - then INSERTS a second row for the same address under the lowercase
-//    key — a duplicate that the address page will never read.
-//
-// So one address reached by two spellings becomes two rows, and the
-// cache is permanently half-effective: the page and the search disagree
-// about what is cached.
-//
-// Search also skipped the checksum VALIDATION the route enforces, so a
-// mixed-case address with a wrong checksum answered "found: true" from
-// search and then rendered "Invalid address checksum" on the page it
-// links to. The two surfaces disagreed about the same string.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getAddress } from 'viem';
 import { createSearchService } from '@/services/SearchService';
@@ -76,7 +45,6 @@ describe('searchService address keying', () => {
 
     const keys = addressInfoMock.mock.calls.map(([, address]) => address);
     expect(keys).toHaveLength(2);
-    // Both spellings must name ONE row in indexed_addresses.
     expect(keys[0]).toBe(keys[1]);
     expect(keys[0]).toBe(getAddress(VITALIK));
   });
@@ -89,9 +57,6 @@ describe('searchService address keying', () => {
   });
 
   it('agrees with the address route on a bad checksum', async () => {
-    // getValidatedAddress 400s this string, so the page shows an
-    // "invalid checksum" card. Search answered "found: true" and linked
-    // straight to it — the two surfaces disagreed about one string.
     const svc = service();
     const result = await svc.search(1, BAD_CHECKSUM);
     expect(result.found).toBe(false);

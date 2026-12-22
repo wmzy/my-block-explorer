@@ -1,13 +1,3 @@
-// Manifest-completeness contract for util/storageKeys.ts — the single
-// localStorage key registry the backup layer iterates. Pins:
-//   (a) literal byte-stability — values written by older builds live
-//       under these keys, so no constant may ever change value;
-//   (b) registry hygiene — unique families, every exclusion documented,
-//       the two never-export secrets (admin token, manual API base);
-//   (c) export totality — every family flagged includeInBackup actually
-//       lands in a generated browser-parts export when its key is
-//       seeded, and a hypothetical future family without a format
-//       section is attributed in notes instead of silently falling out.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -97,7 +87,6 @@ describe('storage key manifest hygiene', () => {
     expect(
       PRIVATE_NOTE_KEY_RE.test(`${PRIVATE_NOTE_KEY_PREFIX}1:0x${'ab'.repeat(20).toUpperCase()}`),
     ).toBe(true);
-    // Off-grammar keys never match — the restore's smuggling safety rail.
     expect(CUSTOM_ABI_KEY_RE.test(THEME_STORAGE_KEY)).toBe(false);
     expect(PRIVATE_NOTE_KEY_RE.test(`${CUSTOM_ABI_STORAGE_PREFIX}1:${address}`)).toBe(false);
   });
@@ -108,9 +97,6 @@ describe('export totality — the manifest drives what a backup carries', () => 
     localStorage.clear();
   });
 
-  // One seeded, app-valid entry per backed-up family. A family flagged
-  // includeInBackup without a fixture here fails the tests below — that
-  // is the "new keys cannot silently fall out of backups" pin.
   const FIXTURES: Record<string, { key: string; value: string; marker: string }> = {
     theme: { key: THEME_STORAGE_KEY, value: 'dark', marker: 'dark' },
     ipfsGateway: {
@@ -142,11 +128,7 @@ describe('export totality — the manifest drives what a backup carries', () => 
     for (const [id, { marker }] of Object.entries(FIXTURES)) {
       expect(serialized, `${id} must reach the export`).toContain(marker);
     }
-    // No honest-drop line fired: every flagged family landed somewhere.
     expect(notes).toEqual([]);
-    // The structured sections keep their shapes (not just raw values).
-    // Watchlist and notes are server-backed since the merge: always empty
-    // in a new export.
     expect(browser.watchlist).toBeNull();
     expect(browser.theme).toBe('dark');
     expect(browser.ipfsGateway).toBe('https://fixture-gateway.example');
@@ -193,14 +175,13 @@ describe('export totality — the manifest drives what a backup carries', () => 
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatch(/hypothetical/);
     expect(notes[0]).toMatch(/no section/);
-    // The known families still export normally alongside the attribution.
     expect(browser.watchlist).toBeNull();
   });
 
   it('collects a hypothetical prefix family by startsWith (and attributes it too)', () => {
     localStorage.setItem('be:futureStuff:1', 'a');
     localStorage.setItem('be:futureStuff:2', 'b');
-    localStorage.setItem('be:futureStuffifier', 'c'); // shares the stem, not the family
+    localStorage.setItem('be:futureStuffifier', 'c');
     const notes: string[] = [];
     const hypothetical: StorageKeyManifestEntry[] = [
       ...STORAGE_KEY_MANIFEST,
@@ -214,7 +195,6 @@ describe('export totality — the manifest drives what a backup carries', () => 
     ];
     collectBrowserParts(notes, hypothetical);
     expect(notes).toHaveLength(1);
-    // Exactly the two grammar-owned keys (the stem-sharer is not family).
     expect(notes[0]).toMatch(/futureStuff skipped — 2 stored value/);
   });
 

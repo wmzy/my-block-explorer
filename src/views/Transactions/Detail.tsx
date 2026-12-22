@@ -17,12 +17,12 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { RawJsonCard, type RawJsonFetcher } from '@/components/ui/RawJson';
 import { UnitToggle } from '@/components/ui/UnitToggle';
-import { getChainInfo, getChainName, getChainSymbol } from '@/config/chains';
+import { getChainInfo, getChainSymbol } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
 import { errorMessage } from '@/util/errorHandler';
 import { getExternalTxLinks } from '@/config/externalTools';
-import { chainRedirect } from '@/views/chainNav';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { chainPageInfo, chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { finalityLabelFor, useFinalityHeads } from '@/services/blocks';
 import { useContractSource } from '@/services/contracts';
 import { useTransactionByHash } from '@/services/chainRpc';
@@ -72,8 +72,6 @@ const getTxTypeText = (type: number): string => {
   return types[type] ?? `Type ${type}`;
 };
 
-// Wrong-chain lookups: viem raises TransactionNotFoundError, and some
-// providers answer with an RPC error whose message embeds "not found".
 const isTxNotFound = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) return false;
   const name = 'name' in error ? String(error.name) : '';
@@ -88,14 +86,8 @@ export default function TransactionDetail() {
   const chainInfo = getChainInfo(currentChainId);
   const txHash = params.txHash ?? '';
 
-  // The service fetch guards an empty hash itself (no network), so the hook
-  // runs unconditionally and the view reports the bad param.
   const { data: txInfo, loading, error, refetch } = useTransactionByHash(currentChainId, txHash);
 
-  // ABI of the called contract, when the backend has a verified source for
-  // it. Unverified contracts answer 404 (error set) or no data — both mean
-  // "raw only" and are deliberately NOT treated as page failures. The
-  // service guards an empty address itself, so the call is unconditional.
   const { data: sourceResponse } = useContractSource(currentChainId, txInfo?.toAddress ?? '');
 
   const contractAbi = useMemo<Abi | null>(() => {
@@ -108,31 +100,18 @@ export default function TransactionDetail() {
     }
   }, [sourceResponse]);
 
-  // Function-call selector of this transaction's calldata, when present
-  // (plain transfers and contract creations have none).
   const functionSelector = useMemo(() => selectorOf(txInfo?.inputData), [txInfo]);
 
-  // Safe-style multisig decode: a successful execTransaction decode makes
-  // the SafeMultisigCard render the inner call. Gated on a known target —
-  // a contract creation cannot be a Safe exec. Pure decoder, total: any
-  // non-match (including a truncated or malformed payload) is null.
   const safeExec = useMemo(
     () => (txInfo?.toAddress ? decodeSafeExecTransaction(txInfo.inputData) : null),
     [txInfo],
   );
 
-  // Selector of the inner call payload (null for the plain-transfer case),
-  // fed into the same batched openchain lookup as every other selector.
   const safeInnerSelector = useMemo(
     () => (safeExec !== null ? selectorOf(safeExec.data) : null),
     [safeExec],
   );
 
-  // ERC-4337 bundle detection. Two independent signals must agree: the
-  // called contract is a known canonical EntryPoint (address-based —
-  // cheap and false-positive-free), and the receipt carries at least one
-  // UserOperationEvent. Both decoders are total, so malformed calldata or
-  // logs degrade to null/fewer rows, never a page error.
   const entryPointVersion = useMemo(() => entryPointVersionForAddress(txInfo?.toAddress), [txInfo]);
   const userOpEvents = useMemo(
     () => (entryPointVersion !== null ? decodeUserOperationEvents(txInfo?.logs ?? []) : []),
@@ -145,21 +124,11 @@ export default function TransactionDetail() {
         : null,
     [entryPointVersion, txInfo],
   );
-  // Receipt outcomes joined to the decoded ops by sender+nonce: one
-  // entry per op, undefined where no event matched.
   const userOpResults = useMemo(
     () => (decodedUserOps !== null ? matchUserOpResults(txInfo?.logs ?? [], decodedUserOps) : []),
     [decodedUserOps, txInfo],
   );
 
-  // Selectors worth an openchain lookup: the function selector when the
-  // ABI is missing or does not match it, plus every log topic0 with no
-  // decoded event name — resolved by the backend cache in ONE batched
-  // request. One selector can repeat across a receipt's logs, so dedupe
-  // before the API's 25-selector cap; beyond the cap the extras simply
-  // stay raw. While the batch is in flight (or honestly unavailable) the
-  // page renders exactly as before — resolved names only refine the raw
-  // fallbacks in place, never block them.
   const signatureSelectors = useMemo<string[]>(() => {
     if (!txInfo) return [];
     const selectors: string[] = [];
@@ -170,9 +139,6 @@ export default function TransactionDetail() {
           : null;
       if (decoded === null) selectors.push(functionSelector);
     }
-    // Inner call of a decoded Safe execTransaction: the openchain name is
-    // selector-based and contract-agnostic (chipped provenance), so it is
-    // honest here even though the verified ABI belongs to the Safe.
     if (safeInnerSelector !== null) selectors.push(safeInnerSelector);
     for (const log of txInfo.logs) {
       if (
@@ -187,42 +153,19 @@ export default function TransactionDetail() {
 
   const signatureOutcomes = useSignatures(signatureSelectors);
 
-  // Confirmations/finality inputs on the same polled channels the Blocks
-  // views use: the finality heads behind the Safe/Finalized badge and the
-  // home-feed head behind the confirmation count. Both hooks take the 0
-  // guard for the unsupported-chain early return below (no RPC touched);
-  // when either source fails they stay undefined and the row degrades to
-  // what is actually known instead of inventing numbers.
   const headChainId = chainInfo ? currentChainId : 0;
   const finalityHeads = useFinalityHeads(headChainId).data;
   const { data: headFeed } = useLatestBlocksFeed(headChainId);
 
-  // USD valuation of the Value row (browser-side DefiLlama layer). Runs
-  // unconditionally like the hooks above: an unmapped chain settles null
-  // without any network, and an unavailable price renders nothing — the
-  // native amount row is complete on its own.
   const nativePrice = useNativeUsdPrice(currentChainId);
 
-  // Value-unit preference (native / gwei / wei) for the Value and
-  // Transaction Fee rows: subscribed storage so the UnitToggle re-renders
-  // both rows in place, without a reload. The 'native' default renders
-  // exactly the pre-toggle figures.
   const valueUnit = useSyncExternalStore(subscribeValueUnit, getValueUnit);
 
-  // Mined-position facts. A pending tx has no block, so neither the
-  // confirmation count nor a finality label exists yet.
   const txBlockNumber = txInfo?.blockNumber ?? null;
   const finalityLabel =
     txBlockNumber === null ? undefined : finalityLabelFor(finalityHeads, Number(txBlockNumber));
   const headBlockNumber = headFeed?.latestBlockNumber;
 
-  // Raw JSON appendix sources: the verbatim eth_getTransactionByHash /
-  // eth_getTransactionReceipt payloads, browser-fetched via the shared RPC
-  // client (ephemeral node data — data-separation rule). A pending tx
-  // still has a Transaction object, but no receipt exists yet: that
-  // section states the absence honestly instead of fetching or erroring.
-  // When the pending poll flips the tx to mined, the note clears and the
-  // section (keyed by note) remounts into a real fetch.
   const rawJsonFetchers = useMemo<RawJsonFetcher[]>(() => {
     const requestRaw = (method: 'eth_getTransactionByHash' | 'eth_getTransactionReceipt') => {
       const load: RawJsonFetcher['load'] = async (signal?: AbortSignal) => {
@@ -245,38 +188,18 @@ export default function TransactionDetail() {
     ];
   }, [currentChainId, txHash, txBlockNumber]);
 
-  // Same-params refresh via the shared replace helper: the hash is
-  // chain-agnostic, so switching chains re-resolves this exact
-  // transaction on the target chain's RPC instead of kicking the user
-  // back to the chain home page, without pushing a history entry.
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/tx/${txHash}`, { replace: true });
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          {/* Unsupported-chain deep link: recovery CTAs instead of a bare
-              error (Home/Blocks pattern). The tx-not-found branch below is
-              a different, legit case and keeps its own copy. */}
-          <UnsupportedChainState chainId={currentChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
     );
   }
 
-  // Descriptor the Value / Transaction Fee rows format against: the same
-  // symbol source every native figure on the page uses, plus the chain's
-  // own decimals. The fallback covers hand-built chain descriptors (test
-  // fixtures, partial custom-chain shims) that arrive without a usable
-  // nativeCurrency figure — 18 is the EVM norm.
   const nativeDecimals = chainInfo.nativeCurrency?.decimals;
   const valueChain = { decimals: nativeDecimals ?? 18, symbol: getChainSymbol(currentChainId) };
 
-  // Total fee actually paid: gasUsed × effectiveGasPrice (EIP-1559
-  // receipts) or gasUsed × gasPrice (legacy). Absent until the receipt
-  // lands — a pending tx renders no row, the same honesty as Gas Used.
   const feeRate = txInfo?.effectiveGasPrice ?? txInfo?.gasPrice;
   const txFeeWei = txInfo?.gasUsed && feeRate ? BigInt(txInfo.gasUsed) * BigInt(feeRate) : null;
 
@@ -284,12 +207,10 @@ export default function TransactionDetail() {
     <>
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
-        {/* Cross-verification in an external explorer from the page head —
-            available before/without the tx resolving. */}
         <div className={headerLinksRow}>
           <PageHeader
             title="Transaction Details"
-            chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+            chainInfo={chainPageInfo(currentChainId)}
           />
           {txHash && <ExternalLinks links={getExternalTxLinks(currentChainId, txHash)} />}
         </div>
@@ -327,10 +248,6 @@ export default function TransactionDetail() {
                     <TxStatusBadge status={txInfo.status} hasBlock={txInfo.blockNumber !== null} />
                   </InfoItem>
                   <InfoItem label="Block Number">
-                    {/* Pending tx (not yet mined): honest Pending text,
-                        never a "0" or a /block/0 link. Mined txs link their
-                        block — the standard explorer cross-link, and the
-                        replacement for the removed page-level Back row. */}
                     {txInfo.blockNumber === null ? (
                       'Pending'
                     ) : (
@@ -350,9 +267,6 @@ export default function TransactionDetail() {
                           blockNumber={txInfo.blockNumber}
                         />
                         {finalityLabel && (
-                          // Same badge semantics as the Blocks views:
-                          // Finalized outranks Safe; a chain whose node
-                          // reports neither tag shows the count only.
                           <Badge
                             variant={finalityLabel === 'finalized' ? 'default' : 'info'}
                             size="sm"
@@ -383,21 +297,14 @@ export default function TransactionDetail() {
                     )}
                   </InfoItem>
                   <InfoItem label="Value">
-                    {/* Exact wei rides the title so the 4-decimal floor
-                        never looks like lost precision. */}
                     <span title={`${txInfo.value} wei`}>
                       {formatValueByUnit(BigInt(txInfo.value), valueChain, valueUnit).text}
                     </span>{' '}
-                    {/* Non-native units keep the human-readable native
-                        figure one muted glance away. */}
                     {valueUnit !== 'native' && (
                       <span className={approxHintStyle}>
                         {`≈ ${formatValueByUnit(BigInt(txInfo.value), valueChain, 'native').text}`}
                       </span>
                     )}{' '}
-                    {/* USD refinement: exact multiply on the wei amount,
-                        cent rounding only at format time; nothing while
-                        the price settles or when it is unavailable. */}
                     {nativePrice != null && (
                       <UsdValue
                         usd={nativeAmountToUsd(BigInt(txInfo.value), nativePrice)}
@@ -414,9 +321,6 @@ export default function TransactionDetail() {
                   )}
                   {txFeeWei !== null && (
                     <InfoItem label="Transaction Fee">
-                      {/* Exact wei rides the title: the gwei readout
-                          truncates the sub-gwei remainder, the native
-                          figure the 4th decimal. */}
                       <span title={`${txFeeWei} wei`}>
                         {formatValueByUnit(txFeeWei, valueChain, valueUnit).text}
                       </span>
@@ -440,19 +344,12 @@ export default function TransactionDetail() {
                       {formatGasPrice(txInfo.maxFeePerBlobGas)} gwei
                     </InfoItem>
                   )}
-                  {/* EIP-4844 sidecar visibility, type 3 only: the
-                      versioned-hash list when the RPC surfaced it, plus
-                      the one external affordance for the payloads
-                      themselves. Other tx types render neither row even
-                      if a quirky RPC attached blob fields. */}
                   {txInfo.type === 3 && (
                     <>
                       <InfoItem label="Blob Versioned Hashes">
                         {txInfo.blobVersionedHashes !== undefined &&
                           txInfo.blobVersionedHashes.length > 0 ? (
                               <span className={blobHashListStyle}>
-                                {/* Count first (the one-glance figure), one
-                                hash per line below. */}
                                 <span>
                                   {`${txInfo.blobVersionedHashes.length} ${
                                     txInfo.blobVersionedHashes.length === 1 ? 'blob' : 'blobs'
@@ -536,9 +433,6 @@ export default function TransactionDetail() {
               }
             />
 
-            {/* ERC-4337 bundle: both gates (canonical EntryPoint target +
-                ≥1 UserOperationEvent) hold — every other tx renders the
-                byte-identical page it had before. */}
             {entryPointVersion !== null && userOpEvents.length > 0 && (
               <AccountAbstractionCard
                 chainId={currentChainId}
@@ -591,10 +485,6 @@ export default function TransactionDetail() {
               </Card>
             )}
 
-            {/* Call trace: every MINED tx gets the card (the tracer itself
-                decides whether anything was recorded); pending txs have
-                nothing to trace yet. Collapsed by default; the trace is
-                fetched from the browser only on first expand. */}
             {txInfo.status !== -1 && (
               <CallTraceCard
                 chainId={currentChainId}
@@ -603,11 +493,6 @@ export default function TransactionDetail() {
               />
             )}
 
-            {/* Raw JSON appendix: verbatim RPC payloads behind this page,
-                collapsed by default and fetched on first expand only. The
-                identity is this transaction's — the route reuses this
-                subtree across transactions, so without it the section
-                latches would show the previous transaction's payload. */}
             <RawJsonCard
               identity={`${currentChainId}:${txInfo.hash}`}
               title="Raw JSON"

@@ -26,7 +26,6 @@ const buttonStyles = css`
   white-space: nowrap;
 `;
 
-// Transient success tint while the open request is confirmed.
 const openedStyles = css`
   color: var(--haze-color-success);
   border-color: var(--haze-color-success);
@@ -69,11 +68,6 @@ const dropdownItemStyles = css`
   }
 `;
 
-// "Open in IDE" action: detected IDEs come from the backend, opening fires
-// the write-side POST. Zero IDEs (or a failed detection) renders nothing —
-// the action is impossible without a local IDE, and honest absence beats a
-// permanently disabled button; one renders a direct action, several a
-// dropdown.
 export function OpenInIdeButton({ chainId, address }: { chainId: number; address: string }) {
   const [detectedIdes, setDetectedIdes] = useState<DetectedIde[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -82,12 +76,6 @@ export function OpenInIdeButton({ chainId, address }: { chainId: number; address
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // The Contract route reuses this component across contracts (params
-    // change without a remount), so an in-flight detection can be left
-    // behind. Without a cancelled guard a slow response for the PREVIOUS
-    // address could land last and repaint the button with that contract's
-    // IDEs — clicking it would then POST this address into the other
-    // contract's IDE. Same guard the other async effects in views/ use.
     let cancelled = false;
     get<{ ides?: DetectedIde[] }>(`/api/chains/${chainId}/contracts/${address}/ides`)
       .then(data => {
@@ -114,11 +102,6 @@ export function OpenInIdeButton({ chainId, address }: { chainId: number; address
         setOpened(true);
         setTimeout(() => setOpened(false), 2000);
       } catch (error) {
-        // Remote users hit this when no local IDE bridge answers: surface
-        // the failure instead of swallowing it. A 403 is the admin-token
-        // gate on the write endpoint: same guidance as the clear-cache
-        // 403 — the browser has no token set while the server requires
-        // ADMIN_TOKEN.
         if (error instanceof ApiError && error.status === 403) {
           toast.danger(
             'Failed to open in IDE: requires admin token — set it via ⚙️ RPC → Admin token. The server must have ADMIN_TOKEN configured.',

@@ -20,8 +20,6 @@ import {
 import type { ContractCreationInfo, ContractSource } from './types';
 import { PROXY_TYPE_LABELS } from './resolveProxyImplementation';
 
-// Shape of the proxy-kind badge in the info grid; colors come from the
-// shared badgeOk family (composed at the JSX site).
 const proxyTypeBadgeStyles = css`
   display: inline-block;
   padding: 2px 10px;
@@ -30,8 +28,6 @@ const proxyTypeBadgeStyles = css`
   font-size: 13px;
 `;
 
-// Shape of the verification status badge; the ok/error/warn colors come
-// from the shared badge families (composed at the JSX site).
 const statusBadgeStyles = css`
   display: inline-block;
   padding: 4px 8px;
@@ -41,9 +37,6 @@ const statusBadgeStyles = css`
   text-transform: uppercase;
 `;
 
-// Unverified guidance cell in the info grid: the Sourcify deep link plus
-// the pointer that closes the verify-and-return loop (the backend caches
-// unverified lookups for an hour; Force Refresh bypasses it immediately).
 const verifyCellStyles = css`
   display: flex;
   flex-direction: column;
@@ -51,8 +44,6 @@ const verifyCellStyles = css`
   gap: 4px;
   text-align: right;
 
-  /* Phone widths: the info rows stack label above value — the unverified
-     cell's right alignment would hang off the stacked edge. */
   @media (max-width: 768px) {
     align-items: flex-start;
     text-align: left;
@@ -74,9 +65,6 @@ const verifyHintStyles = css`
   word-break: normal;
 `;
 
-// Toggle for the in-page verification panel (the Sourcify deep link's
-// sibling in the unverified cell): quiet text-button styling so it reads
-// as an alternative path, not a competing primary action.
 const verifyInlineButtonStyles = css`
   border: none;
   background: none;
@@ -90,26 +78,14 @@ const verifyInlineButtonStyles = css`
   }
 `;
 
-// Force Refresh outcome banner inside the contract information card; the
-// palette comes from the shared notice families (composed at the JSX
-// site), matching the verification status badges above it.
 const cacheNoticeStyles = css`
   margin-bottom: 12px;
   font-size: 13px;
 `;
 
-// Deep link into Sourcify's verification UI with chain and address
-// prefilled (its /widget route reads ?chainId= and ?address=; a chain
-// Sourcify does not list degrades to a chain picker there). Mirrors the
-// backend's Sourcify server v2 integration in ContractSourceService.
 const sourcifyVerifyUrl = (chainId: number, address: string) =>
   `https://verify.sourcify.dev/widget?chainId=${chainId}&address=${address}`;
 
-// A deployment cannot consume zero gas: a 0/'' answer means the RPC/indexer
-// did not record the creation receipt — render Unknown instead of a
-// confident-looking '0 gas'. Grouping is BigInt-exact (formatBigInt): gas
-// is an on-chain integer that can exceed 2^53, and host-locale
-// toLocaleString is neither precise nor stable there.
 const formatCreationGas = (gasUsed: string): string => {
   try {
     const gas = BigInt(gasUsed);
@@ -119,10 +95,6 @@ const formatCreationGas = (gasUsed: string): string => {
   }
 };
 
-// Friendly provenance labels for the Verification Source row: the raw enum
-// values ('sourcify', 'blockscan') read as cryptics. Values the table does
-// not know ('manual'/'unknown'/'none' and anything the backend may grow)
-// render as-is — honesty over invention.
 const VERIFICATION_SOURCE_META: Record<string, { label: string; title: string }> = {
   'sourcify': {
     label: 'Sourcify — independent verification',
@@ -328,7 +300,6 @@ export function ContractInfoCard({
           </>
         )}
 
-        {/* Contract Creation Information */}
         {creationInfo && (
           <>
             <InfoItem label="Creation Transaction">
@@ -381,7 +352,6 @@ export function ContractInfoCard({
           <InfoItem label="Creation Info">Loading...</InfoItem>
         )}
 
-        {/* RPC error notice */}
         {creationError && (
           <RpcFunctionError
             functionName="getContractCreationInfo"

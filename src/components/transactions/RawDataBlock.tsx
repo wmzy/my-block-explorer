@@ -20,8 +20,6 @@ const headerStyle = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Shared copy-button chrome plus this block's xs-text delta (the button
-// keeps its toastCopy tail — it is not a label-swap CopyButton).
 const copyButtonStyle = cx(
   copyButtonBase,
   css`
@@ -38,18 +36,11 @@ const dataStyle = css`
 `;
 
 type RawDataBlockProps = {
-  /** Small caption above the blob, e.g. "Raw Input". */
   title: string;
-  /** The verbatim hex payload to display and copy. */
   data: string;
 };
 
-/**
- * Monospace, word-broken raw hex blob with a clipboard copy affordance —
- * the always-available fallback surface for input data and log payloads.
- */
 export function RawDataBlock({ title, data }: RawDataBlockProps) {
-  // Shared copy+toast tail: the default wording this block always shipped.
   const handleCopy = () => toastCopy(data);
 
   return (

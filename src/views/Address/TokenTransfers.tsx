@@ -1,11 +1,3 @@
-// Token Transfers tab of the address page: rows come from the on-demand
-// eth_getLogs scan (see services/tokenTransfers.ts) — there is no indexer
-// behind it, so coverage honesty is part of the surface. Token symbol and
-// decimals enrichment is frontend RPC territory by design: the backend
-// deliberately never reads token metadata. Standard filter chips
-// (?ttStandard=) are client-side over the fetched page and classify rows
-// by the backend's log-shape evidence (TokenTransfer.logStandard), which
-// can honestly diverge from the metadata-resolved Standard pill.
 import { useEffect, useRef, useState } from 'react';
 import { css } from '@linaria/core';
 import { TypedLink, useSearch, useSetSearch } from '@native-router/react';
@@ -20,8 +12,6 @@ import {
 import { useTokenOverview } from '@/services/tokenMetadata';
 import { classifyTokenOverview } from '@/services/tokenClassification';
 import { createRpcClient } from '@/util/realTimeData';
-// The scan-window ceiling the route reader and service clamp share
-// ("Search deeper" disables at this budget).
 import { MAX_WINDOW_BLOCKS } from '@/util/scanLadder';
 import { checkAddressValidity } from '@/util/addressValidity';
 import {
@@ -47,8 +37,6 @@ import { Button } from '@/components/ui/Button';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { ExternalLinks } from '@/components/ui/ExternalLinks';
 
-// Shared with the address page's Overview holdings section (same scan,
-// same first-page key — the Overview piggybacks on this tab's query).
 export const TRANSFER_LIMIT = 25;
 
 const valueCell = css`
@@ -65,23 +53,18 @@ const bannerLinks = css`
   margin: var(--haze-space-2) 0 var(--haze-space-3);
 `;
 
-// Window disclosure for complete coverage (the partial case carries the
-// same number inside its warning banner).
 const windowNote = css`
   margin: 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Freshness disclosure at the head of the tab (first-scan time).
 const scanNote = css`
   margin: 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Mode toggle (detected-token contracts only): two small buttons picking
-// which eth_getLogs filter shape the tab scans with.
 const modeToggle = css`
   display: flex;
   flex-wrap: wrap;
@@ -89,11 +72,6 @@ const modeToggle = css`
   margin: 0 0 var(--haze-space-3);
 `;
 
-// Standard filter chips (the mode toggle's visual language): All /
-// ERC-20 / ERC-721 / ERC-1155, driven by ?ttStandard=. Named …Row to stay
-// distinct from the component's `standardFilter` value (the effective
-// ?ttStandard=), which would shadow a same-named module constant inside
-// the component body.
 const standardFilterRow = css`
   display: flex;
   flex-wrap: wrap;
@@ -101,10 +79,6 @@ const standardFilterRow = css`
   margin: 0 0 var(--haze-space-3);
 `;
 
-// The chip row: "All" plus one chip per log-evidenced standard. Filtering
-// is CLIENT-SIDE over the fetched page (the scan shape never changes), so
-// a chip that empties the page keeps the pagination and the ?ttPage=
-// convergence path untouched.
 const STANDARD_FILTERS: readonly { id: TransferStandardId | undefined; label: string }[] = [
   { id: undefined, label: 'All' },
   { id: 'erc20', label: 'ERC-20' },
@@ -112,52 +86,31 @@ const STANDARD_FILTERS: readonly { id: TransferStandardId | undefined; label: st
   { id: 'erc1155', label: 'ERC-1155' },
 ];
 
-// Neutral stand-in for the raw scan error when the page-level card
-// already explains the cause (invalid address): muted, no retry — the
-// address itself, not the scan, is the problem.
 const invalidAddressNote = css`
   margin: 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Legend under the table: the scan contract carries no timestamps, so the
-// Age column's placeholder stays explained instead of looking broken.
 const timestampLegend = css`
   margin: var(--haze-space-2) 0 0;
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Beyond-data page row (nextCursor already null but the local page slid
-// past the data) — never read as "no transfers".
 const emptyPageCell = css`
   color: var(--haze-color-text-muted);
   text-align: center;
 `;
 
-// Human-readable integer amount: thousands separators when the raw value
-// is a plain decimal integer, the raw string otherwise (never a guessed
-// parse of malformed data). formatBigInt keeps the grouping locale-stable
-// and exact past 2^53, where BigInt#toLocaleString would follow the host
-// locale.
 const formatIntegerAmount = (raw: string): string =>
   /^\d+$/.test(raw) ? formatBigInt(BigInt(raw)) : raw;
 
-// Resolved token metadata. `decimals` present classifies the token as
-// ERC-20; decimals rejected while symbol resolves reads as ERC-721;
-// both rejected leaves the token unknown (raw-value fallback).
-// Exported for the address page's holdings aggregation, which classifies
-// shared-signature tokens against the same resolution.
 export type TokenMeta = {
   symbol?: string;
   decimals?: number;
 };
 
-// Module-level cache keyed `${chainId}:${token}`: resolved entries
-// (including the both-calls-rejected unknown marker) are shared across
-// rows and remounts, so each token costs at most one symbol() + one
-// decimals() read per session.
 const tokenMetaCache = new Map<string, TokenMeta>();
 const tokenMetaPending = new Map<string, Promise<TokenMeta>>();
 
@@ -165,8 +118,6 @@ async function loadTokenMeta(chainId: number, token: string): Promise<TokenMeta>
   try {
     const client = await createRpcClient(chainId);
     const address = token as `0x${string}`;
-    // Independent calls with individual fallbacks: a reverting decimals()
-    // is the ERC-721 signal, not a failure of the whole lookup.
     const symbol = await client
       .readContract({ address, abi: erc20Abi, functionName: 'symbol' })
       .then(
@@ -192,8 +143,6 @@ function startTokenMetaLoad(chainId: number, token: string, key: string): Promis
       tokenMetaPending.delete(key);
       return meta;
     },
-    // Unreachable in practice (loadTokenMeta never rejects) — degrade to
-    // the unknown marker rather than leaving a dangling shared promise.
     () => {
       const meta: TokenMeta = {};
       tokenMetaCache.set(key, meta);
@@ -205,8 +154,6 @@ function startTokenMetaLoad(chainId: number, token: string, key: string): Promis
   return pending;
 }
 
-// undefined while the metadata is still loading; {} once resolved as
-// unreadable (the row then keeps the raw-value fallback).
 function useTokenMeta(chainId: number, token: string): TokenMeta | undefined {
   const key = token ? `${chainId}:${token.toLowerCase()}` : '';
   const [meta, setMeta] = useState<TokenMeta | undefined>(() =>
@@ -220,7 +167,6 @@ function useTokenMeta(chainId: number, token: string): TokenMeta | undefined {
       return;
     }
     let cancelled = false;
-    // Deduped across rows mounting in the same tick for one token.
     const pending = tokenMetaPending.get(key) ?? startTokenMetaLoad(chainId, token, key);
     pending.then(resolved => {
       if (!cancelled) setMeta(resolved);
@@ -232,20 +178,10 @@ function useTokenMeta(chainId: number, token: string): TokenMeta | undefined {
   return meta;
 }
 
-// Batch twin of useTokenMeta for the address page's holdings section:
-// resolves the metadata of a whole token set through the SAME
-// module-level cache/pending maps (one symbol()+decimals() read per token
-// per session, shared with the tab's rows). Returns a record keyed by the
-// lowercase token address; entries stay undefined while loading ({} once
-// resolved as unreadable). The effect depends on the joined token list
-// only, so a fresh array literal from the parent does not refetch, and a
-// shrunken request drops its stale keys.
 export function useTokenMetas(
   chainId: number,
   tokens: readonly string[],
 ): Record<string, TokenMeta | undefined> {
-  // ',' never appears in a token address, so the joined key round-trips
-  // through split() below without ambiguity.
   const tokensKey = tokens.join(',');
   const [metas, setMetas] = useState<Record<string, TokenMeta | undefined>>(() => {
     const seeded: Record<string, TokenMeta | undefined> = {};
@@ -258,13 +194,9 @@ export function useTokenMetas(
   });
   useEffect(() => {
     if (tokensKey === '') {
-      // Empty request: never a network call, and a previously non-empty
-      // record must not leak its stale entries into a shrunk list.
       setMetas({});
       return;
     }
-    // Const flag object: the loop's .then closures only read a property
-    // (no unsafe reference to a reassigned binding — no-loop-func).
     const state = { cancelled: false };
     for (const token of tokensKey.split(',')) {
       if (!token) continue;
@@ -275,8 +207,6 @@ export function useTokenMetas(
         setMetas(prev => (prev[lower] === cached ? prev : { ...prev, [lower]: cached }));
         continue;
       }
-      // Same dedup as useTokenMeta: concurrent consumers of one token
-      // share the in-flight load.
       const pending = tokenMetaPending.get(key) ?? startTokenMetaLoad(chainId, token, key);
       pending.then(resolved => {
         if (state.cancelled) return;
@@ -311,7 +241,6 @@ function StandardPill({
 }
 
 function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMeta | undefined }) {
-  // ERC-1155 rows never need metadata: ids and amounts ride on the log.
   if (transfer.standard === 'erc1155-single') {
     const id = transfer.tokenIds?.[0];
     const rawAmount = transfer.amounts?.[0] ?? transfer.value;
@@ -319,8 +248,6 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
     return (
       <td className={valueCell}>
         {id !== undefined ? `ID ${id}` : 'ID ?'} ×{' '}
-        {/* Thousands separators shorten the display; the title keeps the
-            full raw value when they changed anything. */}
         {amount !== rawAmount ? <span title={rawAmount}>{amount}</span> : amount}
       </td>
     );
@@ -337,7 +264,6 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
       </td>
     );
   }
-  // erc20-or-erc721: decimals() resolved → ERC-20 amount.
   if (meta?.decimals !== undefined) {
     try {
       return (
@@ -347,7 +273,6 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
       // Non-numeric value: fall through to the raw fallback below.
     }
   }
-  // decimals() rejected while symbol() resolved → ERC-721 token id.
   if (meta !== undefined && meta.decimals === undefined && meta.symbol !== undefined) {
     return (
       <td className={valueCell}>
@@ -355,8 +280,6 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
       </td>
     );
   }
-  // Metadata unknown (still loading or unreadable): the raw value plus
-  // the shortened token address — never a guessed decimals amount.
   return (
     <td className={valueCell}>
       <span>{transfer.value}</span> <span className={mutedValue}>{cellText(transfer.token)}</span>
@@ -371,12 +294,8 @@ function TransferRow({
 }: {
   chainId: number;
   transfer: TokenTransfer;
-  /** The viewed address, so a self-transfer can be told from a real OUT. */
   holder: string;
 }) {
-  // Only the shared-signature standard needs metadata; passing '' for the
-  // ERC-1155 rows keeps the hook unconditional (rules of hooks) while
-  // skipping their enrichment entirely.
   const meta = useTokenMeta(chainId, transfer.standard === 'erc20-or-erc721' ? transfer.token : '');
   const holderLower = holder.toLowerCase();
   const isSelfTransfer =
@@ -395,16 +314,7 @@ function TransferRow({
           {formatNumber(transfer.blockNumber)}
         </TypedLink>
       </td>
-      {/* The scan contract carries no timestamps — an em dash, never a
-          fabricated age; the title explains the placeholder. */}
       <td title="Timestamps are not available for scan results">—</td>
-      {/* Token-mode rows where the viewed contract is neither sender nor
-          recipient (mints, burns, user-to-user transfers of the viewed
-          token): an em dash, honestly explained — never a guessed IN/OUT.
-          A self-transfer is a third case: the backend collapses it to ONE
-          row tagged 'out' (the outgoing scan query runs first), so
-          rendering that tag would charge the address for sending to
-          itself. The row's own from/to say what actually happened. */}
       <td>
         {transfer.direction === 'none' ? (
           <span title="The viewed token contract emitted this log; it is neither sender nor recipient">
@@ -456,15 +366,8 @@ function TransferRow({
 type TokenTransfersProps = {
   chainId: number;
   address: string;
-  /**
-   * Contract classification from the parent (persistent channel wins, RPC
-   * code read as fallback). Only a known `true` renders the
-   * events-indexing CTA on an empty list; undefined stays honest (no CTA).
-   */
   isContract?: boolean;
-  /** Bumped by the parent's Refresh button; each bump refetches here. */
   refreshSignal?: number;
-  /** Reports a refreshSignal-triggered refetch settling (spinner control). */
   onRefreshed?: () => void;
 };
 
@@ -475,13 +378,6 @@ export default function TokenTransfers({
   refreshSignal = 0,
   onRefreshed,
 }: TokenTransfersProps) {
-  // The tab's pagination lives in the URL (?ttPage=) through the shared
-  // address-page schema: deep pages are shareable, refresh-stable and
-  // back/forward works. Writes go through the functional form so the tx
-  // tab's ?page=/?window= merge in instead of being clobbered; invalid or
-  // absent values coerce to 1, and the view clamps to >= 1. Every write
-  // also pins ?tab=transfers — this component only renders on that tab,
-  // so its URL writes must keep the deep link landing there.
   const setSearch = useSetSearch(addressSearchSchema);
   const {
     ttPage: ttPageParam,
@@ -496,19 +392,10 @@ export default function TokenTransfers({
       ttPage: String(clampPage(next)),
     }));
   };
-  // Standard filter chip (?ttStandard=): URL-driven like ?ttPage=, with
-  // the same explicit-vs-absent discipline — an explicit standard wins,
-  // absence (or a malformed value, degraded by the schema's
-  // .catch(undefined)) is "all standards"; no param implies a standard,
-  // so the param itself IS the effective filter. Client-side over the
-  // fetched rows only: the scan, the pagination and the beyond-data
-  // convergence below all keep operating on the unfiltered list.
   const standardFilter = ttStandardParam;
   const setStandardFilter = (next: TransferStandardId | undefined) => {
     void setSearch(prev => {
       const merged: Record<string, string | string[]> = { ...prev, tab: 'transfers' };
-      // undefined must DELETE the key (SearchInput values are strings
-      // only): "All" is the ABSENT state, never a serialized value.
       if (next === undefined) {
         delete merged.ttStandard;
       } else {
@@ -517,34 +404,12 @@ export default function TokenTransfers({
       return merged;
     });
   };
-  // Widened scan window (blocks) from ?ttWindow= — undefined is the
-  // backend default. URL-driven (never local state): the window survives
-  // refresh/share, and a different address's URL cannot carry it over —
-  // navigating between addresses re-parses the search in the SAME render
-  // pass the address changes, so no frame ever scans a new address with
-  // the previous one's window (the old reset-in-effect lagged one frame).
   const searchWindow = ttWindowParam;
 
-  // Token-centric scan decision. The participant scan filters by the
-  // viewed address as Transfer from/to — on a TOKEN CONTRACT's own page
-  // those topics rarely match, so the tab would stay empty exactly where
-  // transfers matter most. When the address is a detected token (the
-  // same module-cached useTokenOverview the page's Token Overview card
-  // rides — a second consumer costs no extra multicall), the tab scans
-  // the token's OWN emitted logs instead and offers both views. EOAs and
-  // non-token contracts keep the single participant view, unchanged.
   const tokenReads = useTokenOverview(chainId, address, isContract === true);
   const isTokenContract = classifyTokenOverview(tokenReads) !== null;
-  // False = the default view for a token contract (its own transfers).
-  // Local state, deliberately NOT a URL param: mode is a view choice, and
-  // the window/refresh/page params below stay shared by both modes.
   const [participantView, setParticipantView] = useState(false);
 
-  // The scan-mode choice belongs to ONE address, but the route reuses this
-  // component when only :address changes: a "participant" selection made on
-  // one token contract silently followed the user to the next one (the URL
-  // params below are re-parsed per render, but this local flag was not).
-  // Render-phase resync — the PrivateNoteChip pattern.
   const addressIdentity = `${chainId}:${address}`;
   const addressIdentityRef = useRef(addressIdentity);
   if (addressIdentityRef.current !== addressIdentity) {
@@ -555,59 +420,31 @@ export default function TokenTransfers({
   const switchMode = (next: TransferScanMode) => {
     if (next === scanMode) return;
     setParticipantView(next === 'participant');
-    // The two lists have different lengths — a deep page of one is not a
-    // valid page of the other. Converge to page 1 (pushed, like a page
-    // turn, so back/forward keeps working); page 1 needs no rewrite.
     if (page !== 1) {
       void setSearch(prev => ({ ...prev, tab: 'transfers', ttPage: '1' }));
     }
   };
 
-  // Cursor = decimal offset into the cached list ('0' = first page).
   const cursor = String((page - 1) * TRANSFER_LIMIT);
   const query = useTokenTransfers(chainId, address, cursor, TRANSFER_LIMIT, searchWindow, scanMode);
 
-  // Mode-switch guard: the query layer's result store keeps the previous
-  // settle across an args switch, so right after a toggle query.data is
-  // still the OTHER mode's page. Refuse it — the toggle must never flash
-  // the other list's rows under the newly selected label. Payloads
-  // without a mode tag (legacy caches) stay trusted, matching the
-  // optional-scannedAt convention.
   const data =
     query.data !== undefined && (query.data.mode === undefined || query.data.mode === scanMode)
       ? query.data
       : undefined;
 
   const transfers = data?.transfers ?? [];
-  // Rows the table renders: the standard chip filters the FETCHED page
-  // client-side. Derived strictly downstream of `transfers` — every
-  // banner, the convergence input and the table's show-condition below
-  // keep reading the raw list, so an empty-after-filter page can never
-  // trip the ?ttPage= reset. Rows without log-shape evidence
-  // (pre-logStandard payloads, nonstandard topic counts) are hidden
-  // under an active chip — never guessed into a bucket.
   const visibleTransfers =
     standardFilter === undefined
       ? transfers
       : transfers.filter(transfer => transfer.logStandard === standardFilter);
   const coverage = data?.coverage;
   const windowBlocks = data?.windowBlocks;
-  // First-scan time (server cache hit) — absent on legacy payloads
-  // without the field, in which case no freshness is claimed.
   const scannedAt = data?.scannedAt;
   const windowLabel = windowBlocks !== undefined ? formatNumber(windowBlocks) : undefined;
-  // nextCursor drives Next (null = end of the discovered list); no total
-  // is claimed — the scan never asserts one.
   const hasNext = data ? data.nextCursor !== null : false;
   const externalToolLinks = getExternalToolLinks(chainId, address);
 
-  // Beyond-data convergence (Transactions/List semantics): once a payload
-  // settles with no rows at this offset on a page past the first, the URL
-  // is pinned (replaced) to page 1 — an empty transfers page is never
-  // shareable or refreshable. Mid-flight (or failed) fetches converge
-  // nothing; the empty-page row further below is the honest fallback for
-  // those races. The scan cannot report a deepest valid page (no total is
-  // claimed), so page 1 is the only provably valid target.
   const pageBeyondData = shouldPinTransfersPage(
     {
       hasData: data !== undefined,
@@ -624,30 +461,15 @@ export default function TokenTransfers({
     });
   }, [pageBeyondData, setSearch]);
 
-  // "Search deeper" escalation (mirrors the tx tab): quadruple the
-  // effective window the RESPONSE reported (post-clamp truth, not the
-  // requested value), capped at the RPC budget ceiling.
   const searchWindowAtCap = windowBlocks !== undefined && windowBlocks >= MAX_WINDOW_BLOCKS;
   const nextSearchWindow =
     windowBlocks !== undefined ? Math.min(windowBlocks * 4, MAX_WINDOW_BLOCKS) : MAX_WINDOW_BLOCKS;
 
-  // Explicit Retry: bypass BOTH caches — refetch() drops the frontend
-  // entry, the latch sends ?refresh=1 so the backend re-scans instead of
-  // re-serving its (possibly 'partial') 60s cache entry.
   const retryFresh = () => {
     requestTokenTransfersRefresh(chainId, address, searchWindow, scanMode);
     void query.refetch();
   };
 
-  // The tab's fetch lives here (not in the parent), so the unmounted tab
-  // fetches nothing. A parent Refresh arrives as a signal bump and is an
-  // explicit refresh too — same cache-bypass semantics as Retry.
-  //
-  // The identity values are deps so a refresh arriving AFTER an
-  // address/window/mode switch arms the latch for the request that is
-  // actually about to run. The signal ref is the real guard: an identity
-  // change alone re-runs the effect but returns immediately, so only a
-  // genuine signal bump refreshes.
   const appliedSignal = useRef(refreshSignal);
   useEffect(() => {
     if (refreshSignal === appliedSignal.current) return;
@@ -662,12 +484,6 @@ export default function TokenTransfers({
 
   return (
     <>
-      {/* Mode toggle (detected-token contracts only): the tab's scan is
-          token-centric by default (the contract's OWN Transfer logs —
-          participant topics rarely match a token's own transfers); the
-          participant view stays one click away because a contract can
-          also HOLD other tokens. Non-token addresses render no toggle and
-          keep the participant scan, unchanged. */}
       {isTokenContract && (
         <div className={modeToggle} role="group" aria-label="Token transfers scan mode">
           <Button
@@ -691,10 +507,6 @@ export default function TokenTransfers({
         </div>
       )}
 
-      {/* Standard filter chips: client-side over the fetched page, so the
-          scan shape (and the ?ttPage= convergence) never changes with the
-          filter. ?ttStandard= rides the URL — shareable, refresh-stable,
-          back/forward steps between filters. */}
       <div className={standardFilterRow} role="group" aria-label="Token transfers standard filter">
         {STANDARD_FILTERS.map(filter => (
           <Button
@@ -711,20 +523,12 @@ export default function TokenTransfers({
 
       {query.loading && query.data && <LoadingState message="Loading page..." />}
 
-      {/* Freshness of the tab's data: the scan rides a ~60s server cache,
-          and a cache hit reports the FIRST scan's time (not the serve
-          time), so the age honestly keeps growing within the TTL. Legacy
-          payloads without the field claim no freshness at all. */}
       {!query.loading && !query.error && scannedAt !== undefined && (
         <p className={scanNote}>Scanned {formatRelativeTime(scannedAt)}</p>
       )}
 
       {query.error &&
         (!checkAddressValidity(address).valid ? (
-          // The address itself is invalid — the page-level guidance card
-          // (same verdict, from the same pure check) already explains it,
-          // so the tab shows a neutral note instead of repeating the
-          // guidance or surfacing the scan's 400 as a data problem.
           <p className={invalidAddressNote}>
             Token transfers cannot be scanned for this address — see the address notice on this
             page.
@@ -738,8 +542,6 @@ export default function TokenTransfers({
           />
         ))}
 
-      {/* Partial coverage: the scan budget ran out — Retry re-scans it
-          (cache-bypassing); Search deeper widens the window. */}
       {!query.loading && !query.error && coverage === 'partial' && (
         <>
           <Alert variant="warning">
@@ -751,9 +553,6 @@ export default function TokenTransfers({
             <Button variant="secondary" size="sm" loading={query.fetching} onClick={retryFresh}>
               Retry
             </Button>
-            {/* Escalation: quadruple the scanned window. Disabled with a
-            title once the RPC budget cap is reached — the button stays
-            visible (still partial) so the limitation stays explained. */}
             <Button
               variant="secondary"
               size="sm"
@@ -761,13 +560,6 @@ export default function TokenTransfers({
               title={searchWindowAtCap ? 'maximum RPC budget reached' : undefined}
               loading={query.fetching}
               onClick={() => {
-                // refresh=1 so the widened request never re-serves the
-                // shallower window's backend cache entry; the window
-                // rides ?ttWindow= (a pushed history entry, like ?ttPage=)
-                // so the depth survives refresh, share and back/forward,
-                // and a different address's URL never inherits it.
-                // Armed for the WIDENED window — that is the request the
-                // ?ttWindow= write is about to produce, not the current one.
                 requestTokenTransfersRefresh(chainId, address, nextSearchWindow, scanMode);
                 void setSearch(prev => ({
                   ...prev,
@@ -782,22 +574,16 @@ export default function TokenTransfers({
         </>
       )}
 
-      {/* Complete coverage: the window disclosure stays visible (the
-          partial banner above already carries it). */}
       {!query.loading && !query.error && coverage === 'complete' && windowLabel && (
         <p className={windowNote}>Scanned within the last {windowLabel} blocks.</p>
       )}
 
-      {/* Trusted empty ONLY for authoritative coverage on the first page. */}
       {!query.loading &&
         !query.error &&
         transfers.length === 0 &&
         coverage === 'complete' &&
         page === 1 && <Alert variant="info">No token transfers found</Alert>}
 
-      {/* Pre-coverage cached payload (no coverage tag): an empty list is
-          unverified, so "coverage unknown" reads differently from a
-          complete scan that found nothing — never a trusted empty. */}
       {!query.loading &&
         !query.error &&
         data !== undefined &&
@@ -814,10 +600,6 @@ export default function TokenTransfers({
         </>
       )}
 
-      {/* Dual-channel CTA: the eth_getLogs scan is budget-capped, but a
-          contract's full history is reachable through the persistent
-          events-indexing channel — offer it exactly when the list came
-          back empty and the address is a known contract. */}
       {!query.loading && !query.error && transfers.length === 0 && isContract === true && (
         <div className={bannerLinks}>
           <TypedLink to={`/chain/${chainId}/contract/${address}/events`} className={linkStyle}>
@@ -828,12 +610,6 @@ export default function TokenTransfers({
 
       {(transfers.length > 0 || page > 1) && (
         <>
-          {/* Filter-emptied page: the raw page HAS rows, none match the
-              active chip — an honest per-page empty (the filter is
-              client-side), with the chip still active and the pagination
-              intact. ?ttPage= is deliberately untouched: the beyond-data
-              convergence above reads the RAW row count, so this state can
-              never trigger it. */}
           {standardFilter !== undefined && visibleTransfers.length === 0 && transfers.length > 0 ? (
             <EmptyState
               message={`No ${STANDARD_FILTERS.find(f => f.id === standardFilter)?.label ?? standardFilter.toUpperCase()} transfers on this page`}
@@ -872,9 +648,6 @@ export default function TokenTransfers({
                   )}
                 </tbody>
               </DataTable>
-              {/* Same explanation as the Age header tooltip, stated once
-                  in full: the eth_getLogs scan contract carries no
-                  timestamps. */}
               <p className={timestampLegend}>Timestamps are not available for scan results.</p>
             </>
           )}

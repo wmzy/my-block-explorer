@@ -7,11 +7,7 @@ const logger = createLogger('contract-source-service');
 import { addressEquals, checksumAddress, codeVerdict } from '../util/address';
 import { withTimeoutOrNull } from '../util/withTimeout';
 import type { Address } from 'viem';
-// Shared AbortController+timer budget wrapper for the plain HTTP fetches.
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
-// Proxy slot constants + decoders share ONE home with the browser-side
-// probe (util/proxyDetection) so both resolvers answer the same question
-// the same way; the module is import-free of browser code.
 import {
   EIP1967_BEACON_SLOT,
   EIP1967_IMPLEMENTATION_SLOT,
@@ -19,9 +15,6 @@ import {
   slotValueToAddress,
 } from '../util/proxyDetection';
 
-// Helpers and cache read/write live in ./contractSource; the private
-// methods below delegate to them so instance dispatch (spies included)
-// is unchanged.
 import {
   getCachedCreationInfo,
   cacheCreationInfo,
@@ -47,9 +40,9 @@ import {
 import { generateFunctionSignature, generateEventSignature } from './contractSource/abiUtils';
 import type { ProxyResolutionState } from './contractSource/proxyDetection';
 import type { AbiError, AbiEvent, AbiFunction } from './contractSource/abiUtils';
-import type { ContractCreationInfo, ContractFile, ContractSource, ProxyType } from './contractSource/types';
+import type { ContractFile, ProxyType } from '@/types/contractSource';
+import type { ContractCreationInfo, ContractSource } from './contractSource/types';
 
-// Public surface of this module — unchanged names, unchanged path.
 export {
   VERIFIED_CACHE_TTL_HOURS,
   PROXY_CACHE_TTL_HOURS,
@@ -57,9 +50,8 @@ export {
   CREATION_FAILURE_CACHE_TTL_HOURS,
 } from './contractSource/sourceCache';
 export { MAX_PROXY_RESOLUTION_DEPTH } from './contractSource/proxyDetection';
-export type { ProxyType, ContractFile, ContractSource, ContractCreationInfo } from './contractSource/types';
+export type { ContractSource, ContractCreationInfo } from './contractSource/types';
 export class ContractSourceService {
-  // Get contract creation info
   async getContractCreationInfo(
     chainId: number,
     address: Address,
@@ -67,7 +59,6 @@ export class ContractSourceService {
     logger.info({ address, chainId }, 'Starting contract creation search');
 
     try {
-      // 1. First look up cached creation info in the database
       logger.info('Step 1: Checking database cache for creation info');
       try {
         const cachedInfo = await this.getCachedCreationInfo(chainId, address);
@@ -83,41 +74,31 @@ export class ContractSourceService {
         if (error instanceof Error && error.message.startsWith('CACHED_FAILURE:')) {
           const reason = error.message.replace('CACHED_FAILURE:', '');
           logger.info({ address, reason }, 'Found cached failed search');
-          return null; // return immediately without re-searching
+          return null;
         }
-        // Other errors fall through
         logger.warn({ err: error, address }, 'Cache check failed');
       }
 
-      // 2. Cache miss: run the search
       logger.info({ address }, 'Step 2: Checking if address is a contract');
       const isContract = await this.isContractAddress(chainId, address);
       logger.info({ address, isContract }, 'Contract check result');
 
       if (!isContract) {
         logger.info({ address }, 'Address is not a contract');
-        // Cache the failure to avoid repeated checks
         await this.cacheFailedSearch(chainId, address, 'not_a_contract');
         return null;
       }
 
-      // 3. Binary-search for the contract's creation block
       logger.info({ address }, 'Step 3: Starting binary search for creation block');
       const creationBlock = await this.findContractCreationBlock(chainId, address);
       logger.info({ address, creationBlock }, 'Binary search result');
 
-      // Presence, never truthiness: block 0 is a FOUND creation block (a
-      // genesis-allocated contract exists from the first block). The old
-      // `if (!creationBlock)` filed every genesis contract under a cached
-      // `creation_block_not_found` failure for a full day.
       if (creationBlock === null) {
         logger.info({ address }, 'Could not find creation block');
-        // Cache the failed result
         await this.cacheFailedSearch(chainId, address, 'creation_block_not_found');
         return null;
       }
 
-      // 4. Find the creation transaction within the creation block
       logger.info(
         { address, creationBlock },
         'Step 4: Searching for creation transaction in block',
@@ -131,7 +112,6 @@ export class ContractSourceService {
 
       if (!creationTx) {
         logger.info({ address, creationBlock }, 'Could not find creation transaction in block');
-        // Cache the failed result
         await this.cacheFailedSearch(chainId, address, 'creation_transaction_not_found');
         return null;
       }
@@ -141,7 +121,6 @@ export class ContractSourceService {
         'Successfully found creation info',
       );
 
-      // 5. Persist to the database cache
       logger.info('Step 5: Caching creation info to database');
       await this.cacheCreationInfo(chainId, address, creationTx);
       logger.info('Creation info cached successfully');
@@ -197,10 +176,6 @@ export class ContractSourceService {
     internal?: ProxyResolutionState,
   ): Promise<ContractSource | null> {
     try {
-      // Recursion guard for proxy→implementation lookups. Public callers
-      // omit the bag and start a fresh path at depth 0. On a cycle or at
-      // the depth cap, degrade honestly: return null so the caller keeps
-      // its proxy-level result without implementationContract. Never throw.
       const state = internal ?? freshResolutionState();
       const key = resolutionKey(chainId, address);
       if (state.visited.has(key) || state.depth >= MAX_PROXY_RESOLUTION_DEPTH) {
@@ -233,15 +208,6 @@ export class ContractSourceService {
         },
         'getContractSource: cache lookup result',
       );
-      // Manual marks ('verificationSource: manual', written by the
-      // verify/manual route) are served from this DB shortcut like any
-      // verified row — including ABI-only marks whose sourceCode is ''.
-      // They must not permanently block remote verification though: once
-      // the mark is older than the unverified TTL, the GET re-probes
-      // Sourcify once — a remote match overwrites the manual row
-      // (cryptographic verification supersedes local trust), a miss
-      // keeps the mark and refreshes lastChecked so the cadence stays
-      // roughly one probe per hour.
       if (cached?.verificationSource === 'manual') {
         if (this.isCacheValid(cached)) {
           return cached;
@@ -275,13 +241,6 @@ export class ContractSourceService {
         return this.enhanceWithProxyInfo(blockscanResult, undefined, state);
       }
 
-      // Both verifiers missed. Before caching an "unverified" record, make
-      // sure the address even has deployed code (same check as
-      // getContractCreationInfo): an EOA must surface as null — the routes
-      // translate that into 404 not_a_contract — and must not poison the
-      // source cache. Drop any stale row a pre-fix lookup may have written.
-      // An RPC failure is NOT "not a contract" though: it keeps the legacy
-      // unverified fallback so a flaky node never hard-404s real contracts.
       try {
         const client = await rpcManager.getClient(chainId);
         const code = await client.getCode({ address });
@@ -312,25 +271,11 @@ export class ContractSourceService {
       await this.cacheSource(unverifiedContract);
       return unverifiedContract;
     } catch (error) {
-      // Rethrow, do NOT return null. null is this method's one factual
-      // answer ("no deployed code") and the routes turn it into 404
-      // not_a_contract, so swallowing an internal failure here reported a
-      // database outage as an EOA verdict on a real contract. Every caller
-      // already handles a rejection (the routes 500, the informational
-      // read-backs log and omit the field, the address enricher warns).
       logger.error({ err: error, chainId, address }, 'Failed to get contract source');
       throw error;
     }
   }
 
-  // Saves a manual (local-trust) verification mark: the user-pasted ABI
-  // plus optional source/name, recorded as verified with
-  // verificationSource 'manual'. This is an annotation, not a
-  // cryptographic match — the UI badge and panel copy both say so. The
-  // write goes through the same saveToDatabase upsert every other
-  // source uses (serialization, implementation_addresses JSON column,
-  // onConflictDoUpdate on (chainId, address)), so a re-save replaces
-  // the mark wholesale and proxy fields stay null.
   async saveManualVerification(
     chainId: number,
     address: Address,
@@ -352,12 +297,6 @@ export class ContractSourceService {
     return manualSource;
   }
 
-  // Saves a local compile-verification record (CompileVerifyService): the
-  // caller matched recompiled runtime bytecode against the chain, so
-  // unlike the manual mark this IS a real match — the row records
-  // verificationSource 'local-compile' plus the compiler settings that
-  // produced it. Same saveToDatabase upsert every other source uses, so a
-  // re-save replaces the record wholesale and proxy fields stay null.
   async saveLocalCompileVerification(
     chainId: number,
     address: Address,
@@ -395,10 +334,6 @@ export class ContractSourceService {
     return source;
   }
 
-  // Removes a manual mark. Deletes ONLY rows whose verificationSource is
-  // 'manual' — a sourcify/blockscan row answers false (the route maps
-  // that to 404) and is never touched. The delete reuses clearCache, so
-  // the next GET re-probes the remote verifiers from scratch.
   async deleteManualVerification(chainId: number, address: Address): Promise<boolean> {
     try {
       const existing = await this.getFromDatabase(chainId, address);
@@ -417,7 +352,6 @@ export class ContractSourceService {
     return mapSourcifyProxyType(sourcifyType);
   }
 
-  // Fetch contract source from the Sourcify v2 API
   private async fetchFromSourcify(
     chainId: number,
     address: Address,
@@ -479,10 +413,6 @@ export class ContractSourceService {
         result.isProxy = true;
         result.proxyType = this.mapSourcifyProxyType(proxy.proxyType);
         result.implementationAddress = implAddress;
-        // Diamonds (EIP-2535) resolve to multiple implementations; keep the
-        // full facet list so the UI is not forced to present facet[0] as
-        // the single implementation. implementationAddress stays facet[0]
-        // for compatibility with single-implementation consumers.
         result.implementationAddresses = proxy.implementations.map(
           (impl: { address: Address }) => impl.address,
         );
@@ -497,9 +427,6 @@ export class ContractSourceService {
           'Sourcify detected proxy contract',
         );
 
-        // Enrichment, not a precondition: a facet whose source cannot be
-        // read must not discard the proxy record Sourcify just returned
-        // (that is what turned a facet read failure into "not verified").
         const implContract = await this.getContractSource(
           chainId,
           implAddress,
@@ -530,7 +457,6 @@ export class ContractSourceService {
     return fetchFromBlockscan(chainId, address);
   }
 
-  // Check whether an address is a contract
   private async isContractAddress(chainId: number, address: Address): Promise<boolean> {
     try {
       const client = await rpcManager.getClient(chainId);
@@ -542,7 +468,6 @@ export class ContractSourceService {
     }
   }
 
-  // Handle proxy contracts specifically
   private async handleProxyContract(
     chainId: number,
     address: Address,
@@ -554,10 +479,8 @@ export class ContractSourceService {
     state: ProxyResolutionState = freshResolutionState(),
   ): Promise<ContractSource | null> {
     try {
-      // Fetch the proxy contract's own source code
       let proxyContract: ContractSource | null = null;
 
-      // Try to fetch the proxy contract source from Sourcify
       proxyContract = await this.fetchFromSourcify(chainId, address, state);
 
       if (!proxyContract) {
@@ -568,8 +491,6 @@ export class ContractSourceService {
         }
       }
 
-      // If still nothing, synthesize minimal proxy info — this is NOT a verified
-      // source, so mark it unverified with no verification source
       proxyContract ??= {
         chainId,
         address,
@@ -590,11 +511,6 @@ export class ContractSourceService {
         lastChecked: new Date(),
       };
 
-      // Fetch the implementation contract's source code. This is an
-      // ENRICHMENT: a failure to read the implementation must not sink the
-      // proxy record we already hold (the proxy itself stays verified and
-      // its own ABI is served), so a rejection is caught here rather than
-      // being allowed to abort the whole lookup.
       let implementationContract: ContractSource | null = null;
       if (proxyInfo.implementationAddress) {
         implementationContract = await this.getContractSource(
@@ -610,7 +526,6 @@ export class ContractSourceService {
         });
       }
 
-      // Return the enriched proxy contract info
       return {
         ...proxyContract,
         isProxy: true,
@@ -624,7 +539,6 @@ export class ContractSourceService {
     }
   }
 
-  // Enrich contract info: detect proxies and fetch the implementation
   private async enhanceWithProxyInfo(
     contract: ContractSource,
     proxyInfo?: {
@@ -642,14 +556,6 @@ export class ContractSourceService {
             proxyType: contract.proxyType,
             implementationAddress: contract.implementationAddress,
           };
-        } else if (contract.isProxy && !contract.implementationAddress) {
-          proxyInfo = await this.detectProxy(contract.chainId, contract.address);
-          if (!proxyInfo.isProxy && contract.name?.toLowerCase().includes('proxy')) {
-            proxyInfo = {
-              isProxy: true,
-              proxyType: 'unknown',
-            };
-          }
         } else {
           proxyInfo = await this.detectProxy(contract.chainId, contract.address);
           if (!proxyInfo.isProxy && contract.name?.toLowerCase().includes('proxy')) {
@@ -672,9 +578,6 @@ export class ContractSourceService {
         proxyInfo.implementationAddress,
       );
 
-      // Same enrichment contract as enhanceWithProxyInfo above: the
-      // implementation lookup is optional context, not a precondition for
-      // returning the proxy record.
       const implementationToResolve = proxyInfo.implementationAddress;
       let implementationContract: ContractSource | null = null;
       if (implementationToResolve) {
@@ -708,7 +611,6 @@ export class ContractSourceService {
     }
   }
 
-  // Detect proxy contract type and implementation address
   private async detectProxy(
     chainId: number,
     address: Address,
@@ -717,10 +619,6 @@ export class ContractSourceService {
     proxyType?: ProxyType;
     implementationAddress?: Address;
   }> {
-    // A proxy detection that cannot answer within the budget resolves
-    // "not a proxy" (withTimeoutOrNull's resolve-null contract); the
-    // losing timer is cleared on settle, so a fast answer must not leave
-    // a live 15s timer behind per request.
     const detected = await withTimeoutOrNull(this._detectProxyImpl(chainId, address), 15_000);
     return detected ?? { isProxy: false };
   }
@@ -736,16 +634,11 @@ export class ContractSourceService {
     try {
       const client = await rpcManager.getClient(chainId);
 
-      // First verify the address is actually a contract
       const isContract = await this.isContractAddress(chainId, address);
       if (!isContract) {
         return { isProxy: false };
       }
 
-      // EIP-1967 implementation slot — canonical constant + slot decoding
-      // from util/proxyDetection (the browser probe's home), so both
-      // resolvers answer identically; slotValueToAddress also rejects
-      // malformed and all-zero slots the raw slice(-40) twin never checked.
       try {
         const implementationData = await client.getStorageAt({
           address,
@@ -757,7 +650,6 @@ export class ContractSourceService {
           : null;
 
         if (implementationAddress) {
-          // Validate the implementation address is a real contract
           const isValidImplementation = await this.isContractAddress(
             chainId,
             implementationAddress,
@@ -775,11 +667,6 @@ export class ContractSourceService {
         logger.warn({ err: error }, 'Failed to check EIP-1967 implementation slot');
       }
 
-      // EIP-1822 (UUPS) is NOT probed here: that classification belongs to
-      // the browser-side resolver (util/proxyDetection consumers) — a
-      // backend twin would just re-diverge.
-
-      // EIP-1967 beacon slot (canonical constant; same shared-home note).
       try {
         const beaconData = await client.getStorageAt({
           address,
@@ -789,8 +676,6 @@ export class ContractSourceService {
         const beaconAddress = beaconData ? slotValueToAddress(beaconData) : null;
 
         if (beaconAddress) {
-          // Resolve the implementation from the beacon contract itself via
-          // its implementation() view function
           try {
             const beaconImpl = await client.readContract({
               address: beaconAddress,
@@ -816,9 +701,6 @@ export class ContractSourceService {
             );
           }
 
-          // Fallback: no readable implementation() from the beacon, so surface
-          // the beacon contract address itself as the pointer (already
-          // EIP-55 checksummed by slotValueToAddress)
           return {
             isProxy: true,
             proxyType: 'beacon',
@@ -829,9 +711,6 @@ export class ContractSourceService {
         logger.warn({ err: error }, 'Failed to check beacon slot');
       }
 
-      // ZeppelinOS legacy slot — a backend-only detection tier (the
-      // canonical proxyDetection module intentionally does not carry it);
-      // the slot-value decoding is still the shared canonical.
       const ZEPPELIN_OS_SLOT = '0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3';
 
       try {
@@ -855,10 +734,6 @@ export class ContractSourceService {
         logger.warn({ err: error }, 'Failed to check ZeppelinOS slot');
       }
 
-      // EIP-1167 minimal proxy — the canonical EXACT runtime match (the old
-      // startsWith/endsWith twin also matched clone-with-args variants the
-      // canonical deliberately rejects: an honest miss beats a false
-      // positive, and the browser side already answers this way).
       try {
         const code = await client.getCode({ address });
         if (code) {
@@ -875,8 +750,6 @@ export class ContractSourceService {
         logger.warn({ err: error }, 'Failed to check EIP-1167 bytecode');
       }
 
-      // ABI fallback for proxies without well-known storage slots (e.g. Gnosis Safe):
-      // try implementation() then masterCopy() on the contract itself
       for (const [abi, fnName] of [
         [IMPLEMENTATION_ABI, 'implementation'],
         [MASTER_COPY_ABI, 'masterCopy'],
@@ -910,17 +783,6 @@ export class ContractSourceService {
     return getFromDatabase(chainId, address);
   }
 
-  // The READ path's cache write. A source that was just fetched from a
-  // verifier is an ANSWER; persisting it is an optimization. If the row
-  // write fails (a locked store, a conversion error on one column) the
-  // request must still serve what it read — before this, the rejection
-  // escaped getContractSource and routes/contracts.ts answered 500
-  // 'Failed to get contract source' for a contract whose verified ABI the
-  // verifier had just returned, even though the next request would have
-  // re-fetched it happily. The explicit write APIs
-  // (saveManualVerification / saveLocalCompileVerification) keep calling
-  // saveToDatabase directly: there the row IS the requested result, so a
-  // failed write must be reported, not swallowed.
   private async cacheSource(contractSource: ContractSource): Promise<void> {
     try {
       await this.saveToDatabase(contractSource);
@@ -953,7 +815,6 @@ export class ContractSourceService {
     return isCacheValid(contractSource);
   }
 
-  // Parse the ABI and extract function info
   async getContractFunctions(chainId: number, address: Address) {
     try {
       const contractSource = await this.getContractSource(chainId, address);
@@ -986,10 +847,6 @@ export class ContractSourceService {
         })),
       };
     } catch (error) {
-      // An empty function list is this endpoint's factual answer for a
-      // contract with no functions (an unverified record's ABI really is
-      // '[]'), so a failed read or unparseable stored ABI must not be
-      // reported as one: rethrow and let the route answer 500.
       logger.error({ err: error }, 'Failed to parse contract ABI');
       throw error;
     }
@@ -1003,7 +860,6 @@ export class ContractSourceService {
     return generateEventSignature(event);
   }
 
-  // Get contract statistics
   async getContractStats(chainId: number) {
     try {
       const rows = await db
@@ -1033,8 +889,6 @@ export class ContractSourceService {
 
       return stats;
     } catch (error) {
-      // Zeroed stats are this endpoint's answer for a chain with nothing
-      // cached; a failed COUNT must not look like one.
       logger.error({ err: error }, 'Failed to get contract stats');
       throw error;
     }

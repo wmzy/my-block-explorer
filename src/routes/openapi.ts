@@ -1,21 +1,3 @@
-// OpenAPI description of this backend's HTTP surface (PM-review P3): a
-// machine-readable document served at GET /api/openapi.json so local-tool
-// consumers can generate clients and explore the API programmatically.
-//
-// The document is HAND-MAINTAINED: docs/API.md and the route modules under
-// src/routes/ remain the source of truth — where this document and the
-// code disagree, the code wins (and this spec deserves a fix). Response
-// schemas are deliberately loose (object shapes with the documented field
-// names, not exhaustive JSON Schema): enough for tooling to discover
-// endpoints and fields without pretending to pin every union member.
-//
-// The spec constant is built once at module scope (version read through
-// src/version.ts — the same source /api/health reports) and serialized
-// once; the handler does zero per-request work.
-//
-// Layout: the shared types/builders live in ./openapi/builder.ts and the
-// path items in ./openapi/paths/*.ts (one module per resource group, in
-// document order); this module assembles the document and serves it.
 import { Hono } from 'hono';
 import { appVersion } from '../version';
 import type { OpenApiDocument } from './openapi/builder';
@@ -117,14 +99,10 @@ export const openApiDocument: OpenApiDocument = {
   },
 };
 
-// Serialize once at module scope: the document is a frozen-shape constant,
-// so the handler only ever hands over the pre-rendered body.
 const specJson = JSON.stringify(openApiDocument);
 
 const app = new Hono();
 
-// Open by design: the document leaks no secrets — it names paths. A
-// generous cache lets local tools fetch it once per session.
 app.get('/openapi.json', c => {
   c.header('Cache-Control', 'public, max-age=3600');
   c.header('Content-Type', 'application/json');

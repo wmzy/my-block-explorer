@@ -1,15 +1,3 @@
-// JSON → viem argument coercion for the MCP read_contract tool.
-//
-// MCP clients send tool arguments as JSON, where every integer arrives as
-// a `number` (precision-unsafe past 2^53) or a decimal string, while
-// viem's encoder wants real `bigint`s for int/uint inputs. This module
-// walks the parsed ABI fragment's input types and converts each value,
-// failing with a field path (`args[1]`) so an agent can correct the exact
-// argument. It is the MCP-side counterpart of the shared form-string
-// parser (src/util/paramParsing.ts, consumed by the Interact form) —
-// but operating on structured JSON values, not form strings, so no
-// comma-list/JSON-string grammar is needed here.
-
 import { parseAbiItem, type AbiFunction, type AbiParameter } from 'viem';
 import { errorMessage } from '@/util/errorHandler';
 import { HEX_ADDRESS_RE } from '@/util/address';
@@ -22,12 +10,9 @@ export class McpArgError extends Error {
   }
 }
 
-/** Parse a human-readable signature into a function fragment, with a caller-friendly error. */
 export function parseFunctionFragment(signature: string): AbiFunction {
   let parsed: unknown;
   try {
-    // Runtime strings (not literals) resolve to the broad fragment union;
-    // the object checks below narrow to a function fragment.
     parsed = parseAbiItem(signature.trim());
   } catch (error) {
     throw new McpArgError(
@@ -50,11 +35,6 @@ export function parseFunctionFragment(signature: string): AbiFunction {
   );
 }
 
-/**
- * Coerce a JSON argument list to viem values following the fragment's
- * declared input types. Length is checked here so viem's encoder never
- * sees a truncated/overlong args array (its error names no field).
- */
 export function coerceArgs(args: readonly unknown[], fragment: AbiFunction): unknown[] {
   if (args.length !== fragment.inputs.length) {
     throw new McpArgError(
@@ -66,9 +46,6 @@ export function coerceArgs(args: readonly unknown[], fragment: AbiFunction): unk
 
 function coerceArg(value: unknown, input: AbiParameter, path: string): unknown {
   const type = input.type;
-  // Array types (fixed `T[k]` and dynamic `T[]`), possibly nested — the
-  // canonical suffix pattern from paramParsing (same shape the Interact
-  // form's parser and the copy-out builders peel).
   const arrayMatch = ARRAY_SUFFIX_PATTERN.exec(type);
   if (arrayMatch !== null) {
     const elementType = arrayMatch[1];
@@ -86,8 +63,6 @@ function coerceArg(value: unknown, input: AbiParameter, path: string): unknown {
     if (!Array.isArray(value)) {
       throw new McpArgError(`${path}: expected a JSON array (tuple) for type ${type}`);
     }
-    // viem's AbiParameter only carries components on its tuple variant;
-    // this module keys off the type string, so read the field defensively.
     const components = (input as { components?: readonly AbiParameter[] }).components ?? [];
     if (components.length !== value.length) {
       throw new McpArgError(
@@ -100,7 +75,6 @@ function coerceArg(value: unknown, input: AbiParameter, path: string): unknown {
 }
 
 function elementTypeIsTuple(type: string): boolean {
-  // After array unwrapping, a remaining base type starting with 'tuple'.
   return type === 'tuple' || type.startsWith('tuple ');
 }
 
@@ -129,11 +103,6 @@ function coerceScalar(value: unknown, type: string, path: string): unknown {
       if (!Number.isInteger(value)) {
         throw new McpArgError(`${path}: ${value} is not an integer — pass big values as decimal strings to keep precision`);
       }
-      // JSON has no big integers, so JSON.parse already rounded a literal
-      // past 2^53 (10000000000000001 became 10000000000000000) before this
-      // function ever saw it. `isInteger` passes such a value, and sending
-      // it would read a DIFFERENT number than the caller asked for — name
-      // the value and the exact fix.
       if (!Number.isSafeInteger(value)) {
         throw new McpArgError(
           `${path}: ${value} exceeds the exact integer range — pass it as a decimal string to keep precision`,
@@ -154,8 +123,6 @@ function coerceScalar(value: unknown, type: string, path: string): unknown {
     }
     return value;
   }
-  // Unknown base type: pass through and let viem's encoder judge it —
-  // its error is still surfaced verbatim to the caller.
   return value;
 }
 

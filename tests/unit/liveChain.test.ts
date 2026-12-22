@@ -1,8 +1,3 @@
-// liveChain contract: the shared EventSource manager (open only with a
-// discovered API base, one connection per chain shared by subscribers),
-// the silent live→polling fallback on stream error, block dedupe (no
-// listener ever sees the same block twice), and the pure polled+live
-// merge the Home list renders. EventSource is faked end to end.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { setApiBase } from '@/util/apiBase';
@@ -14,8 +9,8 @@ import {
   mergeLiveBlocks,
   liveBlockToRpcBlock,
   LIVE_BLOCK_WINDOW,
-  type LiveBlockPayload,
 } from '@/services/liveChain';
+import type { LiveBlockPayload } from '@/types/blockchain';
 
 type SSEListener = (event: { data: string }) => void;
 
@@ -40,7 +35,6 @@ class FakeEventSource {
     this.closed = true;
   }
 
-  // Test helpers: deliver a server frame / fail the connection.
   emit(type: string, data: string) {
     for (const listener of this.listeners.get(type) ?? []) listener({ data });
   }
@@ -97,8 +91,6 @@ describe('liveChain manager', () => {
       'http://localhost:8201/api/chains/1/blocks/stream',
     );
 
-    // Dropping one subscriber keeps the shared stream alive; the last one
-    // closes it.
     stateUnsubscribe();
     expect(FakeEventSource.instances[0].closed).toBe(false);
     blockUnsubscribe();
@@ -125,7 +117,7 @@ describe('liveChain manager', () => {
     const states: string[] = [];
     const unsubscribe = subscribeLiveChain(1, state => states.push(state.mode));
 
-    expect(states).toEqual(['polling']); // open-but-silent is still polling
+    expect(states).toEqual(['polling']);
     FakeEventSource.instances[0].emit('block', JSON.stringify(payload(100)));
     expect(states).toEqual(['polling', 'live']);
 
@@ -143,15 +135,10 @@ describe('liveChain manager', () => {
 
     expect(states[states.length - 1]).toBe('polling');
     expect(source.closed).toBe(true);
-    // One honest trace, no error surface.
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to polling'));
 
-    // The same base never re-opens: even a fresh apiBase listener cycle
-    // with the identical value is a no-op, and a NEW subscription on the
-    // same chain does not resurrect the failed stream... it creates a new
-    // entry — that is a new mount generation, which SHOULD retry.
     const before = FakeEventSource.instances.length;
-    setApiBase('http://localhost:8201'); // idempotent: no change event
+    setApiBase('http://localhost:8201');
     expect(FakeEventSource.instances).toHaveLength(before);
 
     unsubscribe();
@@ -162,7 +149,6 @@ describe('liveChain manager', () => {
     const unsubscribe = subscribeLiveChain(1, () => undefined);
     FakeEventSource.instances[0].fail();
 
-    // Discovery later lands on a different backend: a genuinely new world.
     setApiBase('http://localhost:8205');
     expect(FakeEventSource.instances).toHaveLength(2);
     expect(FakeEventSource.instances[1].url).toBe(
@@ -204,7 +190,7 @@ describe('liveChain manager', () => {
 
     const source = FakeEventSource.instances[0];
     source.emit('block', 'not json');
-    source.emit('block', JSON.stringify({ number: 'soon', hash: '0x1' })); // wrong shape
+    source.emit('block', JSON.stringify({ number: 'soon', hash: '0x1' }));
     source.emit('block', JSON.stringify(payload(100)));
 
     expect(blocks.map(b => b.number)).toEqual(['100']);
@@ -222,8 +208,8 @@ describe('liveChain manager', () => {
 
     const source = FakeEventSource.instances[0];
     source.emit('block', JSON.stringify(payload(100)));
-    source.emit('block', JSON.stringify(payload(100))); // exact re-delivery
-    source.emit('block', JSON.stringify({ ...payload(100), hash: '0xother' })); // same number
+    source.emit('block', JSON.stringify(payload(100)));
+    source.emit('block', JSON.stringify({ ...payload(100), hash: '0xother' }));
 
     expect(seen).toEqual(['100']);
     expect(seenA).toEqual(['100']);
@@ -271,7 +257,6 @@ describe('useLiveBlocks / useLiveBlockEvents hooks', () => {
     expect(result.current.blocks.map(b => b.number)).toEqual(['100']);
     expect(seen).toEqual(['100']);
 
-    // Fallback transition reaches the hook too.
     act(() => {
       FakeEventSource.instances[0].fail();
     });
@@ -307,7 +292,6 @@ describe('mergeLiveBlocks (pure)', () => {
     const merged = mergeLiveBlocks(feed, live, 3);
     expect(merged).toHaveLength(3);
     expect(merged.map(b => b.number)).toEqual(['99', '98', '97']);
-    // The live read of block 99 (txCount 3) replaced the feed's row.
     expect(merged[0].transactionCount).toBe(3);
   });
 

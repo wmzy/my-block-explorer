@@ -1,10 +1,3 @@
-// Method-column protocol-chip rendering: a row whose to-address is in
-// the curated known-routers set for the current chain gets the chip
-// ('Uniswap V2', …) beside the method display — for both the pending/
-// unresolved selector display and the resolved name — while uncurated
-// rows render exactly the cells they did before (verified by asserting
-// the old structure: name + "+N more" + openchain chip, or the plain
-// em-dash/creation displays, with no protocol chip anywhere).
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -16,7 +9,6 @@ const MAINNET_V2_ROUTER = '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D';
 const MAINNET_SWAP_ROUTER02 = '0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45';
 const UNRELATED_CONTRACT = '0x1111111111111111111111111111111111111111';
 
-// swapExactTokensForTokens(uint256,uint256,address[],address,uint256)
 const SWAP_SELECTOR = '0x38ed1739';
 const SWAP_CALL = `${SWAP_SELECTOR}0000000000000000000000000000000000000000000000000000000000000020`;
 
@@ -36,7 +28,6 @@ describe('TxMethodCell protocol chip', () => {
       />,
     );
     expect(screen.getByText('Uniswap V2')).toBeInTheDocument();
-    // The truncated selector keeps its honest placeholder display.
     expect(screen.getByText(`${SWAP_SELECTOR.slice(0, 8)}…`)).toBeInTheDocument();
   });
 
@@ -96,8 +87,6 @@ describe('TxMethodCell protocol chip', () => {
     expect(screen.getByText('transfer')).toBeInTheDocument();
     expect(screen.getByText('(+1 more)')).toBeInTheDocument();
     expect(screen.getByText('openchain')).toBeInTheDocument();
-    // Structure unchanged from the pre-chip rendering: one wrapping span
-    // (title=full signature) around name + suffix + provenance chip.
     expect(container.querySelectorAll('span').length).toBe(4);
   });
 
@@ -139,8 +128,6 @@ describe('MethodCell routerLabel prop', () => {
       <MethodCell inputData={SWAP_CALL} toAddress={MAINNET_V2_ROUTER} outcome={resolvedOutcome} />,
     );
     expect(screen.queryByText(/Uniswap/)).not.toBeInTheDocument();
-    // Single candidate: wrapper span (title=signature) + name + openchain
-    // chip — exactly the pre-chip structure.
     expect(container.querySelectorAll('span').length).toBe(3);
   });
 });

@@ -1,6 +1,3 @@
-// Opt-in indexed transaction source: env parsing (opt-in, per chain) and
-// the Etherscan-compatible `txlist` mapping. Any contract mismatch must
-// resolve null so the caller falls back to the RPC heuristic.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import { indexedTxSourceFor, resetIndexedSourceCache } from '@/config/indexedSources';

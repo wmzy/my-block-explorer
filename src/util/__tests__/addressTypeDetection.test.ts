@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { isAddress, isAddressType } from '@/components/ui/addressTypeDetection';
-// The shape regex moved to its canonical home (util/address.ts); the
-// assertions below pin it there.
 import { HEX_ADDRESS_RE } from '../address';
 
 describe('addressTypeDetection', () => {

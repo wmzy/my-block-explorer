@@ -1,43 +1,14 @@
 import { createRpcClient } from './realTimeData';
 import { withRetry } from './errorHandler';
+import { formatContractCallError, formatContractResult } from './contractResult';
 import { get } from '@/util/http';
-import type { Abi, AbiParameter, Address, StateOverride } from 'viem';
+import type { Abi, Address, StateOverride } from 'viem';
+import type { ContractCallResult } from '@/types/contractInteraction';
+import type { EnhancedContractFunction } from './contractAbi';
 
-// errorHandler's withRetry is a decorator — it returns a wrapped fn. The
-// interact paths run one-shot operations, so bind and invoke in one step.
 const retryRpc = <R>(operation: () => Promise<R>): Promise<R> => withRetry(operation)();
 
-export type ContractFunction = {
-  name: string;
-  type: string;
-  inputs: ContractFunctionInput[];
-  outputs: ContractFunctionOutput[];
-  stateMutability: 'pure' | 'view' | 'nonpayable' | 'payable';
-};
-
-export type ContractFunctionInput = {
-  name: string;
-  type: string;
-  internalType?: string;
-  // Struct components of tuple inputs ('tuple', 'tuple[]'): preserved from
-  // the ABI so the Interact form can validate tuple arguments recursively.
-  components?: AbiParameter[];
-};
-
-export type ContractFunctionOutput = {
-  name: string;
-  type: string;
-  internalType?: string;
-};
-
-export type ContractCallResult = {
-  success: boolean;
-  result?: unknown;
-  error?: string;
-  gasUsed?: bigint;
-};
-
-export type ContractCallParams = {
+type ContractCallParams = {
   chainId: number;
   contractAddress: string;
   functionName: string;
@@ -47,31 +18,27 @@ export type ContractCallParams = {
   blockNumber?: bigint;
 };
 
-/**
- * Call a read-only contract function
- */
+const ABI_UNAVAILABLE: ContractCallResult = { success: false, error: 'Contract ABI not available' };
+
+// The call's ABI: the caller's, else the stored contract source's. Null when neither has one.
+async function resolveCallAbi(params: ContractCallParams & { abi?: string }): Promise<Abi | null> {
+  if (params.abi) {
+    return JSON.parse(params.abi) as Abi;
+  }
+  const contractSource = await fetchContractSource(params.chainId, params.contractAddress);
+  return contractSource?.abi ? (JSON.parse(contractSource.abi) as Abi) : null;
+}
+
 export async function readContract(
   params: ContractCallParams & { abi?: string },
 ): Promise<ContractCallResult> {
   try {
-    const client = await createRpcClient(params.chainId);
-
-    let abi: Abi;
-
-    if (params.abi) {
-      // Use the provided ABI directly
-      abi = JSON.parse(params.abi) as Abi;
-    } else {
-      // Fetch the contract ABI from the API
-      const contractSource = await fetchContractSource(params.chainId, params.contractAddress);
-      if (!contractSource?.abi) {
-        return {
-          success: false,
-          error: 'Contract ABI not available',
-        };
-      }
-      abi = JSON.parse(contractSource.abi) as Abi;
+    const abi = await resolveCallAbi(params);
+    if (!abi) {
+      return ABI_UNAVAILABLE;
     }
+
+    const client = await createRpcClient(params.chainId);
 
     const result = await retryRpc(async () => {
       return await client.readContract({
@@ -91,36 +58,21 @@ export async function readContract(
     console.error('Read contract failed:', error);
     return {
       success: false,
-      error: formatError(error),
+      error: formatContractCallError(error),
     };
   }
 }
 
-/**
- * Simulate a contract call
- */
 export async function simulateContract(
   params: ContractCallParams & { abi?: string; stateOverride?: StateOverride },
 ): Promise<ContractCallResult> {
   try {
-    const client = await createRpcClient(params.chainId);
-
-    let abi: Abi;
-
-    if (params.abi) {
-      // Use the provided ABI directly
-      abi = JSON.parse(params.abi) as Abi;
-    } else {
-      // Fetch the contract ABI from the API
-      const contractSource = await fetchContractSource(params.chainId, params.contractAddress);
-      if (!contractSource?.abi) {
-        return {
-          success: false,
-          error: 'Contract ABI not available',
-        };
-      }
-      abi = JSON.parse(contractSource.abi) as Abi;
+    const abi = await resolveCallAbi(params);
+    if (!abi) {
+      return ABI_UNAVAILABLE;
     }
+
+    const client = await createRpcClient(params.chainId);
 
     const simulation = await retryRpc(async () => {
       return await client.simulateContract({
@@ -130,9 +82,6 @@ export async function simulateContract(
         args: params.args,
         value: params.value,
         account: params.from as Address | undefined,
-        // Absent → the key is not spread at all: viem's serializer drops
-        // undefined overrides, keeping the eth_call request byte-identical
-        // to the pre-override wire format.
         ...(params.stateOverride !== undefined ? { stateOverride: params.stateOverride } : {}),
       });
     });
@@ -146,14 +95,11 @@ export async function simulateContract(
     console.error('Simulate contract failed:', error);
     return {
       success: false,
-      error: formatError(error),
+      error: formatContractCallError(error),
     };
   }
 }
 
-/**
- * Fetch contract source (from the backend API)
- */
 async function fetchContractSource(
   chainId: number,
   contractAddress: string,
@@ -178,60 +124,6 @@ async function fetchContractSource(
   }
 }
 
-/**
- * Format a contract call result
- */
-function formatContractResult(result: unknown): unknown {
-  if (typeof result === 'bigint') {
-    return result.toString();
-  }
-
-  if (Array.isArray(result)) {
-    return result.map(item => formatContractResult(item));
-  }
-
-  if (typeof result === 'object' && result !== null) {
-    const formatted: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(result)) {
-      formatted[key] = formatContractResult(value);
-    }
-    return formatted;
-  }
-
-  return result;
-}
-
-/**
- * Format an error message
- */
-function formatError(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    if ('message' in error && typeof error.message === 'string') {
-      return error.message;
-    }
-
-    if ('shortMessage' in error && typeof error.shortMessage === 'string') {
-      return error.shortMessage;
-    }
-  }
-
-  if (typeof error === 'string') {
-    return error;
-  }
-
-  return 'Unknown error occurred';
-}
-
-// Source tag for proxy contracts: 'proxy' = admin functions on proxy, 'impl' = implementation contract
-export type FunctionSource = 'proxy' | 'impl';
-
-// Enhanced function type with source and interaction type tags
-export type EnhancedContractFunction = ContractFunction & {
-  interactionType: 'read' | 'write';
-  source: FunctionSource;
-};
-
-// Filter types for function filtering
 export type ReadWriteFilter = 'all' | 'read' | 'write';
 export type SourceFilter = 'all' | 'proxy' | 'impl';
 
@@ -241,128 +133,19 @@ export type FilterState = {
   name: string;
 };
 
-// Canonical name(inputs) signature: disambiguates same-name overloads for
-// dedupe and per-call result keys. `inputs` is optional because raw
-// JSON.parse'd ABI entries may omit the key (the parser loop guards the
-// same way).
-export function functionSignature(func: {
-  name: string;
-  inputs?: readonly { type: string; name?: string }[];
-}): string {
-  return `${func.name}(${(func.inputs ?? []).map(i => i.type).join(',')})`;
-}
-
-/**
- * Parse both proxy and implementation ABIs, tagging functions by source
- * For non-proxy contracts, all functions are tagged as 'impl'
- */
-export function parseContractFunctionsUnified(
-  proxyABI: string | undefined,
-  implABI: string | undefined,
-): EnhancedContractFunction[] {
-  const functions: EnhancedContractFunction[] = [];
-
-  // Parse implementation ABI (or proxy ABI if no impl)
-  const targetABI = implABI ?? proxyABI;
-  if (targetABI) {
-    try {
-      const parsed = JSON.parse(targetABI) as Abi;
-      const funcs = parsed.filter(
-        (item): item is ContractFunction & { type: 'function' } => item.type === 'function',
-      );
-
-      for (const func of funcs) {
-        const isRead = func.stateMutability === 'view' || func.stateMutability === 'pure';
-        functions.push({
-          name: func.name,
-          type: func.type,
-          inputs: (func.inputs ?? []).map(input => ({
-            name: input.name ?? '',
-            type: input.type,
-            internalType: input.internalType,
-            components: input.components,
-          })),
-          outputs: (func.outputs ?? []).map(output => ({
-            name: output.name ?? '',
-            type: output.type,
-            internalType: output.internalType,
-          })),
-          stateMutability: func.stateMutability ?? 'nonpayable',
-          interactionType: isRead ? 'read' : 'write',
-          source: 'impl',
-        });
-      }
-    } catch (error) {
-      console.error('Failed to parse ABI:', error);
-    }
-  }
-
-  // Signatures already provided by the implementation ABI: the proxy loop
-  // dedupes on the full signature, not the bare name — a same-name overload
-  // with different parameters is a distinct entry, only an exact signature
-  // match is a duplicate.
-  const implSignatures = new Set(functions.map(functionSignature));
-
-  // If this is a proxy contract AND we have a separate proxy ABI, also add proxy functions
-  // Note: Most proxy admin functions are NOT in the proxy ABI, but some custom proxies may have them
-  if (proxyABI && implABI && proxyABI !== implABI) {
-    try {
-      const parsed = JSON.parse(proxyABI) as Abi;
-      const funcs = parsed.filter(
-        (item): item is ContractFunction & { type: 'function' } => item.type === 'function',
-      );
-
-      for (const func of funcs) {
-        // Skip signatures that exist in impl (avoid duplicates)
-        if (implSignatures.has(functionSignature(func))) continue;
-
-        const isRead = func.stateMutability === 'view' || func.stateMutability === 'pure';
-        functions.push({
-          name: func.name,
-          type: func.type,
-          inputs: (func.inputs ?? []).map(input => ({
-            name: input.name ?? '',
-            type: input.type,
-            internalType: input.internalType,
-            components: input.components,
-          })),
-          outputs: (func.outputs ?? []).map(output => ({
-            name: output.name ?? '',
-            type: output.type,
-            internalType: output.internalType,
-          })),
-          stateMutability: func.stateMutability ?? 'nonpayable',
-          interactionType: isRead ? 'read' : 'write',
-          source: 'proxy',
-        });
-      }
-    } catch (error) {
-      console.error('Failed to parse proxy ABI:', error);
-    }
-  }
-
-  return functions;
-}
-
-/**
- * Filter functions by read/write, source (proxy/impl), and name
- */
 export function filterFunctions(
   functions: EnhancedContractFunction[],
   filters: FilterState,
 ): EnhancedContractFunction[] {
   return functions.filter(func => {
-    // Filter by read/write
     if (filters.readWrite !== 'all' && func.interactionType !== filters.readWrite) {
       return false;
     }
 
-    // Filter by source (only for proxy contracts)
     if (filters.source !== 'all' && func.source !== filters.source) {
       return false;
     }
 
-    // Filter by name (case-insensitive substring)
     if (filters.name) {
       const nameLower = func.name.toLowerCase();
       const searchLower = filters.name.toLowerCase();

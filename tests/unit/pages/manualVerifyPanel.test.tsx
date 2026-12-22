@@ -1,88 +1,26 @@
-// Manual (local-trust) verify panel: the Contract view surfaces it for
-// unverified contracts (alongside the Sourcify panel) and for
-// manual-verified ones (badge + manage cell), and the panel's own
-// behavior — client-side ABI parse feedback, payload shape, submit
-// result mapping (success banner + refetch, admin-token/offline
-// attributions, remove flow). The HTTP layer and the query hooks are
-// mocked — no network.
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import './helpers/topNavigationMock';
+import './helpers/token/verifyPanelMocks';
+import {
+  VERIFY_ADDRESS as ADDRESS,
+  mockHookResult,
+  renderContractView,
+  resetVerifyPanelState,
+  unverifiedSourceResponse,
+} from './helpers/token/verifyPanelHarness';
 
-import Contract from '@/views/Contract';
 import { ManualVerifyPanel } from '@/views/Contract/ManualVerifyPanel';
 import { post, del } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
+import { useContractSource } from '@/services/contracts';
 
-// jsdom implements neither Element.scrollIntoView nor :focus scrolling.
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-vi.mock('@/services/contracts', () => ({
-  useContractSource: vi.fn(),
-  useContractCreation: vi.fn(),
-  useStorageLayout: vi.fn(),
-}));
-
-vi.mock('@/components/TopNavigation', async () => {
-  const React = await import('react');
-  return {
-    default: () => React.createElement('div', { 'data-testid': 'top-navigation' }),
-  };
-});
-
-vi.mock('@/components/SourceCodeViewer', async () => {
-  const React = await import('react');
-  return {
-    SourceCodeViewer: () => React.createElement('div'),
-  };
-});
-
-vi.mock('@/components/RpcConfig', async () => {
-  const React = await import('react');
-  return { default: () => React.createElement('div') };
-});
-
-vi.mock('@/util/http', async importOriginal => {
-  // Keep the real isBackendUnreachable: a pure predicate over ApiError
-  // that the panel's offline attribution branch depends on.
-  const actual = await importOriginal<typeof import('@/util/http')>();
-  return {
-    ...actual,
-    post: vi.fn(async () => ({})),
-    del: vi.fn(async () => ({})),
-  };
-});
-
-// The view's on-chain proxy probe reaches the browser RPC client; the
-// factory mock keeps it out of jsdom (the probe's own behavior is covered
-// in contractPage.test.tsx).
-vi.mock('@/util/realTimeData', () => ({
-  createRpcClient: vi.fn(),
-}));
-
-const mockReconnect = vi.fn(async (): Promise<{ url: string } | null> => null);
-vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
-  useServiceDiscovery: () => ({ reconnect: mockReconnect }),
-}));
-
-const ADDRESS = '0xabc0000000000000000000000000000000000001';
 const VALID_ABI = '[{"type":"function","name":"get","inputs":[],"outputs":[]}]';
-
-const unverifiedSourceResponse = {
-  contractSource: {
-    chainId: 1,
-    address: ADDRESS,
-    sourceCode: '',
-    abi: '',
-    verificationStatus: 'unverified',
-    verificationSource: 'none',
-    lastChecked: '2026-01-01T00:00:00Z',
-  },
-};
 
 const manualSourceResponse = {
   contractSource: {
@@ -92,38 +30,14 @@ const manualSourceResponse = {
   },
 };
 
-const mockHookResult = (data: unknown) =>
-  ({ data, loading: false, error: undefined, refetch: vi.fn() }) as unknown as never;
-
-function renderAt(path: string) {
-  const routes = createRoutes([
-    { path: '/chain/:chainId/contract/:address', component: () => Contract },
-  ]);
-  return render(
-    <MemoryRouter routes={routes} initialEntries={[path]}>
-      <View />
-    </MemoryRouter>,
-  );
-}
-
 beforeEach(() => {
-  sessionStorage.clear();
-  localStorage.clear();
-  vi.mocked(post).mockReset();
-  vi.mocked(post).mockResolvedValue({});
-  vi.mocked(del).mockReset();
-  vi.mocked(del).mockResolvedValue({});
-  mockReconnect.mockReset();
-  mockReconnect.mockResolvedValue(null);
-  vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
-  vi.mocked(useContractCreation).mockReturnValue(mockHookResult({ found: false }));
-  vi.mocked(useStorageLayout).mockReturnValue(mockHookResult(undefined));
+  resetVerifyPanelState();
 });
 
 describe('Contract view - manual trust affordance', () => {
   it('offers the manual panel alongside Sourcify in the unverified branch', async () => {
     const user = userEvent.setup();
-    renderAt(`/chain/1/contract/${ADDRESS}`);
+    renderContractView(`/chain/1/contract/${ADDRESS}`);
 
     await user.click(await screen.findByRole('button', { name: 'Verify in this page' }));
 
@@ -133,10 +47,9 @@ describe('Contract view - manual trust affordance', () => {
 
   it('shows the Manual (local trust) badge and manage cell for a manual mark', async () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(manualSourceResponse));
-    renderAt(`/chain/1/contract/${ADDRESS}`);
+    renderContractView(`/chain/1/contract/${ADDRESS}`);
 
     expect(await screen.findByText('Manual (local trust)')).toBeVisible();
-    // The unverified-only Sourcify affordance must not render.
     expect(screen.queryByRole('button', { name: 'Verify in this page' })).not.toBeInTheDocument();
 
     await userEvent
@@ -152,8 +65,6 @@ describe('ManualVerifyPanel', () => {
   const renderPanel = (marked = false) =>
     render(<ManualVerifyPanel chainId={1} address={ADDRESS} marked={marked} onChanged={vi.fn()} />);
 
-  // Paste semantics (fireEvent.change, the repo's textarea convention):
-  // userEvent.type would interpret [/{ as keyboard key descriptors.
   const pasteAbi = (raw: string) => {
     fireEvent.change(screen.getByLabelText('ABI (JSON array, required)'), {
       target: { value: raw },

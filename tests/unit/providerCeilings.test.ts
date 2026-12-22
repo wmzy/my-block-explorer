@@ -1,26 +1,9 @@
-/**
- * providerCeilings (services/providerCeilings.ts): persisted per-chain
- * eth_getLogs span ceilings with an in-memory fast path. Pins the load /
- * record / persist contract and the DB-failure degrade:
- * - load is lazy and cached ONCE per process (failure included — a DB
- *   hiccup at boot must not turn every getter into a retry loop),
- * - record updates memory immediately (the walk's next sub-span uses the
- *   smaller ceiling without waiting for a write round-trip) and persists
- *   fire-and-forget,
- * - no DB failure ever rejects into the caller — indexing must not break
- *   because a limits table is unavailable.
- *
- * The db seam is the module's only DB dependency, faked here with the
- * same chainable-builder shape the real drizzle db exposes.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fake = vi.hoisted(() => ({
-  // Rows a select of provider_limits_by_kind_by_kind resolves with.
   rows: [] as Array<{ chainId: number; kind: string; maxSpan: bigint; updatedAt: Date }>,
   selectCount: 0,
   selectError: null as Error | null,
-  // Upserts recorded by the insert builder (values + onConflict set).
   persists: [] as Array<{ values: Record<string, unknown>; set: Record<string, unknown> }>,
   insertError: null as Error | null,
 }));
@@ -37,10 +20,6 @@ vi.mock('@/server/logger', () => ({
 }));
 
 vi.mock('@/database/drizzle', () => {
-  // No table-identity checks: the service touches only provider_limits_by_kind,
-  // and importing the schema module inside the factory would freeze the
-  // FIRST module-registry instance while vi.resetModules hands the
-  // service a fresh one (identity mismatch, flaky by test order).
   const selectBuilder = () => ({
     from: () => ({
       then: (res: unknown, rej: unknown) => {
@@ -82,8 +61,6 @@ vi.mock('@/database/drizzle', () => {
   };
 });
 
-// Module-level state (the memory map + cached load promise) must be fresh
-// per test: reset the registry and import the service dynamically.
 const freshService = async () => {
   vi.resetModules();
   return import('@/services/providerCeilings');
@@ -111,7 +88,6 @@ describe('getProviderSpanCeiling', () => {
     expect(await getProviderSpanCeiling(1, 'balanceScan')).toBe(1_000n);
     expect(await getProviderSpanCeiling(10, 'getLogs')).toBe(2_000n);
     expect(await getProviderSpanCeiling(99, 'getLogs')).toBeUndefined();
-    // One lazy load served every getter — no per-get SELECT.
     expect(fake.selectCount).toBe(1);
     await getProviderSpanCeiling(1, 'getLogs');
     expect(fake.selectCount).toBe(1);
@@ -124,8 +100,6 @@ describe('getProviderSpanCeiling', () => {
     await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBeUndefined();
     expect(logMocks.warn).toHaveBeenCalledTimes(1);
 
-    // Memory still works after the failed load, and the cached failure is
-    // not retried on later getters.
     recordProviderSpanCeiling(1, 'getLogs', 250n);
     await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(250n);
     expect(fake.selectCount).toBe(1);
@@ -138,10 +112,7 @@ describe('recordProviderSpanCeiling', () => {
 
     recordProviderSpanCeiling(1, 'balanceScan', 250n);
 
-    // Memory is synchronous: even before any await, the getter (which
-    // short-circuits on the memory hit) sees the new ceiling.
     await expect(getProviderSpanCeiling(1, 'balanceScan')).resolves.toBe(250n);
-    // The record did not trigger a load — memory answered first.
     expect(fake.selectCount).toBe(0);
 
     await vi.waitFor(() => expect(fake.persists).toHaveLength(1));
@@ -180,13 +151,11 @@ describe('recordProviderSpanCeiling', () => {
       PROVIDER_CEILING_GROWTH_STREAK,
     } = await freshService();
 
-    // Unknown ceiling: nothing learned, nothing to grow.
     for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK; i += 1) {
       recordProviderSpanSuccess(1, 'getLogs', 100n);
     }
     await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBeUndefined();
 
-    // Learned ceiling 100: successes at 50 never count toward growth.
     recordProviderSpanCeiling(1, 'getLogs', 100n);
     for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK * 2; i += 1) {
       recordProviderSpanSuccess(1, 'getLogs', 50n);
@@ -204,13 +173,11 @@ describe('recordProviderSpanCeiling', () => {
     } = await freshService();
     await getProviderSpanCeiling(1, 'getLogs');
 
-    // Almost a full streak, then one rejection at the same ceiling.
     for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK - 1; i += 1) {
       recordProviderSpanSuccess(1, 'getLogs', 100n);
     }
     recordProviderSpanCeiling(1, 'getLogs', 50n);
 
-    // A fresh near-streak at the NEW ceiling must not add to the old one.
     for (let i = 0; i < PROVIDER_CEILING_GROWTH_STREAK - 1; i += 1) {
       recordProviderSpanSuccess(1, 'getLogs', 50n);
     }
@@ -227,7 +194,6 @@ describe('recordProviderSpanCeiling', () => {
     recordProviderSpanCeiling(1, 'getLogs', 125n);
 
     await vi.waitFor(() => expect(logMocks.warn).toHaveBeenCalledTimes(1));
-    // The ceiling stays usable in memory — persistence is an optimization.
     await expect(getProviderSpanCeiling(1, 'getLogs')).resolves.toBe(125n);
   });
 });

@@ -1,12 +1,3 @@
-// Wire contract for GET /api/chains/:chainId/addresses/:address/transactions.
-//
-// The honesty fields are the closed vocabularies the UI branches on; they
-// live here as zod enums so the backend's values and the frontend's unions
-// cannot drift apart (the mobile-era "coverage: 'mostly'" class of bug).
-// The transaction ENTRIES are validated as a list only: the payload is a
-// legacy-compatible superset (several explorers' shapes) and inventing a
-// strict schema would reject fields the views legitimately forward. The
-// envelope — what the honesty model depends on — is strict.
 import { z } from 'zod';
 import type { Transaction } from './blockchain';
 
@@ -20,6 +11,15 @@ export const txUnavailabilityReasonSchema = z.enum([
   'search-failed',
 ]);
 export type TxUnavailabilityReason = z.infer<typeof txUnavailabilityReasonSchema>;
+
+// Echoed narrowing filters: the backend compares wei as bigint, the wire carries decimal strings.
+export type AddressTxFilters<Value = string> = {
+  fromAddress?: string;
+  toAddress?: string;
+  minValue?: Value;
+  maxValue?: Value;
+  method?: string;
+};
 
 const filtersAppliedSchema = z
   .object({
@@ -45,9 +45,5 @@ export const addressTransactionPageSchema = z.looseObject({
   source: z
     .object({ kind: z.literal('indexer'), host: z.string() })
     .optional(),
-  // Job DTO is parsed defensively by the Deep Scan panel; the envelope only
-  // requires it to be absent-or-object-shaped.
   deepScan: z.unknown().optional(),
 });
-
-export type AddressTransactionPageEnvelope = z.infer<typeof addressTransactionPageSchema>;

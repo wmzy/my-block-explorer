@@ -1,13 +1,3 @@
-// First-run onboarding card: a compact three-step walkthrough (pick a
-// network → explore → read the data honestly) plus the three run modes
-// (see docs/INSTALLATION.md "Three ways to run it"). Mounted by the
-// Landing view at '/': on the first SETTLED visit (backend found or not)
-// that is not dismissed, Landing holds its chain redirect so the card is
-// actually readable; dismissal releases the redirect. It used to require
-// "no backend", which meant the degraded path got the best onboarding
-// while the recommended one-origin `npx` user landed on Home with zero
-// orientation. The card itself is presentational — visibility lives in
-// the pure helpers below so the matrix is unit-testable.
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { Button } from '@/components/ui/Button';
@@ -22,28 +12,18 @@ import { ONBOARDING_DISMISSED_STORAGE_KEY } from '@/util/storageKeys';
 import type { DiscoveryStatus } from '@/hooks/useAutoDiscovery';
 import { getPreferredChainId, readRememberedChainId } from './Landing';
 
-// Canonical literal lives in the manifest (util/storageKeys.ts);
-// re-exported so existing consumers keep this import point.
 export { ONBOARDING_DISMISSED_STORAGE_KEY as ONBOARDING_DISMISSED_KEY };
 
-// The command the setup ecosystem agrees on (SetupRequiredScreen's npx
-// tab shows the same string); single-sourced here for the Copy button
-// and the tests that pin it.
 export const GETTING_STARTED_COMMAND = 'npx my-block-explorer --port 8201';
 
-export const GETTING_STARTED_DOCS_URL =
+const GETTING_STARTED_DOCS_URL =
   'https://github.com/wmzy/my-block-explorer/blob/main/docs/INSTALLATION.md';
 
-export type GettingStartedVisibility = {
-  /** null while discovery is still running — the card must not flash. */
+type GettingStartedVisibility = {
   backendConnected: boolean | null;
   dismissed: boolean;
 };
 
-// Pure visibility derivation: the guide shows on the first visit where
-// discovery has SETTLED (connected true or false — null means still
-// scanning, which must not flash the card) until the persistent dismissal
-// flag is set.
 export function shouldShowGettingStarted({
   backendConnected,
   dismissed,
@@ -51,22 +31,12 @@ export function shouldShowGettingStarted({
   return backendConnected !== null && !dismissed;
 }
 
-// Maps the discovery lifecycle onto the tri-state the visibility rule
-// needs: 'found' → connected, 'idle'/'discovering' → still unknown (the
-// DiscoveryGate keeps children unmounted while scanning, so Landing only
-// ever sees the settled states — null is the belt-and-suspenders path),
-// 'not-found'/'error' → no backend either way.
 export function backendConnectedFromStatus(status: DiscoveryStatus): boolean | null {
   if (status === 'found') return true;
   if (status === 'idle' || status === 'discovering') return null;
   return false;
 }
 
-// Storage helpers isolated for testability (injectable storage — the
-// object flows into the guarded helpers in util/storageAccess.ts, so a
-// double gets the same treatment as the real global). A read failure
-// degrades to "not dismissed" — storage-unavailable browsers keep seeing
-// the guide rather than having it vanish permanently.
 export function readOnboardingDismissed(storage?: GuardedStorage): boolean {
   return readStorageItem(ONBOARDING_DISMISSED_STORAGE_KEY, null, storage) === '1';
 }
@@ -75,12 +45,6 @@ export function writeOnboardingDismissed(storage?: GuardedStorage): void {
   writeStorageItem(ONBOARDING_DISMISSED_STORAGE_KEY, '1', storage);
 }
 
-// Step 2's chain destinations: the remembered chain when one is valid,
-// else the preferred entry chain — the exact resolution the '/' landing
-// redirect performs (readRememberedChainId already rejects malformed and
-// unsupported ids), so the card can never point at a chain the app
-// itself would not open. Injecting the remembered id keeps the rule
-// unit-testable without touching localStorage.
 export function resolveGuideChainPaths(remembered: number | undefined = readRememberedChainId()): {
   blocks: string;
   contracts: string;
@@ -89,25 +53,11 @@ export function resolveGuideChainPaths(remembered: number | undefined = readReme
   return { blocks: `/chain/${chainId}/blocks`, contracts: `/chain/${chainId}/contracts` };
 }
 
-// Note on the ./Landing import above: Landing imports this card, so the
-// two modules form a cycle. It is safe by construction — both sides only
-// touch each other's exports at render time, and the borrowed helpers
-// are hoisted function declarations, never module-eval-time values.
-
 type GettingStartedProps = {
-  /** Persist the dismissal flag and hide the card. */
   onDismiss: () => void;
-  /**
-   * Whether a backend was found. Decides the subtitle only — the guide now
-   * shows on every first settled visit, so it must not claim "no local
-   * backend detected" inside a connected one-origin session.
-   */
   backendConnected: boolean;
 };
 
-// One line per run mode — the honest summary of what each mode gets
-// (details and verification live in docs/INSTALLATION.md). Names are
-// pinned by the tests so the copy cannot silently drift from the docs.
 const RUN_MODES = [
   {
     name: 'RPC-only (no backend)',
@@ -127,12 +77,6 @@ const RUN_MODES = [
 ] as const;
 
 const containerStyle = css`
-  /* Same full-viewport overlay as the SetupRequiredScreen this card sits
-     beside in the first-run flow (the degraded-mode banner stays on top of
-     both — established gate z-ordering). The container SCROLLS and top-
-     aligns its child: the card is taller than a laptop viewport, and the
-     old fixed+center pair pushed the header (including the dismiss button)
-     above the screen where no scroll could reach it. */
   position: fixed;
   inset: 0;
   display: flex;
@@ -146,8 +90,6 @@ const containerStyle = css`
 const contentWrapperStyle = css`
   width: 100%;
   max-width: 560px;
-  /* Auto margins center the card when it fits and collapse to zero when it
-     does not, so the top is always reachable. */
   margin: auto;
 `;
 
@@ -200,9 +142,6 @@ const closeStyle = css`
   }
 `;
 
-// Three-step walkthrough: the numbers come from a CSS counter on the
-// ordered list, so the markup stays a plain <ol>/<li> pair for assistive
-// tech while each step reads as a numbered row.
 const stepsStyle = css`
   display: flex;
   flex-direction: column;
@@ -265,8 +204,6 @@ const stepLinkStyle = css`
   font-size: var(--haze-text-sm);
 `;
 
-// Section heading above the run-mode list — one size step under the card
-// title, same muted color family as the mode descriptions.
 const sectionHeadingStyle = css`
   font-size: var(--haze-text-base, 16px);
   font-weight: var(--haze-weight-semibold);
@@ -312,8 +249,6 @@ const commandRowStyle = css`
   margin-bottom: var(--haze-space-6);
 `;
 
-// Standard bordered copy chrome (copyButtonBase) with this row's size
-// delta — the shared CopyButton owns the label swap.
 const copyButtonStyle = cx(
   copyButtonBase,
   css`
@@ -354,9 +289,6 @@ const docsStyle = css`
 `;
 
 export function GettingStarted({ onDismiss, backendConnected }: GettingStartedProps) {
-  // Step 2 resolves once per render through the shared landing rule —
-  // remembered chain when valid, preferred entry chain otherwise. Never
-  // a guessed chain id.
   const { blocks: blocksPath, contracts: contractsPath } = resolveGuideChainPaths();
 
   return (
@@ -373,8 +305,6 @@ export function GettingStarted({ onDismiss, backendConnected }: GettingStartedPr
                     : 'No local backend detected yet — the explorer is already browsing your chain through its public RPC. A local backend adds the indexed features.'}
                 </p>
               </div>
-              {/* Same dismiss path as "Don't show again": one mechanism,
-                  both controls persist the flag. */}
               <button
                 type="button"
                 className={closeStyle}

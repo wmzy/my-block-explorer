@@ -1,17 +1,5 @@
-// Pure SVG geometry for the Charts page: everything here maps a
-// gap-preserving day series into viewBox coordinates with ZERO data
-// knowledge — no fetching, no formatting policy, no React. Gaps are the
-// core contract: a null day breaks a line into separate segments and
-// leaves a bar slot empty; nothing is ever interpolated across a gap or
-// filled with zero.
-
-/** One value per grid day; null marks a day the series could not resolve. */
 export type GappedSeries = ReadonlyArray<number | null>;
 
-/**
- * Min/max over every non-null value of the given series sets, or null
- * when no set carries a single value.
- */
 export function seriesExtent(series: readonly GappedSeries[]): { min: number; max: number } | null {
   let min: number | null = null;
   let max: number | null = null;
@@ -25,10 +13,6 @@ export function seriesExtent(series: readonly GappedSeries[]): { min: number; ma
   return min === null || max === null ? null : { min, max };
 }
 
-/**
- * Expand an extent by `fraction` of its span on both sides (a flat or
- * single-value extent stays untouched — the caller renders a mid-line).
- */
 export function expandExtent(
   extent: { min: number; max: number },
   fraction = 0.05,
@@ -39,18 +23,6 @@ export function expandExtent(
   return { min: extent.min - pad, max: extent.max + pad };
 }
 
-/**
- * y-scaling for line charts: values normalized into [top, top + height]
- * (higher value → smaller y), clamped to the box. A flat extent maps to
- * the vertical center, mirroring the gas sparkline's flat-series rule.
- *
- * `height` is the height of the plot box itself — callers pass
- * `boxHeight - 2 * pad` because the padding has already been removed from
- * BOTH sides. Subtracting `top` a second time squeezed every series into
- * [top, top + height - top], so the minimum never reached the plot bottom
- * and the line sat `pad` pixels above the gridlines the Charts page draws
- * for the very same extent.
- */
 export function lineYScaler(
   extent: { min: number; max: number },
   top: number,
@@ -64,24 +36,12 @@ export function lineYScaler(
   };
 }
 
-/** x position of day `index` on a line chart spanning [left, right]. */
 export function lineX(index: number, count: number, left: number, right: number): number {
   const denominator = Math.max(1, count - 1);
   return left + (index / denominator) * (right - left);
 }
 
-/**
- * The plot box a chart draws its axis in: the four edges of the rectangle
- * every mark is mapped onto.
- *
- * The helpers used to take a single symmetric `pad`, which made a chart's
- * axis frame and its data frame two different rectangles: the Charts page
- * reserves a left column for y tick labels (46px) and a bottom row for day
- * labels (30px), so its data sat 38px left of and 22px below the gridlines
- * drawn for the same extent. Callers that draw an axis MUST pass the same
- * edges they draw it in.
- */
-export type ChartFrame = {
+type ChartFrame = {
   width: number;
   height: number;
   left: number;
@@ -90,7 +50,6 @@ export type ChartFrame = {
   bottom: number;
 };
 
-/** A frame that keeps the old symmetric `pad` on all four edges. */
 export const frameWithPad = (width: number, height: number, pad = 8): ChartFrame => ({
   width,
   height,
@@ -100,16 +59,6 @@ export const frameWithPad = (width: number, height: number, pad = 8): ChartFrame
   bottom: height - pad,
 });
 
-/**
- * Contiguous line segments (SVG path strings) for a gapped series: a run
- * of non-null days becomes one 'M…L…' path; null breaks the run. Runs of
- * a single day emit no segment (the caller's point markers carry it).
- *
- * `extent` overrides the per-series normalization; a two-series card passes
- * the extent of BOTH series so its lines share one scale (each series
- * normalizing over its own range draws two incomparable lines against one
- * set of gridlines).
- */
 export function buildLineSegments(
   series: GappedSeries,
   frame: ChartFrame,
@@ -131,11 +80,6 @@ export function buildLineSegments(
   return segments;
 }
 
-/**
- * Marker positions for every non-null day (line charts draw these as
- * dots). Shares {@link buildLineSegments}' frame and optional shared
- * extent, so markers and paths always land on the same transform.
- */
 export function linePoints(
   series: GappedSeries,
   frame: ChartFrame,
@@ -150,13 +94,8 @@ export function linePoints(
   return points;
 }
 
-export type BarRect = { x: number; y: number; w: number; h: number };
+type BarRect = { x: number; y: number; w: number; h: number };
 
-/**
- * Bar geometry for a gapped series on a zero baseline: one rect per
- * non-null day (null days keep an empty slot — the gap), each at least
- * `minHeight` tall so a real near-zero value stays visible.
- */
 export function buildBars(
   series: GappedSeries,
   frame: ChartFrame,
@@ -181,11 +120,6 @@ export function buildBars(
   });
 }
 
-/**
- * Grid-day tick indexes spread over the series (first and last included):
- * at most `maxTicks`, evenly stepped. Always includes day 0 when there
- * is anything to label.
- */
 export function dayTickPositions(dayCount: number, maxTicks = 5): number[] {
   if (dayCount <= 0) return [];
   if (dayCount <= maxTicks) return Array.from({ length: dayCount }, (_, i) => i);
@@ -196,7 +130,6 @@ export function dayTickPositions(dayCount: number, maxTicks = 5): number[] {
   return ticks;
 }
 
-/** UTC 'Sep 15' label for a day start (charts bucket by UTC day). */
 export function formatDayTick(dayStart: number): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',

@@ -1,36 +1,14 @@
-// castCommand builder tests: the Interact form's "Copy as cast" output is
-// a runnable foundry command — primitive args bare, strings/bytes quoted
-// with shell-escaped quotes, arrays/tuples falling back to viem-encoded
-// calldata, the form's trailing-omit rule mirrored, mutability selecting
-// call vs send, and unbuildable states (invalid/empty-required/null args)
-// surfacing as reasons instead of fabricated commands.
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData } from 'viem';
 import type { AbiFunction } from 'viem';
 
 import { buildCastCommand } from '@/util/castCommand';
 import { getDefaultRpcUrl } from '@/config/chains';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
+import { makeFunc, type TestFunction } from './scriptFixtures';
 
 const ADDR = '0x1111111111111111111111111111111111111111';
 const CONTRACT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const RPC = getDefaultRpcUrl(1);
-
-type TestFunction = EnhancedContractFunction;
-
-const makeFunc = (
-  inputs: ContractFunctionInput[],
-  name: string,
-  stateMutability: TestFunction['stateMutability'] = 'view',
-): TestFunction => ({
-  name,
-  type: 'function',
-  inputs,
-  outputs: [],
-  stateMutability,
-  interactionType: stateMutability === 'view' || stateMutability === 'pure' ? 'read' : 'write',
-  source: 'impl',
-});
 
 const build = (
   func: TestFunction,
@@ -104,8 +82,6 @@ describe('buildCastCommand signature form', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // Shortened signature + only the filled arg: identical selection to
-      // the form's submit path (viem picks the shorter overload).
       expect(result.command).toBe(`cast call ${CONTRACT} "info(address)" ${ADDR} --rpc-url ${RPC}`);
     }
   });
@@ -120,9 +96,6 @@ describe('buildCastCommand calldata fallback', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.form).toBe('calldata');
-      // Same bytes the form's submit path encodes (viem, same ABI entry).
-      // Annotated as a plain AbiFunction[] so args stays unknown[] — the
-      // narrow literal type would demand bigint values.
       const expectedAbi: AbiFunction[] = [
         {
           type: 'function',
@@ -296,9 +269,6 @@ describe('buildCastCommand unbuildable states', () => {
   });
 
   it('refuses an empty arg when no shorter overload accepts the filled count', () => {
-    // balanceOf(address) with only its own count known: encoding the
-    // emptied form would fabricate a balanceOf() selector that does not
-    // exist on the contract.
     const func = makeFunc([{ name: 'account', type: 'address' }], 'balanceOf');
 
     expect(build(func, [''], { overloadInputCounts: [1] })).toEqual({
@@ -322,8 +292,6 @@ describe('buildCastCommand unbuildable states', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // The shortened signature names the 2-input overload — the bytes
-      // never reach the command.
       expect(result.command).toBe(
         `cast send ${CONTRACT} "transfer(address,uint256)" ${ADDR} 5 --rpc-url ${RPC} --private-key <ENTER_YOUR_KEY>`,
       );
@@ -331,7 +299,6 @@ describe('buildCastCommand unbuildable states', () => {
   });
 
   it('refuses a filled count that matches no overload', () => {
-    // Overloads of 2 and 4 inputs; three filled args resolve to neither.
     const func = makeFunc(
       [
         { name: 'a', type: 'address' },

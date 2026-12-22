@@ -1,19 +1,3 @@
-// /signatures — the signature lookup tool. One input resolves a 4-byte
-// function selector or a 32-byte event topic0 against the openchain
-// signature registry through the backend's DuckDB-backed cache
-// (GET /api/signatures). Signatures are chain-agnostic, so the page is
-// deliberately not chain-scoped. The query rides the URL as ?q= (the
-// Contracts directory settle-guard/debounce pattern): deep links —
-// including the raw-log table's "Look up topic0" chips — land pre-filled
-// and auto-search, and every outcome state is a shareable link. No search
-// history is recorded (unlike the global search): lookups here are tool
-// queries, not navigation.
-//
-// Honesty contract: openchain is a public submissions database — an
-// honest miss ("No match in the openchain registry") is not proof that no
-// signature exists. Name fragments are NOT resolvable by the backend
-// (exact-selector lookups only), so a classified name degrades to an
-// explicit explanation instead of a silently wrong query.
 import type { KeyboardEvent } from 'react';
 import { css } from '@linaria/core';
 import { useDebouncedQueryParam } from '@/util/useDebouncedQueryParam';
@@ -36,23 +20,6 @@ import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { useChainlessNav } from '@/views/chainNav';
 
-// ---------------------------------------------------------------------------
-// Input classification (pure, exported for tests)
-//
-// Exactly three well-formed kinds, decided by strict shape:
-// - selector: 0x + exactly 8 hex characters
-// - topic0:   0x + exactly 64 hex characters
-// - name:     a signature-syntax fragment (letters, digits, _ [ ] , ( ))
-// Anything else is invalid with actionable guidance. Hex is
-// case-insensitive and normalized to lowercase; surrounding whitespace is
-// trimmed. Redundant-zero forms (0x0000…ABCD) are deliberately INVALID:
-// unless the length is exactly 8 or 64, padding or truncating changes
-// which value the string names, so ambiguous lengths are rejected with
-// guidance instead of guessed at. A bare hex word (no 0x prefix) is
-// likewise invalid with a prefix hint — silently treating "a9059cbb" as
-// a name would query the wrong database.
-// ---------------------------------------------------------------------------
-
 export type SignatureQueryClassification =
   | { kind: 'selector'; normalized: string }
   | { kind: 'topic0'; normalized: string }
@@ -62,7 +29,6 @@ export type SignatureQueryClassification =
 const HEX_BODY_RE = /^[0-9a-f]+$/i;
 const NAME_FRAGMENT_RE = /^[A-Za-z0-9_[\],()]+$/;
 
-/** Classify a raw lookup query (see the block above for the exact rules). */
 export function classifySignatureQuery(raw: string): SignatureQueryClassification {
   const query = raw.trim();
   if (query === '') {
@@ -108,14 +74,7 @@ export function classifySignatureQuery(raw: string): SignatureQueryClassificatio
   };
 }
 
-// Search params: ?q= is the lookup query (any string is a legal query —
-// classification renders guidance instead of rejecting the URL). Exported
-// for the page tests.
 export const searchSchema = z.object({ q: z.string().optional() });
-
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
 
 const toolbar = css`
   display: flex;
@@ -130,9 +89,6 @@ const queryBox = css`
   min-width: 260px;
 `;
 
-// Named to NOT shadow listToolbar's exported `sourceNote` (a different,
-// directory-page note style) — same-name-different-semantics is the
-// round-8 formatAddress trap class.
 const dataSourceNote = css`
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-sm);
@@ -237,13 +193,6 @@ const emptyNote = css`
   margin: var(--haze-space-2) 0 0;
 `;
 
-// ---------------------------------------------------------------------------
-// Pieces
-// ---------------------------------------------------------------------------
-
-// The found-candidates rows for one side. A separate component so the
-// found branch's narrowed outcome stays narrowed (the hook's found status
-// already carries the precise type).
 function FoundSignatureRows({ outcome }: { outcome: ResolvedSignatures }) {
   return (
     <ul className={signatureList}>
@@ -262,18 +211,13 @@ function FoundSignatureRows({ outcome }: { outcome: ResolvedSignatures }) {
 
 type LookupSectionProps = {
   title: string;
-  /** Whether the current query resolves on this side (selector→Functions, topic0→Events). */
   applicable: boolean;
-  /** Honest note for the side the current query cannot populate. */
   inapplicableNote: string;
   lookup: SignatureLookup & { refetch: () => void | Promise<unknown> };
   onRetryConnection: () => void;
   retryConnectionPending: boolean;
 };
 
-// One results section. Only the applicable side ever consults the lookup;
-// the other stays explicit about WHY it is empty instead of rendering a
-// misleading "no match".
 function LookupSection({
   title,
   applicable,
@@ -320,32 +264,20 @@ function LookupSection({
         </EmptyState>
       ) : lookup.status === 'found' ? (
         <FoundSignatureRows outcome={lookup.outcome} />
-      ) : // idle is statically reachable through the shared lookup union but
-      // never reaches a rendered section (sections only mount once a
-      // selector is classified); it renders nothing rather than guessing.
+      ) :
         null}
     </section>
   );
 }
 
-// ---------------------------------------------------------------------------
-// View
-// ---------------------------------------------------------------------------
-
 export default function SignaturesView() {
   const setSearch = useSetSearch(searchSchema);
   const { q: qParam } = useSearch(searchSchema);
 
-  // Chain-less page: the topbar follows the remembered chain (hook home:
-  // views/chainNav.ts useChainlessNav, shared with the other chain-less pages).
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
-  // The ?q= input (shared directory debounce): the debounced write or an
-  // Enter (commit) replaces the URL entry so typing does not spam history.
   const qFilter = useDebouncedQueryParam('q', qParam, setSearch);
 
-  // Classification drives everything below from the SETTLED URL value, so
-  // a deep link auto-searches the moment the page opens.
   const trimmedQ = (qParam ?? '').trim();
   const classification = trimmedQ === '' ? null : classifySignatureQuery(trimmedQ);
   const lookupSelector =
@@ -355,8 +287,6 @@ export default function SignaturesView() {
       : undefined;
   const lookup = useSignatureLookup(lookupSelector);
 
-  // The submit affordance reflects what is TYPED (immediate feedback);
-  // the results reflect the settled ?q= (debounce depth between them).
   const inputClassification = classifySignatureQuery(qFilter.value);
   const canSubmit =
     inputClassification.kind === 'selector' || inputClassification.kind === 'topic0';
@@ -368,10 +298,6 @@ export default function SignaturesView() {
     }
   };
 
-  // Backend-offline recovery (Contract view pattern): a plain Retry would
-  // fast-fail while the API base is unset, so the offline state re-runs
-  // service discovery first and re-asks the lookup once a service is back
-  // (util/useReconnectRefetch owns the idiom).
   const { handleRetryConnection, retryingConnection } = useReconnectRefetch(() => void lookup.refetch());
 
   return (

@@ -1,8 +1,3 @@
-// Read-only guard contract for the SQL console: the pure string gate in
-// src/routes/sql.ts decides what the admin endpoint will even attempt.
-// These tests pin the acceptance table — single SELECT/WITH statements
-// (including CTEs, subqueries and parenthesized forms) pass; anything
-// multi-statement, write/DDL-flavored, or garbage-led fails.
 import { describe, it, expect } from 'vitest';
 import { isReadOnlyQuery, readOnlyQueryRejection } from '@/routes/sql';
 
@@ -44,9 +39,6 @@ describe('isReadOnlyQuery — rejected queries', () => {
     expect(readOnlyQueryRejection(query)).not.toBeNull();
   });
 
-  // Every forbidden word, in every casing, anywhere in the text — even in
-  // a position a parser would treat as inert (comment, string literal):
-  // the guard is deliberately conservative because it is a string gate.
   it.each([
     'INSERT',
     'UPDATE',
@@ -70,8 +62,6 @@ describe('isReadOnlyQuery — rejected queries', () => {
     'SET',
     'RESET',
     'USE',
-    // Environment/filesystem readers: a read-only console over the
-    // operator's machine must not read arbitrary files or env vars.
     'GETENV',
     'READ_TEXT',
     'READ_BLOB',
@@ -95,8 +85,6 @@ describe('isReadOnlyQuery — rejected queries', () => {
   });
 
   it('rejects every filesystem/env reader as a SELECT call', () => {
-    // The exact exfiltration shapes, not just the words: these would
-    // otherwise be legal SELECT statements.
     expect(isReadOnlyQuery('SELECT getenv(\'HOME\')')).toBe(false);
     expect(isReadOnlyQuery('SELECT * FROM read_text(\'/etc/passwd\')')).toBe(false);
     expect(isReadOnlyQuery('SELECT * FROM read_csv(\'/etc/passwd\')')).toBe(false);
@@ -116,14 +104,9 @@ describe('isReadOnlyQuery — rejected queries', () => {
   });
 
   it('does not reject words merely contained in identifiers', () => {
-    // 'settings' contains "set", 'updates' contains "update" — word-token
-    // matching must not fire on substrings.
     expect(isReadOnlyQuery('SELECT * FROM settings')).toBe(true);
     expect(isReadOnlyQuery('SELECT * FROM updates')).toBe(true);
     expect(isReadOnlyQuery('SELECT * FROM user_settings')).toBe(true);
-    // ...but an identifier spelled exactly like a forbidden word still
-    // rejects — the guard cannot tell identifiers from keywords, and a
-    // false reject is the safe direction for a raw-SQL surface.
     expect(isReadOnlyQuery('SELECT * FROM "load"')).toBe(false);
   });
 

@@ -1,10 +1,3 @@
-// Frontend custom-chain service: fetched rows register into the runtime
-// registry (so getChainInfo resolves custom chains browser-side, the
-// mirror of the backend's RpcManager bootstrap), malformed rows are
-// dropped rather than fabricated, addCustomChain registers locally on
-// success and rejects with ApiError otherwise, and the
-// ensureCustomChainsLoaded gate is one-shot and failure-tolerant (a dead
-// backend settles silently — the unsupported state it guards stands).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiError } from '@/util/apiError';
 
@@ -17,7 +10,6 @@ vi.mock('@/util/http', () => ({
   api: { apiChain: true },
   get: mocks.get,
   post: mocks.post,
-  // Pass-through mirroring the real combinator (undefined signal allowed).
   withSignal: (o: unknown, signal?: AbortSignal) => ({ ...(o as object), signal }),
 }));
 
@@ -65,7 +57,7 @@ describe('fetchCustomChains', () => {
     mocks.get.mockResolvedValue({
       chains: [
         { chainId: 'not-a-number', name: 'x', symbol: 'y', rpcUrl: 'http://z' },
-        { chainId: 31337 }, // missing name/symbol/rpcUrl
+        { chainId: 31337 },
         null,
         ANVIL_ROW,
       ],
@@ -108,7 +100,6 @@ describe('addCustomChain', () => {
     await expect(addCustomChain({ rpcUrl: 'https://polygon-rpc.example' })).rejects.toMatchObject({
       status: 409,
     });
-    // Nothing registered: viem's own placeholder answer still stands.
     expect(getChainInfo(31337)?.rpcUrls.default.http).toEqual(['http://127.0.0.1:8545']);
   });
 
@@ -128,7 +119,6 @@ describe('ensureCustomChainsLoaded', () => {
 
     await expect(ensureCustomChainsLoaded()).resolves.toBeUndefined();
 
-    // Second call must not refire the failed request.
     await expect(ensureCustomChainsLoaded()).resolves.toBeUndefined();
     expect(mocks.get).toHaveBeenCalledTimes(1);
   });

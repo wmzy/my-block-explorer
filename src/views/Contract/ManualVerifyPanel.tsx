@@ -1,10 +1,3 @@
-// In-page local-trust panel for contracts the remote verifiers cannot
-// cover (anvil/hardhat/private deployments): paste the ABI (plus optional
-// source and name) and this explorer stores it as a manual verification
-// mark. The mark is a LOCAL TRUST ANNOTATION, not cryptographic
-// verification — the copy, the badge title, and the response all say so.
-// When a mark already exists the panel shows its state and offers the
-// removal that reverts the contract to unverified on the next fetch.
 import { useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { post, del } from '@/util/http';
@@ -19,9 +12,6 @@ import {
   verifySubmitLayout,
 } from './styles';
 
-// Mirrors the backend's contract (routes/verify.ts): the ABI must parse
-// to a non-empty array. Validated live while typing so a doomed 400 never
-// round-trips.
 type AbiParseResult = { ok: true } | { ok: false; reason: string };
 
 const parseAbiFeedback = (raw: string): AbiParseResult => {
@@ -44,9 +34,6 @@ const parseAbiFeedback = (raw: string): AbiParseResult => {
   }
 };
 
-// The endpoints' response shapes (see routes/verify.ts). Fields stay
-// optional — the http layer answers unknown shapes with undefined, never
-// with fabricated data.
 type ManualVerifyResponse = {
   verified?: boolean;
   verificationSource?: string;
@@ -56,9 +43,6 @@ type ManualDeleteResponse = {
   success?: boolean;
 };
 
-// Infra failures get plain-word attribution via the shared taxonomy
-// (verifyShared); 404 on REMOVE means no mark existed (the refetch that
-// follows lands on the honest state either way).
 const describeManualSubmitError = (error: unknown, action: 'save' | 'remove'): string =>
   describeSubmitError(error, {
     fallback: 'Request failed.',
@@ -125,9 +109,6 @@ const sourceInputStyles = css`
   resize: vertical;
 `;
 
-// Danger recipe for the remove action: the layout half is the shared
-// verifySubmitLayout; colors/hover/disabled stay here (the only danger
-// button in the family).
 const removeDangerStyles = css`
   background: var(--haze-color-danger-subtle);
   border: 1px solid color-mix(in srgb, var(--haze-color-danger) 25%, transparent);
@@ -167,9 +148,7 @@ export function ManualVerifyPanel({
 }: {
   chainId: number;
   address: string;
-  /** Whether the contract currently carries a manual verification mark. */
   marked: boolean;
-  /** Refresh the page's contract source after a save or removal. */
   onChanged: () => void;
 }) {
   const [abiText, setAbiText] = useState('');

@@ -1,10 +1,3 @@
-// Focused TokenTransfers tab tests: the service hook is mocked with a
-// settled page and the RPC client factory is mocked so token enrichment
-// resolves/rejects per fixture token. Pins the column contract, direction
-// badge variants driven by the backend field, per-standard amount
-// rendering (ERC-20 formatted, ERC-721 Token ID, ERC-1155 id/amounts,
-// raw fallback), the coverage-honesty banners, and nextCursor-driven
-// pagination.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState, type ReactNode } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -19,15 +12,12 @@ import { navigate } from '@native-router/core';
 import { getAddress } from 'viem';
 import '@testing-library/jest-dom/vitest';
 import TokenTransfers from '@/views/Address/TokenTransfers';
-// Type-only import: erased at runtime, so the vi.mock below is unaffected.
 import type { TokenTransfer, TokenTransferPage } from '@/services/tokenTransfers';
 
 const mocks = vi.hoisted(() => {
   const chainId = 1;
   const holder = '0x1234567890abcdef1234567890abcdef12345678';
   const counterparty = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
-  // Enrichment fixtures: erc20 resolves symbol+decimals; erc721 resolves
-  // symbol but reverts decimals; unknown reverts both (raw fallback).
   const tokenErc20 = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const tokenErc721 = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const tokenUnknown = '0xcccccccccccccccccccccccccccccccccccccccc';
@@ -103,8 +93,6 @@ const mocks = vi.hoisted(() => {
     coverage: 'partial',
     windowBlocks: 50_000,
   };
-  // "Search deeper" fixture: served when the hook is called with the
-  // widened window so the banner-update behavior is observable.
   const deepWindow = 200_000;
   const deepPage: TokenTransferPage = {
     transfers,
@@ -123,36 +111,19 @@ const mocks = vi.hoisted(() => {
     page,
     deepWindow,
     deepPage,
-    // Mock switch for the first-load case (data: undefined) without
-    // re-assigning the typed page fixture.
     emptyData: false,
     loading: false,
     error: undefined as Error | undefined,
     refetch: () => undefined,
-    // Cache-bypass latch stand-in: the view must call this before every
-    // explicit Retry/Refresh-triggered refetch.
     requestRefresh: () => undefined,
-    // Contract classification prop for the events-indexing CTA.
     isContract: false,
     queryArgs: [] as unknown[],
-    // Token-detection stand-in for the mocked useTokenOverview: 'token'
-    // = detected token contract (reads answered), 'plain-contract' =
-    // settled non-token contract, 'none' = disabled/unsettled (EOA or
-    // detection pending).
     detection: 'none',
-    // Optional mode tag stamped on the mocked settle (stale-settle guard
-    // tests); undefined models a pre-mode legacy payload (trusted).
     modeTag: undefined as 'token' | 'participant' | undefined,
   };
 });
 
 vi.mock('@/services/tokenTransfers', () => ({
-  // Args captured so pagination cases can assert the cursor (index 2),
-  // the widened window (index 4) and the scan mode (index 5); the page
-  // fixture is selected by the requested window so "Search deeper" can
-  // pin the banner update. The settle carries the modeTag knob so the
-  // view's stale-settle guard (mode mismatch → hidden) is testable;
-  // undefined models a legacy pre-mode payload (trusted as-is).
   useTokenTransfers: (...args: unknown[]) => {
     mocks.queryArgs = args;
     const page = args[4] === mocks.deepWindow ? mocks.deepPage : mocks.page;
@@ -164,16 +135,10 @@ vi.mock('@/services/tokenTransfers', () => ({
       refetch: mocks.refetch,
     };
   },
-  // Wrapper (not the bare reference) so vi.spyOn(mocks, 'requestRefresh')
-  // is honored: the factory runs once at import time, before any spy.
   requestTokenTransfersRefresh: () => mocks.requestRefresh(),
 }));
 
 vi.mock('@/services/tokenMetadata', () => ({
-  // The tab rides the page's module-cached detection hook (same
-  // useTokenOverview the Token Overview card uses); the stand-in resolves
-  // per the detection knob so the token / plain-contract / EOA paths are
-  // testable without RPC.
   useTokenOverview: (_chainId: number, _token: string, enabled: boolean) => {
     if (!enabled || mocks.detection === 'none') return undefined;
     if (mocks.detection === 'token') {
@@ -192,17 +157,13 @@ vi.mock('@/util/realTimeData', () => ({
       }
       if (call.address === mocks.tokenErc721) {
         if (call.functionName === 'symbol') return 'PUNK';
-        // No decimals() on the contract → the ERC-721 signal.
         throw new Error('execution reverted');
       }
-      // Unreadable token: both metadata reads fail → raw fallback.
       throw new Error('execution reverted');
     },
   })),
 }));
 
-// The local Badge wrapper is mocked so the variant the view PICKS is
-// directly observable (linaria classnames are opaque in tests).
 vi.mock('@/components/ui/Badge', () => ({
   Badge: ({ variant = 'default', children }: { variant?: string; children: ReactNode }) => (
     <span data-variant={variant}>{children}</span>
@@ -215,8 +176,6 @@ function TokenTransfersHost() {
   );
 }
 
-// Parent-refresh wiring: a button bumps the refreshSignal prop exactly the
-// way the address page's Refresh button does on the transfers tab.
 function RefreshSignalHost() {
   const [signal, setSignal] = useState(0);
   return (
@@ -240,9 +199,6 @@ const signalRoutes = createRoutes([
   { path: '/', component: () => Promise.resolve(RefreshSignalHost) },
 ]);
 
-// Param-driven host: navigating between addresses changes params WITHOUT
-// remounting the component — the same-route scenario the address page
-// actually runs (TypedLink to another address re-uses this route).
 const NEXT_ADDRESS = '0xdef8888888888888888888888888888888888888';
 function AddressParamHost() {
   const { params, router } = useMatched();
@@ -265,17 +221,11 @@ const addressRoutes = createRoutes([
   { path: '/:address', component: () => Promise.resolve(AddressParamHost) },
 ]);
 
-// Exposes the live search string so cases can pin ?ttPage= round-trips
-// through the URL (memory history is not window.location).
 function SearchProbe() {
   const [params] = useSearchParams();
   return <div data-testid="search-probe">{params.toString()}</div>;
 }
 
-// Legacy pre-coverage cached payload: the runtime can serve entries whose
-// coverage/windowBlocks tags never existed (the service type models only
-// the fresh shape) — this helper models the missing tags honestly so the
-// view's unknown-coverage branch is testable.
 type LegacyPageInput = Omit<TokenTransferPage, 'coverage' | 'windowBlocks'>;
 const legacyPage = (page: LegacyPageInput): TokenTransferPage => page as TokenTransferPage;
 
@@ -331,8 +281,6 @@ describe('TokenTransfers tab', () => {
     renderTab();
 
     expect(await screen.findByRole('columnheader', { name: 'Amount' })).toBeInTheDocument();
-    // The scan contract carries no timestamps: the Age column renders a
-    // placeholder, never a fabricated time.
     expect(screen.getByRole('columnheader', { name: 'Age' })).toBeInTheDocument();
 
     const hashLink = screen.getByText('0x11111111...11111111').closest('a');
@@ -341,8 +289,6 @@ describe('TokenTransfers tab', () => {
     const blockLink = screen.getByText('18,000,004').closest('a');
     expect(blockLink?.getAttribute('href')).toBe('/chain/1/block/18000004');
 
-    // The counterparty address appears in several link cells across rows
-    // (from/to columns); assert the address link exists among them.
     const fromLinks = screen
       .getAllByText('0xeeeeee...eeeeee')
       .map(el => el.closest('a')?.getAttribute('href'));
@@ -362,9 +308,6 @@ describe('TokenTransfers tab', () => {
   });
 
   it('labels a self-transfer SELF, never the collapsed OUT tag the backend sends', async () => {
-    // The backend scans `from` before `to` and collapses a self-transfer to
-    // ONE row tagged 'out'. Rendering that tag charged the address for
-    // sending to itself; the row's own from/to say what happened.
     mocks.page = {
       transfers: [
         {
@@ -390,11 +333,7 @@ describe('TokenTransfers tab', () => {
     renderTab();
 
     expect(await screen.findByText('1.5 TKN')).toBeInTheDocument();
-    // The Standard pill (a span), not the identically-labeled filter chip
-    // button introduced with ?ttStandard=.
     expect(screen.getByText('ERC-20', { selector: 'span' })).toBeInTheDocument();
-    // Symbol-known token column shows the symbol instead of the address;
-    // the link routes to the token's contract page, not the address page.
     expect(screen.getByText('TKN').closest('a')?.getAttribute('href')).toBe(
       `/chain/1/contract/${mocks.tokenErc20}`,
     );
@@ -410,11 +349,8 @@ describe('TokenTransfers tab', () => {
   it('falls back to the raw value + shortened token address when metadata is unreadable', async () => {
     renderTab();
 
-    // Never a guessed decimals amount: raw value stays raw.
     expect(await screen.findByText('999')).toBeInTheDocument();
-    // The shortened token address may render in more than one cell.
     expect(screen.getAllByText('0xcccccc...cccccc').length).toBeGreaterThan(0);
-    // The standard stays honestly ambiguous for that row.
     expect(screen.getByText('ERC-20/721')).toBeInTheDocument();
   });
 
@@ -435,9 +371,6 @@ describe('TokenTransfers tab', () => {
     expect(await screen.findByText(/Partial coverage/)).toBeInTheDocument();
     expect(screen.getByText(/after the last 50,000 blocks/)).toBeInTheDocument();
 
-    // Retry is a cache-bypassing refresh: the latch arms BEFORE the
-    // refetch re-issues the request (backend then re-scans instead of
-    // re-serving its 60s 'partial' cache entry).
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(refetchSpy).toHaveBeenCalledTimes(1);
@@ -464,24 +397,18 @@ describe('TokenTransfers tab', () => {
     expect(await screen.findByText(/after the last 50,000 blocks/)).toBeInTheDocument();
     const deepen = screen.getByRole('button', { name: 'Search deeper' });
     expect(deepen).toBeEnabled();
-    // Default request uses the backend's default window (undefined arg).
     expect(mocks.queryArgs[4]).toBeUndefined();
 
     fireEvent.click(deepen);
-    // 50,000 x 4; the widened request bypasses the shallower cache.
     await waitFor(() => expect(mocks.queryArgs[4]).toBe(200_000));
     expect(refreshSpy).toHaveBeenCalledTimes(1);
-    // The window rides the URL (shareable, refresh-stable, back/forward).
     expect(screen.getByTestId('search-probe')).toHaveTextContent('ttWindow=200000');
-    // The widened response drives the coverage banner numbers.
     expect(await screen.findByText(/after the last 200,000 blocks/)).toBeInTheDocument();
   });
 
   it('seeds the scan window from a shared ?ttWindow= deep link', async () => {
     renderTab('/?ttWindow=200000');
 
-    // The deep link alone drives the request: the widened window is read
-    // from the URL, not rebuilt from local state.
     expect(await screen.findByText(/after the last 200,000 blocks/)).toBeInTheDocument();
     expect(mocks.queryArgs[4]).toBe(200_000);
     expect(mocks.queryArgs[1]).toBe(mocks.holder);
@@ -495,10 +422,6 @@ describe('TokenTransfers tab', () => {
   });
 
   it('never scans the next address with the previous address\'s window', async () => {
-    // Window deep link on address A, then an in-app hop to address B on
-    // the SAME route (param change, no remount): B's URL carries no
-    // ?ttWindow, so B's very first request already uses the default
-    // window — the old reset-in-effect lagged one frame.
     renderAddressRoute(`/${mocks.holder}?ttWindow=200000`);
 
     expect(await screen.findByText(/after the last 200,000 blocks/)).toBeInTheDocument();
@@ -574,7 +497,6 @@ describe('TokenTransfers tab', () => {
 
     expect(await screen.findByText('No token transfers found')).toBeInTheDocument();
     expect(screen.queryByText(/Partial coverage/)).not.toBeInTheDocument();
-    // Window disclosure stays visible on complete coverage.
     expect(screen.getByText(/Scanned within the last 10,000 blocks/)).toBeInTheDocument();
   });
 
@@ -595,12 +517,10 @@ describe('TokenTransfers tab', () => {
     const prev = screen.getByRole('button', { name: 'Prev' });
     const next = screen.getByRole('button', { name: 'Next' });
     expect(prev).toBeDisabled();
-    // nextCursor non-null → Next stays available.
     expect(next).toBeEnabled();
     expect(mocks.queryArgs[2]).toBe('0');
 
     fireEvent.click(next);
-    // Page 2 → cursor (2-1)*25.
     expect(await screen.findByText('Page 2')).toBeInTheDocument();
     expect(mocks.queryArgs[2]).toBe('25');
     expect(screen.getByRole('button', { name: 'Prev' })).toBeEnabled();
@@ -613,8 +533,6 @@ describe('TokenTransfers tab', () => {
   it('seeds the page from a shared ?ttPage= deep link', async () => {
     renderTab('/?ttPage=2');
 
-    // The deep link is the pagination state: page 2's cursor rides the
-    // query from the URL alone (shareable, refresh-stable).
     expect(await screen.findByText('Page 2')).toBeInTheDocument();
     expect(mocks.queryArgs[2]).toBe('25');
     expect(screen.getByRole('button', { name: 'Prev' })).toBeEnabled();
@@ -643,23 +561,17 @@ describe('TokenTransfers tab', () => {
   });
 
   it('converges an out-of-range ?ttPage= deep link back to page 1 via replace', async () => {
-    // Settled payload with no rows past the list end: an empty page 3 is
-    // not a shareable state — the URL pins (replaces) to page 1.
     mocks.page = { transfers: [], nextCursor: null, coverage: 'complete', windowBlocks: 10_000 };
 
     renderTab('/?ttPage=3');
 
     await waitFor(() => expect(screen.getByTestId('search-probe')).toHaveTextContent('ttPage=1'));
-    // Page 1 with no rows renders the trusted empty state — never the
-    // beyond-data row a shareable empty page would show.
     expect(mocks.queryArgs[2]).toBe('0');
     expect(await screen.findByText('No token transfers found')).toBeInTheDocument();
     expect(screen.queryByText('No transfers on this page')).not.toBeInTheDocument();
   });
 
   it('keeps a mid-flight empty page instead of converging', async () => {
-    // First-load in flight (no settled data): nothing converges yet —
-    // the race guard must not replace-pin while the fetch is pending.
     mocks.page = { transfers: [], nextCursor: null, coverage: 'complete', windowBlocks: 10_000 };
     mocks.loading = true;
     mocks.emptyData = true;
@@ -671,8 +583,6 @@ describe('TokenTransfers tab', () => {
   });
 
   it('shows the first-scan freshness the payload reports', async () => {
-    // 2 minutes before "now": the real formatRelativeTime renders
-    // '2 min ago'. The line is the tab's data-freshness disclosure.
     mocks.page = {
       transfers: mocks.transfers,
       nextCursor: String(mocks.transfers.length),
@@ -700,17 +610,12 @@ describe('TokenTransfers tab', () => {
       'title',
       'Timestamps are not available for scan results',
     );
-    // Every row's Age placeholder carries the same explanation.
     const titled = screen.getAllByTitle('Timestamps are not available for scan results');
-    expect(titled.length).toBe(mocks.transfers.length + 1); // header + rows
-    // Stated once in full under the table.
+    expect(titled.length).toBe(mocks.transfers.length + 1);
     expect(screen.getByText('Timestamps are not available for scan results.')).toBeInTheDocument();
   });
 
   it('warns about unknown coverage on an empty pre-coverage payload instead of a trusted empty', async () => {
-    // Legacy cached payload without coverage/windowBlocks tags: coverage
-    // UNKNOWN must read differently from a complete scan that found
-    // nothing (and from a budget-capped partial scan).
     mocks.page = legacyPage({ transfers: [], nextCursor: null });
 
     renderTab();
@@ -719,7 +624,6 @@ describe('TokenTransfers tab', () => {
     expect(screen.getByText(/not proof that none exist/)).toBeInTheDocument();
     expect(screen.queryByText('No token transfers found')).not.toBeInTheDocument();
     expect(screen.queryByText(/Partial coverage/)).not.toBeInTheDocument();
-    // External escape hatch, same semantics as the tx tab's banner.
     expect(screen.getByText('Routescan')).toBeInTheDocument();
   });
 
@@ -738,8 +642,6 @@ describe('TokenTransfers tab', () => {
   });
 
   it('renders the loading state instead of a half-empty table', async () => {
-    // First-load loading means NO data yet; with stale data present the
-    // component shows the table plus a 'Loading page...' strip instead.
     mocks.loading = true;
     mocks.emptyData = true;
 
@@ -761,13 +663,7 @@ describe('TokenTransfers tab', () => {
   });
 
   it('shows a neutral note instead of the raw 400 when the address itself is invalid', async () => {
-    // A1: a bad-checksum address makes the scan 400, but the page-level
-    // guidance card already carries that verdict (same pure check, same
-    // address) — the tab must not repeat the guidance or surface the
-    // server message as if it were a scan/data problem.
     mocks.error = new Error('Invalid address checksum');
-    // Uppercase one body position the checksummed form holds lowercase:
-    // mixed case, guaranteed EIP-55 mismatch.
     const checksummed = getAddress(mocks.holder);
     let bad = checksummed;
     for (let i = 2; i < checksummed.length; i++) {
@@ -789,9 +685,6 @@ describe('TokenTransfers tab', () => {
 });
 
 describe('TokenTransfers tab - scan mode', () => {
-  // This describe is a top-level sibling of 'TokenTransfers tab', so it
-  // does NOT inherit that describe's beforeEach — reset the knobs the
-  // mode paths read (plus the shared page fixture) right here.
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.page = {
@@ -815,14 +708,10 @@ describe('TokenTransfers tab - scan mode', () => {
 
     renderTab();
 
-    // Active mode is a disabled primary button; the other view stays one
-    // click away (a contract can also hold other tokens).
     const own = await screen.findByRole('button', { name: 'Transfers of this token' });
     expect(own).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Transfers involving this address' })).toBeEnabled();
-    // The scan request itself is token-centric (mode is the 6th hook arg).
     expect(mocks.queryArgs[5]).toBe('token');
-    // Rows render under the default token view (legacy-untagged settle).
     expect(await screen.findAllByRole('row')).toHaveLength(1 + mocks.transfers.length);
   });
 
@@ -841,7 +730,6 @@ describe('TokenTransfers tab - scan mode', () => {
 
   it('keeps a settled non-token contract on participant mode', async () => {
     mocks.isContract = true;
-    // All probes reverted: a plain contract — no token view offered.
     mocks.detection = 'plain-contract';
 
     renderTab();
@@ -865,8 +753,6 @@ describe('TokenTransfers tab - scan mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transfers involving this address' }));
 
     await waitFor(() => expect(mocks.queryArgs[5]).toBe('participant'));
-    // The two lists have different lengths: page 3 of one is not a page
-    // of the other — the URL converged to page 1.
     await waitFor(() =>
       expect(screen.getByTestId('search-probe').textContent).toContain('ttPage=1'),
     );
@@ -875,10 +761,6 @@ describe('TokenTransfers tab - scan mode', () => {
   it('refuses the other mode settle instead of flashing it under the new label', async () => {
     mocks.isContract = true;
     mocks.detection = 'token';
-    // The mocked hook keeps serving the token-tagged settle even after
-    // the toggle: the view must hide it, not render it as participant
-    // rows (the query-layer store keeps the previous settle across an
-    // args switch).
     mocks.modeTag = 'token';
 
     renderTab();
@@ -888,7 +770,6 @@ describe('TokenTransfers tab - scan mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transfers involving this address' }));
 
     await waitFor(() => expect(mocks.queryArgs[5]).toBe('participant'));
-    // Guarded: no data rows of the stale token-mode page remain.
     expect(screen.queryAllByRole('row')).toHaveLength(0);
   });
 
@@ -920,7 +801,6 @@ describe('TokenTransfers tab - scan mode', () => {
 });
 
 describe('TokenTransfers tab - standard filter chips', () => {
-  // Row identity per fixture: the truncated tx-hash text each row renders.
   const rowOf = (n: 1 | 2 | 3 | 4 | 5) => `0x${String(n).repeat(8)}...${String(n).repeat(8)}`;
 
   beforeEach(() => {
@@ -945,8 +825,6 @@ describe('TokenTransfers tab - standard filter chips', () => {
     for (const label of ['All', 'ERC-20', 'ERC-721', 'ERC-1155']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
-    // Absent ?ttStandard= is the all-state: All is the active (disabled)
-    // chip and no ttStandard key exists in the URL.
     expect(screen.getByRole('button', { name: 'All' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'ERC-20' })).toBeEnabled();
     expect(screen.getByTestId('search-probe').textContent).not.toContain('ttStandard=');
@@ -959,19 +837,15 @@ describe('TokenTransfers tab - standard filter chips', () => {
     await screen.findByRole('columnheader', { name: 'Amount' });
     fireEvent.click(screen.getByRole('button', { name: 'ERC-721' }));
 
-    // Only the ERC-721-shaped row stays on screen; the others are hidden,
-    // not re-fetched (the scan args never change with the filter).
     expect(await screen.findByText(rowOf(2))).toBeInTheDocument();
     expect(screen.queryByText(rowOf(1))).not.toBeInTheDocument();
     expect(screen.queryByText(rowOf(4))).not.toBeInTheDocument();
     expect(screen.queryByText(rowOf(5))).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ERC-721' })).toBeDisabled();
-    // The filter rides the URL with the tab pinned exactly like ?ttPage=.
     expect(screen.getByTestId('search-probe').textContent).toContain('ttStandard=erc721');
     expect(screen.getByTestId('search-probe').textContent).toContain('tab=transfers');
     expect(mocks.queryArgs[2]).toBe('0');
 
-    // Back to All: the key is dropped (never a serialized "all" value).
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await waitFor(() =>
       expect(screen.getByTestId('search-probe').textContent).not.toContain('ttStandard='),
@@ -980,8 +854,6 @@ describe('TokenTransfers tab - standard filter chips', () => {
   });
 
   it('hides rows without log-shape evidence under an active chip instead of guessing', async () => {
-    // Legacy pre-logStandard payload: rows carry no evidence, so an
-    // active filter honestly hides them all (they come back on All).
     const legacyRows = mocks.transfers.map(row => {
       const legacy = { ...row };
       delete legacy.logStandard;
@@ -1004,13 +876,11 @@ describe('TokenTransfers tab - standard filter chips', () => {
   it('lands a ?ttStandard= deep link already filtered', async () => {
     renderTab('/?tab=transfers&ttStandard=erc1155');
 
-    // Only the two ERC-1155 rows render; the chip is active from the URL.
     expect(await screen.findByText(rowOf(4))).toBeInTheDocument();
     expect(screen.getByText(rowOf(5))).toBeInTheDocument();
     expect(screen.queryByText(rowOf(1))).not.toBeInTheDocument();
     expect(screen.queryByText(rowOf(2))).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ERC-1155' })).toBeDisabled();
-    // The deep link is preserved verbatim — no rewrite on landing.
     expect(screen.getByTestId('search-probe').textContent).toContain('ttStandard=erc1155');
   });
 
@@ -1022,8 +892,6 @@ describe('TokenTransfers tab - standard filter chips', () => {
   });
 
   it('renders the per-page empty state without touching ?ttPage when the filter empties the page', async () => {
-    // Raw page HAS rows (so the beyond-data convergence must never fire),
-    // none of them ERC-721-shaped.
     const non721Rows = mocks.transfers.filter(row => row.logStandard !== 'erc721');
     mocks.page = {
       transfers: non721Rows,
@@ -1035,12 +903,9 @@ describe('TokenTransfers tab - standard filter chips', () => {
     renderTab('/?tab=transfers&ttPage=2&ttStandard=erc721');
 
     expect(await screen.findByText(/No ERC-721 transfers on this page/)).toBeInTheDocument();
-    // The chip stays active and the deep page stays pinned: the filter is
-    // client-side, so it can never trip the ?ttPage= reset.
     expect(screen.getByRole('button', { name: 'ERC-721' })).toBeDisabled();
     expect(screen.getByTestId('search-probe').textContent).toContain('ttPage=2');
     expect(screen.getByTestId('search-probe').textContent).toContain('ttStandard=erc721');
-    // Pagination stays reachable — the filter only narrowed THIS page.
     expect(screen.getByText('Page 2')).toBeInTheDocument();
     expect(screen.queryByText('No transfers on this page')).not.toBeInTheDocument();
   });

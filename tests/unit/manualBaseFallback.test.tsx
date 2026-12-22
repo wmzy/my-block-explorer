@@ -1,14 +1,3 @@
-// Manual-base fallback honesty contract:
-//
-//  - when a stored manual base fails its startup probe and the localhost
-//    scan takes over, the hook must SAY so: switchedFromManual exposes
-//    {configured, using} while the stored choice itself is never erased;
-//  - an alive manual base, no stored base, or a scan that finds nothing
-//    keeps switchedFromManual null (no misleading banner);
-//  - an explicit manual connect (setApiUrl) supersedes the fallback, and
-//    the reconnect fall-through surfaces the switch like startup does;
-//  - DiscoveryGate renders a dismissible banner only while connected on
-//    the fallback; dismissal is session-scoped per configured→using pair.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -16,62 +5,25 @@ import type { ComponentProps } from 'react';
 import { useAutoDiscovery } from '@/hooks/useAutoDiscovery';
 import { DiscoveryGate } from '@/components/ServiceSetup/DiscoveryGate';
 import { getApiBase, setApiBase, getStoredManualBase } from '@/util/apiBase';
+import {
+  inFlight,
+  installFetch,
+  MANUAL_BASE,
+  MANUAL_URL,
+  PORT_URLS,
+  respond,
+} from './helpers/autoDiscoveryKit';
 
-const PORT_URLS = [8201, 8202, 8203, 8204, 8205].map(port => `http://localhost:${port}/api/health`);
-const MANUAL_BASE = 'http://192.168.1.50:9000';
-const MANUAL_URL = `${MANUAL_BASE}/api/health`;
 const DEGRADED_BANNER_TEXT =
   'Backend not found — indexed data (contracts, events, search suggestions) unavailable.';
 
-type PendingProbe = {
-  resolve: (response: Response) => void;
-  reject: (error: unknown) => void;
-};
-
-const inFlight = new Map<string, PendingProbe>();
-
-// fetch double mimicking probeHealth's needs: requests stay pending until
-// the test settles them; aborting rejects with a browser-like DOMException.
-function installFetch() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      return new Promise<Response>((resolve, reject) => {
-        inFlight.set(url, { resolve, reject });
-        init?.signal?.addEventListener('abort', () => {
-          if (inFlight.get(url)) {
-            inFlight.delete(url);
-            reject(new DOMException('The operation was aborted.', 'AbortError'));
-          }
-        });
-      });
-    }),
-  );
-}
-
-function okHealth(): Response {
-  return new Response(JSON.stringify({ status: 'ok', version: 'test-version' }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-function respond(url: string, response: Response = okHealth()) {
-  const probe = inFlight.get(url);
-  inFlight.delete(url);
-  probe?.resolve(response);
-}
-
-// Settle the startup sequence for "dead manual base → scan finds `port`".
 async function settleFallbackScan(port: number) {
-  // Manual probe burns its patient 5s budget, then the scan starts.
   await act(async () => {
     vi.advanceTimersByTime(5000);
   });
   respond(PORT_URLS[port - 8201]);
   await act(async () => {
-    vi.advanceTimersByTime(1500); // remaining scan probes time out
+    vi.advanceTimersByTime(1500);
   });
 }
 
@@ -100,9 +52,7 @@ describe('useAutoDiscovery manual-base fallback', () => {
       configured: MANUAL_BASE,
       using: 'http://localhost:8204',
     });
-    // The runtime base is the scanned one…
     expect(getApiBase()).toBe('http://localhost:8204');
-    // …but the stored choice survives untouched.
     expect(getStoredManualBase()).toBe(MANUAL_BASE);
   });
 
@@ -137,9 +87,6 @@ describe('useAutoDiscovery manual-base fallback', () => {
     const { result } = renderHook(() => useAutoDiscovery());
     await act(async () => {});
 
-    // Manual probe burns 5s, then the scan starts and also times out —
-    // two separate flushes: the scan timers only register after the
-    // manual probe's rejection settles.
     await act(async () => {
       vi.advanceTimersByTime(5000);
     });
@@ -153,8 +100,6 @@ describe('useAutoDiscovery manual-base fallback', () => {
   });
 
   it('treats a stored base matching the scanned origin (trailing slash) as no switch', async () => {
-    // Same backend, differently spelled: the manual probe of the slashed
-    // variant fails, the scan's canonical URL answers. Not a switch.
     localStorage.setItem('my-block-explorer-api-url', 'http://localhost:8201/');
     const { result } = renderHook(() => useAutoDiscovery());
     await act(async () => {});
@@ -203,7 +148,6 @@ describe('useAutoDiscovery manual-base fallback', () => {
     act(() => {
       reconnecting = result.current.reconnect();
     });
-    // Manual base is dead on reconnect: fail fast (network-level reject).
     const probe = inFlight.get(MANUAL_URL);
     inFlight.delete(MANUAL_URL);
     probe?.reject(new TypeError('Failed to fetch'));
@@ -256,7 +200,6 @@ describe('DiscoveryGate switched-backend banner', () => {
     expect(banner.textContent).toContain(
       'Indexed data (contracts, events) may differ between backends.',
     );
-    // Connected: the degraded-mode banner has no business here.
     expect(screen.queryByText(DEGRADED_BANNER_TEXT)).toBeNull();
     expect(screen.getByTestId('app-content')).toBeInTheDocument();
   });
@@ -277,8 +220,6 @@ describe('DiscoveryGate switched-backend banner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Configured backend/)).toBeNull();
 
-    // Same situation re-detected (fresh object identity, same values):
-    // still dismissed for this session.
     view.rerender(
       <DiscoveryGate
         {...{
@@ -305,7 +246,6 @@ describe('DiscoveryGate switched-backend banner', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
-    // A different scanned base is a genuinely new situation.
     view.rerender(
       <DiscoveryGate
         {...{

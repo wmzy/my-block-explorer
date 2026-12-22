@@ -1,11 +1,3 @@
-// crossChainProbe unit tests: the pure selection/ordering logic against
-// the real chain config, and the probe/fan-out against a mocked
-// util/realTimeData client (the repo's standard service-test seam) plus
-// a mocked custom-chain registry service. Pinned contracts: candidate
-// selection (exclusion, custom append, cap, dedupe), the code ?? '0x'
-// EOA/contract classification incl. the EIP-7702 designator, per-call
-// timeout → explicit failed, bounded-pool fan-out that NEVER rejects,
-// and display ordering that never compares raw balances.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -25,23 +17,15 @@ vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
 
-// The custom-chain service (backend fetch + registry mirror) is replaced
-// with settled fixtures: the probe only needs the registry snapshot
-// AFTER the one-shot load resolves.
 vi.mock('@/services/customChains', () => ({
   ensureCustomChainsLoaded: vi.fn(async () => undefined),
   listCustomChains: vi.fn(() => customChainFixtures),
 }));
 
 vi.mock('@/config/customChains', () => ({
-  // The service reads the registry from the config module; services/
-  // customChains only provides the one-shot backend load. Both mocks
-  // read the same hoisted, lazily-mutated fixtures below.
   listCustomChains: vi.fn(() => customChainFixtures),
 }));
 
-// Registry fixtures shared with the hoisted mock factory below: the
-// array is mutated per case, the factory's closure reads it lazily.
 const customChainFixtures = vi.hoisted(
   () =>
     [] as {
@@ -55,12 +39,8 @@ const customChainFixtures = vi.hoisted(
 
 const ADDRESS = getAddress(`0x${'ab'.repeat(20)}`);
 
-// The first five POPULAR_CHAINS after mainnet (polygon, bsc, arbitrum,
-// base, optimism) — pinned against the real config so a popularity
-// reorder surfaces here, not in the UI.
 const POPULAR_HEAD_EXCLUDING_MAINNET = [137, 56, 42161, 8453, 10];
 
-// Minimal client stand-in: only the two calls the probe makes.
 const clientWith = (
   getBalance: (args: { address: `0x${string}` }) => Promise<bigint>,
   getCode: (args: { address: `0x${string}` }) => Promise<string | undefined>,
@@ -83,7 +63,6 @@ describe('selectProbeChains', () => {
   });
 
   it('lets the next popular chain slide in when the viewed one is popular', () => {
-    // Viewing polygon: mainnet takes its slot, the head stays five long.
     expect(selectProbeChains(137, [])).toEqual([1, 56, 42161, 8453, 10]);
   });
 
@@ -99,7 +78,6 @@ describe('selectProbeChains', () => {
 
   it('dedupes customs against popular picks and the viewed chain', () => {
     customChainFixtures.push(
-      // 137 is already a popular pick; 1 is the viewed chain.
       { chainId: 137, name: 'Dupe', symbol: 'D', decimals: 18, rpcUrl: 'http://x' },
       { chainId: 1, name: 'Current', symbol: 'C', decimals: 18, rpcUrl: 'http://x' },
       { chainId: 31337, name: 'Anvil', symbol: 'ETH', decimals: 18, rpcUrl: 'http://y' },
@@ -112,7 +90,6 @@ describe('selectProbeChains', () => {
 
   it('keeps the popular head at the configured size regardless of customs', () => {
     expect(PROBE_POPULAR_CHAIN_COUNT).toBe(5);
-    // Viewing a chain outside the popular list leaves the head untouched.
     expect(selectProbeChains(99999, []).slice(0, PROBE_POPULAR_CHAIN_COUNT)).toEqual([
       1,
       ...POPULAR_HEAD_EXCLUDING_MAINNET.slice(0, 4),
@@ -204,7 +181,6 @@ describe('probeAddressOnChain', () => {
     try {
       vi.mocked(createRpcClient).mockResolvedValue(
         clientWith(
-          // A hung RPC node: never answers.
           () => new Promise<bigint>(() => undefined),
           () => Promise.resolve('0x'),
         ),
@@ -249,7 +225,6 @@ describe('probeAddressAcrossChains', () => {
       ...POPULAR_HEAD_EXCLUDING_MAINNET,
       31337,
     ]);
-    // The registry snapshot is read after the one-shot load resolves.
     expect(listCustomChains).toHaveBeenCalled();
     for (const outcome of outcomes) {
       expect(outcome).toEqual(okOutcome(outcome.chainId, BigInt(outcome.chainId)));
@@ -305,9 +280,7 @@ describe('probeAddressAcrossChains', () => {
     const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
     await tick();
 
-    // Exactly the first three candidates are in flight...
     expect(started).toEqual(POPULAR_HEAD_EXCLUDING_MAINNET.slice(0, 3));
-    // ...and one more starts only after a slot frees.
     release.get(137)!();
     await tick();
     expect(started).toEqual([...POPULAR_HEAD_EXCLUDING_MAINNET.slice(0, 3), 8453]);

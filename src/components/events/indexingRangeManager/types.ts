@@ -1,36 +1,7 @@
-// Type vocabulary of the IndexingRangeManager panel — the bigint range
-// model plus the overlap / form-state shapes — shared by the component
-// (../IndexingRangeManager.tsx) and its helper modules.
+import type { IndexingRange as StoredIndexingRange, RangeDirection } from '@/types/indexingRange';
 
-export type RangeStatus = 'pending' | 'indexing' | 'paused' | 'completed' | 'error';
-export type RangeDirection = 'forward' | 'backward';
-
-export type IndexingRange = {
-  chainId: number;
-  address: `0x${string}`;
-  rangeId: number;
-  fromBlock: bigint;
-  toBlock: bigint;
-  direction: RangeDirection;
-  currentBlock: bigint | null;
-  status: RangeStatus;
-  totalEventsIndexed: number;
-  errorMessage: string | null;
-  priority: number;
-  // ISO strings on the wire (bigintJsonResponse serializes the persisted
-  // model); Date objects still arrive from raw test fixtures. Unused for
-  // rendering — kept for model completeness.
-  createdAt: string | Date | null;
-  updatedAt: string | Date | null;
-};
-
-export type Overlap = {
-  rangeId: number;
-  fromBlock: bigint;
-  toBlock: bigint;
-  overlapStart: bigint;
-  overlapEnd: bigint;
-};
+// ISO stamps on the wire; raw test fixtures still carry Date objects.
+export type IndexingRange = StoredIndexingRange<bigint, string | Date>;
 
 export type AddRangeForm = {
   fromBlock: string;
@@ -45,9 +16,7 @@ export type QuickCreateForm = {
   blockCount: string;
 };
 
-// A would-be range that overlaps an already-loaded one, pending an explicit
-// second click. `source` picks which form's submit button relabels to
-// 'Create anyway' and which input changes reset the gate.
+// A would-be range that overlaps a loaded one until the user confirms.
 export type OverlapGate = {
   source: 'manual' | 'quick';
   range: IndexingRange;

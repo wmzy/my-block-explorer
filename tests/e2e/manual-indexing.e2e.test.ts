@@ -10,7 +10,6 @@ vi.mock('@/services/EventIndexingService', () => ({
   pauseIndexingRange: vi.fn(),
   resumeIndexingRange: vi.fn().mockResolvedValue({ success: true }),
   getActiveRangeJob: vi.fn(),
-  // api-app calls this at module scope; it must resolve or import fails.
   reconcileInterruptedRanges: vi.fn().mockResolvedValue(undefined),
   getContractEvents: vi
     .fn()
@@ -62,7 +61,6 @@ vi.mock('@/services/ContractSourceService', () => ({
   },
 }));
 
-// Import mocked functions after vi.mock setup
 import {
   addIndexingRange,
   getIndexingRanges,
@@ -81,7 +79,6 @@ const chainId = 1;
 const contractAddress = '0x1234567890123456789012345678901234567890';
 const baseUrl = `/api/chains/${chainId}/contracts/${contractAddress}/events`;
 
-// Base persisted range row returned by getIndexingRanges mocks.
 const rangeFixture = (overrides: Record<string, unknown> = {}) => ({
   chainId: 1,
   address: contractAddress,
@@ -101,8 +98,6 @@ const rangeFixture = (overrides: Record<string, unknown> = {}) => ({
 describe('Manual Range Indexing E2E', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The mutating range routes share the event-range-write bucket
-    // (6/min·burst 3); this suite posts to them in every case.
     resetRateLimiterState();
   });
 
@@ -169,7 +164,6 @@ describe('Manual Range Indexing E2E', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fromBlock: 18000000,
-          // missing toBlock
         }),
       });
 
@@ -656,8 +650,6 @@ describe('Manual Range Indexing E2E', () => {
       const addData = await addResponse.json();
       expect(addData.rangeId).toBe(1);
 
-      // Persistent mock: consumed by both the GET /ranges call and the
-      // start endpoint's pre-start validation lookup.
       (getIndexingRanges as MockFunction).mockResolvedValue([rangeFixture()]);
 
       const getResponse = await app.request(`${baseUrl}/ranges`, {
@@ -714,7 +706,6 @@ describe('Manual Range Indexing E2E', () => {
 
       expect(addResponse.status).toBe(201);
 
-      // Consumed by the start endpoint's pre-start validation lookup.
       (getIndexingRanges as MockFunction).mockResolvedValue([rangeFixture()]);
 
       const startResponse = await app.request(`${baseUrl}/ranges/1/start`, {
@@ -760,7 +751,6 @@ describe('Manual Range Indexing E2E', () => {
       expect(response.status).toBe(500);
       const data = await response.json();
       expect(data.error).toBe('internal_error');
-      // The body stays generic; the driver text lives only in the server log.
       expect(data.message).toBe('Failed to add indexing range');
       expect(JSON.stringify(data)).not.toContain('Database connection failed');
     });

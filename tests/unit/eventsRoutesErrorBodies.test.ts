@@ -1,129 +1,17 @@
-/**
- * Failure-shape contract for the two read-only events endpoints:
- * - GET .../events must answer 500 with an error envelope ({error, message}),
- *   never a success-shaped body (empty events page) that clients could
- *   render as "no events found";
- * - GET .../indexing-status must answer 503 with an error envelope instead
- *   of fabricating a zeroed status object ("indexed nothing") the database
- *   never reported.
- * - GET .../events pagination: non-numeric offset/limit must 400 with
- *   invalid_offset/invalid_limit (the unified list contract), never leak NaN
- *   into SQL offsets; numeric input keeps the legacy clamp behavior.
- * - GET .../events argFilters: non-object JSON and non-scalar values
- *   (arrays/objects/null — a typo like {a: [1,2]}) must 400 with
- *   invalid_arg_filters naming the offending key; silently dropping them
- *   would run the query unfiltered and return a wrong answer that looks
- *   right. Scalar filters keep flowing through unchanged.
- * - GET .../events block bounds: junk like fromBlock=abc must 400 with
- *   invalid_from_block/invalid_to_block instead of being treated as absent
- *   (the silent-unfilter class again); numeric and empty/absent stay as-is.
- *
- * The service and middleware modules are mocked, mirroring
- * eventsRoutesCatchupGating.test.ts: these tests pin the route wiring, not
- * service semantics.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resetRateLimiterState } from '@/middleware/rate-limit';
-
-const mocks = vi.hoisted(() => ({
-  gate: vi.fn(),
-  addIndexingRange: vi.fn(),
-  updateIndexingRange: vi.fn(),
-  deleteIndexingRange: vi.fn(),
-  startIndexingRange: vi.fn(),
-  pauseIndexingRange: vi.fn(),
-  resumeIndexingRange: vi.fn(),
-  getActiveRangeJob: vi.fn(),
-  updateRangeStatus: vi.fn(),
-  createRangeAll: vi.fn(),
-  createRangeRecent: vi.fn(),
-  createRangeFirst: vi.fn(),
-  createRangeContinue: vi.fn(),
-  createRangeCatchup: vi.fn(),
-  getIndexingRanges: vi.fn(),
-  getContractEvents: vi.fn(),
-  getEventStatistics: vi.fn(),
-  getIndexingStatus: vi.fn(),
-  getContractSource: vi.fn(),
-}));
-
-vi.mock('@/middleware/admin-token', () => ({
-  requireAdminTokenIfConfigured: mocks.gate,
-}));
-
-vi.mock('@/services/EventIndexingService', () => ({
-  addIndexingRange: mocks.addIndexingRange,
-  updateIndexingRange: mocks.updateIndexingRange,
-  deleteIndexingRange: mocks.deleteIndexingRange,
-  startIndexingRange: mocks.startIndexingRange,
-  pauseIndexingRange: mocks.pauseIndexingRange,
-  resumeIndexingRange: mocks.resumeIndexingRange,
-  getActiveRangeJob: mocks.getActiveRangeJob,
-  updateRangeStatus: mocks.updateRangeStatus,
-  createRangeAll: mocks.createRangeAll,
-  createRangeRecent: mocks.createRangeRecent,
-  createRangeFirst: mocks.createRangeFirst,
-  createRangeContinue: mocks.createRangeContinue,
-  createRangeCatchup: mocks.createRangeCatchup,
-  getIndexingRanges: mocks.getIndexingRanges,
-  getContractEvents: mocks.getContractEvents,
-  getEventStatistics: mocks.getEventStatistics,
-  getIndexingStatus: mocks.getIndexingStatus,
-  // Re-imported by the real EventExportService from the same module.
-  buildEventFilterConditions: vi.fn(() => []),
-}));
-
-vi.mock('@/services/EventExportService', () => ({
-  buildEventsCsv: vi.fn(),
-  EXPORT_MAX_ROWS: 100_000,
-  fetchFilteredEventsForExport: vi.fn(),
-  getFilteredEventCount: vi.fn(),
-}));
-
-vi.mock('@/services/ContractSourceService', () => ({
-  contractSourceService: {
-    getContractSource: mocks.getContractSource,
-  },
-}));
-
-import app from '@/routes/events';
-
-const CHAIN_ID = 1;
-const ADDRESS = '0x1234567890123456789012345678901234567890';
-const BASE = `/chains/${CHAIN_ID}/contracts/${ADDRESS}/events`;
-
-const request = (path: string, init?: RequestInit) => app.request(path, init);
+import {
+  ADDRESS,
+  BASE,
+  CHAIN_ID,
+  mocks,
+  request,
+  resetEventsRouteMocks,
+} from './helpers/eventsRoutesHarness';
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  // Range-write POSTs share the event-range-write bucket (6/min·burst 3);
-  // rapid sequential posts would 429 without the per-test reset.
-  resetRateLimiterState();
-  // Default gate behavior: allow through (the open/unset branch).
-  mocks.gate.mockImplementation(async (_c: unknown, next: () => Promise<void>) => {
-    await next();
-  });
-  mocks.getIndexingRanges.mockResolvedValue([]);
-  mocks.getContractEvents.mockResolvedValue({
-    events: [],
-    total: 0,
-    page: 1,
-    pageSize: 50,
-    totalPages: 0,
-  });
-  mocks.getEventStatistics.mockResolvedValue({
-    totalEvents: 0,
-    eventsByType: {},
-    uniqueEventTypes: 0,
-  });
-  mocks.getIndexingStatus.mockResolvedValue({ status: 'idle', ranges: [] });
-  mocks.getContractSource.mockResolvedValue(null);
+  resetEventsRouteMocks();
 });
 
-// A service failure tagged with an errorCode is a retryable backend failure
-// (e.g. the creation-block lookup threw): it must surface as 503 with that
-// code, never as a 400 about the request — the validation never ran.
 describe('range writes: a service-tagged retryable failure is 503, never a 400', () => {
   const lookupFailed = {
     success: false,
@@ -337,10 +225,8 @@ describe('GET .../events/indexing-status failure shape', () => {
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.error).toBe('indexing_status_unavailable');
-    // The driver's own wording is logged, never echoed to the client.
     expect(body.message).toBe('Failed to load indexing status');
     expect(JSON.stringify(body)).not.toContain('db locked');
-    // The zeroed status object of the old 200 response must not resurface.
     for (const field of [
       'status',
       'creationBlock',
@@ -368,10 +254,6 @@ describe('GET .../events/indexing-status failure shape', () => {
 });
 
 describe('malformed JSON on the range write routes', () => {
-  // The three body-bearing write handlers parse via readJsonBody ABOVE
-  // their generic catch (the contracts.ts read/simulate/estimate pattern):
-  // malformed JSON must answer the repo-wide 400 invalid_json envelope,
-  // never the 500 internal_error arm (which also logged a false alarm).
   const post = (path: string) =>
     request(path, { method: 'POST', body: '{not json', headers: { 'Content-Type': 'application/json' } });
 

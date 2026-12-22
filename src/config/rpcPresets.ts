@@ -1,4 +1,3 @@
-// Curated RPC endpoint presets shown in the RPC settings modal
 export type RpcPreset = {
   name: string;
   url: string;
@@ -6,10 +5,7 @@ export type RpcPreset = {
   provider: string;
 };
 
-// Module-private on purpose: getRpcPresets is the only public accessor
-// (the export had zero external importers, src or tests).
 const RPC_PRESETS: Record<number, RpcPreset[]> = {
-  // Ethereum Mainnet
   1: [
     {
       name: 'Infura',
@@ -31,7 +27,6 @@ const RPC_PRESETS: Record<number, RpcPreset[]> = {
     },
   ],
 
-  // Polygon
   137: [
     {
       name: 'Polygon RPC',
@@ -53,7 +48,6 @@ const RPC_PRESETS: Record<number, RpcPreset[]> = {
     },
   ],
 
-  // BSC
   56: [
     {
       name: 'BSC RPC',
@@ -75,7 +69,6 @@ const RPC_PRESETS: Record<number, RpcPreset[]> = {
     },
   ],
 
-  // Arbitrum One
   42161: [
     {
       name: 'Arbitrum RPC',
@@ -91,7 +84,6 @@ const RPC_PRESETS: Record<number, RpcPreset[]> = {
     },
   ],
 
-  // Optimism
   10: [
     {
       name: 'Optimism RPC',
@@ -107,7 +99,6 @@ const RPC_PRESETS: Record<number, RpcPreset[]> = {
     },
   ],
 
-  // Mantle
   5000: [
     {
       name: 'Mantle RPC',

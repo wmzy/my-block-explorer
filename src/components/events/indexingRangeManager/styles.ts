@@ -14,8 +14,6 @@ export const headerStyles = css`
   align-items: center;
   margin-bottom: 16px;
 
-  /* Narrow screens: heading, creation note, and action buttons stack
-     instead of squeezing into one ~340px row. */
   @media (max-width: 768px) {
     flex-wrap: wrap;
     gap: 8px;
@@ -53,9 +51,6 @@ export const rangeItemStyles = css`
     background: var(--haze-color-bg-muted);
   }
 
-  /* Narrow screens: range facts and their action buttons cannot share one
-     ~340px row — facts stack above the buttons (which then get the full
-     row width for their long labels). */
   @media (max-width: 768px) {
     flex-direction: column;
     align-items: stretch;
@@ -205,9 +200,6 @@ export const addFormStyles = css`
   border-radius: 6px;
   margin-top: 16px;
 
-  /* Narrow screens: from/to/direction fields wrap onto their own rows,
-     each field taking the full row width (the 120px desktop slivers are
-     unusable for 8-digit block numbers on a phone). */
   @media (max-width: 768px) {
     flex-wrap: wrap;
 

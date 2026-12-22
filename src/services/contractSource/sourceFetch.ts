@@ -1,20 +1,11 @@
 import { createLogger } from '../../server/logger';
 import type { Address } from 'viem';
-// Shared AbortController+timer budget wrapper for the plain HTTP fetches.
 import { fetchWithTimeout } from '../../util/fetchWithTimeout';
-import type { ContractFile, ContractSource } from './types';
+import type { ContractFile } from '@/types/contractSource';
+import type { ContractSource } from './types';
 
 const logger = createLogger('contract-source-service');
 
-/**
- * Build the persisted source bundle from an upstream `sources` map, the
- * ONE convention for both Sourcify and Blockscan payloads: a single .sol
- * file serves its content bare (Blockscan previously wrapped even a lone
- * file in a `// File:` header — the same payload shape rendered
- * differently depending on which upstream answered); multiple files join
- * with `// File:` headers; `sourceFiles` is only populated for multi-file
- * payloads.
- */
 export function buildSourceBundle(
   sources: Record<string, { content?: string }>,
 ): { sourceCode: string; sourceFiles?: ContractFile[] } {
@@ -36,15 +27,12 @@ export function buildSourceBundle(
   };
 }
 
-// Fetch contract source from Blockscan
 export async function fetchFromBlockscan(
   chainId: number,
   address: Address,
 ): Promise<ContractSource | null> {
   try {
     const url = `https://vscode.blockscan.com/srcapi/${chainId}/${address}`;
-    // Same 8s budget as the sibling explorer-API fetch below: a stalled
-    // Blockscan response must not hold the whole source lookup hostage.
     const response = await fetchWithTimeout(url, {}, 8000);
 
     if (!response.ok) {
@@ -132,8 +120,7 @@ export async function fetchFromBlockscan(
   }
 }
 
-// Fetch the ABI from an Etherscan-compatible explorer API
-export async function fetchAbiFromExplorer(chainId: number, address: Address): Promise<string> {
+async function fetchAbiFromExplorer(chainId: number, address: Address): Promise<string> {
   try {
     const url = `https://api.routescan.io/v2/network/mainnet/evm/${chainId}/etherscan?module=contract&action=getsourcecode&address=${address}`;
     const response = await fetchWithTimeout(url, {}, 8000);

@@ -12,13 +12,11 @@ import {
   transferStandardFromTopics,
 } from '@/util/tokenTransferDecode';
 
-// Addresses are derived through getAddress so the expected checksummed
-// forms below are viem's, not hand-transcribed ones.
 const TOKEN = getAddress('0x5fbdb2315678afecb367f032d93f642f64180aa3');
 const SENDER = getAddress('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 const RECIPIENT = getAddress('0x70997970c51812dc3a010c7d01b50e0d17dc79c8');
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
-const ERC20_VALUE = 1234500000000000000n; // 1.2345 tokens at 18 decimals
+const ERC20_VALUE = 1234500000000000000n;
 
 const erc20TransferAbi = parseAbi([
   'event Transfer(address indexed from, address indexed to, uint256 value)',
@@ -33,15 +31,10 @@ const erc1155BatchAbi = parseAbi([
   'event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)',
 ]);
 
-// encodeEventTopics returns a loose tuple (indexed array/struct topics may be
-// null); every event here only indexes addresses and uints, so widen to a
-// plain string list matching the receipt-log input shape.
 function topicsOf(parameters: Parameters<typeof encodeEventTopics>[0]): string[] {
   return encodeEventTopics(parameters) as string[];
 }
 
-// Log builders mirror receipt shape. The token address is lowercase on
-// purpose — the decoder must checksum it in the output.
 const erc20Log = (from: Hex, to: Hex, value: bigint) => ({
   address: TOKEN.toLowerCase(),
   topics: topicsOf({ abi: erc20TransferAbi, eventName: 'Transfer', args: { from, to } }),
@@ -83,7 +76,6 @@ const erc1155BatchLog = (
   data: encodeAbiParameters(parseAbiParameters('uint256[], uint256[]'), [ids, values]),
 });
 
-// A left-padded 32-byte word body (no 0x), for hand-rolling malformed data.
 const wordBody = (value: bigint): string => value.toString(16).padStart(64, '0');
 
 describe('decodeTokenTransfersFromLogs', () => {
@@ -106,7 +98,7 @@ describe('decodeTokenTransfersFromLogs', () => {
   });
 
   it('decodes an ERC-721 Transfer (4 topics, empty data) with the tokenId from topics[3]', () => {
-    const tokenId = 2n ** 128n + 1n; // deliberately beyond Number.MAX_SAFE_INTEGER
+    const tokenId = 2n ** 128n + 1n;
     const decoded = decodeTokenTransfersFromLogs([erc721Log(SENDER, RECIPIENT, tokenId)]);
     expect(decoded).toEqual([
       {
@@ -158,12 +150,10 @@ describe('decodeTokenTransfersFromLogs', () => {
       eventName: 'Transfer',
       args: { from: SENDER, to: RECIPIENT },
     });
-    const truncatedData = encodeAbiParameters([{ type: 'uint256' }], [ERC20_VALUE]).slice(0, -2); // 31 bytes
+    const truncatedData = encodeAbiParameters([{ type: 'uint256' }], [ERC20_VALUE]).slice(0, -2);
     const nonHexData = `0x${'zz'.repeat(32)}`;
-    const shortAddressTopic = [validTopics[0], '0x1234', validTopics[2]]; // topics[1] not 20-byte-extractable
-    // 5 topics: neither the 3-topic ERC-20 nor the 4-topic ERC-721 shape.
+    const shortAddressTopic = [validTopics[0], '0x1234', validTopics[2]];
     const wrongTopicCount = [...validTopics, validTopics[0], validTopics[0]];
-    // Offsets claim the second array starts at byte 1024, far past the end.
     const firstArrayOnly = encodeAbiParameters([{ type: 'uint256[]' }], [[7n]]).slice(2);
     const lyingBatchData = `0x${wordBody(64n)}${wordBody(1024n)}${firstArrayOnly}`;
 
@@ -201,7 +191,7 @@ describe('decodeTokenTransfersFromLogs', () => {
       erc1155BatchLog(RECIPIENT, SENDER, [1n], [2n]),
       erc721Log(RECIPIENT, SENDER, 3n),
       erc1155SingleLog(SENDER, RECIPIENT, 4n, 5n),
-      { address: TOKEN, topics: [`0x${'ee'.repeat(32)}`], data: '0x' }, // ignored tail
+      { address: TOKEN, topics: [`0x${'ee'.repeat(32)}`], data: '0x' },
     ]);
     expect(decoded.map(transfer => transfer.kind)).toEqual([
       'erc20',
@@ -209,13 +199,11 @@ describe('decodeTokenTransfersFromLogs', () => {
       'erc721',
       'erc1155_single',
     ]);
-    expect(decoded[1].from).toBe(RECIPIENT); // batch keeps its own from/to
+    expect(decoded[1].from).toBe(RECIPIENT);
   });
 });
 
 describe('transferStandardFromTopics', () => {
-  // Same fixture family as the decoder cases above: real viem-encoded
-  // topic vectors, so the shapes pinned here are the wire shapes.
   it('splits the shared Transfer selector by indexed-topic count', () => {
     expect(transferStandardFromTopics(erc20Log(SENDER, RECIPIENT, 1n).topics)).toBe('erc20');
     expect(transferStandardFromTopics(erc721Log(SENDER, RECIPIENT, 3n).topics)).toBe('erc721');
@@ -241,11 +229,9 @@ describe('transferStandardFromTopics', () => {
       eventName: 'Transfer',
       args: { from: SENDER, to: RECIPIENT },
     });
-    // Five topics: neither the 3-topic ERC-20 nor the 4-topic ERC-721 shape.
     expect(
       transferStandardFromTopics([...transferTopics, transferTopics[0], transferTopics[0]]),
     ).toBeUndefined();
-    // TransferSingle missing its operator slot (3 topics, not 4).
     const singleTopics = topicsOf({
       abi: erc1155SingleAbi,
       eventName: 'TransferSingle',

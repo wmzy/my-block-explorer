@@ -1,17 +1,9 @@
-// Dev-chain reset banner (PM-review P0): rendered from the Home page,
-// it compares the live head against this browser's stored high-water
-// mark for the chain (services/chainReset.ts) and, when the head went
-// backwards past the reorg threshold, offers one-click clearing of the
-// explorer's chain-scoped cached-immutable entries. Copy follows the
-// honesty contract: the suspicion is named as a suspicion ("looks
-// like"), the scope of the clear is stated, and nothing claims more
-// knowledge than the head regression itself provides.
 import { useState } from 'react';
 import { css } from '@linaria/core';
 import { Alert } from 'haze-ui';
 import { toast } from 'haze-ui';
 import { Button } from '@/components/ui/Button';
-import { ApiError } from '@/util/apiError';
+import { ADMIN_TOKEN_REQUIRED_MESSAGE, describeApiError } from '@/util/adminGate';
 import { formatNumber } from '@/util/format';
 import {
   acknowledgeChainReset,
@@ -22,12 +14,6 @@ import {
   type ClearedChainCacheData,
   type StoredChainHead,
 } from '@/services/chainReset';
-
-// Same guidance the other gated writes give (403 = the browser has no or
-// a wrong token while the server requires ADMIN_TOKEN — util/http already
-// attached whatever this browser stores).
-const ADMIN_TOKEN_GUIDANCE =
-  'Requires admin token — set it via ⚙ RPC → Admin token. The server must have ADMIN_TOKEN configured.';
 
 const bannerRow = css`
   display: flex;
@@ -53,18 +39,12 @@ const noteStyle = css`
   font-size: var(--haze-font-size-sm, 0.875rem);
 `;
 
-export type ChainResetBannerProps = {
+type ChainResetBannerProps = {
   chainId: number;
-  /** The page's live head (null while feeds load observes nothing). */
   head: bigint | null;
 };
 
-/**
- * Pure visibility verdict for the banner: a suspicion with a readable
- * baseline that was not dismissed for THIS regression. Exported so tests
- * pin the exact logic the component applies.
- */
-export function shouldShowResetBanner(
+function shouldShowResetBanner(
   suspected: boolean,
   storedHead: StoredChainHead | null,
   chainId: number,
@@ -72,12 +52,7 @@ export function shouldShowResetBanner(
   return suspected && storedHead !== null && !isResetDismissed(chainId, storedHead.blockNumber);
 }
 
-/**
- * Pure copy for the banner. The lead sentence is the pinned PM-review
- * copy; the detail stays honest — a head regression is evidence of a
- * reset, not proof, and the caches "may" be stale until refetched.
- */
-export function chainResetCopy(
+function chainResetCopy(
   storedBlockNumber: number,
   currentHead: number | null,
 ): {
@@ -98,8 +73,6 @@ export function chainResetCopy(
 
 export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
   const { suspected, storedHead } = useChainResetDetection(chainId, head);
-  // Session-local hide for the Dismiss click; the durable part is the
-  // head-keyed localStorage mark (a fresh regression re-arms the banner).
   const [hidden, setHidden] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState<ClearedChainCacheData | null>(null);
@@ -108,8 +81,6 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
   if (hidden || !shouldShowResetBanner(suspected, storedHead, chainId)) {
     return null;
   }
-  // Narrowing guard only — shouldShowResetBanner already requires a
-  // baseline whenever the suspicion is on.
   if (storedHead === null) return null;
 
   const handleClear = async () => {
@@ -118,9 +89,6 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
     try {
       const counts = await clearChainCachedData(chainId);
       setCleared(counts);
-      // Re-baseline the stored head to what the chain now reports, so
-      // detection stops firing for this regression (and a future reset,
-      // measured against the NEW high-water mark, re-arms the banner).
       acknowledgeChainReset(chainId, head === null ? storedHead.blockNumber : Number(head));
       const clearedIndex = counts.indexed;
       const plural = (n: number) => (n === 1 ? '' : 's');
@@ -138,15 +106,13 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
         } — they will be refetched on demand.${indexed}`,
       );
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) {
-        setError(`${e.message} — ${ADMIN_TOKEN_GUIDANCE}`);
-      } else if (e instanceof ApiError) {
-        setError(e.message);
-      } else {
-        setError(
+      setError(
+        describeApiError(
+          e,
           'Could not clear the cached data — the explorer API is unreachable or returned an error.',
-        );
-      }
+          ADMIN_TOKEN_REQUIRED_MESSAGE,
+        ),
+      );
     } finally {
       setClearing(false);
     }

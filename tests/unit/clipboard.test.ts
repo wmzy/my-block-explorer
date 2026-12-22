@@ -1,6 +1,3 @@
-// copyText: the async Clipboard API path plus the legacy execCommand
-// fallback for non-secure contexts. Every case stubs the browser surface
-// copyText consumes; the assertions pin WHICH path produced the result.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'haze-ui';
 import { copyText, toastCopy } from '@/util/clipboard';
@@ -96,17 +93,11 @@ describe('copyText', () => {
       },
     });
     await expect(copyText('0xdeadbeef')).resolves.toBe(true);
-    // The helper textarea is removed after the copy attempt.
     expect(values).toEqual(['0xdeadbeef']);
     expect(document.querySelector('textarea')).toBeNull();
   });
 });
 
-// toastCopy: the shared copy+toast tail the copy affordances adopt
-// (RawDataBlock, CopyableHash, AddressQr). The toast surface is the
-// global setup's shared haze-ui mock — the same instance both the
-// module-level toast() and useToast() resolve to — so the assertions
-// pin the exact wording, kind and duration each site ships.
 describe('toastCopy', () => {
   beforeEach(() => {
     vi.mocked(toast).mockClear();
@@ -128,10 +119,10 @@ describe('toastCopy', () => {
   });
 
   it('reports failure honestly with the shared default danger wording', async () => {
-    stubClipboard(); // no async Clipboard API…
+    stubClipboard();
     Object.defineProperty(document, 'execCommand', {
       configurable: true,
-      value: () => false, // …and a legacy path that fails too
+      value: () => false,
     });
 
     await expect(toastCopy('0xabc')).resolves.toBe(false);
@@ -155,7 +146,6 @@ describe('toastCopy', () => {
     ).resolves.toBe(true);
 
     expect(toast.info).toHaveBeenCalledWith('Address copied to clipboard!', { duration: 2000 });
-    // The info channel fires the sugar method, never a plain success call.
     expect(toast).not.toHaveBeenCalled();
   });
 });

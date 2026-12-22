@@ -1,15 +1,3 @@
-/**
- * Route-parameter identity resync for view-local state.
- *
- * @native-router reuses a view component when only :chainId/:address change
- * (the Contract view documents this at views/Contract/index.tsx). Any hook
- * state that belongs to ONE contract/address must therefore be reset when the
- * identity changes, or it leaks into the next identity — the repo's established
- * pattern is the render-phase identityRef resync (PrivateNoteChip,
- * StorageExplorer, AbiListPanel's own `selected`). These tests pin the sites
- * that had been missed.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
@@ -24,8 +12,6 @@ vi.mock('@/util/realTimeData', async importOriginal => {
 });
 
 const NullView = () => null;
-// The write path renders a TypedLink on success; the read path needs no route,
-// but the address page's route table must exist for any TypedLink render.
 const routes = createRoutes([
   { path: '/chain/:chainId/tx/:txHash', component: () => NullView },
   { path: '/chain/:chainId/contract/:address', component: () => NullView },
@@ -70,12 +56,10 @@ describe('ContractInteract resets per-contract state on an address change', () =
       />,
     );
 
-    // Expand the read form and run the query.
     fireEvent.click(await screen.findByRole('button', { name: /name/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Query' }));
     expect(await screen.findByText('Wrapped Ether')).toBeInTheDocument();
 
-    // Route param change: same component instance, a different contract.
     await act(async () => {
       rerender(
         <MemoryRouter routes={routes} initialEntries={[`/chain/1/contract/${ADDRESS_B}`]}>
@@ -89,7 +73,6 @@ describe('ContractInteract resets per-contract state on an address change', () =
       );
     });
 
-    // The previous contract's read answer must not appear for the new one.
     expect(screen.queryByText('Wrapped Ether')).not.toBeInTheDocument();
   });
 });
@@ -115,7 +98,6 @@ describe('AbiListPanel resets its filter when the ABI changes', () => {
     fireEvent.change(input, { target: { value: 'transfer' } });
     expect(input).toHaveValue('transfer');
 
-    // A different contract's ABI (no 'transfer' entry) arrives without a remount.
     await act(async () => {
       rerender(
         <MemoryRouter routes={routes} initialEntries={[`/chain/1/contract/${ADDRESS_B}`]}>
@@ -125,7 +107,6 @@ describe('AbiListPanel resets its filter when the ABI changes', () => {
     });
 
     expect(screen.getByLabelText('Filter ABI entries by name or type')).toHaveValue('');
-    // The new ABI's function is visible (a stale filter would hide it).
     expect(screen.getByText(/approve/)).toBeInTheDocument();
   });
 });

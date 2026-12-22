@@ -1,8 +1,3 @@
-// Unit tests for the Token page's pure math: the ranked holders with
-// share-of-discovered-supply percentages and the mint/burn aggregation
-// over token-mode scan rows. BigInt-exactness is the point — fixtures use
-// values past 2^53 so a Number-float implementation would fail — plus the
-// empty-scan / zero-net / zero-address-sentinel edge cases.
 import { describe, it, expect } from 'vitest';
 
 import type { TokenTransfer } from '@/services/tokenTransfers';
@@ -15,8 +10,6 @@ const BOB = '0x2222222222222222222222222222222222222222';
 const CAROL = '0x3333333333333333333333333333333333333333';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-// Token-mode row shape: the viewed contract emitted the log (token ===
-// TOKEN, direction 'none') — exactly what the scan hands the page.
 function row(fields: Partial<TokenTransfer>): TokenTransfer {
   return {
     txHash: `0x${'00'.repeat(32)}`,
@@ -51,8 +44,6 @@ describe('rankHolderShares', () => {
   });
 
   it('nets, ranks and shares a mint/transfer/burn fixture BigInt-exactly', () => {
-    // Mint 1000 to Alice; Alice sends 400 to Bob and 50 to Carol; Bob
-    // burns 100. Nets: Alice +550, Bob +300, Carol +50 → supply 900.
     const result = rankHolderShares(
       [
         row({ from: ZERO, to: ALICE, value: '1000' }),
@@ -66,13 +57,10 @@ describe('rankHolderShares', () => {
     expect(result.discoveredSupply).toBe(900n);
     expect(result.shares.map(s => s.address)).toEqual([ALICE, BOB, CAROL]);
     expect(result.shares.map(s => s.net)).toEqual([550n, 300n, 50n]);
-    // Truncated basis points: 550*10000/900 = 6111.11 → 6111, etc.
     expect(result.shares.map(s => s.shareBps)).toEqual([6111, 3333, 555]);
   });
 
   it('stays exact for values past 2^53 (no Number float math)', () => {
-    // 2^80 and 2^79 are far past Number's safe integer range; two mints
-    // keep the nets distinct so the ranking is deterministic.
     const mintedAlice = 2n ** 80n;
     const mintedBob = 2n ** 79n;
     const result = rankHolderShares(
@@ -85,29 +73,22 @@ describe('rankHolderShares', () => {
     );
     expect(result.discoveredSupply).toBe(mintedAlice + mintedBob);
     expect(result.shares.map(s => s.net)).toEqual([mintedAlice, mintedBob]);
-    // 2^80 / (2^80 + 2^79) = 2/3 → 6666 bps (truncated); 1/3 → 3333.
     expect(result.shares.map(s => s.shareBps)).toEqual([6666, 3333]);
   });
 
   it('caps the ranking at topN but divides by the FULL discovered supply', () => {
-    // 12 recipients of 1..12 units (12 distinct mints) — top 10 excludes
-    // the two smallest nets, yet the denominator stays 78 (sum of all).
     const transfers = Array.from({ length: 12 }, (_, i) =>
       row({ from: ZERO, to: `0x${(i + 1).toString(16).padStart(40, '0')}`, value: String(i + 1) }),
     );
     const result = rankHolderShares(transfers, TOKEN, true, 10);
     expect(result.shares).toHaveLength(10);
     expect(result.discoveredSupply).toBe(78n);
-    // Strongest net is 12: 12*10000/78 = 1538.46 → 1538 (truncated).
     expect(result.shares[0]?.net).toBe(12n);
     expect(result.shares[0]?.shareBps).toBe(1538);
-    // The excluded nets (1, 2) must not appear in the ranking.
     expect(result.shares.some(s => s.net === 1n || s.net === 2n)).toBe(false);
   });
 
   it('gives negative-net participants no share (they hold nothing)', () => {
-    // Alice distributes 10 she never received within the window: her net
-    // is -10, Bob ends with +10 — only positive nets form the supply.
     const result = rankHolderShares([row({ from: ALICE, to: BOB, value: '10' })], TOKEN, true);
     expect(result.shares.map(s => s.address)).toEqual([BOB, ALICE]);
     expect(result.discoveredSupply).toBe(10n);
@@ -162,7 +143,6 @@ describe('aggregateMintBurn', () => {
       TOKEN,
       true,
     );
-    // The plain transfer (neither mint nor burn) touches nothing.
     expect(result.mintCount).toBe(1);
     expect(result.burnCount).toBe(1);
     expect(result.minted).toBe(1000n);

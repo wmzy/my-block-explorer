@@ -1,9 +1,3 @@
-// Observable behavior of the address realtime (direct-RPC) service layer:
-// hook result shape, invalid-args gating, per-key loading reset on arg
-// change, stale-resolve isolation between keys, and the 24h contract-code
-// cache. This replaces the old useAddressData hook tests: the hand-rolled
-// cancellation/reset machinery the old hook needed is native to the
-// args-keyed query caches, so only consumer-visible behavior is pinned.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -20,18 +14,10 @@ import { useAddressInfo } from '@/services/addresses';
 import { classifyAddressType } from '@/views/Address/addressType';
 import { ApiError } from '@/util/apiError';
 
-// The service layer's only RPC dependency is util/realTimeData; mocking it
-// keeps these tests on the query layer's observable behavior.
 vi.mock('@/util/realTimeData');
 
-// The persistent channel's HTTP layer, mocked offline for the composition
-// tests below: every `get` rejects with the backend-unreachable ApiError
-// (status 0) the real service discovery failure produces. Everything else
-// (api clients, withSignal) stays real.
 vi.mock('@/util/http', async importOriginal => {
   const actual = await importOriginal<typeof import('@/util/http')>();
-  // Imported inside the factory: vi.mock hoists above the file's imports,
-  // so an outer ApiError binding would be uninitialized here.
   const { ApiError } = await import('@/util/apiError');
   return {
     ...actual,
@@ -54,12 +40,9 @@ const realTimeData = (balance: string): RealTimeAddressData => ({
   balanceWei: `${balance}000000000000000000`,
   transactionCount: 42,
   latestBlock: 18_000_000,
-  // The service stamps the real clock at success time; assertions compare
-  // RPC fields and only require a numeric stamp (see honesty test below).
   lastUpdatedAt: Date.now(),
 });
 
-/** Full-value matcher that ignores the exact clock of the stamped timestamp. */
 const settledLike = (balance: string) => ({
   ...realTimeData(balance),
   lastUpdatedAt: expect.any(Number) as number,
@@ -122,7 +105,6 @@ describe('useRealTimeAddressData', () => {
   });
 
   it('stamps lastUpdatedAt at success time — never on failure', async () => {
-    // Success path: the stamp is the clock at fetch completion.
     mockedRealTime.mockResolvedValue(realTimeData('1.0'));
     const before = Date.now();
     const success = renderHook(() => useRealTimeAddressData(testChainId, testAddress));
@@ -134,7 +116,6 @@ describe('useRealTimeAddressData', () => {
     expect(stamped).toBeLessThanOrEqual(after);
     success.unmount();
 
-    // Failure path: no entry, hence no timestamp to mislead the UI with.
     mockedRealTime.mockRejectedValue(new Error('Real-time data fetch failed'));
     const failure = renderHook(() => useRealTimeAddressData(testChainId, otherAddress));
     await waitFor(() => expect(failure.result.current.loading).toBe(false));
@@ -160,7 +141,6 @@ describe('useRealTimeAddressData', () => {
       expect(result.current.loading).toBe(false);
     });
 
-    // New key in flight: the initial-load state is back until it settles.
     await act(async () => {
       rerender({ addr: otherAddress });
     });
@@ -193,13 +173,11 @@ describe('useRealTimeAddressData', () => {
     await act(async () => {});
     expect(resolvers).toHaveLength(2);
 
-    // The newer entry settles first.
     await act(async () => {
       resolvers[1](realTimeData('2.0'));
     });
     await waitFor(() => expect(result.current.data).toEqual(settledLike('2.0')));
 
-    // The stale entry resolves afterwards — the newer data stays put.
     await act(async () => {
       resolvers[0](realTimeData('1.0'));
     });
@@ -241,11 +219,6 @@ describe('useContractCode', () => {
     expect(mockedGetCode).toHaveBeenCalledTimes(1);
   });
 
-  // The documented offline residual lived exactly here: viem folds a
-  // successful no-code read into undefined, so the EOA verdict collapsed
-  // into "not read" and the Type row stuck on Unknown with the backend
-  // down. The success path must keep '0x' (read, no code) apart from
-  // undefined (not read).
   it('restores the 0x marker when viem folds a successful no-code read into undefined', async () => {
     mockedGetCode.mockResolvedValue(undefined);
     await expect(fetchContractCode(testChainId, testAddress)).resolves.toBe('0x');
@@ -265,13 +238,6 @@ describe('useContractCode', () => {
   });
 });
 
-// The two-channel composition behind the Overview Type row, exercised at
-// the service/hook level with BOTH channels real: the persistent channel's
-// HTTP layer rejects (backend offline — mocked via '@/util/http'), the RPC
-// channel resolves. The classification mirrors the view's exact
-// composition: an errored persistent channel contributes no verdict, and a
-// successful code read alone must decide EOA/Contract/Delegated — while
-// the persistent failure stays visible as its own state (never swallowed).
 function useOfflineTypeComposition() {
   const info = useAddressInfo(testChainId, testAddress);
   const code = useContractCode(testChainId, testAddress);
@@ -297,15 +263,12 @@ describe('offline composition (persistent channel down, RPC up)', () => {
   });
 
   it('a successful EOA read classifies EOA, not Unknown, while the backend failure stays exposed', async () => {
-    // viem's shape for a successful no-code read is undefined — the exact
-    // input that used to leave the offline Type row on "Unknown".
     mockedGetCode.mockResolvedValue(undefined);
     const { result } = renderHook(() => useOfflineTypeComposition());
 
     await waitFor(() => expect(result.current.type).toBe('eoa'));
     expect(result.current.codeData).toBe('0x');
     expect(result.current.codeError).toBeUndefined();
-    // The persistent channel's failure surfaces as its own state.
     expect(result.current.infoError).toBeInstanceOf(ApiError);
     expect(result.current.infoError?.message).toBe(
       'Backend not connected — indexed data unavailable',

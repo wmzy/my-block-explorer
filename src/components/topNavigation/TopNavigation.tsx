@@ -22,10 +22,6 @@ type TopNavigationProps = {
   searchPlaceholder?: string;
 };
 
-/** The palette trigger spells the shortcut instead of drawing a glyph: a
- *  magnifier icon beside the search box read as a second search button.
- *  Apple platforms get the ⌘ spelling, everyone else Ctrl+K (the handler
- *  accepts either modifier, so neither spelling overpromises). */
 function paletteShortcutLabel(): string {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const platform = nav.userAgentData?.platform ?? navigator.platform ?? '';
@@ -42,13 +38,6 @@ export default function TopNavigation({
   const [, setShowRpcConfig, rpcConfigControl] = useControl<boolean>(null, false);
   const navRef = React.useRef<HTMLElement>(null);
 
-  // Publish the bar's live height as --app-nav-height on <html>: elements
-  // that stick below the bar (the address page's anchor chip row) need the
-  // real height to clear it, and the height is content- and
-  // breakpoint-dependent — two rows at desktop widths, more when the bar's
-  // groups wrap on smaller viewports, and up to ~40px taller while an
-  // inline search notice is shown. A hardcoded offset would leave those
-  // sticky rows hidden behind the bar.
   useEffect(() => {
     const el = navRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -86,11 +75,6 @@ export default function TopNavigation({
           />
 
           <div className={rightControls}>
-            {/* Command-palette trigger (Ctrl/Cmd+K): opens the global
-                palette mounted in App. The visible glyph is the actual
-                shortcut, spelled for this platform — a magnifier here
-                read as a second search button next to the search box.
-                The accessible name carries the words the keycaps cannot. */}
             <button
               type="button"
               className={cx(monoStyle, paletteTrigger)}

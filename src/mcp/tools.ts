@@ -1,16 +1,3 @@
-// MCP tool registrations: the explorer's read surface, exposed to AI
-// assistants. Every tool is READ-ONLY by design — mutating/admin routes
-// (labels, watch, sql, event-range writes) stay on the browser surface.
-//
-// Honesty contracts carried over from the web UI (never weakened for the
-// agent audience):
-// - address transaction lists are heuristic discoveries — the `coverage`
-//   field travels verbatim and is never presented as complete history;
-// - events cover ONLY block ranges configured in the explorer — an empty
-//   result says so instead of implying "no events ever happened";
-// - integer quantities (wei, block numbers in raw RPC payloads) are
-//   decimal STRINGS in JSON output (bigint-safe serialization).
-
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
@@ -25,25 +12,17 @@ import { coerceArgs, parseFunctionFragment } from './abi';
 import { MCP_BLOCK_TAGS, type BlockRef, type BlockTag, type ChainMeta, type RpcReader } from './rpc';
 import { McpApiError, McpBackendUnreachableError, type ExplorerApi } from './rest';
 
-export type McpDeps = {
+type McpDeps = {
   api: ExplorerApi;
   rpc: RpcReader;
 };
 
 const read_only: ToolAnnotations = { readOnlyHint: true };
 
-// -- serialization -----------------------------------------------------------
-
-/**
- * BigInt-safe JSON: viem RPC payloads carry bigint quantities; MCP text
- * content is a string, so integers become decimal strings. The replacer
- * is the shared import-free leaf (util/jsonReplacer) — mcp stays pino-free.
- */
 function jsonText(value: unknown): string {
   return JSON.stringify(value, bigintJsonReplacer, 2) ?? 'null';
 }
 
-/** JSON-safe copy (bigints → strings) for structuredContent. */
 function jsonSafe(value: unknown): unknown {
   return JSON.parse(jsonText(value)) as unknown;
 }
@@ -52,7 +31,6 @@ function ok(payload: unknown): CallToolResult {
   const safe = jsonSafe(payload);
   return {
     content: [{ type: 'text', text: jsonText(payload) }],
-    // structuredContent must be a JSON object (no arrays/scalars).
     ...(safe !== null && typeof safe === 'object' && !Array.isArray(safe)
       ? { structuredContent: safe as Record<string, unknown> }
       : {}),
@@ -60,17 +38,8 @@ function ok(payload: unknown): CallToolResult {
 }
 
 function fail(message: string): CallToolResult {
-  // Tool text is consumed by a model and persisted in its transcript: never
-  // hand it a keyed RPC URL embedded in a viem error.
   return { content: [{ type: 'text', text: redactUrlsInText(message) }], isError: true };
 }
-
-// Thrown Errors are surfaced by the SDK as isError tool results with the
-// error's message verbatim — McpBackendUnreachableError and McpApiError
-// carry caller-ready wording (backend-down advice, HTTP status context),
-// so no wrapper is needed here.
-
-// -- schemas -----------------------------------------------------------------
 
 const chainIdParam = z
   .number()
@@ -78,12 +47,6 @@ const chainIdParam = z
   .describe('EVM chain id (e.g. 1 Ethereum, 137 Polygon) — call list_chains for known ids');
 const addressParam = z.string().describe('Contract or account address (0x-hex)');
 
-// The one shared address guard for every tool that takes an address
-// param. Thrown Errors are surfaced by the SDK as isError tool results
-// with the message verbatim, so the wording is caller-ready: an agent
-// that sent a wrong-checksum mixed-case address gets the exact
-// checksummed form to retry with (same two tiers as the explorer's
-// routes — util/address.ts).
 function requireAddress(input: string): Address {
   const verdict = addressVerdict(input);
   if (verdict.tier === 'invalid-shape') {
@@ -102,8 +65,6 @@ function refFrom(params: { blockNumber?: number; blockTag?: BlockTag }): BlockRe
   if (params.blockTag !== undefined) return { blockTag: params.blockTag };
   return { blockTag: 'latest' };
 }
-
-// -- registration ------------------------------------------------------------
 
 export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
   const { api, rpc } = deps;
@@ -225,9 +186,6 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
     async ({ chainId, address }) => {
       const checksummed = requireAddress(address);
       const { chain, balance, nonce, code } = await rpc.getAddressState(chainId, checksummed);
-      // Shared eth_getCode verdict (util/address), spelled with this
-      // tool's long-standing labels: the designator case renders as
-      // 'eip-7702-delegated', everything else keeps its verdict name.
       const verdict = codeVerdict(code);
       const classification = verdict === 'delegated' ? 'eip-7702-delegated' : verdict;
       return ok({
@@ -439,11 +397,6 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
       requireAddress(address);
       type RangesRow = { ranges: unknown[] };
       type StatsRow = { totalEvents?: number; uniqueEventTypes?: number };
-      // Both open reads; each degrades independently (unreachable AND API
-      // errors — e.g. statistics' 503 indexing_status_unavailable — carry an
-      // honest per-section reason instead of failing the whole tool). The
-      // original error OBJECT is kept so the both-failed path below can
-      // tell "backend answered with API errors" from "no backend at all".
       const softGet = async <T>(path: string): Promise<{ data: T | null; error: unknown }> => {
         try {
           return { data: await api.get<T>(path), error: null };
@@ -454,10 +407,6 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
       const ranges = await softGet<RangesRow>(`/api/chains/${chainId}/contracts/${address}/events/ranges`);
       const stats = await softGet<StatsRow>(`/api/chains/${chainId}/contracts/${address}/events/statistics`);
       if (ranges.data === null && stats.data === null) {
-        // Nothing served at all. Any McpApiError among the two means the
-        // backend DID answer — surface the API failures verbatim, never
-        // the "start it with npx" advice (that would mislabel a reachable,
-        // erroring backend as down).
         const apiError = [ranges.error, stats.error].find(
           (error): error is McpApiError => error instanceof McpApiError,
         );
@@ -501,9 +450,6 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
     },
     async ({ chainId, address, ...filters }) => {
       requireAddress(address);
-      // The optional address filters get the same guard as the path
-      // param — a wrong-checksum from/to must fail with the retry form,
-      // not a silently checksum-corrected query.
       if (filters.fromAddress !== undefined) requireAddress(filters.fromAddress);
       if (filters.toAddress !== undefined) requireAddress(filters.toAddress);
       type TxRow = Record<string, unknown>;

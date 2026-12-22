@@ -1,10 +1,3 @@
-// Leaf tests for util/fetchJson: the budget pair, the non-2xx reject
-// and the JSON parse. The budget is the AbortController + setTimeout
-// pair so fake timers can drive the abort — the exact reason the leaf
-// avoids AbortSignal.timeout (jsdom builds that have it run it on a
-// native timer fake timers cannot reach), and the no-timeout-static
-// case pins that the leaf keeps budgeting in environments (older jsdom)
-// where AbortSignal.timeout does not exist at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchJson } from '@/util/fetchJson';
@@ -61,7 +54,6 @@ describe('fetchJson', () => {
 
   it('aborts a request that outlives the budget and clears its timer', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-    // A fetch that only ever settles through its abort signal.
     fetchMock.mockImplementation(
       (_input, init) =>
         new Promise<Response>((_resolve, reject) => {
@@ -86,8 +78,6 @@ describe('fetchJson', () => {
   });
 
   it('still budgets when AbortSignal.timeout does not exist (older jsdom)', async () => {
-    // A subclass drops the static while keeping everything else the
-    // platform provides — the leaf must never depend on it.
     vi.stubGlobal('AbortSignal', class WithoutTimeout extends AbortSignal {});
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     fetchMock.mockImplementation(

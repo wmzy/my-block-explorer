@@ -43,18 +43,8 @@ export function ChainSelector({
   onChainChange: (chainId: number) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  // A Control (not a plain value): the close effect below resets the search
-  // term, and haze-ui's Input only follows that reset through a Control —
-  // a plain value prop is its initial value. See AddressQr.tsx.
   const [searchTerm, setSearchTerm, searchTermControl] = useControl('');
-  // Index into filteredChains of the keyboard-highlighted option.
-  // null = nothing highlighted: Enter must do nothing until the user
-  // has actually moved the highlight (or clicked) — a bare Enter used
-  // to blind-pick the first filter hit, switching chains unasked.
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
-  // Whether the dropdown footer shows the shared AddCustomChainForm
-  // (register an EVM chain viem does not ship by pointing the explorer
-  // at its RPC).
   const [showAddChain, setShowAddChain] = useState(false);
 
   useEffect(() => {
@@ -63,9 +53,6 @@ export function ChainSelector({
       setHighlightedIndex(null);
       setShowAddChain(false);
     }
-    // setSearchTerm is useControl's setter — the identity-stable useState
-    // dispatcher underneath, which the hooks rule cannot recognize through
-    // the wrapper and therefore asks for.
   }, [isOpen, setSearchTerm]);
 
   const filteredChains = useMemo(() => {
@@ -76,9 +63,6 @@ export function ChainSelector({
 
   const selectorRef = React.useRef<HTMLDivElement>(null);
 
-  // Same dismissal contract the hand-rolled effect had: a press outside
-  // the wrapper closes; the wrapper ref replaces the data-attribute
-  // closest() probe, and the listener rides the open state.
   useClickOutside(selectorRef, () => setIsOpen(false), { enabled: isOpen });
 
   const selectChain = (chainId: number) => {
@@ -88,9 +72,6 @@ export function ChainSelector({
     setHighlightedIndex(null);
   };
 
-  // Arrow keys drive the option highlight (the caret must not move);
-  // Enter confirms exactly the highlighted option and never falls back
-  // to a first-hit pick when nothing is highlighted.
   const handleFilterKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       setIsOpen(false);
@@ -141,8 +122,6 @@ export function ChainSelector({
               placeholder="Search chain name, ID, or symbol..."
               value={searchTermControl}
               onChange={() => {
-                // The filter rebuilds the list — a stale highlight index
-                // would point at the wrong chain (or past the end).
                 setHighlightedIndex(null);
               }}
               onKeyDown={handleFilterKeyDown}
@@ -183,8 +162,6 @@ export function ChainSelector({
                     role="option"
                     aria-selected={isActive}
                     id={`chain-option-${chain.id}`}
-                    // The current chain is a state of the list, not just a
-                    // visual tick — screen readers announce it as current.
                     aria-current={isActive ? 'true' : undefined}
                     onMouseEnter={() => setHighlightedIndex(index)}
                     onClick={() => selectChain(chain.id)}
@@ -222,8 +199,6 @@ export function ChainSelector({
               <>
                 <AddCustomChainForm
                   onAdded={chain => {
-                    // The chain is registered locally by the service, so
-                    // selecting it lands on a resolvable /chain/:id view.
                     selectChain(chain.chainId);
                   }}
                 />

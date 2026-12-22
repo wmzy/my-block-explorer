@@ -9,10 +9,6 @@ import { toast } from 'haze-ui';
 import { ApiError } from '@/util/apiError';
 import { clearAdminToken, getAdminToken, setAdminToken } from '@/util/adminAuth';
 
-// The dialog's data flow is the contract here, not the transport: the
-// service layer and the http helper are stubbed so the 403/notice/refetch
-// interplay, the token verification outcomes, and the localStorage-backed
-// token wiring are directly observable.
 const {
   mockGetRpcConfigs,
   mockSaveRpcConfig,
@@ -50,7 +46,6 @@ const CUSTOM_CONFIG = {
   isCustom: true,
 };
 
-// A passing RPC probe so handleSaveConfig reaches the save call.
 const PASSING_TEST_RESULT = {
   status: 'success',
   latency: 12,
@@ -59,15 +54,8 @@ const PASSING_TEST_RESULT = {
   maxEventRange: 5000,
 };
 
-// The transport's degraded-mode fast reject (see util/http's
-// backendUnconnected): status 0 with the diagnosis as the message.
 const BACKEND_UNCONNECTED = new ApiError('Backend not connected — indexed data unavailable', 0);
 
-// RpcConfig takes a Control<boolean> for its open state; a tiny harness
-// supplies one created from a plain `true` initial value (the one-prop
-// ControlOrValue form), mirroring how views drive the modal. The harness
-// also mounts a memory router: the dialog's footer link is a TypedLink,
-// and its route is registered so the footer-link test navigates for real.
 const BlankPage = () => null;
 function OpenRpcConfig() {
   const [, , control] = useControl<boolean>(true);
@@ -81,7 +69,6 @@ function OpenRpcConfig() {
   );
 }
 
-// Drives the custom-RPC form through Test & save.
 async function submitCustomRpc() {
   fireEvent.click(screen.getByRole('button', { name: 'Add custom RPC' }));
   fireEvent.change(screen.getByLabelText('Node name'), { target: { value: 'My node' } });
@@ -89,7 +76,6 @@ async function submitCustomRpc() {
   fireEvent.click(screen.getByRole('button', { name: 'Test & save' }));
 }
 
-// Enters an admin token and clicks Save (which triggers server verification).
 async function saveAdminToken(token: string) {
   fireEvent.change(screen.getByLabelText('Admin token (stored in this browser)'), {
     target: { value: token },
@@ -123,8 +109,6 @@ describe('RpcConfig admin gating', () => {
     render(<OpenRpcConfig />);
 
     expect(await screen.findByText(/Using the default RPC node/)).toBeInTheDocument();
-    // Reads are open server-side, so a load failure is not the admin gate
-    // and must not show the save-scoped token notice.
     expect(screen.queryByText(/Saving requires an admin token/)).not.toBeInTheDocument();
   });
 
@@ -135,7 +119,6 @@ describe('RpcConfig admin gating', () => {
     const hint = 'Saved RPC configs apply to this backend for ALL users, not just this browser.';
     expect(screen.getByText(hint)).toBeInTheDocument();
 
-    // The hint stays next to the custom-endpoint form once it opens.
     fireEvent.click(screen.getByRole('button', { name: 'Add custom RPC' }));
     expect(screen.getByText(hint)).toBeInTheDocument();
   });
@@ -150,12 +133,9 @@ describe('RpcConfig admin gating', () => {
 
     await submitCustomRpc();
 
-    // 403 on save: notice points at the token field (not at the config
-    // list), and the server's message surfaces verbatim.
     expect(await screen.findByText(/Saving requires an admin token/)).toBeInTheDocument();
     expect(toast.danger).toHaveBeenCalledWith('Invalid admin token.');
 
-    // Entering a token drops the stale notice...
     await saveAdminToken('secret-token');
 
     await waitFor(() => {
@@ -165,7 +145,6 @@ describe('RpcConfig admin gating', () => {
       expect(screen.queryByText(/Saving requires an admin token/)).not.toBeInTheDocument();
     });
 
-    // ...and the retried save now succeeds.
     fireEvent.click(screen.getByRole('button', { name: 'Test & save' }));
     await waitFor(() => {
       expect(mockSaveRpcConfig).toHaveBeenCalledTimes(2);
@@ -209,8 +188,6 @@ describe('RpcConfig admin gating', () => {
 
     await saveAdminToken('secret-token');
 
-    // Verification hits an admin-gated endpoint via the http layer, which
-    // attaches the just-stored token.
     await waitFor(() => {
       expect(mockHttpGet).toHaveBeenCalledWith('/api/sql/tables');
     });
@@ -229,16 +206,12 @@ describe('RpcConfig admin gating', () => {
 
     await saveAdminToken('wrong-token');
 
-    // A 403 cannot distinguish a wrong token from a server with no
-    // ADMIN_TOKEN configured (the gate fails closed) — the toast must
-    // say exactly that instead of pretending verification succeeded.
     await waitFor(() => {
       expect(toast.danger).toHaveBeenCalledWith(
         'Token saved, but the server rejected it — wrong token, or the server has no ADMIN_TOKEN configured.',
       );
     });
     expect(toast.success).not.toHaveBeenCalledWith('Admin token saved & verified.');
-    // The token stays stored: the user may fix the server side next.
     expect(getAdminToken()).toBe('wrong-token');
   });
 
@@ -268,7 +241,6 @@ describe('RpcConfig admin gating', () => {
       expect(getAdminToken()).toBe('secret-token');
     });
 
-    // The refetch picked up the config list.
     await waitFor(() => {
       expect(mockGetRpcConfigs).toHaveBeenCalledTimes(2);
     });
@@ -290,15 +262,11 @@ describe('RpcConfig admin gating', () => {
     await waitFor(() => {
       expect(mockGetRpcConfigs).toHaveBeenCalledTimes(2);
     });
-    // No gate on reads, so no notice appears.
     expect(screen.queryByText(/Saving requires an admin token/)).not.toBeInTheDocument();
   });
 });
 
 describe('RpcConfig coverage legend link', () => {
-  // Persistent discoverability: the settings modal is the one surface
-  // reachable from every page, so it carries a quiet footer link to the
-  // coverage legend alongside the badge's ⓘ detail.
   beforeEach(() => {
     mockGetRpcConfigs.mockReset().mockResolvedValue([]);
     mockSaveRpcConfig.mockReset().mockResolvedValue(undefined);
@@ -314,7 +282,6 @@ describe('RpcConfig coverage legend link', () => {
     const link = screen.getByRole('link', { name: 'Coverage levels explained' });
     expect(link).toHaveAttribute('href', '/about/coverage');
 
-    // Navigating away must not leave the dialog parked over the legend.
     fireEvent.click(link);
     expect(screen.queryByTestId('dialog')).not.toBeInTheDocument();
   });

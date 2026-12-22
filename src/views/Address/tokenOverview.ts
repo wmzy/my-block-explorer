@@ -1,58 +1,20 @@
-// Pure computation for the address page's Token Overview card: supply
-// formatting and the discovered-holders aggregation from the view's
-// token-transfer scan rows. The classification itself lives in
-// services/tokenClassification.ts (consumed by services/tokenDirectory too).
-//
-// Honest by construction: "ERC-20" is claimed only when decimals() AND
-// totalSupply() both responded; any other responding probe reads as a token
-// of unknown standard; a contract where nothing responded is not a token
-// (null — the caller renders nothing). Holder nets only reflect the rows
-// that were scanned (coverage may be partial) — callers must render the
-// incompleteness caveat.
 import type { TokenTransfer } from '@/services/tokenTransfers';
 import { formatRawUnits } from '@/util/format';
 import { parseDecimalBigInt } from '@/util/strictInteger';
 
-/**
- * Format a total supply BigInt-exactly with the TOKEN's own decimals —
- * never the chain's native-currency decimals. Unknown decimals keep the
- * raw base units (a guessed divisor would fabricate the amount). Thin
- * alias over the shared formatRawUnits, kept for the token-page callers.
- */
 export function formatTokenSupply(totalSupply: bigint, decimals: number | null): string {
   return formatRawUnits(totalSupply, decimals);
 }
 
-/** One participant's discovered net balance of the viewed token. */
-export type DiscoveredHolder = { address: string; net: bigint };
+type DiscoveredHolder = { address: string; net: bigint };
 
-/** Aggregated scan result for the viewed token's participants. */
-export type DiscoveredHolders = {
-  /** Discovered nets, strongest first, capped at the requested limit. */
+type DiscoveredHolders = {
   holders: DiscoveredHolder[];
-  /** Rows of this token excluded from balances: ERC-721-classified ids,
-   * ERC-1155 rows and unparseable values — reported, never silently lost. */
   excludedTransfers: number;
 };
 
-// Mint/burn sentinel: the zero address participates in supply changes but
-// holds nothing, so it is never a holder row.
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-/**
- * Compute net per-participant balances of ONE token from scanned transfer
- * rows, BigInt-exactly. Only ERC-20 semantics contribute: rows of other
- * tokens are ignored entirely, and this token's non-ERC-20 rows (ERC-721
- * token ids, ERC-1155 amounts, unparseable values) are counted into
- * excludedTransfers instead of being summed into balances. Participants
- * whose nets cancel to zero drop out; ordering is net descending, then
- * address ascending for determinism.
- *
- * Rows may come from EITHER scan mode: token-mode rows (the viewed
- * contract as log emitter) already carry token === address and a
- * 'none' direction, which this netting ignores — from/to drive it
- * exclusively. Direction 'none' rows net exactly like participant rows.
- */
 export function computeDiscoveredHolders(
   transfers: readonly TokenTransfer[],
   token: string,
@@ -71,7 +33,6 @@ export function computeDiscoveredHolders(
   for (const transfer of transfers) {
     if (transfer.token.toLowerCase() !== tokenLower) continue;
     if (!isErc20 || transfer.standard !== 'erc20-or-erc721') {
-      // Balances are ERC-20-only semantics: id-carrying rows never sum.
       excludedTransfers += 1;
       continue;
     }

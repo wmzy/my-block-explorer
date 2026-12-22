@@ -1,24 +1,12 @@
-// Real-browser smoke: the shipped default shape is ONE process / ONE origin
-// (SPA + API on the same port). This spec boots the BUILT server on a
-// throwaway DuckDB file and drives the real Chromium against it:
-//
-//   1. the app connects to its own backend without port scanning (marker),
-//   2. the shell routes render (tools, help, coverage legend, 404 cards),
-//   3. a page-initiated same-origin API call works (and the cross-site write
-//      guard does not interfere with same-origin reads).
-//
-// Deliberately no RPC-dependent assertions: the public endpoints are not a
-// stable test dependency.
 import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PORT = 8291; // outside the discovery range (8201-8205) on purpose
+const PORT = 8291;
 const BASE = `http://127.0.0.1:${PORT}`;
 
-// Relative navigations (page.goto('/')) resolve against the booted server.
 test.use({ baseURL: BASE });
 
 let server: ChildProcess | undefined;
@@ -63,11 +51,6 @@ test.afterAll(async () => {
 
 const shellRoutes = async (page: Page) => {
   await page.goto('/');
-  // First settled visit shows the GettingStarted guide (connected mode
-  // included) and holds the landing redirect until it is dismissed. The
-  // marker means the backend was connected without a port scan.
-  // The guide is a lazy chunk rendered once discovery settles: wait for
-  // the button instead of sampling count() straight after 'load'.
   const closeGuide = page.getByRole('button', { name: 'Close getting started' });
   await closeGuide.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
   if (await closeGuide.isVisible().catch(() => false)) await closeGuide.click();
@@ -79,7 +62,6 @@ const shellRoutes = async (page: Page) => {
 test('default single-origin start: the UI connects to its own backend', async ({ page }) => {
   await shellRoutes(page);
 
-  // The version chip comes from /api/health — same origin, no discovery.
   await expect(page.getByText(/^v\d+\.\d+\.\d+$/)).toBeVisible();
 
   const health = await page.evaluate(async () => {
@@ -102,7 +84,6 @@ test('shell routes render from the same origin', async ({ page }) => {
   await page.goto('/about/coverage');
   await expect(page.getByText(/coverage/i).first()).toBeVisible();
 
-  // Unknown route renders the app's 404 card (not a blank page).
   await page.goto('/definitely-not-a-route');
   await expect(page.getByText(/not found/i).first()).toBeVisible();
 });
@@ -115,10 +96,6 @@ test('the SSR-served document carries the same-origin marker', async ({ request 
   expect(await response.text()).toContain('name="explorer-api" content="same-origin"');
 });
 
-// Route coverage: every shipped route renders a real page, never the
-// router's crash card. Data-bearing pages legitimately show their own
-// loading/error/empty states without a public RPC — the assertion is that
-// the ROUTER did not crash (the failure class that bypasses every view).
 const SHELL_ONLY_ROUTES = [
   '/sql',
   '/ops',
@@ -146,18 +123,11 @@ const CHAIN_ROUTES = [
 test('every route renders a page (no router crash card)', async ({ page }) => {
   for (const path of [...SHELL_ONLY_ROUTES, ...CHAIN_ROUTES]) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
-    // Let the lazy route chunk resolve. A crashing loader/route renders
-    // the RouterError card ("Something went wrong") within this window.
     await page.waitForTimeout(400);
     await expect(page.getByText('Something went wrong'), path).toHaveCount(0);
   }
 });
 
-// Same-origin SSE transport: the old in-process Vite bridge buffered the
-// whole response (`await response.text()`), so a stream never delivered
-// headers — live blocks silently fell back to polling and no jsdom test
-// could see it. fetch() resolves on HEADERS, so this proves the response
-// is a live stream without depending on the public RPC emitting a block.
 test('the block stream responds as a live text/event-stream', async ({ page }) => {
   await shellRoutes(page);
 
@@ -184,9 +154,6 @@ test('the block stream responds as a live text/event-stream', async ({ page }) =
   expect(stream.contentType).toContain('text/event-stream');
 });
 
-// Item 9 product fix: the recommended one-origin session now gets the same
-// first-run orientation the degraded path always had — with copy that does
-// not claim a backend is missing.
 test('the connected first-run session gets an honest orientation card', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Get started in three steps' })).toBeVisible();

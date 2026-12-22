@@ -1,7 +1,3 @@
-// Unit tests for the pure Balance-over-time chart logic: the
-// live-balance anchoring of discovered deltas, the unknown-history gap
-// step, BigInt exactness at ≥2^64 magnitudes, ordering normalization,
-// pixel geometry, and amount formatting. No network, no React.
 import { describe, it, expect } from 'vitest';
 import {
   buildBalanceChartGeometry,
@@ -59,7 +55,6 @@ describe('computeBalancePoints — anchoring and reconciliation', () => {
       ['pre-history', 0n],
       ['tx', WEI],
     ]);
-    // The chart's last point IS the on-screen live balance.
     expect(series.points[series.points.length - 1].value).toBe(WEI);
   });
 
@@ -80,8 +75,6 @@ describe('computeBalancePoints — anchoring and reconciliation', () => {
     );
 
     expect(series.points.map(p => p.blockNumber)).toEqual(['100', '100', '200', '300']);
-    // residual = 2 − (1 − 2 + 3) = 0 → no gap step; cumulative balances:
-    // 0, 1, −1, 2 (the address dipped below its final balance mid-window).
     expect(series.points.map(p => p.value)).toEqual([0n, WEI, -WEI, 2n * WEI]);
     expect(series.hasResidualGap).toBe(false);
   });
@@ -98,13 +91,10 @@ describe('computeBalancePoints — anchoring and reconciliation', () => {
 
     expect(series.hasResidualGap).toBe(true);
     expect(series.preHistoryBalance).toBe(4n * WEI);
-    // First step: 0 → estimated pre-history balance, both at the oldest
-    // discovered block — the unknown history is visible, never folded in.
     expect(series.points.slice(0, 2).map(p => [p.kind, p.value])).toEqual([
       ['gap-origin', 0n],
       ['pre-history', 4n * WEI],
     ]);
-    // Then the discovered steps, ending exactly at the live balance.
     expect(series.points.slice(2).map(p => p.value)).toEqual([6n * WEI, 5n * WEI]);
   });
 
@@ -131,7 +121,6 @@ describe('computeBalancePoints — anchoring and reconciliation', () => {
 
 describe('computeBalancePoints — exactness and robustness', () => {
   it('stays BigInt-exact for sums beyond 2^64 wei', () => {
-    // 2^70 wei in and out — far past Number.MAX_SAFE_INTEGER.
     const huge = 2n ** 70n;
     const series = computeBalancePoints(
       [
@@ -143,16 +132,12 @@ describe('computeBalancePoints — exactness and robustness', () => {
     );
 
     expect(series.totalDelta).toBe(2n * huge + 12_345n);
-    // residual 7n ≠ 0 → the unknown-history step is present.
     expect(series.points.map(p => p.value)).toEqual([0n, 7n, huge + 7n, 2n * huge + 12_345n + 7n]);
-    // Exactness is claimed down to the wei digit.
     expect(series.points[1].value.toString()).toBe('7');
     expect(series.points[3].value.toString()).toBe((2n * huge + 12_345n + 7n).toString());
   });
 
   it('keeps same-block txs in their given (response) order, reversed for the walk', () => {
-    // The API returns newest-first; two same-block txs arrive as [A, B].
-    // The chronological walk sees [B, A] — stable, deterministic.
     const series = computeBalancePoints(
       [
         tx({ blockNumber: '50', value: (10n * WEI).toString() }),
@@ -203,7 +188,6 @@ describe('formatNativeAmount', () => {
     expect(formatNativeAmount(1n, 18)).toBe('0.000000000000000001');
     expect(formatNativeAmount((-15n * WEI) / 10n, 18)).toBe('-1.5');
     expect(formatNativeAmount(0n, 18)).toBe('0');
-    // A 6-decimal chain currency formats with its own decimals.
     expect(formatNativeAmount(1_234_567n, 6)).toBe('1.234567');
   });
 });
@@ -241,17 +225,14 @@ describe('buildBalanceChartGeometry', () => {
       { blockNumber: '3', timestamp: new Date(T0 + 2 * HOUR).toISOString(), value: 2n, kind: 'tx' },
     ]);
 
-    // Strictly increasing, spanning the padded width.
     expect(geo.xs[0] < geo.xs[1]).toBe(true);
     expect(geo.xs[1] < geo.xs[2]).toBe(true);
     expect(geo.xs[0]).toBeGreaterThanOrEqual(6);
     expect(geo.xs[2]).toBeLessThanOrEqual(234);
-    // value 3 is the max → smallest y; value 1 the min → largest y.
     expect(geo.ys[1] < geo.ys[2]).toBe(true);
     expect(geo.ys[2] < geo.ys[0]).toBe(true);
     expect(geo.min).toBe(1n);
     expect(geo.max).toBe(3n);
-    // Line path visits all three points in order.
     expect(geo.line.startsWith('M')).toBe(true);
     expect(geo.line).toContain('L');
     expect(geo.area.endsWith('Z')).toBe(true);
@@ -264,7 +245,6 @@ describe('buildBalanceChartGeometry', () => {
     ]);
     expect(noTime.xs).toEqual([0, 240]);
 
-    // All points in one block: time span degenerates → index spacing.
     const sameTime = buildBalanceChartGeometry([
       { blockNumber: '1', timestamp: new Date(T0).toISOString(), value: 1n, kind: 'tx' },
       { blockNumber: '1', timestamp: new Date(T0).toISOString(), value: 2n, kind: 'tx' },
@@ -278,7 +258,6 @@ describe('buildBalanceChartGeometry', () => {
       { blockNumber: '2', timestamp: new Date(T0 + HOUR).toISOString(), value: 7n, kind: 'tx' },
     ]);
 
-    // pad + half the usable height = 6 + (96 − 12)/2 = 48.
     expect(geo.ys.every(y => y === 48)).toBe(true);
   });
 });

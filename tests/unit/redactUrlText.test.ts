@@ -1,4 +1,3 @@
-// Error text crosses API/log/MCP boundaries; keyed RPC URLs must not.
 import { describe, it, expect } from 'vitest';
 import { redactUrlsInText } from '@/util/redactUrlText';
 

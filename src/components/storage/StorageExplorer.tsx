@@ -1,9 +1,3 @@
-// Finder-style storage explorer: owns the drill-down path (Segment[]) as
-// view state, mirrors it into the ?sv= URL param through onPathChange,
-// and renders one StorageColumn per resolved column. Slot reads flow
-// through a StorageValuesProvider created here (values toggle wires both
-// the provider's enabled flag and the store's setEnabled via the
-// provider's own layout effect).
 import { css } from '@linaria/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Hex } from 'viem';
@@ -107,41 +101,26 @@ const columnsRowStyle = css`
   align-items: flex-start;
   padding-bottom: var(--haze-space-2);
 
-  /* Phone widths: columns stack vertically (the project's mobile row
-     convention — same breakpoint the Address/Contract rows use). */
   @media (max-width: 768px) {
     flex-direction: column;
     overflow-x: visible;
   }
 `;
 
-export type StorageExplorerProps = {
+type StorageExplorerProps = {
   chainId: number;
-  /** Address the layout was read from (implementation under the impl toggle). */
   layoutAddress: string;
-  /** Address slot values are read from — the proxy for proxy contracts. */
   address: string;
   layout: StorageLayout;
-  /** Raw ?sv= param; malformed values degrade to the root column. */
   initialPath?: string;
-  /**
-   * Emitted on every in-explorer path change with the encoded ?sv= value
-   * (undefined = root — clear the param).
-   */
   onPathChange?: (sv: string | undefined) => void;
-  /** Flows into StorageValuesProvider (tests inject a fake reader). */
   reader?: SlotReader;
 };
 
 export function StorageExplorer(props: StorageExplorerProps) {
   const { chainId, address, layoutAddress, layout, initialPath, onPathChange, reader } = props;
   const [valuesEnabled, setValuesEnabled] = useState(true);
-  // decodeStoragePath returns null for malformed input — both null and []
-  // mean "root" for the UI.
   const [segments, setSegments] = useState<Segment[]>(() => decodeStoragePath(initialPath) ?? []);
-  // The last ?sv value this instance wrote or adopted. External prop
-  // changes are consumed exactly once (the Search view's lastConsumedRef
-  // pattern) so our own writes never echo back into a state reset.
   const lastSyncedPathRef = useRef<string | undefined>(initialPath);
 
   const applySegments = (next: Segment[]) => {
@@ -151,16 +130,12 @@ export function StorageExplorer(props: StorageExplorerProps) {
     onPathChange?.(encoded);
   };
 
-  // Adopt external ?sv changes (browser back/forward, deep links).
   useEffect(() => {
     if (initialPath === lastSyncedPathRef.current) return;
     lastSyncedPathRef.current = initialPath;
     setSegments(decodeStoragePath(initialPath) ?? []);
   }, [initialPath]);
 
-  // A different contract or layout target is a different storage tree:
-  // stale drill paths would only resolve to error columns. Reset to root
-  // and clear the ?sv the old tree wrote.
   const identityRef = useRef(`${chainId}:${address}:${layoutAddress}`);
   useEffect(() => {
     const identity = `${chainId}:${address}:${layoutAddress}`;
@@ -171,9 +146,6 @@ export function StorageExplorer(props: StorageExplorerProps) {
     onPathChange?.(undefined);
   }, [chainId, address, layoutAddress, onPathChange]);
 
-  // evmole layouts carry their real shapes only in type LABELS (every
-  // entry is 'inplace'); one memoized pass canonicalizes them so the
-  // resolver + rows treat verified and inferred layouts identically.
   const effectiveLayout = useMemo(() => augmentLayoutTypes(layout), [layout]);
   const columns = useMemo(
     () => resolveColumns(effectiveLayout, segments),
@@ -184,25 +156,14 @@ export function StorageExplorer(props: StorageExplorerProps) {
     return (typeKey: string): StorageType | null => types?.[typeKey] ?? null;
   }, [effectiveLayout]);
 
-  // Drilling from column i replaces everything to its right (Finder
-  // semantics): the new segment lands directly after the column's own
-  // prefix, not after the currently-open leaf.
   const drillFrom = (index: number, added: Segment[]) => {
     applySegments([...segments.slice(0, index), ...added]);
   };
 
   const closeColumn = (index: number) => {
-    // Column i>0 is opened by segments[i-1]; closing it truncates the
-    // path to i-1 entries (closing column 1 = back to root).
     applySegments(segments.slice(0, Math.max(0, index - 1)));
   };
 
-  // Range change on the visible array column i: rewrite the 'a' segment
-  // that GOVERNS this column — the one sitting immediately after the
-  // segment that opened the array (index i) — so segments stay the same
-  // length and every column to the right keeps resolving. When no 'a'
-  // exists yet, insert one at that exact position (a range view is
-  // appended, never a second array column).
   const changeRange = (index: number, from: number, to: number) => {
     if (index < 1) return;
     const next = segments.slice();
@@ -251,10 +212,6 @@ export function StorageExplorer(props: StorageExplorerProps) {
         </div>
         <div className={columnsRowStyle}>
           {columns.flatMap((column, index) => {
-            // An 'a' segment re-ranges the array column BEFORE it: the
-            // column the 'a' itself produces is the same array again and
-            // must not render as a duplicate (errored ones stay visible —
-            // an honest error card beats a silent skip).
             const createdRangeView =
               index > 0 && segments[index - 1]?.t === 'a' && column.error === undefined;
             if (createdRangeView) return [];
@@ -275,10 +232,6 @@ export function StorageExplorer(props: StorageExplorerProps) {
                 onClose={() => closeColumn(index)}
                 onOpenMember={label => drillFrom(index, [{ t: 'm', label }])}
                 onOpenMappingKey={(label, key) =>
-                  // A mapping SHELL column (the single-mapping struct an
-                  // 'm'/'k' produced) is already located — its key drill
-                  // pushes ONLY 'k'. Ordinary struct columns push 'm'
-                  // first so the resolver can pick the mapping row.
                   drillFrom(
                     index,
                     isMappingShell(column)
@@ -338,11 +291,6 @@ function HeaderControls({
   );
 }
 
-// A mapping shell: the single-row struct column an 'm' (mapping member)
-// or 'k' (mapping-valued key) produces. Pushing 'm' from INSIDE it would
-// re-locate the mapping and duplicate the path label. The ROOT column is
-// never a shell — a single-mapping root drills m+k so the member label
-// stays in the breadcrumb.
 function isMappingShell(column: ResolvedColumn): boolean {
   return (
     column.segments.length > 0 &&
@@ -352,10 +300,6 @@ function isMappingShell(column: ResolvedColumn): boolean {
   );
 }
 
-// View window for an array column: its GOVERNING 'a' segment — the one
-// sitting immediately after the opening segment (the 'a'-created column
-// itself is skipped at render time, so the pre-'a' column carries the
-// range) — or the default first page.
 function rangeForColumn(
   columns: ResolvedColumn[],
   segments: Segment[],
@@ -370,17 +314,6 @@ function rangeForColumn(
   return { from: 0, to: DEFAULT_COLUMN_SPAN };
 }
 
-// Dynamic arrays keep their live length in the MEMBER slot that declared
-// them — the slot the opening segment resolved to BEFORE the column
-// re-based onto the element data slot. resolveColumns only exposes the
-// data slot, so derive the member slot from the opening column + segment
-// (this works for URL-restored paths too, where no open handler ever
-// ran):
-//   m.<label> → the parent struct's row slot for that label
-//   k.<key>   → the parent struct's single mapping row slot
-//   i.<n>     → the element slot of the parent array (a nested dynamic
-//               array keeps its length exactly there)
-// 'a' columns repeat their parent array's node, so walk back past them.
 function lengthSlotForColumn(columns: ResolvedColumn[], index: number): Hex | null {
   let origin = index;
   while (origin > 1 && columns[origin]?.segments[origin - 1]?.t === 'a') origin -= 1;

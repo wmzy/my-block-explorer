@@ -1,8 +1,3 @@
-// Token-metadata service tests: multicall aggregation (symbol/decimals),
-// honest-null decoding for reverted calls and transport failures, the 1h
-// module cache, in-flight dedupe, and the useTokenMetadata hook's
-// empty-list fast path. The only network edge — the viem client from
-// util/realTimeData — is mocked; the service code under test is real.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -35,7 +30,6 @@ beforeEach(() => {
   vi.mocked(createRpcClient).mockResolvedValue({ multicall } as never);
 });
 
-// viem's allowFailure success shape: the decoded value wrapped with status.
 const ok = (result: unknown): { status: 'success'; result: unknown } => ({
   status: 'success',
   result,
@@ -142,17 +136,11 @@ describe('fetchTokenMetadata', () => {
     expect(b.get(TOKEN_LOWER)).toEqual({ symbol: 'TKN', decimals: 6 });
   });
 
-  // The cache and the in-flight map are both keyed by chain+address, but
-  // the stored answer DEPENDS on includeDecimals: a request that never
-  // asked for decimals() caches `decimals: null` for an hour. An ERC-721
-  // reader (kind 721/1155) therefore poisoned the ERC-20 view of the same
-  // contract with a null decimals for the rest of the TTL.
   it('does not serve a non-ERC-20 null-decimals entry to a later ERC-20 request', async () => {
     multicall.mockResolvedValue([ok('BAYC')]);
 
     await fetchTokenMetadata(1, [{ address: TOKEN, includeDecimals: false }]);
 
-    // Same address, same chain — but this caller genuinely needs decimals.
     multicall.mockResolvedValue([ok('BAYC'), ok(18)]);
     const erc20 = await fetchTokenMetadata(1, [{ address: TOKEN, includeDecimals: true }]);
 
@@ -167,10 +155,7 @@ describe('fetchTokenMetadata', () => {
       }),
     );
 
-    // An ERC-721 reader starts first and launches the batch (symbol only).
     const nft = fetchTokenMetadata(1, [{ address: TOKEN, includeDecimals: false }]);
-    // An ERC-20 reader arrives while that batch is in flight and genuinely
-    // needs the decimals() call that batch never made.
     const erc20 = fetchTokenMetadata(1, [{ address: TOKEN, includeDecimals: true }]);
 
     release([ok('BAYC'), ok(18)]);
@@ -212,7 +197,6 @@ describe('useTokenMetadata', () => {
 
     const { result } = renderHook(() => useTokenMetadata(1, [{ address: TOKEN, kind: 'erc20' }]));
 
-    // Undefined while the fetch is in flight.
     expect(result.current).toBeUndefined();
 
     await waitFor(() => expect(result.current).toBeDefined());
@@ -233,7 +217,6 @@ describe('useTokenMetadata', () => {
     await waitFor(() => expect(result.current).toBeDefined());
     expect(multicall).toHaveBeenCalledTimes(1);
 
-    // Same content, new array identity — the digest key is unchanged.
     rerender({ tokens: [{ address: TOKEN, kind: 'erc20' as const }] });
     expect(multicall).toHaveBeenCalledTimes(1);
   });

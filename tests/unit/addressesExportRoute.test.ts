@@ -1,9 +1,3 @@
-// The /transactions/export endpoint on the addresses routes: param
-// pass-through to the SAME service call the list uses, the 50k
-// too_many_rows refusal, offset validation, and the header-only CSV for an
-// empty discovered set. The service is mocked (the existing
-// addressesRoute.test.ts style); the CSV escaping itself has its own
-// focused test (addressTransactionsCsv.test.ts).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -15,8 +9,6 @@ vi.mock('@/services/AddressService', () => ({
   addressService: { getAddressTransactions: mocks.getAddressTransactions },
 }));
 
-// Pass-through: the limiter has its own dedicated coverage
-// (rateLimit.test.ts); these tests fire several requests per second.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -25,8 +17,6 @@ import addressesRoutes from '@/routes/addresses';
 import { ADDRESS_EXPORT_MAX_ROWS } from '@/services/AddressExportService';
 import type { AddressTransactionsResult } from '@/services/AddressService';
 
-// All-digit address: checksum-neutral, so the service receives exactly the
-// string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 
 const app = new Hono();

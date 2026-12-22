@@ -1,12 +1,5 @@
-// Pure input classification for the /signatures tool page: strict selector/
-// topic0 shapes (exact 8-or-64 hex characters after 0x, case-insensitive,
-// whitespace-trimmed), signature-syntax name fragments, and actionable
-// guidance for everything else — including the deliberately rejected
-// redundant-zero forms and bare hex words without the 0x prefix.
 import { describe, it, expect, vi } from 'vitest';
 
-// The view module pulls the topbar graph; the classifier is pure, so the
-// stub only needs to satisfy the import (nothing renders here).
 vi.mock('@/components/TopNavigation', () => ({ default: () => null }));
 
 import { classifySignatureQuery } from '@/views/Signatures';
@@ -79,16 +72,12 @@ describe('classifySignatureQuery - invalid forms with guidance', () => {
     expect(invalidReason('0x1234')).toContain('4 hex characters after 0x');
     expect(invalidReason('0x1234')).toContain('exactly 8');
 
-    // One nibble over selector width / two over topic0 width.
     expect(invalidReason(`${SELECTOR}0`)).toContain('9 hex characters after 0x');
     expect(invalidReason(`0x${'ab'.repeat(33)}`)).toContain('66 hex characters after 0x');
-    // One nibble short of a topic0.
     expect(invalidReason(`0x${'ab'.repeat(31)}`)).toContain('62 hex characters after 0x');
   });
 
   it('rejects redundant-zero padded forms instead of guessing the last nibbles', () => {
-    // 16 hex characters: neither an 8-char selector nor a 64-char topic0 —
-    // padding a selector to another width would name a different value.
     expect(invalidReason(`0x00000000${SELECTOR.slice(2)}`)).toContain('16 hex characters after 0x');
   });
 
@@ -103,7 +92,6 @@ describe('classifySignatureQuery - invalid forms with guidance', () => {
   });
 
   it('rejects fragments outside signature syntax', () => {
-    // Inner spaces and punctuation outside the allowed set.
     expect(invalidReason('transfer (address,uint256)')).toContain(
       'neither a 0x-prefixed selector/topic0 nor signature syntax',
     );

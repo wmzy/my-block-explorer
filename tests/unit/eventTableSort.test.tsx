@@ -1,25 +1,3 @@
-/**
- * EventTable client-side sorting must actually reorder rows.
- *
- * `defaultSortOptions` declares its columns with snake_case keys
- * (`block_timestamp`, `block_number`, `event_name`, `transaction_hash`)
- * while the rows the component builds are camelCase EventData
- * (`blockTimestamp`, `blockNumber`, `eventName`, `transactionHash`).
- * The sorter's `extractValue` does a literal `obj[key]` walk with no
- * snake→camel mapping, so every one of those columns read `undefined`
- * for every row: `compareValues(undefined, undefined)` returned 0 and
- * the table kept its original order in BOTH directions.
- *
- * Only `from`, `to` and `value` — the options whose keys happen to match
- * the row fields — sorted at all, which is why the default view looked
- * time-descending: the API already returns rows in that order. Four of
- * the five sortable columns, including the DEFAULT ('Time'), were
- * silent no-ops. The `sortBy` query param does not rescue it either: no
- * route or service reads it, so client-side is the only sort path.
- *
- * Both sort surfaces are exercised: the header cells and the Sort select.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -39,8 +17,6 @@ const transferEvent = {
 
 const API_BASE = 'http://unit.test:1';
 
-// Deliberately NOT in sorted order in any column, so "unchanged" is
-// visibly different from "sorted" for every assertion below.
 const EVENTS = [
   {
     blockNumber: 30,
@@ -71,7 +47,6 @@ const EVENTS = [
   },
 ];
 
-// Mirrors formatTransactionHash in EventTable: 10 leading + 8 trailing.
 const SHORT = (h: string) => `${h.slice(0, 10)}...${h.slice(-8)}`;
 
 const HASHES = {
@@ -80,7 +55,6 @@ const HASHES = {
   block20: SHORT(EVENTS[2].transactionHash),
 };
 
-/** The tx-hash cell (last column) of each rendered body row, in DOM order. */
 const rowHashes = () =>
   within(screen.getByRole('table').querySelector('tbody') as HTMLElement)
     .getAllByRole('row')
@@ -101,14 +75,11 @@ const renderTable = () =>
     />,
   );
 
-// The filter panel contributes other comboboxes; the Sort select is the
-// one whose options are the sort-option keys.
 const sortSelect = () =>
   screen
     .getAllByRole('combobox')
     .find(el => el.querySelector('option[value="blockTimestamp"]') !== null) as HTMLSelectElement;
 
-/** The order under assertion, keyed so a failure names what diverged. */
 const order = () => ({ rowHashes: rowHashes().map(h => HASH_LABEL[h] ?? h) });
 
 const HASH_LABEL: Record<string, string> = {
@@ -135,9 +106,6 @@ beforeEach(() => {
 
 const ASCENDING = ['block10', 'block20', 'block30'];
 const DESCENDING = ['block30', 'block20', 'block10'];
-// The component's initial sort is blockTimestamp DESC (its own default),
-// so a freshly rendered table is 30/20/10 — the API's 30/10/20 order is
-// NOT what reaches the DOM.
 const DEFAULT_ORDER = ['block30', 'block20', 'block10'];
 
 describe('EventTable client-side sorting reorders rows', () => {
@@ -176,12 +144,9 @@ describe('EventTable client-side sorting reorders rows', () => {
     renderTable();
     await waitFor(() => expect(order().rowHashes).toEqual(DEFAULT_ORDER));
 
-    // The select applies each option's declared defaultDirection:
-    // Block is 'desc', so choosing it sorts descending…
     await user.selectOptions(sortSelect(), 'blockNumber');
     await waitFor(() => expect(order().rowHashes).toEqual(DESCENDING));
 
-    // …and the direction button then flips it to ascending.
     await user.click(screen.getByRole('button', { name: /Ascending|Descending/ }));
     await waitFor(() => expect(order().rowHashes).toEqual(ASCENDING));
   });
@@ -209,18 +174,12 @@ describe('EventTable client-side sorting reorders rows', () => {
     renderTable();
     await waitFor(() => expect(order().rowHashes).toEqual(DEFAULT_ORDER));
 
-    // The toggle button exists only while client-side sorting is active.
     await user.click(screen.getByRole('button', { name: /^Perf:/ }));
 
-    // The panel carries the sorter's own facts for THIS sort: the row
-    // count and the keys actually applied (the initial default sort is
-    // blockTimestamp) — the deleted SortingPerformanceMonitor derived its
-    // numbers from a process-lifetime buffer instead.
     const panel = screen.getByText('Sorting performance').parentElement;
     expect(within(panel as HTMLElement).getByText('3')).toBeInTheDocument();
     expect(within(panel as HTMLElement).getByText('Sort keys:')).toBeInTheDocument();
     expect(within(panel as HTMLElement).getByText('blockTimestamp')).toBeInTheDocument();
-    // The monitor-backed averages are gone with the monitor itself.
     expect(screen.queryByText('Avg time:')).not.toBeInTheDocument();
     expect(screen.queryByText('Cache hit rate:')).not.toBeInTheDocument();
   });

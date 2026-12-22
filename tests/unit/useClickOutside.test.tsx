@@ -1,9 +1,3 @@
-// useClickOutside: the one dismiss-on-outside-press hook behind the nav's
-// dropdown islands and the IDE picker. Pins the hook's own contract — a
-// document mousedown outside the ref'd container closes, one inside (or
-// on a descendant) does not, nothing listens while disabled, the listener
-// detaches on unmount, and the latest onClose identity is the one that
-// fires.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, fireEvent } from '@testing-library/react';
 import { useRef } from 'react';
@@ -15,9 +9,6 @@ type ProbeProps = {
   onClose: () => void;
 };
 
-// The hook reads ref.current only at event time, so the container can be
-// a detached-from-React element — but events only REACH the document
-// listener through a connected tree, so both shells live under body.
 const domShells: HTMLElement[] = [];
 
 const renderProbe = (initialProps: ProbeProps) => {

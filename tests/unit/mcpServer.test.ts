@@ -1,8 +1,3 @@
-// Unit tests for the MCP server, driven through the real protocol path:
-// an SDK Client connected to the explorer McpServer over an in-memory
-// transport pair. REST is exercised via a stubbed global fetch; RPC via a
-// stubbed RpcReader — the two seams the production wiring injects.
-
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,7 +96,6 @@ describe('MCP server over the real protocol path', () => {
       'read_contract',
       'search',
     ]);
-    // Every tool is annotated read-only — the MCP surface is non-mutating by design.
     for (const tool of list.tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
     }
@@ -169,7 +163,7 @@ describe('MCP server over the real protocol path', () => {
 
   it('get_address_overview reports EIP-7702 delegates with their delegate address', async () => {
     stubFetch(() => null);
-    const delegate = 'aabbccdd'.repeat(5); // 40 hex chars
+    const delegate = 'aabbccdd'.repeat(5);
     const handle = await connect(
       stubRpc({
         getAddressState: async () => ({
@@ -190,17 +184,11 @@ describe('MCP server over the real protocol path', () => {
   });
 
   it('rejects a wrong-checksum address with the checksummed retry form, but serves lowercase input', async () => {
-    // The address tools used to cast `address as Address` unguarded, so a
-    // mixed-case address with a broken EIP-55 checksum was silently
-    // checksum-corrected and queried. Now every address param runs the
-    // shared two-tier guard (util/address.ts) and surfaces a thrown
-    // caller-ready Error as an isError result.
     stubFetch(() => null);
     const handle = await connect(stubRpc());
     restoreClose = handle.close;
     const lower = '0x5aaeb6053f3e94c9b9a09f33669495e3474963fe';
     const checksummed = getAddress(lower);
-    // Uppercase one body position the checksum renders lowercase.
     let bad = '';
     for (let i = 2; i < checksummed.length; i++) {
       if (/[a-f]/.test(checksummed[i])) {
@@ -218,7 +206,6 @@ describe('MCP server over the real protocol path', () => {
     expect(textOf(rejected)).toContain('EIP-55');
     expect(textOf(rejected)).toContain(checksummed);
 
-    // Shape tier: not even hex-shaped input gets a retry suggestion.
     const malformed = await handle.client.callTool({
       name: 'get_storage_at',
       arguments: { chainId: 1, address: 'not-an-address', slot: '0' },
@@ -226,7 +213,6 @@ describe('MCP server over the real protocol path', () => {
     expect(malformed.isError).toBe(true);
     expect(textOf(malformed)).toContain('40 hex');
 
-    // The checksum-less lowercase convention still succeeds.
     const served = await handle.client.callTool({
       name: 'get_address_overview',
       arguments: { chainId: 1, address: lower },
@@ -499,8 +485,6 @@ describe('MCP server over the real protocol path', () => {
     });
     expect(result.isError).toBe(true);
     const text = textOf(result);
-    // Both sections' API failures surface; the backend answered, so the
-    // "start it with npx" advice must NOT appear (honesty contract).
     expect(text).toContain('ranges failed');
     expect(text).toContain('status failed');
     expect(text).not.toContain('unreachable');
@@ -533,14 +517,10 @@ describe('MCP server over the real protocol path', () => {
     stubFetch(() => null);
     const handle = await connect(stubRpc());
     restoreClose = handle.close;
-    // callTool's declared return unions in the task-result variant; a
-    // plain tool result is what actually arrives here.
     const result = (await handle.client.callTool({
       name: 'get_address_transactions',
       arguments: { chainId: 1, address: '0xabc', limit: 999 },
     })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
-    // Schema violations surface as isError tool results carrying the
-    // validation message, not as silent passthroughs.
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('Input validation error');
     expect(textOf(result)).toContain('limit');

@@ -1,22 +1,10 @@
-// Lookup-contract tests for the curated known-routers set: case-
-// insensitive matching, per-chain isolation (an address only chips on
-// chains whose official Uniswap deployment list contains it — including
-// the deliberately-shared deterministic deployments), honest null for
-// uncurated chains (Fantom/Gnosis ship no entries) and unknown
-// addresses, plus data hygiene (every stored address EIP-55 checksummed,
-// no duplicate address within a chain) so a pasted bad entry fails fast.
 import { describe, expect, it } from 'vitest';
 import { getAddress } from 'viem';
 
 import { KNOWN_ROUTERS, protocolRouterLabel } from '@/config/knownRouters';
 
-// mainnet-only: the original UniswapV2Router02 deployment.
 const MAINNET_V2_ROUTER = '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D';
-// Deterministic multichain V2 Router02: officially deployed at the SAME
-// address on Arbitrum, Avalanche, BNB and Base — but not on mainnet.
 const MULTICHAIN_V2_ROUTER = '0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24';
-// v3-periphery SwapRouter (V1): same address on the four chains the docs
-// list it for; the BNB docs page has no SwapRouter row at all.
 const V3_SWAP_ROUTER = '0xE592427A0AEce92De3Edee1F18E0157C05861564';
 const MAINNET_SWAP_ROUTER02 = '0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45';
 
@@ -38,11 +26,9 @@ describe('protocolRouterLabel matching', () => {
   });
 
   it('labels every Universal Router version with the plain protocol name', () => {
-    // The docs' current mainnet UniversalRouter row (the repo's V2 entry).
     expect(protocolRouterLabel(1, '0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af')?.label).toBe(
       'Uniswap',
     );
-    // The long-lived V1.2 deployment shared by mainnet and Base.
     expect(protocolRouterLabel(8453, '0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD')?.label).toBe(
       'Uniswap',
     );
@@ -74,7 +60,6 @@ describe('protocolRouterLabel cross-chain isolation', () => {
     for (const chainId of [56, 42161, 8453, 43114]) {
       expect(protocolRouterLabel(chainId, MULTICHAIN_V2_ROUTER)?.label).toBe('Uniswap V2');
     }
-    // …and only those chains: the address is NOT a mainnet deployment.
     expect(protocolRouterLabel(1, MULTICHAIN_V2_ROUTER)).toBeNull();
     expect(protocolRouterLabel(137, MULTICHAIN_V2_ROUTER)).toBeNull();
   });
@@ -83,8 +68,6 @@ describe('protocolRouterLabel cross-chain isolation', () => {
     for (const chainId of [1, 137, 42161, 10]) {
       expect(protocolRouterLabel(chainId, V3_SWAP_ROUTER)?.label).toBe('Uniswap V3');
     }
-    // BNB's deployment page lists no SwapRouter (V1) row — no entry, no
-    // guess, even though the address is a router on four other chains.
     expect(protocolRouterLabel(56, V3_SWAP_ROUTER)).toBeNull();
     expect(protocolRouterLabel(8453, V3_SWAP_ROUTER)).toBeNull();
   });

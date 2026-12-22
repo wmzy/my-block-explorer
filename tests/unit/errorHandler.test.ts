@@ -57,7 +57,7 @@ describe('ErrorHandler', () => {
       const retryFn = withRetry(mockFn, { maxRetries: 2, delay: 10, backoff: 1 });
 
       await expect(retryFn()).rejects.toThrow('persistent failure');
-      expect(mockFn).toHaveBeenCalledTimes(3); // 初始调用 + 2次重试
+      expect(mockFn).toHaveBeenCalledTimes(3);
     });
 
     it('应该根据重试条件决定是否重试', async () => {
@@ -77,7 +77,7 @@ describe('ErrorHandler', () => {
       });
 
       await expect(retryFn()).rejects.toThrow('non-retryable');
-      expect(mockFn).toHaveBeenCalledTimes(2); // 第二个错误不可重试
+      expect(mockFn).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -137,9 +137,6 @@ describe('ErrorHandler', () => {
     });
 
     it('识别仅在message中携带的瞬态条件（429/503/timeout/rate limit）', () => {
-      // viem风格的Error没有code/status，限流/临时不可用/超时只出现在
-      // message里——与rpcErrorHandler.analyzeRpcError的分类保持一致
-      // （见rpcRetryableUnification.test.ts）。
       const transient = [
         new Error('429 Too Many Requests'),
         new Error('503 Service Unavailable'),
@@ -165,7 +162,7 @@ describe('ErrorHandler', () => {
         message: 'RPC failed',
         code: 500,
         type: 'rpc',
-        retryable: false, // RPC错误500不是可重试的
+        retryable: false,
       });
     });
 

@@ -1,8 +1,5 @@
 import { css } from '@linaria/core';
 
-// Theme cycle control (Light → Dark → System). Icon-only at the RPC
-// button's height so the two read as one row of controls; the accessible
-// name carries the words the glyph cannot.
 export const themeToggle = css`
   display: inline-flex;
   align-items: center;
@@ -29,10 +26,6 @@ export const themeToggleIcon = css`
   display: block;
 `;
 
-// Command-palette trigger: shows the shortcut as a keycap label (⌘K /
-// Ctrl+K) in the theme toggle's 40px-tall control family. Hidden below
-// 768px with the palette itself — the Tools page is the touch fallback,
-// so the trigger must not promise a dialog touch users cannot get.
 export const paletteTrigger = css`
   display: inline-flex;
   align-items: center;
@@ -65,9 +58,6 @@ export const paletteTriggerKey = css`
   display: block;
 `;
 
-// Backend version chip: muted, informational only — never competes with
-// the controls beside it; the title carries the base URL (and the honest
-// offline reading when nothing was discovered).
 export const versionChip = css`
   color: var(--haze-color-text-muted);
   white-space: nowrap;

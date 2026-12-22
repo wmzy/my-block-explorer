@@ -1,14 +1,3 @@
-// Shared Token Overview rendering: the standard badge and the facts rows
-// used by BOTH the address page's compact card and the token lens page.
-// The classification itself lives in services/tokenClassification.ts; this
-// component only decides how the established facts are presented.
-//
-// Honest by construction: lines appear exactly when their probe responded;
-// "ERC-20" is the classification's own claim; supply formats with the
-// TOKEN's decimals, raw base units when decimals is unknown. Site-specific
-// rows (holders on the address card, DefiLlama prices on the token page)
-// arrive as children so the shared order (name, symbol, decimals, site
-// rows, supply) is identical everywhere.
 import type { ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -40,9 +29,7 @@ export function TokenFactsRows({
   supplyNote,
 }: {
   classification: TokenClassification;
-  /** Site-specific rows rendered between Decimals and Total Supply. */
   children?: ReactNode;
-  /** Site-styled "(raw base units — decimals unknown)" note. */
   supplyNote?: ReactNode;
 }) {
   const { name, symbol, decimals, totalSupply } = classification;

@@ -10,8 +10,6 @@ import {
   resolveProxyImplementation,
 } from './resolveProxyImplementation';
 
-// Kind badge inside the on-chain proxy detection card: the info palette
-// keeps it distinct from the verified-proxy badge rows in the info grid.
 const proxyKindBadgeStyles = css`
   display: inline-block;
   padding: 2px 10px;
@@ -31,19 +29,12 @@ const proxyImplLinkStyles = css`
   }
 `;
 
-// Honest provenance footnote: the detection above is bytecode/storage-slot
-// inference, not verification — muted so it reads as a caveat, not a label.
 const proxyFootnoteStyles = css`
   margin: 12px 0 0;
   font-size: 13px;
   color: var(--haze-color-text-muted);
 `;
 
-// Lazy on-chain proxy detection card: mounted only for contracts whose
-// payload carries no server-resolved implementation, probes once on mount
-// (plus on chain/address change) and renders nothing unless a proxy was
-// actually detected — verified pages stay byte-identical and a miss never
-// dead-ends.
 export function ProxyDetectionCard({
   chainId,
   address,
@@ -69,8 +60,6 @@ export function ProxyDetectionCard({
         }
       })
       .catch(() => {
-        // The resolver never throws, but a rejected promise must still
-        // settle the card instead of leaving it pending forever.
         if (!cancelled) setSettled(true);
       });
     return () => {

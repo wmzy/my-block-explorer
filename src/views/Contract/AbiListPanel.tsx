@@ -4,6 +4,7 @@ import { css, cx } from '@linaria/core';
 import { SourceCodeViewer } from '@/components/SourceCodeViewer';
 import { badgeWarn } from './styles';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
+import { toggledInSet } from '@/util/setMembership';
 import {
   ABI_CATEGORY_ORDER,
   abiEntryKey,
@@ -22,9 +23,6 @@ const panelStyles = css`
   gap: var(--haze-space-3);
 `;
 
-// Amber provenance chip (shape moved from the Contract page's ABI card;
-// colors come from the shared badgeWarn family so the custom-ABI badge
-// follows the theme).
 const provenanceChipStyles = css`
   display: inline-block;
   margin-bottom: 12px;
@@ -183,9 +181,6 @@ const rowStyles = css`
   }
 `;
 
-// Long signatures (nested tuple args) truncate with an ellipsis at phone
-// widths instead of pushing the card wide; the full text stays one hover
-// away via the title attribute.
 const signatureStyles = css`
   font-family: var(--haze-font-mono);
   font-size: var(--haze-text-sm);
@@ -281,9 +276,6 @@ const CATEGORY_LABELS: Record<AbiCategory, string> = {
   other: 'Other',
 };
 
-// Row badge text: functions show their mutability (Solidity's implicit
-// default is nonpayable when the field is absent — old ABIs omit it);
-// every other entry type names itself.
 const badgeText = (entry: AbiListEntry): string =>
   entry.type === 'function' ? (entry.stateMutability ?? 'nonpayable') : (entry.type ?? 'entry');
 
@@ -302,8 +294,6 @@ const badgeClass = (category: AbiCategory): string => {
   }
 };
 
-// Name/type text filter: matches the entry name, entry type, mutability or
-// any argument type (case-insensitive substring).
 const matchesAbiFilter = (entry: AbiListEntry, query: string): boolean => {
   if (query === '') return true;
   const haystack = [
@@ -317,10 +307,6 @@ const matchesAbiFilter = (entry: AbiListEntry, query: string): boolean => {
   return haystack.includes(query);
 };
 
-// ABI tab body: a categorized, multi-select list over the parsed ABI with
-// a merged copy (selection + every error definition — the pasted fragment
-// must decode custom reverts), beside a Raw JSON view that renders the
-// exact string the page used to show alone.
 export function AbiListPanel({
   abi,
   rawJson,
@@ -343,21 +329,9 @@ export function AbiListPanel({
     return rows.filter(isAbiListEntry);
   }, [abi]);
 
-  // The route reuses this component across contracts (params change without
-  // a remount); a different ABI must never inherit the previous selection.
-  //
-  // The signal is the ABI's CONTENT, never the identity of a derived
-  // array. Every call site computes the prop inline
-  // (`abi={parseAbiEntries(contractSource.abi)}`), so the array is a new
-  // object on every parent render — keying the reset on it fired on every
-  // render and wiped the user's checkboxes whenever anything above
-  // re-rendered (a toast, a search-param update, a query notification).
   const abiSignature = useMemo(() => JSON.stringify(entries), [entries]);
   useEffect(() => {
     setSelected(new Set());
-    // The name filter and the category chip are per-ABI view state too: a
-    // stale filter hid the new contract's entries behind a term the user
-    // typed for the previous one (same rule as `selected` above).
     setFilter('');
     setCategory('all');
   }, [abiSignature]);
@@ -378,20 +352,9 @@ export function AbiListPanel({
   }, [buckets, category, normalizedFilter]);
 
   const toggleRow = (key: string) => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+    setSelected(prev => toggledInSet(prev, key));
   };
 
-  // Select-all (per section and global) operates on the rows currently
-  // visible — the text filter is a scoping aid, so hidden rows are never
-  // silently swept into the selection.
   const setRowsSelected = (rows: readonly AbiListEntry[], selectedNow: boolean) => {
     setSelected(prev => {
       const next = new Set(prev);

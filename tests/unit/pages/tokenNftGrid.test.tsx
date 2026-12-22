@@ -1,11 +1,3 @@
-// Observable behavior of the Token page's Items (discovered) grid: the
-// nftMetadata service's honesty states ARE the tile states (ok renders
-// image + name; none renders an id-only tile with a "no metadata" chip;
-// unavailable renders an id-only tile with an "unavailable" chip plus a
-// per-tile retry that genuinely re-resolves that one item), clicking a
-// tile copies its token id (no navigation), 1155 amount/burned lines
-// render from the derivation, and the mandatory cap caveat renders in
-// every non-empty state.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -48,7 +40,6 @@ const item1155 = (tokenId: string, amount: bigint, burned = false): NftItem => (
   burned,
 });
 
-// Resolves the mocked hook with an outcome map for the given items.
 const settleMetadata = (
   items: readonly NftItem[],
   outcomeFor: (tokenId: string) => NftMetadataOutcome,
@@ -59,10 +50,26 @@ const settleMetadata = (
   mockUseNftMetadata.mockReturnValue(map);
 };
 
+const renderSettled = (
+  items: readonly NftItem[],
+  outcomeFor: NftMetadataOutcome | ((tokenId: string) => NftMetadataOutcome),
+) => {
+  settleMetadata(items, typeof outcomeFor === 'function' ? outcomeFor : () => outcomeFor);
+  return render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+};
+
+const renderWithClipboard = (
+  writeText: (text: string) => Promise<void>,
+  tokenId: string,
+  outcome: NftMetadataOutcome,
+) => {
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  renderSettled([item721(tokenId)], outcome);
+};
+
 beforeEach(() => {
   mockUseNftMetadata.mockReset();
   mockFetchBatch.mockReset();
-  // jsdom has no clipboard; tests that exercise copy install their own.
   Object.defineProperty(navigator, 'clipboard', {
     value: undefined,
     configurable: true,
@@ -71,27 +78,22 @@ beforeEach(() => {
 
 describe('NftGrid metadata honesty states', () => {
   it('renders an ok item image and name with its id', () => {
-    const items = [item721('7')];
-    settleMetadata(items, () => ({
+    renderSettled([item721('7')], {
       status: 'ok',
       name: 'Cool Ape #7',
       image: 'https://example.com/7.png',
       description: null,
-    }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    });
 
     const image = screen.getByTestId('nft-tile-image');
     expect(image).toHaveAttribute('src', 'https://example.com/7.png');
     expect(screen.getByTestId('nft-tile-name')).toHaveTextContent('Cool Ape #7');
     expect(screen.getByTestId('nft-tile-id')).toHaveTextContent('#7');
-    // Full id rides the tile, truncation or not.
     expect(screen.getByTestId('nft-item-tile')).toHaveAttribute('data-token-id', '7');
   });
 
   it('renders an id-only tile with a no-metadata chip for the none outcome', () => {
-    const items = [item721('7')];
-    settleMetadata(items, () => ({ status: 'none' }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    renderSettled([item721('7')], { status: 'none' });
 
     expect(screen.getByTestId('nft-tile-chip-none')).toHaveTextContent('no metadata');
     expect(screen.queryByTestId('nft-tile-image')).not.toBeInTheDocument();
@@ -100,14 +102,12 @@ describe('NftGrid metadata honesty states', () => {
   });
 
   it('degrades an ok item without image/name to an id-only tile (no chips)', () => {
-    const items = [item721('7')];
-    settleMetadata(items, () => ({
+    renderSettled([item721('7')], {
       status: 'ok',
       name: null,
       image: null,
       description: 'text-only metadata is real metadata',
-    }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    });
 
     expect(screen.getByTestId('nft-tile-id')).toHaveTextContent('#7');
     expect(screen.queryByTestId('nft-tile-image')).not.toBeInTheDocument();
@@ -116,12 +116,6 @@ describe('NftGrid metadata honesty states', () => {
   });
 
   it('renders an unavailable chip plus a per-tile retry that re-resolves one item', async () => {
-    const items = [item721('7'), item721('8')];
-    settleMetadata(items, tokenId =>
-      tokenId === '7'
-        ? { status: 'ok', name: 'Resolved', image: null, description: null }
-        : { status: 'unavailable' },
-    );
     mockFetchBatch.mockResolvedValue(
       new Map([
         [
@@ -130,7 +124,11 @@ describe('NftGrid metadata honesty states', () => {
         ],
       ]),
     );
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    renderSettled([item721('7'), item721('8')], tokenId =>
+      tokenId === '7'
+        ? { status: 'ok', name: 'Resolved', image: null, description: null }
+        : { status: 'unavailable' },
+    );
 
     expect(screen.getByTestId('nft-tile-chip-unavailable')).toHaveTextContent(
       'metadata unavailable',
@@ -145,7 +143,6 @@ describe('NftGrid metadata honesty states', () => {
         'After retry',
       );
     });
-    // The retry resolved exactly the one unavailable item — never a batch.
     expect(mockFetchBatch).toHaveBeenCalledTimes(1);
     expect(mockFetchBatch).toHaveBeenCalledWith(CHAIN_ID, [
       { contract: CONTRACT, tokenId: '8', standard: 'erc721' },
@@ -154,17 +151,14 @@ describe('NftGrid metadata honesty states', () => {
   });
 
   it('keeps the unavailable chip when the retry stays unavailable', async () => {
-    const items = [item721('8')];
-    settleMetadata(items, () => ({ status: 'unavailable' }));
     mockFetchBatch.mockResolvedValue(new Map());
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    renderSettled([item721('8')], { status: 'unavailable' });
 
     fireEvent.click(screen.getByTestId('nft-tile-retry'));
     await waitFor(() => {
       expect(mockFetchBatch).toHaveBeenCalledTimes(1);
     });
     expect(screen.getByTestId('nft-tile-chip-unavailable')).toBeInTheDocument();
-    // The retry button stays usable — 'unavailable' is never final.
     expect(screen.getByTestId('nft-tile-retry')).toBeEnabled();
   });
 
@@ -182,9 +176,7 @@ describe('NftGrid metadata honesty states', () => {
 describe('NftGrid tiles', () => {
   it('copies the token id on tile click, confirming in place (no navigation)', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    settleMetadata([item721('7')], () => ({ status: 'none' }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={[item721('7')]} />);
+    renderWithClipboard(writeText, '7', { status: 'none' });
 
     fireEvent.click(screen.getByTestId('nft-item-tile'));
     await screen.findByText('Copied ✓');
@@ -193,9 +185,7 @@ describe('NftGrid tiles', () => {
 
   it('says Copy failed when the clipboard write is denied (never a false confirmation)', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'));
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    settleMetadata([item721('7')], () => ({ status: 'none' }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={[item721('7')]} />);
+    renderWithClipboard(writeText, '7', { status: 'none' });
 
     fireEvent.click(screen.getByTestId('nft-item-tile'));
     expect(await screen.findByText('Copy failed')).toBeInTheDocument();
@@ -204,32 +194,27 @@ describe('NftGrid tiles', () => {
 
   it('does not copy when the retry button inside the tile is clicked', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    settleMetadata([item721('8')], () => ({ status: 'unavailable' }));
     mockFetchBatch.mockResolvedValue(new Map());
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={[item721('8')]} />);
+    renderWithClipboard(writeText, '8', { status: 'unavailable' });
 
     fireEvent.click(screen.getByTestId('nft-tile-retry'));
     expect(writeText).not.toHaveBeenCalled();
   });
 
   it('renders the 1155 net amount line and the burned marker', () => {
-    const items = [item1155('5', 40n), item1155('9', 0n, true), item1155('11', 0n)];
-    settleMetadata(items, () => ({ status: 'none' }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={items} />);
+    renderSettled([item1155('5', 40n), item1155('9', 0n, true), item1155('11', 0n)], {
+      status: 'none',
+    });
 
     expect(screen.getByTestId('nft-tile-amount')).toHaveTextContent('× 40');
     expect(screen.getByTestId('nft-tile-burned')).toHaveTextContent('burned');
-    // A zero net without a burn renders no amount line (never "× 0" as a
-    // fabricated supply).
     expect(screen.queryByText('× 0')).not.toBeInTheDocument();
   });
 });
 
 describe('NftGrid section chrome', () => {
   it('always carries the discovered-items cap caveat', () => {
-    settleMetadata([item721('7')], () => ({ status: 'none' }));
-    render(<NftGrid chainId={CHAIN_ID} contract={CONTRACT} items={[item721('7')]} />);
+    renderSettled([item721('7')], { status: 'none' });
     expect(screen.getByTestId('nft-items-caveat')).toHaveTextContent(
       'Showing up to 24 items discovered from scanned transfers — not the full collection supply.',
     );

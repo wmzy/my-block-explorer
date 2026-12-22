@@ -21,11 +21,8 @@ import {
   maxDepth,
   type CallTraceNode,
 } from '@/util/traceFormat';
-// The family's shared address truncation (methodColumn is its one home).
 import { truncatedAddress } from '@/views/Transactions/methodColumn';
 
-// Init code's first 4 bytes are NOT a function selector — CREATE-family
-// frames skip the selector chip even though normalization kept one.
 const CREATE_FAMILY = new Set(['CREATE', 'CREATE2', 'SELFDESTRUCT']);
 
 const statusTextStyle = css`
@@ -33,8 +30,6 @@ const statusTextStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
-// Deep call trees stay readable by indenting instead of clipping: the
-// whole tree scrolls horizontally inside the card.
 const traceTreeStyle = css`
   overflow-x: auto;
   font-size: var(--haze-text-xs);
@@ -52,7 +47,6 @@ const traceMutedStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
-// Indent guide: one border-left per nesting level, execution-order children.
 const traceChildrenStyle = css`
   margin-left: var(--haze-space-2);
   padding-left: var(--haze-space-4);
@@ -68,8 +62,6 @@ const traceNodeStyle = css`
   gap: var(--haze-space-1);
 `;
 
-// Failure row for a frame that reported an error/revert: danger ink on the
-// mono baseline, kept on its own line so a deep revert reads immediately.
 const traceErrorStyle = css`
   font-family: var(--haze-font-mono);
   font-size: var(--haze-text-xs);
@@ -77,10 +69,6 @@ const traceErrorStyle = css`
   word-break: break-all;
 `;
 
-// Gas share of the tx's total gasUsed; the tx's own figure, so the root
-// frame of a fully-consumed tx reads 100% — not a bug, a ratio. A zero
-// denominator hides the share entirely, and formatPercentage degrades a
-// non-finite ratio to '—' instead of printing "Infinity%".
 const gasShareLabel = (nodeGasUsed: bigint, txGasUsed: bigint): string => {
   if (txGasUsed === 0n) return '';
   const percent = (Number(nodeGasUsed) / Number(txGasUsed)) * 100;
@@ -96,11 +84,8 @@ function TraceNodeRow({
   node: CallTraceNode;
   chainId: number;
   symbol: string;
-  /** Decimal gasUsed of the whole tx; null while unknown (percentages hide). */
   txGasUsed: bigint | null;
 }) {
-  // The tx's own frame is the only place `from` adds information (every
-  // other frame's sender is some ancestor's `to`).
   const showSelector = node.selector !== null && !CREATE_FAMILY.has(node.type);
   const gasShare =
     node.gasUsed !== null && txGasUsed !== null ? gasShareLabel(node.gasUsed, txGasUsed) : '';
@@ -127,8 +112,6 @@ function TraceNodeRow({
             href={`/chain/${chainId}/address/${node.to}`}
           />
         ) : (
-          // CREATE frames on nodes that omit `to`: the honest absence, not
-          // a guessed address.
           <span className={traceMutedStyle}>target not reported</span>
         )}
         {node.value !== null && node.value > 0n && (
@@ -174,31 +157,15 @@ type TraceState =
   | { phase: 'unsupported' }
   | { phase: 'error' };
 
-export type CallTraceCardProps = {
+type CallTraceCardProps = {
   chainId: number;
   txHash: string;
-  /** Decimal gasUsed of the whole tx, for per-frame gas shares; null/undefined hides them. */
   txGasUsed?: string | null;
 };
 
-// "Call Trace" card on the tx detail page: the Geth callTracer tree of a
-// MINED transaction, fetched lazily from the chain's RPC in the browser
-// (traces are ephemeral node data — data-separation rule). Honesty rules:
-// - lazy: the trace request fires on the first expand only; toggles later
-//   reuse the settled result and Retry refetches explicitly.
-// - an endpoint without debug_traceTransaction is an INFO state ("not
-//   supported by this RPC"), never an error card — the rest of the page
-//   is unaffected.
-// - a frameless result reads "No calls recorded"; every displayed number
-//   comes from the trace itself (null stays absent, never 0).
 export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps) {
   const [state, setState] = useState<TraceState>({ phase: 'idle' });
 
-  // Lazy-expand machine (util/useLazyExpand): the fetch fires on the
-  // first expand only, toggles later reuse the settled result, and the
-  // tx-detail route's param change (the card is reused without a key)
-  // resets everything — expanded flag, fetch-once latch, the phase state
-  // below, and any in-flight settle — so tx B never renders tx A's tree.
   const {
     expanded,
     toggle: handleToggle,
@@ -227,9 +194,6 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
     }
   }, [chainId, txHash, claim, isCurrent]);
 
-  // Settled summary in the header: frame count and nesting depth (plus
-  // failures, when any frame reverted) so the collapsed card still tells
-  // the reader what the trace holds.
   const headerMeta =
     state.phase === 'loaded'
       ? `${countNodes(state.root)} calls · depth ${maxDepth(state.root)}${
@@ -296,5 +260,3 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
     </Card>
   );
 }
-
-export default CallTraceCard;

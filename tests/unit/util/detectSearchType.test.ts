@@ -1,8 +1,3 @@
-// Search-type detection contract: ENS classification follows ENSIP-15
-// (viem's normalize) — the full Unicode name space (IDN labels, emoji) is
-// recognized, malformed names stay 'unknown', and the ASCII path is
-// unchanged. Address/hash/block classification is pinned only where it
-// borders ENS names (a .eth-suffixed string is never a hash).
 import { describe, it, expect } from 'vitest';
 import { detectSearchType } from '@/util/validation';
 
@@ -18,8 +13,6 @@ describe('detectSearchType', () => {
   });
 
   it('recognizes non-ASCII ENS names per ENSIP-15', () => {
-    // IDN labels, umlauts and emoji are valid ENS names — an ASCII-only
-    // regex used to reject them as 'unknown'.
     expect(detectSearchType('日本.eth')).toBe('ens');
     expect(detectSearchType('übär.eth')).toBe('ens');
     expect(detectSearchType('😀.eth')).toBe('ens');
@@ -32,8 +25,6 @@ describe('detectSearchType', () => {
   });
 
   it('keeps malformed names unknown', () => {
-    // Empty labels and invalid punycode throw inside normalize; a bare
-    // label without a TLD never reaches ENS detection at all.
     expect(detectSearchType('not-a-valid..eth')).toBe('unknown');
     expect(detectSearchType('xn--fiqs8s.eth')).toBe('unknown');
     expect(detectSearchType('.eth')).toBe('unknown');

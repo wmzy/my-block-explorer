@@ -1,16 +1,3 @@
-/**
- * reconcileInterruptedRanges: ranges stranded in 'indexing' by a dead
- * process must flip to 'error' with a resume hint (their only recovery
- * path — the UI exposes no action for a range that claims to be indexing),
- * other statuses must stay untouched, and a second run must be a no-op.
- * EVERY active row flips, regardless of updated_at: DuckDB allows a single
- * writer per file, so a row still 'indexing' when this process boots was
- * left by a dead process (the removed Vite-bridge topology was the only
- * reason for the old freshness grace; it stranded rows across fast
- * restarts). See util/interruptedRow.
- * Runs against a real in-memory DuckDB so the drizzle UPDATE is exercised.
- */
-
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -73,8 +60,6 @@ describe('reconcileInterruptedRanges', () => {
     expect(flipped[0].status).toBe('error');
     expect(flipped[0].errorMessage).toBe('Interrupted by server restart — resume to continue');
 
-    // Second run finds no stale 'indexing' rows: statuses (and message)
-    // unchanged.
     await reconcileInterruptedRanges();
     const after = await db.select().from(indexingRanges);
     const byId = new Map(after.map(r => [r.rangeId, r]));

@@ -1,24 +1,7 @@
-// CSV export of an address's discovered transaction history.
-//
-// The rows come from the SAME heuristic-discovery channel the transactions
-// list endpoint serves (AddressService.getAddressTransactions), so the
-// export shows exactly what the list paginates through — including its
-// coverage semantics. Two honesty rules are load-bearing here:
-// - `status` is empty for heuristic-discovered rows: discovery reads block
-//   data without receipts, and an invented success/failure would fabricate
-//   a fact the scan never observed. (The column exists so a future
-//   receipt-bearing channel can fill it without a format break.)
-// The builder is pure: no database, no RPC, trivially unit-testable.
-
 import { csvTimestamp, escapeCsvField } from '../util/csv';
 
-// Export refuses (HTTP 400 in the route) rather than truncates when the
-// discovered set is larger: a silently capped CSV would masquerade as
-// complete. The heuristic's discovery budget keeps real result sets far
-// below this; the cap is a backstop.
 export const ADDRESS_EXPORT_MAX_ROWS = 50_000;
 
-/** Minimal row shape buildAddressTransactionsCsv understands. */
 export type CsvAddressTxRow = {
   hash: string;
   blockNumber: bigint | number;
@@ -29,22 +12,13 @@ export type CsvAddressTxRow = {
   status?: number | string | null;
 };
 
-// Field quoting and timestamp rendering are the shared CSV primitives
-// from util/csv.ts (one definition for both exporters).
-
 const csvStatus = (status: CsvAddressTxRow['status']): string => {
   if (status === undefined || status === null) return '';
   return String(status);
 };
 
-// Fixed column order: hash,block_number,from,to,value_wei,timestamp,status.
 const CSV_HEADER = 'hash,block_number,from,to,value_wei,timestamp,status';
 
-/**
- * Render discovered transaction rows as CSV (CRLF line endings, RFC 4180
- * quoting). An empty row set still yields the header line — a valid
- * download that honestly says "nothing discovered", not an error.
- */
 export function buildAddressTransactionsCsv(rows: readonly CsvAddressTxRow[]): string {
   const lines = [CSV_HEADER];
   for (const row of rows) {

@@ -1,19 +1,3 @@
-// Pure view-model for the Contract page's Finder-style storage columns.
-// No React, no network — resolveColumns turns a storage layout plus a
-// drill-down path into one ResolvedColumn per browser column, computing
-// concrete slots and symbolic slot expressions as it goes.
-//
-// Navigation model:
-//   'm' drills a struct member by label; a mapping member resolves to a
-//      single-row struct node (the mapping shell) that 'k' then consumes
-//   'k' types a mapping key (encoded via @/util/storageSlots) and
-//      resolves the VALUE's node (struct/array/leaf/mapping shell)
-//   'i' picks an array element (packed placement via arrayElementPlacement)
-//   'a' re-ranges the current array column view (same node data)
-//
-// A segment that cannot resolve produces a column with `error` set;
-// resolution stops there — later segments are ignored.
-
 import type {
   StorageLayout,
   StorageMember,
@@ -35,23 +19,17 @@ import { exprAdd, exprKeccakConcat, exprPad, type SlotExpr } from '@/util/storag
 import { toHex, type Hex } from 'viem';
 
 export type Segment =
-  | { t: 'm'; label: string } // member within the current struct node
-  | { t: 'k'; key: string } // mapping key (as typed by the user)
-  | { t: 'i'; index: number } // array element
-  | { t: 'a'; from: number; to: number }; // array column view (from inclusive, to exclusive)
+  | { t: 'm'; label: string }
+  | { t: 'k'; key: string }
+  | { t: 'i'; index: number }
+  | { t: 'a'; from: number; to: number };
 
 export const MAX_COLUMN_SPAN = 64;
 export const DEFAULT_COLUMN_SPAN = 8;
 
 const ROOT_LABEL = 'Storage';
-// Inplace labels that carry a compile-time length suffix.
 const FIXED_ARRAY_LABEL_PATTERN = /\[(\d+)\]$/;
 
-/**
- * Clamp an [from, to) element window into a live array: in-bounds, span
- * of at least 1 and at most MAX_COLUMN_SPAN, to > from. A non-positive
- * length collapses to the empty window { 0, 0 }.
- */
 export function clampRange(from: number, to: number, length: number): { from: number; to: number } {
   const len = Number.isFinite(length) ? Math.floor(length) : 0;
   if (len <= 0) return { from: 0, to: 0 };
@@ -60,14 +38,6 @@ export function clampRange(from: number, to: number, length: number): { from: nu
   return { from: start, to: end };
 }
 
-/**
- * Slot-label truncation shared by the column header chip and the member
- * row slot chips: 8 lead + 4 tail around a single '…' glyph, the whole
- * value kept at 14 chars or fewer. Deliberately local to the storage
- * family — util/format's truncateMiddle uses a 3-dot '...' separator
- * and a lead+tail+3 threshold, and this rendering pins the '…' glyph
- * and the 14 cutoff byte-for-byte.
- */
 export function shortSlot(slot: Hex): string {
   return slot.length <= 14 ? slot : `${slot.slice(0, 8)}…${slot.slice(-4)}`;
 }
@@ -77,7 +47,6 @@ export type StructRow = {
   slot: Hex;
   expr: SlotExpr | null;
   offset: number;
-  // null → 'unknown type' row (layout.types may be null — evmole layouts)
   type: StorageType | null;
   expand: 'struct' | 'array' | 'mapping' | 'leaf' | 'unknown';
 };
@@ -95,20 +64,14 @@ export type ColumnNode =
   | { kind: 'leaf'; type: StorageType; slot: Hex; expr: SlotExpr };
 
 export type ResolvedColumn = {
-  // FULL prefix from root to this column
   segments: Segment[];
-  // 'Storage' for root; else m→label, k/i→[seg], a→skipped, concatenated
   pathLabel: string;
-  // base slot of the node (struct base / array data slot); root: null
   slot: Hex | null;
   expr: SlotExpr | null;
   node: ColumnNode;
-  // column renders an error card; resolution stops after it
   error?: string;
 };
 
-// Root rows carry their absolute compiler slot as a bare bigint literal
-// with the marker idiom (matching the upstream reference's root form).
 function slotLiteralExpr(slot: string, label: string): SlotExpr {
   return `/* ${label}< */${parseSlotNumber(slot)}n/* >*/`;
 }
@@ -123,10 +86,7 @@ function expandOf(type: StorageType | null): StructRow['expand'] {
     case 'bytes':
       return 'leaf';
     case 'inplace':
-      // Order matters: solc labels fixed arrays of structs
-      // 'struct Account[3]' — the length suffix wins over the prefix.
       if (FIXED_ARRAY_LABEL_PATTERN.test(type.label)) return 'array';
-      // Memberless struct labels (evmole) have nothing to drill into.
       if (type.label.startsWith('struct ')) {
         return 'members' in type && Array.isArray(type.members) && type.members.length > 0
           ? 'struct'
@@ -136,9 +96,6 @@ function expandOf(type: StorageType | null): StructRow['expand'] {
   }
 }
 
-// Struct member slots are RELATIVE to the struct's base slot (solc
-// storage-layout convention), so each row adds its member slot to the
-// struct's absolute slot/expr. Root rows (base null) use absolute slots.
 function structRows(
   members: StorageMember[],
   types: TypesMap | null,
@@ -170,10 +127,6 @@ function fixedArrayLength(label: string): number | null {
 }
 
 function isStructType(type: StorageType): type is StorageStruct {
-  // 'struct Account[3]' is a fixed ARRAY of structs, not a struct —
-  // exclude length-suffixed labels before matching the struct prefix.
-  // Memberless 'struct X' entries (evmole) are NOT drillable structs —
-  // without members there is nothing a struct column could show.
   return (
     type.encoding === 'inplace' &&
     !FIXED_ARRAY_LABEL_PATTERN.test(type.label) &&
@@ -188,9 +141,6 @@ function isFixedArrayType(type: StorageType): boolean {
   return type.encoding === 'inplace' && FIXED_ARRAY_LABEL_PATTERN.test(type.label);
 }
 
-// Array column node for a fixed or dynamic array at slot/expr. Fixed
-// arrays place elements at their own base; dynamic arrays at
-// keccak256(pad(base)).
 function arrayNode(
   type: StorageType,
   slot: Hex,
@@ -210,8 +160,6 @@ function arrayNode(
   };
 }
 
-// The node a VALUE type resolves to at a concrete slot/expr: used for
-// mapping values, array elements and member drills alike.
 function valueNodeFor(
   type: StorageType,
   slot: Hex,
@@ -229,8 +177,6 @@ function valueNodeFor(
     return arrayNode(type, slot, expr, types);
   }
   if (type.encoding === 'mapping') {
-    // A mapping whose value is another mapping: expose it as its own
-    // single-row shell so a following 'k' can drill again.
     return {
       kind: 'struct',
       typeLabel: type.label,
@@ -240,14 +186,10 @@ function valueNodeFor(
   return { kind: 'leaf', type, slot, expr };
 }
 
-// Symbolic h(key) expression mirroring encodeMappingKey's byte math.
-// Called only after encodeMappingKey has validated the key.
 function keyExprFor(key: string, keyTypeLabel: string): SlotExpr {
   const trimmed = key.trim();
   switch (keyTypeFamily(keyTypeLabel)) {
     case 'uint':
-      // The key stays quoted: a leading-zero decimal ('007') would parse
-      // as a forbidden octal literal inside the snippet.
       return `pad(toHex(BigInt(/* key< */'${trimmed}'/* >*/)), { size: 32 })`;
     case 'int':
       return `pad(toHex(BigInt.asUintN(256n, BigInt(/* key< */'${trimmed}'/* >*/))), { size: 32 })`;
@@ -269,7 +211,6 @@ function keyExprFor(key: string, keyTypeLabel: string): SlotExpr {
   }
 }
 
-// Single-quote a key for embedding inside a snippet string literal.
 function escapeJsString(text: string): string {
   return text
     .replaceAll('\\', '\\\\')
@@ -287,12 +228,10 @@ function appendPathLabel(base: string, seg: Segment): string {
     case 'i':
       return `${base}[${seg.index}]`;
     case 'a':
-      return base; // array range view — same node, no label fragment
+      return base;
   }
 }
 
-// Error columns still need a node (the contract's ResolvedColumn shape);
-// the UI renders the error card instead of it.
 function errorColumn(prev: ResolvedColumn, seg: Segment, message: string): ResolvedColumn {
   return {
     segments: [...prev.segments, seg],
@@ -324,7 +263,6 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
       return errorColumn(prev, seg, `No slot expression for ${seg.label}`);
     }
     if (row.expand === 'mapping') {
-      // Single-row mapping shell: the next 'k' segment consumes it.
       return {
         segments: [...prev.segments, seg],
         pathLabel: appendPathLabel(prev.pathLabel, seg),
@@ -341,8 +279,6 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
       );
     }
     const node = valueNodeFor(row.type, row.slot, row.expr, layout.types);
-    // Column slot is the node's base: struct base (and the mapping
-    // shell's own slot) or, for arrays, the element data slot.
     const isArray = node.kind === 'array';
     return {
       segments: [...prev.segments, seg],
@@ -420,7 +356,6 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
     const slot = slotAdd(prev.node.dataSlot, BigInt(slotDelta));
     const expr = exprAdd(prev.node.dataExpr, slotDelta, `index ${seg.index}`);
     const node = valueNodeFor(elementType, slot, expr, layout.types);
-    // A nested array element re-bases onto the nested array's data slot.
     const isArray = node.kind === 'array';
     return {
       segments: [...prev.segments, seg],
@@ -431,7 +366,6 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
     };
   }
 
-  // 'a' — re-range the current array view, keeping the resolved context.
   if (prev.node.kind !== 'array') {
     return errorColumn(prev, seg, 'Range segment requires an array column');
   }
@@ -447,21 +381,11 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
   };
 }
 
-/**
- * Resolve one column per path prefix: column 0 is the root struct
- * (layout.storage rows); column i>0 is segments.slice(0, i+1) resolved
- * against the previous column. The first segment that fails produces an
- * error column and stops resolution.
- */
 export function resolveColumns(layout: StorageLayout, segments: Segment[]): ResolvedColumn[] {
   const columns: ResolvedColumn[] = [
     {
       segments: [],
       pathLabel: ROOT_LABEL,
-      // The root column's base is the contract's storage origin (slot 0):
-      // kept concrete so the header copy affordances (slot/viem/cast)
-      // render at root too, not only on drilled columns. Padded 32-byte
-      // form for display/cast consistency with every other column.
       slot: toHex(0n, { size: 32 }),
       expr: '0n',
       node: {
@@ -479,11 +403,6 @@ export function resolveColumns(layout: StorageLayout, segments: Segment[]): Reso
   return columns;
 }
 
-/**
- * Storage path → URL param: segments joined by '/', each
- * `m.<label>` | `k.<encodeURIComponent(key)>` | `i.<n>` | `a.<from>-<to>`.
- * Undefined for an empty path (omit the param entirely).
- */
 export function encodeStoragePath(segments: Segment[]): string | undefined {
   if (segments.length === 0) return undefined;
   return segments
@@ -502,12 +421,6 @@ export function encodeStoragePath(segments: Segment[]): string | undefined {
     .join('/');
 }
 
-/**
- * URL param → segments. Returns [] for undefined (param absent = root).
- * ANY malformed input — empty string, junk prefix, negative index,
- * non-numeric range, truncated segment, oversized or inverted range,
- * broken percent-escapes — returns null; never throws.
- */
 export function decodeStoragePath(raw: string | undefined): Segment[] | null {
   if (raw === undefined) return [];
   const segments: Segment[] = [];
@@ -543,16 +456,6 @@ export function decodeStoragePath(raw: string | undefined): Segment[] | null {
   return segments;
 }
 
-// ---- evmole label-first type augmentation ---------------------------------
-//
-// evmole (bytecode-inferred layouts) marks EVERY type entry `inplace` and
-// carries the real shape only in the label ('string',
-// 'mapping(address => bool)', 'address[]'). One deterministic pass
-// rewrites such entries into canonical solc shapes — synthesizing missing
-// nested entries keyed by their own labels — so classification, mapping
-// drills, array pagination and bytes decoding behave identically for
-// verified and inferred layouts.
-
 function labelByteSize(label: string): number {
   const t = label.trim();
   if (t === 'address' || t.startsWith('contract ')) return 20;
@@ -564,8 +467,6 @@ function labelByteSize(label: string): number {
   return 32;
 }
 
-// Split 'K => V' on the TOP-LEVEL '=>' — the value may itself be a nested
-// 'mapping(...)' containing deeper arrows inside its parentheses.
 function splitTopLevelArrow(s: string): [string, string] | null {
   let depth = 0;
   for (let i = 0; i < s.length - 1; i++) {
@@ -586,8 +487,6 @@ const MAPPING_LABEL_PATTERN = /^mapping\((.+)\)$/;
 const DYNAMIC_ARRAY_LABEL_PATTERN = /^(.+)\[\]$/;
 const FIXED_ARRAY_LABEL_WITH_BASE_PATTERN = /^(.+)\[(\d+)\]$/;
 
-// Canonicalize one type label; returns the entry shape or null when the
-// label already matches its entry (plain inplace value type).
 function entryFromLabel(
   label: string,
   keyFor: (label: string) => string,
@@ -629,15 +528,9 @@ function entryFromLabel(
   return null;
 }
 
-/**
- * Rewrite an evmole-style layout's types into canonical solc shapes.
- * Entries whose label already matches their encoding pass through
- * untouched; verified-layout inputs are byte-identical after the pass.
- */
 export function augmentLayoutTypes(layout: StorageLayout): StorageLayout {
   if (layout.types === null) return layout;
   const types: TypesMap = { ...layout.types };
-  // Resolve (or synthesize) the types-map key for a label, recursively.
   const keyFor = (label: string): string => {
     const existing = Object.keys(types).find(k => types[k].label === label);
     if (existing !== undefined) return existing;
@@ -654,10 +547,6 @@ export function augmentLayoutTypes(layout: StorageLayout): StorageLayout {
     const canonical = entryFromLabel(entry.label, keyFor);
     if (canonical !== null) types[key] = canonical as StorageType;
   }
-  // Storage members may reference type keys the map never lists (evmole
-  // uses the LABEL itself as the member's type key) — synthesize those
-  // too, or the rows would classify from a missing entry. Struct entries
-  // carry nested member refs for the same reason.
   const ensureMemberType = (typeKey: string): void => {
     if (!(typeKey in types)) keyFor(typeKey);
   };

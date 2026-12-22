@@ -1,9 +1,6 @@
 import { css, cx } from '@linaria/core';
 import { pageButtonsStyle, pageInfoStyle, paginationBarStyle } from '@/components/ui/DataTable';
 
-// Pager bar: the shared DataTable chrome plus an always-on wrap — this
-// table's controls row (jump input, export link) is wider than the plain
-// Prev/Next pair, so it wraps at every width instead of only on phones.
 export const paginationContainer = cx(
   paginationBarStyle,
   css`
@@ -41,11 +38,7 @@ export const paginationButton = css`
     cursor: not-allowed;
   }
 `;
-// Shared chrome for the toolbar's small form controls (page-jump input,
-// sort and page-size selects): box, padding, 14px text, focus ring.
-// Background/color live on the selects' delta only — the number input
-// keeps its browser-default field colors, as before.
-export const fieldControlStyle = css`
+const fieldControlStyle = css`
   padding: 6px 8px;
   border: 1px solid var(--haze-color-border);
   border-radius: 4px;
@@ -66,8 +59,6 @@ export const paginationInput = cx(
   `,
 );
 
-// Disabled styling keys off the aria-disabled attribute the component already
-// renders, so the modifier never loses to the hover rule on order.
 export const exportCsvButton = css`
   padding: 8px 12px;
   margin-left: 8px;
@@ -98,8 +89,6 @@ export const exportCsvButton = css`
   }
 `;
 
-// Inline preflight notice shown when the current filtered total exceeds the
-// export cap, replacing a click that would only land on the backend 400.
 export const exportLimitNotice = css`
   margin-left: 12px;
   font-size: 12px;
@@ -114,14 +103,11 @@ export const goToPageContainer = css`
   margin-left: 16px;
 `;
 
-// Shared label text for the toolbar controls ("Go to:", "Rows per page:",
-// "Sort:"). "Sort:" alone reads at weight 500 — its delta composes on top.
 export const controlLabelStyle = css`
   font-size: 14px;
   color: var(--haze-color-text);
 `;
 
-// "Page N / M" — the shared pager info text plus the gap from the counts.
 export const pageInfo = cx(
   pageInfoStyle,
   css`
@@ -136,7 +122,6 @@ export const paginationSeparator = css`
   margin: 0 8px;
 `;
 
-// Enhanced sorting controls
 export const sortControlsContainer = css`
   display: flex;
   justify-content: space-between;
@@ -167,8 +152,6 @@ export const sortSelect = cx(
   `,
 );
 
-// The active state rides aria-pressed so it wins specificity over the base
-// hover rule regardless of class order.
 export const sortDirectionButton = css`
   padding: 6px 8px;
   border: 1px solid var(--haze-color-border);
@@ -199,9 +182,6 @@ export const pageSizeControl = css`
   align-items: center;
   gap: 8px;
 `;
-
-// Page-size select shares the sort select's chrome entirely (the former
-// byte-identical pageSizeSelect const merged into sortSelect).
 
 export const multiSortContainer = css`
   display: flex;
@@ -310,7 +290,6 @@ export const performanceMetricLabel = css`
   color: var(--haze-color-text);
 `;
 
-// data-highlight marks the "good" metric values (e.g. a fast sort).
 export const performanceMetricValue = css`
   color: var(--haze-color-text);
   font-weight: normal;
@@ -321,7 +300,6 @@ export const performanceMetricValue = css`
   }
 `;
 
-// Like sortDirectionButton, the active state rides aria-pressed.
 export const performanceToggleButton = css`
   padding: 4px 8px;
   background: var(--haze-color-bg);

@@ -1,12 +1,3 @@
-// Self-destruct contract (services/selfDestruct.ts — the backend half of
-// "uninstall from /ops"): the ORDER is the safety property under test —
-// tickers stop, then the HTTP listener closes, then the main adapter
-// (whose end() checkpoints the WAL), and ONLY then are files deleted and
-// the process exited. A failing step must never abort the sequence (a
-// file deleted under a half-closed handle is gone either way), and the
-// exit code must report partial removal. The heavy imports (drizzle db,
-// WatchService) are mocked at the module boundary so nothing here opens a
-// real DuckDB.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const deps = vi.hoisted(() => ({
@@ -25,8 +16,6 @@ import {
 } from '@/services/selfDestruct';
 import type { TargetStats, UninstallTarget } from '@/uninstall';
 
-// A cwd that does not exist: the real resolveUninstallTargets/prune step
-// compute paths under it without touching the repository's own data/.
 const FAKE_CWD = '/selfdestruct-test-fixture/not-real';
 
 const target = (kind: UninstallTarget['kind'], path: string): UninstallTarget => ({
@@ -81,7 +70,6 @@ describe('runSelfDestruct — ordering and teardown', () => {
       exit,
     });
 
-    // The safety property: every close precedes every delete.
     expect(deps.stopWatchers.mock.invocationCallOrder[0]).toBeLessThan(
       closer.mock.invocationCallOrder[0],
     );
@@ -148,9 +136,6 @@ describe('runSelfDestruct — ordering and teardown', () => {
       exit: vi.fn(),
     });
 
-    // removeTargets receives only the EXISTING targets (none here).
-    // Only the existing targets (none here) and the cwd; the third argument
-    // is the resolved database URL (pinned by uninstallTargetParity.test.ts).
     expect(remove).toHaveBeenCalledWith([], FAKE_CWD, expect.anything());
   });
 });

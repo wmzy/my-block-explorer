@@ -1,8 +1,3 @@
-// ENS destination decision: a resolved name is a fact of Ethereum
-// mainnet (where the registry lives), so that is always the primary
-// destination; the chain the user was browsing is offered as the
-// secondary only when it differs — browsing mainnet leaves nothing to
-// choose between.
 import { describe, it, expect } from 'vitest';
 import { ensDestinations, ENS_RESOLUTION_CHAIN_ID } from '@/services/ensForward';
 

@@ -1,5 +1,3 @@
-// Pure transaction-input and revert-payload decoding helpers. No network,
-// no React — every function is deterministic and unit-testable in isolation.
 import {
   decodeAbiParameters,
   decodeErrorResult,
@@ -10,20 +8,16 @@ import {
   type Hex,
 } from 'viem';
 import { HEX_ADDRESS_RE } from './address';
-// BigInt-safe JSON.stringify replacer — import-free leaf.
 import { bigintJsonReplacer } from './jsonReplacer';
 
-export type DecodedFunctionCall = {
+type DecodedFunctionCall = {
   functionName: string;
   args: readonly unknown[];
 };
 
-// ABI-encoded `Error(string)` — the payload Solidity's `revert("…")` emits.
 const ERROR_STRING_SELECTOR = '0x08c379a0';
-// ABI-encoded `Panic(uint256)` — compiler-inserted assertion failures.
 const PANIC_SELECTOR = '0x4e487b71';
 
-// Solidity's documented panic codes; only the well-known byte values.
 const PANIC_CODES: Record<string, string> = {
   '0x00': 'generic panic (reserved)',
   '0x01': 'assert failed',
@@ -37,55 +31,27 @@ const PANIC_CODES: Record<string, string> = {
   '0x51': 'uninitialized function pointer called',
 };
 
-/**
- * First 4 bytes of the transaction input as a 0x-prefixed selector.
- * Returns null when the input is shorter than '0x' + 8 hex chars or is
- * not a hex selector at all (plain-transfer '0x' inputs included).
- */
 export function selectorOf(inputData: string | undefined): Hex | null {
   if (typeof inputData !== 'string' || inputData.length < 10) return null;
   const selector = inputData.slice(0, 10).toLowerCase();
   return /^0x[0-9a-f]{8}$/.test(selector) ? (selector as Hex) : null;
 }
 
-/**
- * Decode a contract call against an ABI via viem's decodeFunctionData.
- * Returns null when the input is empty, malformed, or the selector does
- * not match any function in the ABI (e.g. an unverified contract's ABI).
- */
 export function decodeFunctionCall(inputData: string, abi: Abi): DecodedFunctionCall | null {
   try {
     const { functionName, args } = decodeFunctionData({ abi, data: inputData as Hex });
-    // viem types args as possibly-undefined for generic ABIs; an undefined
-    // arg list is display-equivalent to an empty one.
     return { functionName, args: args ?? [] };
   } catch {
     return null;
   }
 }
 
-/**
- * Structured classification of a revert payload. `string`/`panic` need no
- * ABI (standard Solidity encodings); `custom` requires an ABI that declares
- * the error; `unknown` is any other well-formed selector-prefixed payload.
- */
 export type RevertDescription =
   | { kind: 'string'; message: string }
   | { kind: 'panic'; code: bigint; description: string }
   | { kind: 'custom'; name: string; argsText: string }
   | { kind: 'unknown'; selector: string; data: string };
 
-/**
- * Classify a raw revert payload into a structured description without ever
- * throwing. Empty '0x' (and payloads without a full 4-byte selector) are
- * NOT reverts — null, so callers can distinguish "no revert data" from
- * "revert data we cannot read". Standard Error(string)/Panic(uint256)
- * selectors decode without an ABI exactly like the structured classifier; every
- * other selector is decoded against the provided ABI via viem's
- * decodeErrorResult (which throws when nothing matches — the 'unknown'
- * fallback). Truncated/corrupt payloads of a known selector also land in
- * 'unknown' rather than throwing.
- */
 export function describeRevertData(data: string, abi?: Abi): RevertDescription | null {
   if (typeof data !== 'string' || !data.startsWith('0x') || data.length < 10) return null;
   const selector = data.slice(0, 10).toLowerCase();
@@ -94,8 +60,6 @@ export function describeRevertData(data: string, abi?: Abi): RevertDescription |
     try {
       const [message] = decodeAbiParameters(
         [{ type: 'string' }] as readonly AbiParameter[],
-        // slice(10) drops the selector but also the 0x prefix; re-prefix —
-        // viem's size arithmetic assumes the 0x and mis-measures without it.
         `0x${data.slice(10)}`,
       );
       if (typeof message === 'string') return { kind: 'string', message };
@@ -106,7 +70,6 @@ export function describeRevertData(data: string, abi?: Abi): RevertDescription |
     try {
       const [code] = decodeAbiParameters(
         [{ type: 'uint256' }] as readonly AbiParameter[],
-        // Same re-prefixing as the Error(string) branch above.
         `0x${data.slice(10)}`,
       );
       if (typeof code === 'bigint')
@@ -127,17 +90,11 @@ export function describeRevertData(data: string, abi?: Abi): RevertDescription |
   return { kind: 'unknown', selector, data };
 }
 
-/** Solidity panic-code table lookup shared by both revert decoders. */
 function panicDescription(code: bigint): string {
   const codeHex = `0x${code.toString(16).padStart(2, '0')}`;
   return PANIC_CODES[codeHex] ?? 'unknown panic code';
 }
 
-/**
- * Display string for a RevertDescription: Error(string) keeps its plain
- * message, Panic keeps the exact `Panic 0xNN: cause` shape, custom errors
- * render as `Name(args)`, unknown payloads fall back to raw hex.
- */
 export function formatRevertDescription(description: RevertDescription): string {
   switch (description.kind) {
     case 'string':
@@ -155,24 +112,14 @@ export function formatRevertDescription(description: RevertDescription): string 
   }
 }
 
-// Decimal grouping separator for large custom-error integers: a thin space
-// keeps the digits readable without looking like a different value the way
-// a comma can in mixed-locale contexts.
 const THIN_SPACE = '\u2009';
 const groupDecimal = (value: bigint): string =>
   value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE);
 
-// Hex blobs longer than this render truncated; short ones stay verbatim.
 const MAX_RAW_HEX_DISPLAY = 20;
 const truncateHex = (value: string): string =>
   value.length <= MAX_RAW_HEX_DISPLAY ? value : `${value.slice(0, 10)}…${value.slice(-8)}`;
 
-/**
- * BigInt-safe display form for one decoded custom-error argument:
- * addresses render checksummed, uints as grouped decimals, long byte blobs
- * truncated, and nested tuples/structs as compact JSON (bigints flattened
- * to their grouped-decimal strings so JSON.stringify can never throw).
- */
 function formatErrorArg(value: unknown): string {
   if (typeof value === 'bigint') return groupDecimal(value);
   if (typeof value === 'boolean' || typeof value === 'number') return String(value);
@@ -196,11 +143,8 @@ function formatErrorArg(value: unknown): string {
   return String(value);
 }
 
-/** Display form for a decoded custom-error arg list: `arg1, arg2, …`. */
 function formatErrorArgs(args: unknown): string {
   if (args === null || args === undefined) return '';
-  // viem returns an array for decoded error args (named or positional);
-  // a name-keyed object is accepted defensively and flattened by value.
   if (Array.isArray(args)) return args.map(formatErrorArg).join(', ');
   if (typeof args === 'object') {
     return Object.values(args as Record<string, unknown>)
@@ -210,11 +154,6 @@ function formatErrorArgs(args: unknown): string {
   return formatErrorArg(args);
 }
 
-/**
- * Walk a viem error's `cause` chain for the raw 0x revert payload. viem
- * wraps node reverts (CallExecutionError → RpcError → …), and the hex data
- * sits on a `data` property somewhere along that chain.
- */
 export function extractRevertData(error: unknown): string | null {
   let current: unknown = error;
   for (let depth = 0; typeof current === 'object' && current !== null && depth < 6; depth++) {
@@ -225,12 +164,9 @@ export function extractRevertData(error: unknown): string | null {
   return null;
 }
 
-/** Display form for a single decoded ABI value. */
 export function formatArgValue(value: unknown): string {
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
-    // Hex blobs (addresses, hashes, bytes) stay verbatim; human strings
-    // keep their quotes so "0x…" text args stay visually distinct.
     return /^0x[0-9a-fA-F]*$/.test(value) ? value : JSON.stringify(value);
   }
   if (typeof value === 'object' && value !== null) {
@@ -243,7 +179,6 @@ export function formatArgValue(value: unknown): string {
   return String(value);
 }
 
-/** Display form for a decoded arg list: `arg1, arg2, …`. */
 export function formatCallArgs(args: readonly unknown[]): string {
   return args.map(formatArgValue).join(', ');
 }

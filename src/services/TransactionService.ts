@@ -3,16 +3,12 @@ import { maybePruneBrowseCache } from './browseCache';
 import { eq, and, sql, count } from 'drizzle-orm';
 import { rpcManager } from './RpcManager';
 import { withOneRetry } from '../util/rpcReadRetry';
-// tx.type → integer DB column value; the RPC formatter shares this exact
-// mapping through the same import-free leaf.
 import { normalizeTransactionType } from '../util/transactionType';
 import { secondsToDate } from '../util/dbTime';
 import { createLogger } from '../server/logger';
+import { isReceiptNotFound } from '../util/errorHandler';
 import type { Address, Transaction as ViemTransaction, TransactionReceipt } from 'viem';
 
-/**
- * Transaction data types
- */
 export type Transaction = {
   chainId: number;
   hash: string;
@@ -45,27 +41,9 @@ type TransactionServiceDeps = {
   rpcManager: typeof import('./RpcManager').rpcManager;
 };
 
-// viem rejects getTransactionReceipt for a transaction that is not mined
-// yet with TransactionReceiptNotFoundError. That answer is DATA ("no
-// receipt yet"), not a transport failure: it must not be retried (pending
-// lookups would double their RPC traffic) and must not be reported as an
-// error. The name/message shape (rather than `instanceof`) matches the
-// RPC-path sibling in util/blockRpcData.ts, which has to work across
-// duplicate viem copies.
-const isReceiptNotFound = (error: unknown): boolean => {
-  if (typeof error !== 'object' || error === null) return false;
-  const name = 'name' in error ? String(error.name) : '';
-  if (name === 'TransactionReceiptNotFoundError') return true;
-  const message = 'message' in error ? String(error.message) : '';
-  return /could not be found/i.test(message);
-};
-
-/** What one receipt read actually established. */
 type ReceiptOutcome =
   | { kind: 'receipt'; receipt: TransactionReceipt }
-  // Not mined yet — a real answer that carries no receipt facts.
   | { kind: 'pending' }
-  // The read itself failed. This must never be turned into "0 logs".
   | { kind: 'failed'; error: unknown };
 
 const logger = createLogger('transaction-service');
@@ -73,10 +51,6 @@ const logger = createLogger('transaction-service');
 const createTransactionService = (deps: TransactionServiceDeps) => {
   const { db, transactions, blocks, rpcManager } = deps;
 
-  // One retry for the idempotent read (util/rpcReadRetry: public RPCs drop
-  // a single getReceipt under load; a failure that SURVIVES the retry is
-  // real and must reach the caller, never be laundered into a plausible
-  // value). 'pending' resolves on the first not-found instead of retrying.
   const readReceiptOutcome = async (
     client: { getTransactionReceipt: (args: { hash: `0x${string}` }) => Promise<TransactionReceipt> },
     hash: `0x${string}`,
@@ -96,13 +70,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
     }
   };
 
-  // drizzle returns camelCase keys (casing: 'snake_case' applies to
-  // generated SQL column names, not to the JS row). The old formatter read
-  // snake_case keys that never exist, so EVERY field but the two written
-  // verbatim came back undefined — transaction lists served a bare hash and
-  // value, and formatTransactionForApi then dropped blockNumber, gas
-  // fields, nonce, status and timestamp as "null". Both spellings are
-  // accepted so raw/plain rows keep working too.
   const pick = (tx: Record<string, unknown>, camel: string, snake: string): unknown =>
     tx[camel] ?? tx[snake];
 
@@ -129,7 +96,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
       return undefined;
     }
   };
-  // BIGNUM columns can arrive as bigint; the wire contract is a decimal string.
   const bigToDecimal = (value: unknown): string =>
     typeof value === 'bigint' || typeof value === 'number' ? String(value) : '0';
 
@@ -142,11 +108,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
       transactionIndex: num(row, 'transactionIndex', 'transaction_index'),
       fromAddress: addr(row, 'fromAddress', 'from_address'),
       toAddress: addr(row, 'toAddress', 'to_address'),
-      // `value` is a BIGNUM column: drizzle hands it back as a bigint (the
-      // adapter stringifies its own bigints, but a real row keeps the
-      // driver's type) and the API contract is a decimal STRING — so it is
-      // stringified here rather than narrowed to string, which silently
-      // flattened every non-string value to the '0' default.
       value: str(row, 'value', 'value') ?? bigToDecimal(row.value),
       gasLimit: big(row, 'gasLimit', 'gas_limit'),
       gasPrice: big(row, 'gasPrice', 'gas_price'),
@@ -158,9 +119,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
       type: num(row, 'type', 'type') ?? 0,
       nonce: big(row, 'nonce', 'nonce'),
       inputData: str(row, 'inputData', 'input_data'),
-      // No default: 0 is a claim ("this transaction emitted no events"),
-      // and a row stored without a receipt has none. The field is absent
-      // in that case.
       logsCount: num(row, 'logsCount', 'logs_count'),
       contractAddress: str(row, 'contractAddress', 'contract_address'),
       cumulativeGasUsed: big(row, 'cumulativeGasUsed', 'cumulative_gas_used'),
@@ -169,11 +127,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
     };
   };
 
-  // Seconds, matching the `timestamp` column's customType contract
-  // (db-types.ts toDriver multiplies by 1000 — a Date or ISO string would
-  // hit `value * 1000` as NaN and throw at insert time). Null when the
-  // block row is absent: the block's time is then genuinely unknown, not
-  // zero.
   const getBlockTimestamp = async (
     chainId: number,
     blockNumber: bigint,
@@ -193,24 +146,9 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
     }
   };
 
-  // viem receipt.status is the string 'success' | 'reverted'; the DB column
-  // is an integer (1 success / 0 failed). Null only when no receipt exists
-  // (pending) — the raw string made every insert throw a DuckDB conversion
-  // error, silently breaking tx-by-hash search and block tx caching.
   const toDbTxStatus = (receipt: TransactionReceipt | null | undefined): 0 | 1 | null =>
     receipt ? (receipt.status === 'success' ? 1 : 0) : null;
 
-  // The row an indexed transaction would be stored as. Factored out of
-  // indexTransaction so the pending path can answer from the same
-  // mapping WITHOUT writing it.
-  //
-  // Presence, not truthiness: `0n` and `0` are falsy. `nonce` is 0 for the
-  // FIRST transaction of every account and `blockNumber` is 0n for any
-  // genesis transaction, so a truthiness test persisted NULL for fields
-  // that are always present — the row then read back as "position unknown"
-  // and the API dropped the field entirely. A nullable quantity is absent
-  // only when it is null/undefined. (`value` uses ?? for the same reason:
-  // a 0-value transaction is a real 0, not a missing value.)
   const toStoredRow = (chainId: number, tx: ViemTransaction, receipt: TransactionReceipt | null) => ({
     chainId,
     hash: tx.hash,
@@ -231,30 +169,18 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
     type: normalizeTransactionType(tx.type),
     nonce: tx.nonce != null ? BigInt(tx.nonce) : null,
     inputData: tx.input ?? null,
-    // Receipt-derived: a transaction whose receipt was never read carries
-    // NULL here, and formatTransaction leaves the field undefined. Writing
-    // 0 instead claimed "this transaction produced no events" — a fact we
-    // never established.
     logsCount: receipt ? receipt.logs.length : null,
     contractAddress: receipt?.contractAddress ?? null,
     cumulativeGasUsed:
       receipt?.cumulativeGasUsed != null ? BigInt(receipt.cumulativeGasUsed) : null,
   });
 
-  // The full insert row, built on toStoredRow and typed as the schema's
-  // insert shape (the BlockService buildBlockValues contract) — the shape
-  // is checked against the column customTypes, so a wrong timestamp form
-  // (or any future field drift) fails here at compile time instead of
-  // surfacing as an insert-time throw inside drizzle's toDriver.
   const buildTransactionValues = async (
     chainId: number,
     tx: ViemTransaction,
     receipt: TransactionReceipt | null | undefined,
     indexedAt: Date | null,
   ): Promise<typeof transactions.$inferInsert> => {
-    // Presence, not truthiness: blockNumber 0n is a mined genesis
-    // receipt — skipping the timestamp lookup for it would persist NULL
-    // for exactly the first block of the chain (the falsy-zero class).
     const timestamp =
       receipt?.blockNumber != null
         ? await getBlockTimestamp(chainId, BigInt(receipt.blockNumber))
@@ -282,7 +208,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
         set: transactionData,
       });
 
-    // Retention: count-bounded per chain (fire-and-forget).
     maybePruneBrowseCache(chainId);
 
     const inserted = await db
@@ -294,14 +219,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
     return formatTransaction(inserted[0]);
   };
 
-  // The READ path's cache write. A transaction that was just read from the
-  // chain (and whose receipt resolved) is an ANSWER; storing it is an
-  // optimization. Before this, a failed INSERT escaped into
-  // getTransactionByHash's catch, which rethrew — the route answered 500
-  // for a transaction it had in hand, and the only recoverable thing about
-  // the request (the row write) decided the outcome. The fallback formats
-  // the same mapping in memory, so the answer is identical whether or not
-  // the row landed; the next request simply re-fetches.
   const cacheTransaction = async (
     chainId: number,
     tx: ViemTransaction,
@@ -338,20 +255,12 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
         const outcome = await readReceiptOutcome(client, txHash as `0x${string}`);
 
         if (outcome.kind === 'failed') {
-          // Report it. Swallowing into `null` is what turned one dropped
-          // read into a 404 for a transaction that exists; persisting a
-          // null receipt is worse, because that row claims status=NULL /
-          // logsCount=0 and short-circuits every later read of the hash.
           throw outcome.error instanceof Error
             ? outcome.error
             : new Error('Failed to read transaction receipt', { cause: outcome.error });
         }
 
         if (outcome.kind === 'pending') {
-          // A pending transaction is a real answer with NO receipt facts.
-          // Nothing is cached: a stored row could never learn them later
-          // (the read short-circuits on any stored row), so the "no
-          // receipt" verdict would outlive the transaction's mining.
           return formatTransaction({
             ...toStoredRow(chainId, tx, null),
             timestamp: null,
@@ -363,13 +272,8 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
       } catch (error) {
         logger.error({ err: error, chainId, txHash }, 'Failed to get transaction');
         if (isReceiptNotFound(error)) {
-          // viem's transaction-not-found is DATA, and the ONLY answer that
-          // may map to the route's 404.
           return null;
         }
-        // A read that could not be completed is not a transaction that
-        // does not exist. /api/search renders the rejection as its honest
-        // degraded verdict; the hash route answers 500.
         throw error;
       }
     },
@@ -397,16 +301,10 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
 
         return {
           transactions: txResults.map(tx => formatTransaction(tx)),
-          // routes/transactions.ts answers 500 'Failed to get transactions';
-          // swallowing here made an outage look like an empty chain.
-          // The count row unwraps through sqlCountTotal (the drizzle/
-          // DuckDB count-shape note lives there).
           total: sqlCountTotal(countResult),
         };
       } catch (error) {
         logger.error({ err: error }, 'Failed to get latest transactions');
-        // routes/transactions.ts answers 500 'Failed to get transactions';
-        // swallowing here made an outage look like an empty chain.
         throw error;
       }
     },
@@ -416,7 +314,6 @@ const createTransactionService = (deps: TransactionServiceDeps) => {
   return service;
 };
 
-export type TransactionService = ReturnType<typeof createTransactionService>;
 export { createTransactionService };
 
 export const transactionService = createTransactionService({

@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-/**
- * Consumer-view release smoke: pack the package, install the tarball with
- * plain npm in a temp directory OUTSIDE the repo, then boot the installed
- * CLI from a cwd that has no drizzle/ (and no dist/client) and fetch both
- * /api/health and the SPA at /.
- *
- * Guards the two release regressions that shipped in 1.5.2: a tarball that
- * omitted dist/client (the CLI silently served API-only) and migrations
- * resolved as ./drizzle against the caller's cwd (ENOENT from anywhere
- * but the repo root), plus missing prod dependencies that only fail when
- * devDependencies are omitted.
- *
- * Exits non-zero on any failure; always kills the server and removes the
- * temp tree, including on SIGINT/SIGTERM.
- */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -107,8 +92,6 @@ const stopChild = async () => {
 };
 
 const main = async () => {
-  // 1. The full build must be present: dist/server for the CLI and
-  // dist/client for the SPA it serves.
   if (!existsSync(join(repoRoot, 'dist'))) {
     fail('dist/ does not exist — run `pnpm build` (vite build + tsup) before pack-smoke');
   }
@@ -134,7 +117,6 @@ const main = async () => {
     JSON.stringify({ name: 'mbe-pack-smoke-consumer', private: true, version: '0.0.0' }),
   );
 
-  // 2. Pack exactly what `files` ships.
   console.log('pack-smoke: npm pack');
   const pack = runSync('npm', ['pack', '--json', '--pack-destination', tempRoot], {
     cwd: repoRoot,
@@ -149,8 +131,6 @@ const main = async () => {
   if (!existsSync(tarball)) fail(`npm pack reported ${tarball} but it does not exist`);
   console.log(`pack-smoke: packed ${tarball}`);
 
-  // 3. Consumer view: plain npm, prod deps only, in a directory outside the
-  // repo (so pnpm's node_modules layout / hoisting cannot mask anything).
   console.log('pack-smoke: npm install --omit=dev');
   runSync(
     'npm',
@@ -165,7 +145,6 @@ const main = async () => {
     console.log('pack-smoke: WARNING: tarball ships no drizzle/ directory');
   }
 
-  // 4. Boot from the consumer cwd — there is no ./drizzle here by design.
   const port = await freePort();
   const dbPath = join(tempRoot, 'db.db');
   const env = {

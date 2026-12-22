@@ -1,15 +1,3 @@
-// Contract tests for the hand-maintained OpenAPI document served at
-// GET /api/openapi.json:
-// (a) a structurally valid OpenAPI 3.1-ish shape (openapi field, info,
-//     non-empty paths, every path starts with '/'),
-// (b) every documented operation carries a summary and a unique
-//     operationId,
-// (c) spot-checks pinning documented params against the REAL route
-//     handlers — the route sources are read from src/routes/ and must
-//     actually consume each param name the spec documents (the guard
-//     against this spec drifting from the code it describes),
-// (d) the sub-app answers GET /api/openapi.json with the exported
-//     document (status, content type, cache header, body equality).
 import { describe, it, expect } from 'vitest';
 import { Hono } from 'hono';
 import { readFile } from 'node:fs/promises';
@@ -37,10 +25,6 @@ const operations = () => {
   return found;
 };
 
-// ---------------------------------------------------------------------------
-// (a) Document shape
-// ---------------------------------------------------------------------------
-
 describe('openapi document shape', () => {
   it('declares OpenAPI 3.1 with info and a non-empty path table', () => {
     expect(openApiDocument.openapi).toMatch(/^3\.1\.\d+$/);
@@ -59,9 +43,6 @@ describe('openapi document shape', () => {
   });
 
   it('uses relative server forms so it resolves on any host/port', () => {
-    // First entry serves everything under /api; the second (host-root)
-    // exists solely for the conditionally-mounted debug path that lives
-    // outside the /api prefix.
     expect(openApiDocument.servers[0]).toEqual(expect.objectContaining({ url: '/api' }));
     expect(openApiDocument.servers.map(s => s.url)).toEqual(['/api', '/']);
   });
@@ -73,10 +54,6 @@ describe('openapi document shape', () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// (b) Operation hygiene
-// ---------------------------------------------------------------------------
 
 describe('openapi operations', () => {
   it('every documented operation carries a non-empty summary', () => {
@@ -94,23 +71,15 @@ describe('openapi operations', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// (c) Param spot-checks against the real route handlers
-// ---------------------------------------------------------------------------
-
 type SpotRow = {
   file: string;
   path: string;
   method: HttpMethod;
   param: string;
-  /** Every needle must appear in the route source (all-match semantics). */
   needles: string[];
 };
 
-// Each row pins one documented param to the handler code that consumes it.
-// Needles are exact source fragments of src/routes/<file>.
 const SPOT_ROWS: SpotRow[] = [
-  // The method selector filter on address transactions (400 invalid_method).
   {
     file: 'addresses.ts',
     path: '/chains/{chainId}/addresses/{address}/transactions',
@@ -295,14 +264,9 @@ describe('openapi params match the real route handlers', () => {
       o => o.path === '/chains/{chainId}/addresses/{address}/transactions' && o.method === 'get',
     );
     const methodParam = (op?.op.parameters ?? []).find(p => p.name === 'method');
-    // Mirror of the handler's METHOD_SELECTOR_RE (0x + 8 hex, case-insensitive).
     expect(methodParam?.schema.pattern).toBe('^0x[0-9a-fA-F]{8}$');
   });
 });
-
-// ---------------------------------------------------------------------------
-// (d) The sub-app serves the document
-// ---------------------------------------------------------------------------
 
 describe('GET /api/openapi.json', () => {
   it('answers 200 with the serialized document and the agreed headers', async () => {

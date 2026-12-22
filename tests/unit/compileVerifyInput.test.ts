@@ -1,9 +1,3 @@
-// Pure input-side semantics of compile verification: Standard JSON
-// normalization (verbatim objects, Hardhat build-info unwrap, structural
-// rejections, caps), version-string resolution (only from the official
-// list; ambiguous short versions refused), list parsing (rebuild
-// dedup via the releases map, prerelease flags, newest-first order),
-// offline cache-name parsing, and the compiled-contract selection rules.
 import { describe, it, expect } from 'vitest';
 import {
   normalizeStandardJsonInput,
@@ -75,7 +69,6 @@ describe('normalizeStandardJsonInput', () => {
     const settingsReject = normalizeStandardJsonInput(noSettings);
     expect(!settingsReject.ok && settingsReject.message).toContain('settings');
 
-    // An empty settings object is fine — present is what matters.
     expect(normalizeStandardJsonInput({ ...validInput(), settings: {} }).ok).toBe(true);
   });
 
@@ -126,7 +119,6 @@ describe('buildCompileInput', () => {
       'evm.bytecode.object',
       'evm.deployedBytecode.object',
     ]);
-    // Verification needs the full compilation, never a parse-only run.
     expect('stopAfter' in built.settings).toBe(false);
     expect(built.settings.optimizer).toEqual({ enabled: true, runs: 999 });
   });
@@ -227,15 +219,11 @@ describe('resolveCompilerVersion', () => {
   });
 
   it('refuses an ambiguous short version when a caller-supplied list carries two builds of one release', () => {
-    // parseSolcVersionList dedupes rebuilds via the releases map, so its
-    // output never carries two entries per short version; the resolver
-    // stays defensive for arbitrary entry arrays.
     const duplicated = [
       { version: '0.8.35', longVersion: '0.8.35+commit.aaa', prerelease: false },
       { version: '0.8.35', longVersion: '0.8.35+commit.bbb', prerelease: false },
     ];
     expect(resolveCompilerVersion('0.8.35', duplicated)).toBeNull();
-    // ...while the deduped list resolves the short form deterministically.
     expect(resolveCompilerVersion('0.8.35', versions)?.longVersion).toBe('0.8.35+commit.bbb');
   });
 

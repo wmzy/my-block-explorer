@@ -18,9 +18,6 @@ const itemStyle = css`
     border-bottom: none;
   }
 
-  /* Narrow screens: the nowrap label + right-aligned value pair cannot
-     share a ~340px row without cramping — stack label over value instead
-     (the "1fr" fallback for what is a one-column grid of rows). */
   @media (max-width: 768px) {
     flex-direction: column;
     align-items: flex-start;
@@ -42,8 +39,6 @@ const valueStyle = css`
   word-break: break-all;
   text-align: right;
   font-size: var(--haze-text-sm);
-  /* InfoGrid values are number-dense (amounts, gas, timestamps): equal-width
-     digits keep adjacent rows' figures vertically comparable. */
   font-variant-numeric: tabular-nums;
 
   @media (max-width: 768px) {

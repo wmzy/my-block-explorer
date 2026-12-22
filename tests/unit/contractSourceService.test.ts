@@ -9,8 +9,6 @@ vi.mock('@/services/RpcManager', () => ({
   },
 }));
 
-// Partial mock: the real schema table exports stay intact so drizzle
-// operators (eq/and) receive real columns; only the db client is faked.
 const mockDb = vi.hoisted(() => ({
   query: vi.fn(),
   select: vi.fn(),
@@ -26,8 +24,6 @@ vi.mock('@/database/init', async importOriginal => {
   };
 });
 
-// Shared logger mock: the recursion-guard tests must assert the one-shot
-// degradation warn without depending on pino's async transport.
 const mockLogger = vi.hoisted(() => ({
   info: vi.fn(),
   warn: vi.fn(),
@@ -81,38 +77,30 @@ describe('ContractSourceService - Proxy Detection', () => {
       const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
       const chainId = 5000;
 
-      // Mock storage slot responses
       const implementationSlotData =
         '0x000000000000000000000000ef6958d7067013251100ce96a1181f7398ad52b5';
       const emptySlotData = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-      // First call: implementation slot (has data), second call: beacon slot (empty)
       mockClient.getStorageAt
         .mockResolvedValueOnce(implementationSlotData)
         .mockResolvedValueOnce(emptySlotData);
 
-      // Mock implementation contract bytecode check
       mockClient.getBytecode.mockResolvedValue('0x608060405234801561001057600080fd5b50...');
       mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50...');
 
-      // Call the private method through reflection
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
 
       expect(result).toEqual({
         isProxy: true,
         proxyType: 'transparent',
-        // slotValueToAddress (util/proxyDetection) checksums the decoded
-        // address — the same convention the beacon branch always had.
         implementationAddress: checksumAddress(implementationAddress),
       });
 
-      // Verify the correct storage slot was checked
       expect(mockClient.getStorageAt).toHaveBeenCalledWith({
         address: proxyAddress,
         slot: '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc',
       });
 
-      // Verify implementation contract was validated
       expect(mockClient.getCode).toHaveBeenCalledWith({
         address: checksumAddress(implementationAddress),
       });
@@ -122,12 +110,11 @@ describe('ContractSourceService - Proxy Detection', () => {
       const contractAddress = '0x1234567890123456789012345678901234567890';
       const chainId = 1;
 
-      // Mock empty storage slot (no proxy)
       mockClient.getStorageAt
-        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000') // implementation slot
+        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000')
         .mockResolvedValueOnce(
           '0x0000000000000000000000000000000000000000000000000000000000000000',
-        ); // beacon slot
+        );
 
       const result = await (contractSourceService as any).detectProxy(chainId, contractAddress);
 
@@ -142,17 +129,14 @@ describe('ContractSourceService - Proxy Detection', () => {
       const beaconImplAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
       const chainId = 1;
 
-      // Mock isContractAddress to return true
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
 
-      // Mock empty implementation slot but valid beacon slot
       mockClient.getStorageAt
-        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000') // implementation slot
+        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000')
         .mockResolvedValueOnce(
           '0x000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd',
-        ); // beacon slot
+        );
 
-      // The beacon contract's implementation() resolves to the real implementation
       mockClient.readContract.mockResolvedValue(beaconImplAddress);
 
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
@@ -160,10 +144,9 @@ describe('ContractSourceService - Proxy Detection', () => {
       expect(result).toEqual({
         isProxy: true,
         proxyType: 'beacon',
-        implementationAddress: checksumAddress(beaconImplAddress), // the implementation() result, not the beacon address
+        implementationAddress: checksumAddress(beaconImplAddress),
       });
 
-      // implementation() must be called on the beacon contract itself
       expect(mockClient.readContract).toHaveBeenCalledWith(
         expect.objectContaining({
           address: checksumAddress(beaconAddress),
@@ -180,12 +163,11 @@ describe('ContractSourceService - Proxy Detection', () => {
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
 
       mockClient.getStorageAt
-        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000') // implementation slot
+        .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000')
         .mockResolvedValueOnce(
           '0x000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd',
-        ); // beacon slot
+        );
 
-      // Beacon's implementation() reverts — keep the legacy behavior
       mockClient.readContract.mockRejectedValue(new Error('execution reverted'));
 
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
@@ -193,7 +175,7 @@ describe('ContractSourceService - Proxy Detection', () => {
       expect(result).toEqual({
         isProxy: true,
         proxyType: 'beacon',
-        implementationAddress: checksumAddress(beaconAddress), // EIP-55 checksum format
+        implementationAddress: checksumAddress(beaconAddress),
       });
     });
 
@@ -201,17 +183,15 @@ describe('ContractSourceService - Proxy Detection', () => {
       const proxyAddress = '0x83358A7241A8EEBaF488F7560f2c2eb5EE05f4ca';
       const chainId = 5000;
 
-      // Mock storage slot with invalid implementation (no bytecode)
       const implementationSlotData =
         '0x000000000000000000000000ef6958d7067013251100ce96a1181f7398ad52b5';
       const emptySlotData = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-      // First call: implementation slot (has data), second call: beacon slot (empty)
       mockClient.getStorageAt
         .mockResolvedValueOnce(implementationSlotData)
         .mockResolvedValueOnce(emptySlotData);
-      mockClient.getBytecode.mockResolvedValue('0x'); // No bytecode
-      mockClient.getCode.mockResolvedValue('0x'); // No code
+      mockClient.getBytecode.mockResolvedValue('0x');
+      mockClient.getCode.mockResolvedValue('0x');
 
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
 
@@ -224,7 +204,6 @@ describe('ContractSourceService - Proxy Detection', () => {
       const proxyAddress = '0x83358A7241A8EEBaF488F7560f2c2eb5EE05f4ca';
       const chainId = 5000;
 
-      // Mock RPC error
       mockClient.getStorageAt.mockRejectedValue(new Error('RPC Error'));
 
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
@@ -239,14 +218,11 @@ describe('ContractSourceService - Proxy Detection', () => {
       const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
       const chainId = 1;
 
-      // All well-known storage slots are empty (not EIP-1967/ZeppelinOS)
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
       );
-      // Regular bytecode — not an EIP-1167 minimal proxy
       mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
 
-      // Gnosis-Safe-style proxy exposing implementation() with no known slot
       mockClient.readContract.mockResolvedValue(implementationAddress);
 
       const isContractSpy = vi
@@ -260,7 +236,6 @@ describe('ContractSourceService - Proxy Detection', () => {
         proxyType: 'unknown',
         implementationAddress: checksumAddress(implementationAddress),
       });
-      // The resolved address is validated as a real contract
       expect(isContractSpy).toHaveBeenCalledWith(chainId, checksumAddress(implementationAddress));
     });
 
@@ -274,7 +249,6 @@ describe('ContractSourceService - Proxy Detection', () => {
       );
       mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
 
-      // implementation() reverts, masterCopy() resolves the singleton address
       mockClient.readContract
         .mockRejectedValueOnce(new Error('execution reverted'))
         .mockResolvedValueOnce(masterCopyAddress);
@@ -302,7 +276,6 @@ describe('ContractSourceService - Proxy Detection', () => {
       );
       mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
 
-      // implementation() returns garbage, masterCopy() returns nothing
       mockClient.readContract.mockResolvedValueOnce('0xdeadbeef').mockResolvedValueOnce(undefined);
 
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
@@ -321,12 +294,10 @@ describe('ContractSourceService - Proxy Detection', () => {
       const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
       const chainId = 5000;
 
-      // Real data from Mantle network
       const implementationSlotData =
         '0x000000000000000000000000ef6958d7067013251100ce96a1181f7398ad52b5';
       const emptySlotData = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-      // First call: implementation slot (has data), second call: beacon slot (empty)
       mockClient.getStorageAt
         .mockResolvedValueOnce(implementationSlotData)
         .mockResolvedValueOnce(emptySlotData);
@@ -354,9 +325,6 @@ describe('ContractSourceService - Proxy Detection', () => {
       json: async () => payload,
     });
 
-    // Plain verified payload for the facet lookups (fetchFromSourcify
-    // recurses into getContractSource on facet[0]): without it the proxy
-    // branch would recurse forever.
     const verifiedFacetPayload = {
       match: 'match',
       abi: [],
@@ -379,9 +347,6 @@ describe('ContractSourceService - Proxy Detection', () => {
     });
 
     it('keeps every facet of a diamond proxy, facet[0] as implementationAddress', async () => {
-      // Facet[0] recursion goes through detectProxy (fresh, non-proxy
-      // payload): all storage slots empty and no ABI fallback keeps it a
-      // plain contract.
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
       );
@@ -407,9 +372,7 @@ describe('ContractSourceService - Proxy Detection', () => {
 
       expect(result.isProxy).toBe(true);
       expect(result.proxyType).toBe('diamond');
-      // facet[0] stays the compatibility implementationAddress…
       expect(result.implementationAddress).toBe(F0);
-      // …but the full facet list is preserved instead of collapsing to [0].
       expect(result.implementationAddresses).toEqual([F0, F1, F2]);
     });
 
@@ -458,7 +421,6 @@ describe('ContractSourceService - cache TTL policy', () => {
     ...overrides,
   });
 
-  // Typed access to the private cache methods without `any`.
   type ServiceInternals = {
     isCacheValid: (source: ContractSource) => boolean;
     getCachedCreationInfo: (
@@ -488,8 +450,6 @@ describe('ContractSourceService - cache TTL policy', () => {
     });
 
     it('expires a proxy source after 24 hours even when verified', () => {
-      // Regression: proxies previously shared the verified 30-day tier, but
-      // an upgrade can swap the implementation at any time.
       const { isCacheValid } = internals(service);
 
       const proxySource = makeSource({
@@ -534,9 +494,6 @@ describe('ContractSourceService - cache TTL policy', () => {
     it('keeps unverified proxies on the 1-hour unverified tier', () => {
       const { isCacheValid } = internals(service);
 
-      // 2h old: well inside the 24h proxy window a verified proxy enjoys,
-      // but the unverified re-check motive dominates — an unverified
-      // proxy has no cached source an upgrade could stale.
       expect(
         isCacheValid(
           makeSource({
@@ -547,7 +504,6 @@ describe('ContractSourceService - cache TTL policy', () => {
         ),
       ).toBe(false);
 
-      // The verified proxy tier is untouched: same age, verified source.
       expect(
         isCacheValid(
           makeSource({
@@ -614,8 +570,6 @@ describe('ContractSourceService - cache TTL policy', () => {
     });
 
     it('deletes an expired failure row and reruns the search', async () => {
-      // First select: expired failure row. Second: cacheFailedSearch's
-      // existing-row check finds nothing, so a new row is inserted.
       selectQueue.push([failureRow(hoursAgo(CREATION_FAILURE_CACHE_TTL_HOURS + 1))], []);
       const isContractSpy = vi
         .spyOn(internals(service), 'isContractAddress')
@@ -673,7 +627,6 @@ describe('ContractSourceService - not-a-contract gate & facet persistence', () =
       },
     }));
     mockDb.delete.mockImplementation(() => ({ where: async () => undefined }));
-    // saveProxyInfo runs on every proxy cache hit.
     (mockDb as Record<string, unknown>).update = vi.fn(() => ({
       set: () => ({ where: async () => undefined }),
     }));
@@ -687,17 +640,15 @@ describe('ContractSourceService - not-a-contract gate & facet persistence', () =
 
   describe('getContractSource not-a-contract gate (P1-2)', () => {
     it('returns null without caching when the address has no deployed code', async () => {
-      selectQueue.push([]); // source cache miss
-      notFoundFetch(); // Sourcify + Blockscan both miss
+      selectQueue.push([]);
+      notFoundFetch();
       mockClient.getCode.mockResolvedValue('0x');
 
       const result = await service.getContractSource(chainId, eoaAddress);
 
       expect(result).toBeNull();
       expect(mockClient.getCode).toHaveBeenCalledWith({ address: eoaAddress });
-      // No unverified row may be written for an EOA…
       expect(mockDb.insert).not.toHaveBeenCalled();
-      // …and a stale pre-fix row gets purged instead of served.
       expect(mockDb.delete).toHaveBeenCalledTimes(1);
     });
 
@@ -737,7 +688,6 @@ describe('ContractSourceService - not-a-contract gate & facet persistence', () =
     it('keeps the unverified fallback when the code check itself fails', async () => {
       selectQueue.push([]);
       notFoundFetch();
-      // RPC error must not be conflated with "not a contract".
       mockClient.getCode.mockRejectedValue(new Error('node unreachable'));
 
       const result = await service.getContractSource(chainId, eoaAddress);
@@ -773,14 +723,12 @@ describe('ContractSourceService - not-a-contract gate & facet persistence', () =
     };
 
     it('serves the full facet list from a cache hit', async () => {
-      selectQueue.push([diamondRow], []); // diamond hit, then facet[0] lookup misses
-      notFoundFetch(); // facet[0] is not on the verifiers either
-      mockClient.getCode.mockResolvedValue('0x'); // facet[0] has no code → null impl
+      selectQueue.push([diamondRow], []);
+      notFoundFetch();
+      mockClient.getCode.mockResolvedValue('0x');
 
       const result = await service.getContractSource(chainId, diamondAddress);
 
-      // Regression: pre-fix cache hits read implementationAddresses back as
-      // undefined, degrading the diamond to a single implementation.
       expect(result?.isProxy).toBe(true);
       expect(result?.proxyType).toBe('diamond');
       expect(result?.implementationAddresses).toEqual([D0, D1, D2]);
@@ -846,16 +794,12 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
   let updateSets: Array<Record<string, unknown>>;
   let fetchSpy: ReturnType<typeof vi.fn>;
 
-  // Both helpers return the installed stub so tests can assert on the
-  // exact fetch instance their scenario ran with.
   const notFoundFetch = () => {
     const stub = vi.fn(async () => ({ ok: false, status: 404 }));
     vi.stubGlobal('fetch', stub);
     return stub;
   };
 
-  // A contract_sources row as saveToDatabase would have written it for a
-  // manual mark. lastUpdated drives the TTL re-probe decision.
   const manualRow = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
     chainId,
     address: contractAddress,
@@ -920,8 +864,6 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
       },
     }));
 
-    // Default: every remote hop misses; tests that expect a hit install
-    // their own stub.
     fetchSpy = notFoundFetch();
 
     service = new ContractSourceService();
@@ -961,7 +903,6 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
 
     it('round-trips: a saved manual row reads back as the served source', async () => {
       await service.saveManualVerification(chainId, contractAddress, { abi: ABI, name: 'C' });
-      // Shape the DB row exactly as the captured insert wrote it.
       const written = { ...insertValues[0] };
       selectQueue.push([written]);
 
@@ -972,14 +913,10 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
       expect(read?.verificationSource).toBe('manual');
       expect(read?.abi).toBe(ABI);
       expect(read?.name).toBe('C');
-      // Served from the DB shortcut — no remote probe for a fresh mark.
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('serves an ABI-only mark (empty sourceCode) from the DB shortcut', async () => {
-      // The generic verified shortcut requires sourceCode; the manual
-      // branch must not let an ABI-only mark fall through to the remote
-      // pipeline (which would overwrite it with an unverified row).
       selectQueue.push([manualRow({ sourceCode: null })]);
 
       const read = await service.getContractSource(chainId, contractAddress);
@@ -994,14 +931,11 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
   describe('manual-vs-remote precedence', () => {
     it('re-probes Sourcify once a manual mark exceeds the unverified TTL; a hit supersedes it', async () => {
       fetchSpy = sourcifyHitFetch();
-      // detectProxy would hit the RPC manager; the remote result is a
-      // plain non-proxy contract, so stub the probe to not-proxy.
       vi.spyOn(service as any, 'detectProxy').mockResolvedValue({ isProxy: false });
       selectQueue.push([manualRow({ lastUpdated: new Date(Date.now() - 2 * 60 * 60 * 1000) })]);
 
       const result = await service.getContractSource(chainId, contractAddress);
 
-      // Cryptographic verification beats local trust.
       expect(result?.verificationSource).toBe('sourcify');
       expect(result?.verificationStatus).toBe('verified');
       expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -1017,15 +951,10 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
 
       expect(result?.verificationSource).toBe('manual');
       expect(result?.verificationStatus).toBe('verified');
-      // The miss path must not rewrite the row as unverified…
       expect(insertValues).toHaveLength(0);
-      // …nor run the not-a-contract gate (that belongs to the no-cache
-      // path, not the manual-mark path).
       expect(mockGetClient).not.toHaveBeenCalled();
-      // The re-probe cadence window is pushed forward instead.
       expect(updateSets).toHaveLength(1);
       expect(updateSets[0]?.lastUpdated).toBeInstanceOf(Date);
-      // And the returned payload reflects the refreshed timestamp.
       expect(result?.lastChecked.getTime()).toBeGreaterThan(Date.now() - 60 * 1000);
     });
   });
@@ -1064,11 +993,8 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
   const chainId = 1;
   const hexAddress = (hex: string): Address => `0x${hex}`;
   const A = hexAddress('aa'.repeat(20));
-  // Checksummed spelling of A: Sourcify returns checksummed addresses, and
-  // the visited-set key must normalize case or the cycle would slip through.
   const A_CHECKSUMMED = hexAddress('Aa'.repeat(20));
   const B = hexAddress('bb'.repeat(20));
-  // Deep non-cyclic chain: P0 → P1 → … → P6.
   const P = Array.from({ length: 7 }, (_, i): Address =>
     hexAddress((i + 1).toString(16).padStart(40, '0')),
   );
@@ -1095,7 +1021,6 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
     sources: { [`${name}.sol`]: { content: `// ${name}` } },
   });
 
-  // Routes Sourcify URLs by contract address; everything else 404s.
   const stubSourcifyByAddress = (payloads: Map<string, unknown>) => {
     fetchUrls = [];
     vi.stubGlobal(
@@ -1116,11 +1041,9 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
     );
   };
 
-  // Guard warns only — unrelated warns from other code paths are filtered out.
   const guardWarns = () =>
     mockLogger.warn.mock.calls.filter(([, msg]) => String(msg).includes('resolution stopped'));
 
-  // Nth implementationContract level of a resolved chain.
   const level = (source: ContractSource | null, n: number): ContractSource | undefined => {
     let cur: ContractSource | undefined | null = source;
     for (let i = 0; i < n && cur; i++) {
@@ -1141,9 +1064,6 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
 
     service = new ContractSourceService();
 
-    // The cache never hits: every re-entry re-resolves through the mocked
-    // fetch, so termination is proven by the guard alone — the DB cache
-    // cannot mask a cycle.
     mockDb.select.mockImplementation(() => ({
       from: () => ({
         where: () => ({
@@ -1159,8 +1079,6 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
       set: () => ({ where: async () => undefined }),
     }));
 
-    // Leaf contracts take enhanceWithProxyInfo's detect branch; stub the
-    // on-chain probe instead of sequencing RPC mocks.
     vi.spyOn(service as any, 'detectProxy').mockResolvedValue({ isProxy: false });
   });
 
@@ -1173,19 +1091,15 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
 
     const result = await service.getContractSource(chainId, A);
 
-    // Terminates without stack overflow and keeps the proxy-level view.
     expect(result).not.toBeNull();
     expect(result?.isProxy).toBe(true);
     expect(result?.implementationAddress?.toLowerCase()).toBe(A);
     expect(result?.implementationContract).toBeUndefined();
-    // Degradation is announced exactly at the refusal points, cycle reason,
-    // with the resolution path that closed the loop.
     expect(guardWarns().length).toBeGreaterThan(0);
     expect(mockLogger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'cycle', resolutionPath: expect.arrayContaining([`${chainId}:${A}`]) }),
       expect.stringContaining('resolution stopped'),
     );
-    // Bounded work: the refused hop never issues a network fetch.
     expect(fetchUrls).toHaveLength(1);
   });
 
@@ -1202,10 +1116,8 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
     expect(result).not.toBeNull();
     expect(result?.isProxy).toBe(true);
     expect(result?.implementationAddress).toBe(B);
-    // The B level survives with its own proxy fields…
     expect(result?.implementationContract?.address).toBe(B);
     expect(result?.implementationContract?.implementationAddress).toBe(A);
-    // …but the hop back to A degrades instead of recursing.
     expect(result?.implementationContract?.implementationContract).toBeUndefined();
     expect(guardWarns().length).toBeGreaterThan(0);
     expect(mockLogger.warn).toHaveBeenCalledWith(
@@ -1230,7 +1142,6 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
     expect(result?.implementationContract?.address).toBe(B);
     expect(result?.implementationContract?.sourceCode).toContain('// Implementation');
     expect(result?.implementationContract?.isProxy).toBeFalsy();
-    // No degradation happened anywhere in the chain.
     expect(guardWarns()).toHaveLength(0);
   });
 
@@ -1246,12 +1157,9 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
     const result = await service.getContractSource(chainId, P[0]);
 
     expect(result).not.toBeNull();
-    // Levels 0..4 resolve (five proxy hops)…
     for (let i = 0; i <= 4; i++) {
       expect(level(result, i)?.address).toBe(P[i]);
     }
-    // …the sixth hop is refused at the depth cap: P4 keeps the pointer to
-    // P5 but no implementationContract, and nothing nests deeper.
     const p4 = level(result, 4);
     expect(p4?.implementationAddress).toBe(P[5]);
     expect(p4?.implementationContract).toBeUndefined();
@@ -1264,17 +1172,10 @@ describe('ContractSourceService - proxy resolution recursion guard', () => {
       }),
       expect.stringContaining('resolution stopped'),
     );
-    // Pre-fix this chain recursed forever (one fetch per hop, no cap);
-    // ~30 fetches is the bounded re-resolution cost of a 7-deep chain
-    // with a cold cache.
     expect(fetchUrls.length).toBeLessThan(50);
   });
 });
 
-// The ONE source-bundle convention (buildSourceBundle): a single .sol file
-// serves its content bare on BOTH upstreams — Blockscan previously wrapped
-// even a lone file in a `// File:` header, so the same payload shape
-// rendered differently depending on which upstream answered.
 describe('fetchFromBlockscan source bundle convention', () => {
   const chainId = 1;
   const address = '0x1234567890123456789012345678901234567890' as `0x${string}`;

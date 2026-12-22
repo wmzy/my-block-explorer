@@ -1,7 +1,3 @@
-// Pure-classification tests for the address page's type verdict: the
-// EIP-7702 designator check (which outranks the persistent record's
-// "has code → contract" rule), persistent-over-RPC precedence for plain
-// code, and the delegate-address extraction behind the tooltip.
 import { describe, it, expect } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -25,8 +21,6 @@ describe('classifyAddressType', () => {
   });
 
   it('outranks a persistent contract record: a delegated EOA is not a contract', () => {
-    // The persistent channel files "has code" under isContract=true, but a
-    // 7702 designator is the authoritative signal that this is an account.
     expect(classifyAddressType({ persistentType: true, rpcCode: designator })).toBe(
       'delegated-eoa',
     );
@@ -41,7 +35,6 @@ describe('classifyAddressType', () => {
   it('keeps the persistent verdict when the code is not a designator', () => {
     expect(classifyAddressType({ persistentType: true })).toBe('contract');
     expect(classifyAddressType({ persistentType: false })).toBe('eoa');
-    // Persistent wins over plain bytecode in both directions.
     expect(classifyAddressType({ persistentType: false, rpcCode: contractCode })).toBe('eoa');
     expect(classifyAddressType({ persistentType: true, rpcCode: '0x' })).toBe('contract');
   });
@@ -56,18 +49,10 @@ describe('classifyAddressType', () => {
   });
 
   it('does not treat a truncated 0xef-prefixed read as a designator', () => {
-    // Wrong length (not exactly 0xef0100 + 20 bytes) falls through to the
-    // plain-code classification instead of a delegated verdict.
     expect(classifyAddressType({ rpcCode: '0xef0100deadbeef' })).toBe('contract');
     expect(classifyAddressType({ rpcCode: `${designator}00` })).toBe('contract');
   });
 
-  // Offline composition: the persistent channel has ERRORED (backend
-  // down), so the view passes persistentType: undefined and the code read
-  // alone must classify. This is the layer the documented residual lived
-  // in — the realtime service now restores '0x' where viem folds a
-  // successful no-code read into undefined, so a settled EOA read reaches
-  // the classifier as '0x' instead of masquerading as "not read".
   describe('offline composition (persistent channel errored, RPC up)', () => {
     it('derives the verdict from a successful RPC read alone', () => {
       expect(classifyAddressType({ persistentType: undefined, rpcCode: contractCode })).toBe(
@@ -83,9 +68,6 @@ describe('classifyAddressType', () => {
     });
 
     it('undefined rpcCode still means "not read": Unknown stays honest', () => {
-      // Both channels contributed nothing (persistent errored, code read
-      // never settled or failed) — Unknown is the honest verdict, exactly
-      // the state the '0x'-restoration must NOT fake away.
       expect(classifyAddressType({ persistentType: undefined, rpcCode: undefined })).toBe(
         'unknown',
       );

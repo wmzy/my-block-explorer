@@ -1,7 +1,3 @@
-// Frontend signature service: one batched GET per uncached set, the
-// module-level per-selector memo (found/notFound persist, unavailable
-// retries), and shape filtering so a malformed selector can never 400 the
-// batch. The HTTP layer is mocked — no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -62,9 +58,8 @@ describe('fetchSignatures - batching', () => {
     await fetchSignatures(FN_SELECTOR);
     expect(mocks.get).toHaveBeenCalledTimes(1);
 
-    // Second, overlapping set reuses the memoized fact — no new request.
     await fetchSignatures([FN_SELECTOR, FN_SELECTOR_2].join(','));
-    expect(mocks.get).toHaveBeenCalledTimes(2); // only selector_2 was new
+    expect(mocks.get).toHaveBeenCalledTimes(2);
     const [, params] = mocks.get.mock.calls[1];
     expect(params).toEqual({ function: FN_SELECTOR_2 });
   });
@@ -77,7 +72,6 @@ describe('fetchSignatures - batching', () => {
     expect(mocks.get).toHaveBeenCalledTimes(1);
     const [, params] = mocks.get.mock.calls[0];
     expect(params).toEqual({ function: FN_SELECTOR });
-    // The malformed entries get no fabricated outcome — simply absent.
     expect(outcomes.nothex).toBeUndefined();
     expect(outcomes['0x123']).toBeUndefined();
   });
@@ -99,7 +93,6 @@ describe('fetchSignatures - outcome honesty', () => {
     expect(outcomes[FN_SELECTOR]).toEqual(foundOutcome);
     expect(outcomes[EVENT_TOPIC0]).toEqual(notFoundOutcome);
 
-    // A later set containing both resolves from the memo with no request.
     await fetchSignatures([EVENT_TOPIC0, FN_SELECTOR].join(','));
     expect(mocks.get).toHaveBeenCalledTimes(1);
   });
@@ -119,7 +112,6 @@ describe('fetchSignatures - outcome honesty', () => {
     const outcomes = await fetchSignatures(FN_SELECTOR);
 
     expect(outcomes[FN_SELECTOR]).toEqual({ unavailable: true });
-    // Not pinned by the memo: the second call went back to the API.
     expect(mocks.get).toHaveBeenCalledTimes(2);
   });
 
@@ -137,7 +129,6 @@ describe('fetchSignatures - outcome honesty', () => {
 describe('useSignaturesBatched - one GET per ≤25-selector chunk', () => {
   const selectorAt = (i: number): string => `0x${i.toString(16).padStart(8, '0')}`;
 
-  // Responder that resolves every function selector it is asked about.
   const resolveAllAsked = () =>
     mocks.get.mockImplementation(async (_url: string, params?: Record<string, string>) => {
       const results: Record<string, unknown> = {};
@@ -176,7 +167,6 @@ describe('useSignaturesBatched - one GET per ≤25-selector chunk', () => {
     );
     expect(sizes.every(size => size > 0 && size <= MAX_SELECTORS_PER_REQUEST)).toBe(true);
     expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(30);
-    // The merged map carries every selector's resolved outcome.
     const firstOutcome = result.current[selectors[0]];
     const lastOutcome = result.current[selectors[29]];
     expect('signatures' in firstOutcome ? firstOutcome.signatures[0] : undefined).toBe(
@@ -193,8 +183,6 @@ describe('useSignaturesBatched - one GET per ≤25-selector chunk', () => {
 
     const { result } = renderHook(() => useSignaturesBatched(selectors));
 
-    // 4 slots × 25 = 100 resolved; the remaining 20 stay absent (raw
-    // fallback in the UI) — the request count is never unbounded.
     await waitFor(() => expect(Object.keys(result.current)).toHaveLength(100));
     expect(mocks.get).toHaveBeenCalledTimes(4);
   });

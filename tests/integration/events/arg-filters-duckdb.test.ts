@@ -1,13 +1,5 @@
-/**
- * Service-level integration tests: server-side event arg filtering and CSV
- * export run against a real in-memory DuckDB (drizzle + custom adapter), so
- * the actual JSON-extraction SQL semantics are exercised end to end.
- */
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Swap the shared db for a fresh in-memory DuckDB so the real SQL filter
-// semantics run without touching the developer database file.
 vi.mock('@/database/drizzle', async () => {
   const { createDuckDBAdapter } = await import('@/database/duckdb-postgres-adapter');
   const { drizzle } = await import('drizzle-orm/postgres-js');
@@ -19,12 +11,7 @@ vi.mock('@/database/drizzle', async () => {
   return { db, ...schema };
 });
 
-// RpcManager (imported transitively by EventIndexingService) reads its config
-// through this module; point it at the mocked db so no real file is opened.
 vi.mock('@/database/init', async importOriginal => {
-  // Pass the REAL exports (sqlCountTotal et al.) through: services import
-  // helpers from '@/database/init', and swapping the module wholesale for
-  // the drizzle schema strips them.
   const actual = await importOriginal<typeof import('@/database/init')>();
   const mocked = await import('@/database/drizzle');
   return { ...actual, ...mocked };
@@ -80,16 +67,15 @@ describe('getContractEvents server-side arg filtering (DuckDB)', () => {
     expect(result.total).toBe(2);
     expect(result.events).toHaveLength(2);
     for (const event of result.events) {
-      // Stored values may be upper- or lowercase; the match is case-insensitive.
       expect(event.decodedArgs?.toLowerCase()).toContain('"0xabc"');
       expect(event.decodedArgs?.toLowerCase()).not.toContain('0xdef');
     }
   });
 
   it('matches numeric args stored as strings and as JSON numbers', async () => {
-    await insertEvent({ decodedArgs: '{"value":"1000"}' }); // indexer form
-    await insertEvent({ decodedArgs: '{"value":1000}' }); // JSON-number storage
-    await insertEvent({ decodedArgs: '{"value":"1000.0"}' }); // numeric variant
+    await insertEvent({ decodedArgs: '{"value":"1000"}' });
+    await insertEvent({ decodedArgs: '{"value":1000}' });
+    await insertEvent({ decodedArgs: '{"value":"1000.0"}' });
     await insertEvent({ decodedArgs: '{"value":"999"}' });
 
     const asNumber = await getContractEvents(CHAIN_ID, ADDRESS, {
@@ -192,8 +178,6 @@ describe('getContractEvents server-side arg filtering (DuckDB)', () => {
     await insertEvent({ decodedArgs: '{"owner":"0xabc"}' });
     await insertEvent({ decodedArgs: '{"owner":"0xdef"}' });
 
-    // A dotted name would alter JSON path semantics, so the filter is skipped
-    // rather than applied or crashed on.
     const result = await getContractEvents(CHAIN_ID, ADDRESS, {
       argFilters: { 'ow.ner': '0xabc' },
     });
@@ -258,13 +242,9 @@ describe('CSV export queries (DuckDB)', () => {
     expect(lines[0]).toBe(
       'block_number,block_timestamp,tx_hash,log_index,event_name,decoded_args,address,is_finalized',
     );
-    // The nasty decoded_args field is fully quoted with doubled quotes and the
-    // embedded newline kept inside the quoted field.
     expect(csv).toContain(`"${nasty.replace(/"/g, '""')}"`);
     expect(csv.endsWith('\r\n')).toBe(true);
 
-    // Plain hex cells (address) stay unquoted; the seeded rows are unfinalized
-    // so is_finalized lands as the trailing false cell.
     expect(csv).toContain(`${ADDRESS},false\r\n`);
   });
 });

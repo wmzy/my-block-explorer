@@ -1,12 +1,7 @@
-/**
- * Integration tests for sorting and pagination API endpoints
- */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import app from '@/api-app';
 import { getContractEvents } from '@/services/EventIndexingService';
 
-// Mock the EventIndexingService to avoid database access
 vi.mock('@/services/EventIndexingService', () => ({
   addIndexingRange: vi.fn(),
   getIndexingRanges: vi.fn().mockResolvedValue([]),
@@ -16,7 +11,6 @@ vi.mock('@/services/EventIndexingService', () => ({
   pauseIndexingRange: vi.fn(),
   resumeIndexingRange: vi.fn(),
   getActiveRangeJob: vi.fn().mockReturnValue(false),
-  // api-app calls this at module scope; it must resolve or import fails.
   reconcileInterruptedRanges: vi.fn().mockResolvedValue(undefined),
   getContractEvents: vi.fn().mockResolvedValue({
     events: [],
@@ -108,8 +102,6 @@ describe('Sorting and Pagination API Integration', () => {
     });
 
     it('should reject non-scalar argFilters values with 400 instead of dropping them', async () => {
-      // Dropping the non-scalar entries would run the query with the
-      // surviving scalar filters and present the result as fully filtered.
       const argFilters = encodeURIComponent('{"owner":"0xabc","weird":null,"list":[1]}');
       const res = await app.request(
         `/api/chains/${chainId}/contracts/${contractAddress}/events?argFilters=${argFilters}`,
@@ -155,8 +147,6 @@ describe('Sorting and Pagination API Integration', () => {
       const res = await app.request(
         `/api/chains/${chainId}/contracts/${contractAddress}/events?limit=invalid`,
       );
-      // limit is a first-class unified pagination param now: junk 400s
-      // instead of being silently ignored.
       expect(res.status).toBe(400);
     });
   });

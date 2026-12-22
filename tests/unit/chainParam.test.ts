@@ -1,7 +1,3 @@
-// Route-param parser tests: only plain decimal digits parse, everything
-// else Number()/parseInt would have accepted ("0x1a" hex, "1e5" exponent,
-// padded/signed strings) resolves null — the D5 contract that keeps NaN
-// and wrong-block lookups out of the URL surfaces.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -48,8 +44,6 @@ describe('parseBlockNumberParam', () => {
   });
 
   it('rejects non-decimal digit strings', () => {
-    // "0x1A" is the review's example: Number("0x1A") === 26 used to load
-    // block 26 silently.
     for (const raw of ['0x1A', 'abc', '1e5', ' 12', '-1', '12.5', '', '0b101']) {
       expect(parseBlockNumberParam(raw), raw).toBeNull();
     }

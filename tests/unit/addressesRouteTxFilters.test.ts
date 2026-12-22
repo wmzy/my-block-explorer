@@ -1,11 +1,3 @@
-// Route-level contract of the address transactions endpoint's optional
-// narrowing filters: param validation (400 invalid_address /
-// invalid_value / invalid_method), forwarding to the service as
-// BigInt-exact bounds and a lowercased method selector, the
-// as-received filtersApplied echo, the additive row-selector wire
-// field, the filtered total driving pagination honestly — and the
-// byte-identical pin: an unfiltered request must neither carry filters
-// into the service call nor add a filtersApplied key to the response.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { getAddress } from 'viem';
@@ -19,8 +11,6 @@ vi.mock('@/services/AddressService', () => ({
   },
 }));
 
-// The route is rate-limited per client; the limiter has its own dedicated
-// coverage in rateLimit.test.ts — here it is a pass-through.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -29,15 +19,9 @@ import addressesRoutes from '@/routes/addresses';
 import { addressService } from '@/services/AddressService';
 import type { AddressTransactionsResult, DiscoveredTransaction } from '@/services/AddressService';
 
-// All-digit address: viem's checksum leaves it byte-identical, so the
-// service receives exactly the string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
-// All-digit filter targets — checksum-stable like the route address.
 const FROM_FILTER = '0x3333333333333333333333333333333333333333';
 const TO_FILTER = '0x4444444444444444444444444444444444444444';
-// A real checksum form, used to build a checksum mismatch by uppercasing
-// one letter the checksum says stays lowercase (the EIP-55 example
-// address; same construction as addressValidity.test.ts).
 const CHECKSUMMED = getAddress('0x5aaeb6053f3e94c9b9a09f33669495e3474963fe');
 const BAD_CHECKSUM = (() => {
   for (let i = 2; i < CHECKSUMMED.length; i++) {
@@ -139,8 +123,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
   });
 
   it('rejects a malformed method selector with 400 invalid_method (no service call)', async () => {
-    // No 0x prefix, too short, too long, non-hex, and 0X-prefix all fail
-    // the same '0x' + 8-hex rule.
     for (const bad of ['a9059cbb', '0xa905', '0xa9059cbb00', '0xzz059cbb', '0XA9059CBB']) {
       const res = await requestTx(`?method=${bad}`);
       expect(res.status).toBe(400);
@@ -172,8 +154,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    // As-received echo: the lowercase input comes back lowercase even
-    // though the comparison (and the forwarded filter) is case-insensitive.
     expect(body.filtersApplied).toEqual({
       fromAddress: FROM_FILTER.toLowerCase(),
       minValue: '7',
@@ -231,19 +211,16 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
     const res = await requestTx('');
 
     expect(res.status).toBe(200);
-    // The service call shape is exactly the pre-filter one.
     expect(serviceCalls()).toEqual([
       [1, ROUTE_ADDRESS, 20, 0, undefined, { includeBalancePoints: false }],
     ]);
     const body = await res.json();
     expect('filtersApplied' in body).toBe(false);
-    // Coverage semantics ride along untouched for unfiltered consumers.
     expect(body.coverage).toBe('partial');
     expect(body.searchWindowBlocks).toBe(10_000_000);
   });
 
   it('the filtered total drives pagination honestly', async () => {
-    // 5 matching rows, limit 2, offset 2 → totalPages 3, pagination.total 5.
     vi.mocked(addressService.getAddressTransactions).mockResolvedValue({
       transactions: [discoveredRow(60, '5')],
       total: 5,
@@ -262,8 +239,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — filters', () 
       totalPages: 3,
       total: 5,
     });
-    // The coverage verdict is the scan's, not the filter's: filtering
-    // never claims completeness and never invents a failure.
     expect(body.coverage).toBe('partial');
     expect(body.reason).toBeUndefined();
   });

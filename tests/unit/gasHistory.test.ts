@@ -1,6 +1,3 @@
-// Gas history service: pure extraction/degradation helpers plus the
-// fetch/hook layer. The only network edge is the shared viem client
-// factory, mocked throughout — no test here touches a real RPC.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -24,24 +21,19 @@ vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const GWEI = 1_000_000_000n;
 
-// --- gwei conversion ---
-
 describe('weiToGwei / hexWeiToGwei', () => {
   it('converts wei bigints to exact gwei numbers', () => {
     expect(weiToGwei(15_000_000_000n)).toBe(15);
     expect(weiToGwei(1n)).toBe(1e-9);
     expect(weiToGwei(0n)).toBe(0);
-    // 1,234,567,890,123,456 wei < 2^53, so the double is exact.
     expect(weiToGwei(1_234_567_890_123_456n)).toBe(1_234_567.890123456);
   });
 
   it('converts hex quantities through BigInt (never a parseFloat path)', () => {
-    expect(hexWeiToGwei('0x3b9aca00')).toBe(1); // 1e9
-    expect(hexWeiToGwei('0x37e11d600')).toBe(15); // 15e9
+    expect(hexWeiToGwei('0x3b9aca00')).toBe(1);
+    expect(hexWeiToGwei('0x37e11d600')).toBe(15);
     expect(hexWeiToGwei('0x1')).toBe(1e-9);
-    // Alpha-heavy hex: parseFloat('0xdeadbeef') would yield 0.
     expect(hexWeiToGwei('0xdeadbeef')).toBe(3.735928559);
-    // 1e18 wei — beyond 2^53 for the raw integer, but exactly a double.
     expect(hexWeiToGwei('0xde0b6b3a7640000')).toBe(1e9);
   });
 });
@@ -65,8 +57,6 @@ describe('formatGwei', () => {
   });
 });
 
-// --- window labeling ---
-
 describe('gasWindowLabel', () => {
   it('labels the window from the actual block numbers, not a wall-clock guess', () => {
     expect(gasWindowLabel(100, 219)).toBe('last 120 blocks · #100–#219');
@@ -82,12 +72,8 @@ describe('gasWindowLabel', () => {
   });
 });
 
-// --- tiers ---
-
 describe('extractTiers', () => {
   it('averages the 25/50/75th percentile rewards over the newest 10 blocks only', () => {
-    // Two ancient blocks with huge rewards that must not influence the
-    // average, then ten identical ones.
     const rewards = [
       [50n * GWEI, 60n * GWEI, 70n * GWEI],
       [50n * GWEI, 60n * GWEI, 70n * GWEI],
@@ -100,26 +86,21 @@ describe('extractTiers', () => {
     expect(extractTiers(undefined)).toBeNull();
     expect(extractTiers([])).toBeNull();
     expect(extractTiers([[], [], []])).toBeNull();
-    // Shorter than the requested percentile count: skipped, not padded.
     expect(extractTiers([[1n, 2n]])).toBeNull();
   });
 
   it('averages only the entries that carry a full triple', () => {
     const rewards = [
-      [1n * GWEI, 2n * GWEI], // incomplete → skipped
-      [], // empty block → skipped
+      [1n * GWEI, 2n * GWEI],
+      [],
       [3n * GWEI, 4n * GWEI, 6n * GWEI],
     ];
     expect(extractTiers(rewards)).toEqual({ slow: 3, standard: 4, fast: 6 });
   });
 });
 
-// --- snapshot assembly ---
-
 describe('buildGasHistory', () => {
   it('drops the speculative next-block base fee from the window', () => {
-    // 121 entries (120 blocks + the derived prediction); the prediction is
-    // far larger so a leak into "current" would be obvious.
     const baseFeePerGas = Array.from({ length: 121 }, (_, i) => BigInt(i + 1) * GWEI);
     const result = buildGasHistory(1, { oldestBlock: 100n, baseFeePerGas, reward: [] });
 
@@ -128,12 +109,10 @@ describe('buildGasHistory', () => {
     const { snapshot } = result;
     expect(snapshot.baseFeeGwei).toHaveLength(120);
     expect(snapshot.baseFeeGwei[0]).toBe(1);
-    // Current is the newest REAL block (120 gwei), not the 121 prediction.
     expect(snapshot.currentBaseFeeGwei).toBe(120);
     expect(snapshot.oldestBlock).toBe(100);
     expect(snapshot.newestBlock).toBe(219);
     expect(snapshot.averageBaseFeeGwei).toBeCloseTo(60.5, 10);
-    // No rewards returned → tiers explicitly absent, not zero.
     expect(snapshot.tiers).toBeNull();
   });
 
@@ -174,9 +153,6 @@ describe('buildGasHistory', () => {
   });
 });
 
-// --- sparkline ---
-
-// Parses "M0.00,4.00 L120.00,24.00 …" into [x, y] number pairs.
 const pathPoints = (path: string): [number, number][] =>
   path.split(' ').map(segment => {
     const [x, y] = segment.slice(1).split(',');
@@ -201,7 +177,6 @@ describe('buildSparklinePath', () => {
     for (let i = 1; i < points.length; i += 1) {
       expect(points[i]?.[0]).toBeGreaterThan(points[i - 1]?.[0] ?? -Infinity);
     }
-    // Default 4px padding keeps every y inside the 240x48 viewBox.
     for (const [, y] of points) {
       expect(y).toBeGreaterThanOrEqual(0);
       expect(y).toBeLessThanOrEqual(48);
@@ -218,7 +193,6 @@ describe('buildSparklinePath', () => {
   });
 
   it('clamps y into the viewBox even for a degenerate pad configuration', () => {
-    // pad 60 > height 48 would push points outside [0, 48] unclamped.
     const points = pathPoints(buildSparklinePath([1, 2], 240, 48, 60));
     expect(points).toHaveLength(2);
     for (const [, y] of points) {
@@ -227,8 +201,6 @@ describe('buildSparklinePath', () => {
     }
   });
 });
-
-// --- failure classification ---
 
 describe('classifyGasFailure', () => {
   it('recognizes unsupported methods, including through wrapped causes', () => {
@@ -250,8 +222,6 @@ describe('classifyGasFailure', () => {
     expect(classifyGasFailure('boom')).toBe('fetch-failed');
   });
 });
-
-// --- fetch layer (mocked viem client) ---
 
 describe('fetchGasHistory', () => {
   const getFeeHistory = vi.fn();
@@ -307,8 +277,6 @@ describe('fetchGasHistory', () => {
   });
 });
 
-// --- polled hook ---
-
 describe('useGasHistory', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -352,10 +320,6 @@ describe('useGasHistory', () => {
 
     rerender({ chainId: 137 });
 
-    // Fresh args: the per-args slot has no data, so the hook reports the
-    // first-load state. (The result store keeps chain 1's last settle until
-    // the new one lands — the view's cross-chain guard exists for exactly
-    // this, which is why both result variants carry their chainId.)
     expect(result.current.loading).toBe(true);
     expect(result.current.data?.chainId).toBe(1);
 
@@ -386,7 +350,6 @@ describe('useGasHistory', () => {
     });
     expect(getFeeHistory).toHaveBeenCalledTimes(2);
 
-    // Not more often than the cadence.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });

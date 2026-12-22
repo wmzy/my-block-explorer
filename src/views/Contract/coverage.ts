@@ -1,7 +1,3 @@
-// Pure derivation of the Contract page's aggregated coverage badge: one
-// CoverageSource per data channel, folded by aggregateCoverage (worst
-// level wins). Detail lines carry the per-source provenance caveats; the
-// page keeps its event-driven notices inline.
 import {
   aggregateCoverage,
   type CoverageSource,
@@ -9,20 +5,16 @@ import {
 } from '@/components/ui/CoverageBadge';
 
 export type ContractCoverageInputs = {
-  /** Verified source/ABI from the backend's verification cache. */
   readonly source: {
     readonly loading: boolean;
     readonly failed: boolean;
     readonly verificationStatus?: string;
   };
-  /** Storage layout (cached artifact or bytecode inference). */
   readonly storage: {
-    /** False until the Storage tab is first opened (lazy, zero fetch). */
     readonly visited: boolean;
     readonly loading: boolean;
     readonly failed: boolean;
     readonly found: boolean;
-    /** True when the layout was inferred from bytecode (evmole). */
     readonly inferred: boolean;
   };
 };
@@ -64,9 +56,6 @@ const sourceAbiSource = ({
   return { level: 'partial', detail: 'Source & ABI: verification status unknown' };
 };
 
-// The events channel rides the local DuckDB event index, whose live
-// coverage bar belongs to the Events tab (the panel owns its polling);
-// the badge states the provenance and where the number lives.
 const eventsSource = (): CoverageSource => ({
   level: 'discovered',
   detail:

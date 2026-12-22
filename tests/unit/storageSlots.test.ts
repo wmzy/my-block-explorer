@@ -1,7 +1,3 @@
-// Unit tests for the pure Solidity storage-slot math. Every keccak256
-// expectation is recomputed independently with viem primitives in this
-// file — the module's own helpers are never used to produce the expected
-// value (no tautologies).
 import { describe, expect, it } from 'vitest';
 import { concat, hexToBigInt, keccak256, pad, toHex } from 'viem';
 import type { Hex } from 'viem';
@@ -41,8 +37,6 @@ describe('normalizeSlot', () => {
   });
 
   it('normalizes 64-nibble zero-padded hex WITHOUT the 0x prefix (Sourcify solc shape)', () => {
-    // Regression: some layout sources emit padded hex slots without the
-    // prefix — a bare BigInt() threw and took the whole tab down.
     expect(normalizeSlot(`${'0'.repeat(62)}0a`)).toBe('0xa');
     expect(normalizeSlot(`${'0'.repeat(63)}f`)).toBe('0xf');
     expect(normalizeSlot('f'.repeat(64))).toBe(MAX);
@@ -189,21 +183,20 @@ describe('dynamicArrayDataSlot', () => {
 
 describe('arrayElementPlacement', () => {
   it.each([
-    // [index, elementBytes, slotDelta, offset]
     [0, 32, 0, 0],
-    [3, 32, 3, 0], // uint256: one element per slot
+    [3, 32, 3, 0],
     [0, 20, 0, 0],
-    [4, 20, 4, 0], // address: nPerSlot = 1 → whole slots
-    [5, 16, 2, 16], // uint128 packed 2/slot: floor(5/2)=2, (5%2)*16=16
+    [4, 20, 4, 0],
+    [5, 16, 2, 16],
     [0, 16, 0, 0],
     [1, 16, 0, 16],
     [4, 16, 2, 0],
     [0, 1, 0, 0],
     [31, 1, 0, 31],
-    [32, 1, 1, 0], // bytes1 packed 32/slot
+    [32, 1, 1, 0],
     [40, 1, 1, 8],
     [0, 64, 0, 0],
-    [2, 64, 4, 0], // 64-byte struct: ceil(64/32)=2 slots per element
+    [2, 64, 4, 0],
   ])('places element %i of %iB at delta %i offset %i', (index, bytes, slotDelta, offset) => {
     expect(arrayElementPlacement(index, bytes)).toEqual({ slotDelta, offset });
   });
@@ -217,7 +210,6 @@ describe('arrayElementPlacement', () => {
 
 describe('decodeBytesWord', () => {
   it('decodes a short string word (data in word, length in lowest byte)', () => {
-    // 'abc' short form: 0x616263 in the high bytes, length 3*2=6 last.
     const word = asHex(`0x${'616263'.padEnd(62, '0')}06`);
     expect(decodeBytesWord(word, '0x0')).toEqual({
       kind: 'short',
@@ -235,13 +227,12 @@ describe('decodeBytesWord', () => {
   });
 
   it('decodes a long word (odd lowest bit) with exact length and data slot', () => {
-    // length 33 → word = 33*2+1 = 67
     const word = pad(toHex(67n), { size: 32 });
     const result = decodeBytesWord(word, '0x7');
     expect(result).toEqual({
       kind: 'long',
       length: 33n,
-      dataSlots: 2, // ceil(33/32)
+      dataSlots: 2,
       dataSlot: keccak256(pad('0x7', { size: 32 })),
     });
   });

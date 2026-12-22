@@ -1,12 +1,3 @@
-// Negative-cache freshness pins: a NULL timestamp is EXPIRED, never
-// fresh — stated as a contract, not left to the arithmetic of the old
-// hand-rolled shape. (The legacy
-// `(Date.now() - (row?.fetchedAt?.getTime() ?? 0)) / MS_PER_HOUR < TTL`
-// bound null to the epoch, so null WAS already expired — but only as an
-// accident of parenthesization; `(Date.now() - row?.ts?.getTime()) ?? 0`
-// variants evaluate to NaN, which also compares false. The helper makes
-// the intended semantics explicit and shared.) Service-level pins live
-// in signatureService and storageLayoutService tests.
 import { describe, it, expect } from 'vitest';
 import { ageHours, negativeEntryFresh } from '@/util/negativeCache';
 

@@ -33,9 +33,6 @@ const clickableBadgeStyle = css`
   }
 `;
 
-// The expanded panel rides the shared enter-rise (components/ui/motion
-// panelEnterBase) — its defaults ARE this panel's original animation
-// (0.3s, 8px, scale 0.96 on the same deceleration curve).
 const expandedPanelStyle = cx(
   panelEnterBase,
   css`
@@ -126,12 +123,8 @@ export function ConnectionStatus() {
   const reconnectingRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Click-outside auto-close (the canonical useClickOutside hook, its
-  // listener attached only while open): the container wraps badge +
-  // panel, so only truly outside presses dismiss.
   useClickOutside(containerRef, () => setIsExpanded(false), { enabled: isExpanded });
 
-  // Auto-reconnect: poll every 30s, silently attempt reconnect on service loss
   useEffect(() => {
     if (!isConnected) return;
 
@@ -141,15 +134,9 @@ export function ConnectionStatus() {
       if (cancelled || reconnectingRef.current) return;
 
       try {
-        // Poll the base actually in use — a saved manual base OR an
-        // auto-scanned one — so every connection mode loses its
-        // 'Connected' badge when the backend dies.
         const base = getApiBase();
         if (!base) return;
 
-        // fetchWithTimeout, not AbortSignal.timeout: the repo-wide timer
-        // mechanism (see util/fetchWithTimeout's header for the fake-timer
-        // rationale) — the same wrapper useAutoDiscovery probes with.
         const response = await fetchWithTimeout(`${base}/api/health`, {}, 5000);
         if (!response.ok) throw new Error('unhealthy');
       } catch {

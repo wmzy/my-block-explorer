@@ -1,21 +1,8 @@
-// Boot-path localStorage guards: in Safari private mode / storage-blocked
-// contexts the bare `localStorage` property access itself throws
-// SecurityError — before any method runs. All four guarded functions sit
-// on pre-React or below-React paths (getStoredManualBase feeds service
-// discovery before the app renders data; readRememberedChainId runs at
-// boot, on every 5s watch-notification poll tick and in the
-// CommandPalette), so the contract is the one established by
-// themePreference/units: reads degrade to "nothing stored", writes are
-// silent no-ops, and the modules keep importing and answering.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { LAST_CHAIN_STORAGE_KEY, MANUAL_BASE_STORAGE_KEY } from '@/util/storageKeys';
 import { getStoredManualBase, storeManualBase } from '@/util/apiBase';
 import { readRememberedChainId, rememberChainId } from '@/views/Home/Landing';
 
-// Redefine window.localStorage with a throwing getter — the exact
-// private-mode failure shape. jsdom defines it as a configurable own
-// accessor, so the original descriptor is saved and restored after each
-// test (a plain delete would remove the real storage outright).
 let originalStorage: PropertyDescriptor | undefined;
 
 function blockLocalStorage(): void {
@@ -74,9 +61,6 @@ describe('remembered-chain storage guards', () => {
 
 describe('module import safety under blocked storage', () => {
   it('the boot-path modules re-import and keep answering while storage throws', async () => {
-    // Fresh module evaluation (not the cached instances above) with the
-    // getter already throwing: any future module-scope storage touch on
-    // these boot paths would fail here instead of crashing the boot.
     vi.resetModules();
     blockLocalStorage();
     const apiBase = await import('@/util/apiBase');

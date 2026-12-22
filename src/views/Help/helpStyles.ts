@@ -1,7 +1,3 @@
-// Prose styles shared by the two help views (the index and the topic
-// page): one home so the section rhythm, body paragraphs and links cannot
-// drift apart. Component-specific lists (FAQ, glossary, term tables) stay
-// local to their view — they genuinely differ.
 import { css } from '@linaria/core';
 
 export const sectionCardStyle = css`

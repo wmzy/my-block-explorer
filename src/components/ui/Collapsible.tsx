@@ -1,4 +1,5 @@
 import { css, cx } from '@linaria/core';
+import { ChevronIcon } from '@/components/ui/ChevronIcon';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -27,8 +28,6 @@ const headerContentStyle = css`
   display: flex;
   align-items: center;
   gap: var(--haze-space-3);
-  /* Function name + selector/mutability chips overflow a phone row — wrap
-     instead of clipping (the container hides overflow for the radius). */
   flex-wrap: wrap;
   flex: 1;
   min-width: 0;
@@ -68,7 +67,7 @@ const contentCollapsedStyle = css`
   display: none;
 `;
 
-export type CollapsibleProps = {
+type CollapsibleProps = {
   title: ReactNode;
   defaultExpanded?: boolean;
   children: ReactNode;
@@ -110,18 +109,7 @@ export function Collapsible({
           <h3 className={titleStyle}>{title}</h3>
           {badge && <span className={badgeStyle}>{badge}</span>}
         </div>
-        <svg
-          className={cx(chevronStyle, isExpanded && chevronExpandedStyle)}
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            fillRule="evenodd"
-            d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-            clipRule="evenodd"
-          />
-        </svg>
+        <ChevronIcon className={cx(chevronStyle, isExpanded && chevronExpandedStyle)} />
       </div>
       <div
         className={cx(contentStyle, !isExpanded && contentCollapsedStyle)}

@@ -1,16 +1,6 @@
-// Custom-chain route contract: POST validates the RPC URL, probes the
-// endpoint's eth_chainId with a raw JSON-RPC request (network failures
-// and garbage answers answer 502 honestly, never a fabricated chain),
-// 409s with existingName when viem already ships the reported id, and on
-// success persists + registers the chain so getChainInfo resolves it
-// backend-side. GET applies the same URL-redaction policy as
-// /rpc-configs; DELETE is gated and 404/204. The drizzle layer is faked
-// (labelsRoutes.test.ts pattern) and the probe fetch is stubbed; the
-// admin gate and rate limiter run for real.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-// Node's real fetch, importable directly (setup.ts mocks the global).
 import { fetch as realFetch } from 'undici';
 import { Hono } from 'hono';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
@@ -18,11 +8,8 @@ import { getChainInfo } from '@/config/chains';
 import { registerCustomChain, resetCustomChainsForTests } from '@/config/customChains';
 
 const dbState = vi.hoisted(() => ({
-  // Rows every select (GET list + DELETE existence) resolves with.
   rows: [] as Array<Record<string, unknown>>,
-  // The last upsert's values + conflict set (null when none happened).
   upsert: null as { values: Record<string, unknown>; set: Record<string, unknown> } | null,
-  // Set (to a sentinel) when a delete ran; null when none happened.
   deletedChainId: null as number | null,
   reloadConfigs: vi.fn(),
 }));
@@ -92,7 +79,6 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 
-// Probe stub: one JSON-RPC eth_chainId answer per call.
 const probe = vi.fn();
 
 const rpcAnswer = (result: unknown, status = 200) =>
@@ -101,8 +87,6 @@ const rpcAnswer = (result: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
   });
 
-// A Response body is single-consume, so multi-call tests must mint a
-// fresh answer per call instead of reusing one resolved value.
 const answersChainId = (result: unknown, status = 200) =>
   probe.mockImplementation(() => Promise.resolve(rpcAnswer(result, status)));
 
@@ -111,8 +95,6 @@ const envBefore = vi.hoisted(() => ({ ADMIN_TOKEN: '', RATE_LIMIT_DISABLED: '' }
 beforeAll(() => {
   envBefore.ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? '';
   envBefore.RATE_LIMIT_DISABLED = process.env.RATE_LIMIT_DISABLED ?? '';
-  // Pin the redaction policy to loopback-only: ambient CORS extras must
-  // not leak into these tests (rpcConfigRoutesVisibility.test.ts pattern).
   delete process.env.CORS_ALLOWED_ORIGINS;
   delete process.env.FRONTEND_URL;
 });
@@ -132,7 +114,6 @@ beforeEach(() => {
   resetCustomChainsForTests();
   resetRateLimiterState();
   delete process.env.ADMIN_TOKEN;
-  // The route's limiter would otherwise 429 the third POST of a test.
   process.env.RATE_LIMIT_DISABLED = '1';
 });
 
@@ -216,7 +197,6 @@ describe('POST /chains/custom — name bounds (X-Chain-Name survives headers)', 
       expect(body.error).toBe('invalid_name');
       expect(typeof body.message).toBe('string');
     }
-    // Validation runs before the probe: a rejected name costs no RPC call.
     expect(probe).not.toHaveBeenCalled();
     expect(dbState.upsert).toBeNull();
   });
@@ -315,7 +295,6 @@ describe('POST /chains/custom — success', () => {
       rpcUrl: 'http://127.0.0.1:8545',
     });
     expect(dbState.reloadConfigs).toHaveBeenCalledTimes(1);
-    // Backend-side resolution: the registration is live immediately.
     expect(getChainInfo(31337)?.nativeCurrency.symbol).toBe('ETH');
   });
 
@@ -449,8 +428,6 @@ describe('DELETE /chains/custom/:chainId', () => {
     expect(await res.text()).toBe('');
     expect(dbState.deletedChainId).not.toBeNull();
     expect(dbState.reloadConfigs).toHaveBeenCalledTimes(1);
-    // Deregistered: viem's own placeholder answer returns (name and
-    // default loopback URL), not the registration's.
     expect(getChainInfo(31337)?.name).toBe('Anvil');
     expect(getChainInfo(31337)?.rpcUrls.default.http).toEqual(['http://127.0.0.1:8545']);
   });
@@ -474,11 +451,6 @@ describe('registration rate limit', () => {
 });
 
 describe('probe against a real HTTP server', () => {
-  // The acceptance scenario end-to-end minus the database: a live local
-  // server answering eth_chainId 0x7a69 through real fetch networking →
-  // 201, and the chain serves from that endpoint. tests/setup.ts replaces
-  // the global fetch with a bare vi.fn(), so the REAL fetch (undici —
-  // what Node's global wraps) is stubbed in explicitly for this test.
   it('registers anvil from a live eth_chainId answer (0x7a69 → 201)', async () => {
     vi.stubGlobal('fetch', realFetch);
 
@@ -502,7 +474,6 @@ describe('probe against a real HTTP server', () => {
         chainId: 31337,
         rpcUrl,
       });
-      // The registration serves: lookups resolve to this endpoint.
       expect(getChainInfo(31337)?.rpcUrls.default.http).toEqual([rpcUrl]);
     } finally {
       server.close();

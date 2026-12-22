@@ -15,15 +15,6 @@ import { createRateLimiter } from '../middleware/rate-limit';
 
 const app = new Hono();
 
-// Reads are open (the RPC config modal needs them without an admin
-// token), but the full URL only goes to readers the CORS policy already
-// trusts: allowlisted Origins (loopback + operator-configured extras,
-// decided by the shared cors-origins policy), or Origin-less requests
-// coming from a loopback socket (local curl, same-host scripts).
-// Everything else — foreign Origins, and remote Origin-less clients for
-// which CORS never applied — gets scheme + host, so a leak cannot
-// disclose the key. `urlRedacted` tells the reader which form it got;
-// the isCustom flag and the rest of the shape are identical for both.
 app.get('/rpc-configs', async c => {
   try {
     const configs = await db.select().from(userRpcConfigs);
@@ -48,10 +39,6 @@ app.get('/rpc-configs', async c => {
   }
 });
 
-// Writes use the opt-in gate: without ADMIN_TOKEN a local session can
-// still save its RPC config; with one configured, writes require it.
-// Same bucket class as the custom-chain register: the POST parses and
-// registers a URL the RPC manager will dial (the probe path).
 const rpcConfigWriteRateLimiter = createRateLimiter({
   name: 'rpc-config-write',
   requestsPerMinute: 5,
@@ -59,8 +46,6 @@ const rpcConfigWriteRateLimiter = createRateLimiter({
 });
 app.post('/rpc-configs', requireAdminTokenIfConfigured, rpcConfigWriteRateLimiter, async c => {
   const body = await readJsonBody<Record<string, unknown>>(c);
-  // Destructured from Record<string, unknown>: every field is unknown and
-  // must earn its type through the guards below.
   const { chainId, name, url, supportsHistory, maxEventRange } = body;
 
   if (!chainId || !name || !url) {
@@ -75,8 +60,6 @@ app.post('/rpc-configs', requireAdminTokenIfConfigured, rpcConfigWriteRateLimite
     return respondError(c, 400, 'invalid_name', 'name must be a string');
   }
 
-  // The saved config feeds an RPC client for the chain, so the chain must
-  // actually be resolvable in the chain registry.
   if (!getChainInfo(chainId)) {
     return respondError(
       c,
@@ -158,8 +141,6 @@ app.post('/rpc-configs', requireAdminTokenIfConfigured, rpcConfigWriteRateLimite
   }
 });
 
-// Same write bucket as the POST: the DELETE also reloads the RPC manager
-// (a live re-read of the config table), the same cost class.
 app.delete('/rpc-configs/:chainId', requireAdminTokenIfConfigured, rpcConfigWriteRateLimiter, async c => {
   try {
     const chainId = getValidatedChainId(c.req.param('chainId'));

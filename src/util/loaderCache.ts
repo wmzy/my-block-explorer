@@ -1,15 +1,8 @@
-// Dual-channel shared cache: route loaders and scenario hooks share one cache
-// per entity. Entries are reclaimed per-entry by lastUsedAt (react-toolroom);
-// the router viewStack decides whether a loader runs, the cache decides
-// whether a request is issued.
 import type { CacheProvider } from 'react-toolroom/async';
 
 import { refresh } from '@native-router/core';
 
-// Shared staleTime default for both channels (single source of truth).
 export const DEFAULT_STALE_TIME = 2000;
-// Swallow background revalidation rejections (explicit return keeps the
-// no-empty-function lint quiet).
 const noop = () => undefined;
 
 export type LoaderCtx = {
@@ -19,10 +12,6 @@ export type LoaderCtx = {
   signal?: AbortSignal;
 };
 
-// Subscriptions remember the most recently used router; set events debounce
-// into a refresh via microtask. The trigger is "a settled value's reference
-// changed": a failed settle also emits set, so a snapshot diff filters it;
-// delete/clear events are not subscribed to.
 const bindings = new WeakMap<
   CacheProvider<unknown, unknown[]>,
   {
@@ -37,8 +26,6 @@ function snapshotValues(cache: CacheProvider<unknown, unknown[]>) {
   return new Map((cache.snapshot?.() ?? []).map(e => [e.key, e.value]));
 }
 
-// clear/delete emit indistinguishable events, so an explicit whole-entity
-// clear resets the seen generation here.
 export function resetRefreshSeen<T, K extends unknown[]>(cache: CacheProvider<T, K>) {
   const binding = bindings.get(cache as unknown as CacheProvider<unknown, unknown[]>);
   if (binding) binding.seen = new Map();
@@ -47,9 +34,6 @@ export function resetRefreshSeen<T, K extends unknown[]>(cache: CacheProvider<T,
 function bindRefresh(cache: CacheProvider<unknown, unknown[]>, router: unknown) {
   let binding = bindings.get(cache);
   if (binding) {
-    // DEV warning (once per cache): when several routers use one cache, the
-    // refresh target silently switches to the last router that used it
-    // (micro-frontend / multi-Router / concurrent test scenarios).
     if (import.meta.env.DEV && binding.router !== router && !binding.warned) {
       binding.warned = true;
       console.warn(
@@ -65,8 +49,6 @@ function bindRefresh(cache: CacheProvider<unknown, unknown[]>, router: unknown) 
   cache.subscribe?.(e => {
     const cur = bindings.get(cache);
     if (!cur) return;
-    // Trigger is "an already-seen key changed its value": miss / in-flight /
-    // failed settles never refresh.
     const next = snapshotValues(cache);
     let changed = false;
     if (e.type === 'set') {
@@ -77,23 +59,16 @@ function bindRefresh(cache: CacheProvider<unknown, unknown[]>, router: unknown) 
         }
       }
     }
-    // Merge the seen writes (keep the last seen value); the generational
-    // reset on clear lives in resetRefreshSeen.
     for (const [k, v] of next) cur.seen.set(k, v);
     if (!changed || !cur.router || cur.scheduled) return;
     cur.scheduled = true;
     queueMicrotask(() => {
       cur.scheduled = false;
-      // Promise.resolve tolerates test doubles returning void.
       void Promise.resolve(refresh(cur.router as Parameters<typeof refresh>[0])).catch(noop);
     });
   });
 }
 
-// SWR: serve the stale value first + revalidate in the background (load
-// shares in-flight requests, a failure keeps the old value); an entry older
-// than maxAge counts as a miss; a miss failure throws up to the route's
-// errorComponent. keyOf is the single place a key is defined.
 export function withCache<
   T,
   K extends unknown[],
@@ -101,18 +76,12 @@ export function withCache<
   F extends (ctx: C) => Promise<unknown> = never,
 >(
   cache: CacheProvider<T, K>,
-  // Return widened to unknown[]: the cache is the contract source for K; the
-  // key is normalized at runtime through the provider hash.
   keyOf: (ctx: C) => unknown[],
   fn: F,
   opts?: { staleTime?: number; maxAge?: number },
 ): F {
   const staleTime = opts?.staleTime ?? DEFAULT_STALE_TIME;
-  // An entry past maxAge counts as a miss: stops "revalidation keeps failing
-  // while the old value is served forever".
   const maxAge = opts?.maxAge;
-  // peek/load are optional on the generic CacheProvider contract but always
-  // present on createQueryCache products; fail early when missing.
   const peek = cache.peek?.bind(cache);
   const load = cache.load?.bind(cache);
   if (!peek || !load) {
@@ -120,8 +89,6 @@ export function withCache<
       '[withCache] cache is missing peek/load members — create it via createQueryCache (createMemoryCacheProvider)',
     );
   }
-  // F's return is only bounded by Promise<unknown>; the provider factory
-  // needs the cache's own Promise<T>.
   const run = fn as (ctx: C) => Promise<T>;
   return (async (ctx: C): Promise<unknown> => {
     if (ctx.router !== undefined) {

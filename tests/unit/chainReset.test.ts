@@ -1,10 +1,3 @@
-// Dev-chain reset detection contract (PM-review P0): the pure verdict
-// (no baseline / progression / sub-threshold reorg ignored / threshold
-// regression detected), the localStorage high-water mark (only ever
-// advances; frozen while a reset is suspected), head-keyed dismissal
-// (a NEW regression re-arms the banner), the clear client's honest-count
-// parsing, and the observing hook's state machine end-to-end against
-// jsdom localStorage.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { setApiBase } from '@/util/apiBase';
@@ -25,8 +18,6 @@ import {
 
 const CHAIN = 31337;
 
-// fetch stand-in response (tests/unit/http.test.ts shape: only the
-// members fetch-fun's JSON reader actually consumes).
 function mockResponse(body: unknown, ok = true, status = ok ? 200 : 500): Response {
   return {
     ok,
@@ -227,11 +218,9 @@ describe('useChainResetDetection — observing hook', () => {
     expect(result.current.suspected).toBe(false);
     expect(readStoredHead(CHAIN)?.blockNumber).toBe(1_250);
 
-    // Reset: head rewinds far below the mark.
     act(() => rerender({ head: 4n }));
     expect(result.current.suspected).toBe(true);
     expect(result.current.storedHead?.blockNumber).toBe(1_250);
-    // The mark stays frozen at the pre-reset high (stable dismissal key).
     expect(readStoredHead(CHAIN)?.blockNumber).toBe(1_250);
   });
 
@@ -244,9 +233,6 @@ describe('useChainResetDetection — observing hook', () => {
 
     act(() => rerender({ head: 500n - BigInt(CHAIN_RESET_THRESHOLD_BLOCKS - 1) }));
     expect(result.current.suspected).toBe(false);
-    // Cumulative honesty: the high-water mark survives the shallow dip,
-    // so a following regression deeper than the threshold still detects
-    // against the real pre-reorg head.
     expect(readStoredHead(CHAIN)?.blockNumber).toBe(500);
   });
 
@@ -259,8 +245,6 @@ describe('useChainResetDetection — observing hook', () => {
     act(() => rerender({ head: 2n }));
     expect(result.current.suspected).toBe(true);
 
-    // The banner's success path: acknowledge re-baselines to the current
-    // (post-reset) head, so the next observation is plain progression.
     acknowledgeChainReset(CHAIN, 2);
     act(() => rerender({ head: 3n }));
     expect(result.current.suspected).toBe(false);
@@ -275,13 +259,11 @@ describe('useChainResetDetection — observing hook', () => {
     );
     await act(async () => {});
 
-    // Chain 1 has no baseline: a tiny head there is not a regression.
     act(() => rerender({ chainId: 1, head: 4n }));
     expect(result.current.suspected).toBe(false);
     expect(readStoredHead(CHAIN)?.blockNumber).toBe(1_000);
     expect(readStoredHead(1)?.blockNumber).toBe(4);
 
-    // Back on the reset chain: the suspicion is still armed.
     act(() => rerender({ chainId: CHAIN, head: 4n }));
     expect(result.current.suspected).toBe(true);
     expect(result.current.storedHead?.blockNumber).toBe(1_000);

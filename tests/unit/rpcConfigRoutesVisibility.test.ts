@@ -1,24 +1,9 @@
-/**
- * Visibility semantics of GET /rpc-configs: custom endpoint URLs embed
- * provider API keys, so the full URL is only served to (a) requests whose
- * Origin is allowlisted by the shared cors-origins policy (browsers always
- * send Origin on cross-origin reads), or (b) Origin-less requests whose
- * socket is loopback (local curl, same-host scripts) — CORS never applied
- * to Origin-less clients, so the socket is the only trust anchor left for
- * them. Everything else — foreign Origins, remote Origin-less clients,
- * and runtimes with no socket info at all (the in-process Vite dev
- * bridge) — gets the redacted scheme + host plus urlRedacted: true. The
- * DB and RPC manager are mocked; conn info is injected through
- * app.request's env, mirroring @hono/node-server's { incoming: { socket } }.
- */
-
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 const SECRET_URL = 'https://mainnet.infura.io/v3/SECRET-API-KEY';
 const REDACTED_URL = 'https://mainnet.infura.io/…';
 
 const mocks = vi.hoisted(() => ({
-  // Rows the GET's select resolves with.
   rows: [] as Array<Record<string, unknown>>,
   reloadConfigs: vi.fn(),
   gate: vi.fn(),
@@ -44,8 +29,6 @@ vi.mock('@/database/init', () => ({
 
 import app from '@/routes/rpc-config';
 
-// @hono/node-server hands the app env = { incoming: { socket: … } }; the
-// same shape through app.request drives getConnInfo in these tests.
 const socketEnv = (remoteAddress: string) => ({
   incoming: {
     socket: {
@@ -64,9 +47,6 @@ const firstConfig = async (res: Response) => {
 };
 
 beforeAll(() => {
-  // Pin the allowlist to loopback-only: the shared policy also admits
-  // CORS_ALLOWED_ORIGINS / FRONTEND_URL, which the ambient environment
-  // must not leak into these tests.
   delete process.env.CORS_ALLOWED_ORIGINS;
   delete process.env.FRONTEND_URL;
 });

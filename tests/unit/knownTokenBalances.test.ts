@@ -1,7 +1,3 @@
-// Unit tests for the Known Tokens pure shaping logic (zero-filter,
-// USD-known-first ordering, cap + remainder) and the config's structural
-// absence for chains without a curated list — no RPC or hook harness
-// needed, which is exactly why the shaping lives in pure functions.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -20,9 +16,6 @@ const row = (address: string, balance: bigint): KnownTokenBalance => ({
   balance,
 });
 
-// Injected pricing stub: maps lowercase address → USD value; everything
-// else stays unpriced (what the view passes while prices settle or for
-// tokens DefiLlama does not cover).
 const usdOfPrices =
   (prices: Record<string, number>) =>
     (r: KnownTokenBalance): number | null =>
@@ -65,9 +58,9 @@ describe('orderKnownTokenRows', () => {
       usdOfPrices({ [token('cheap')]: 2, [token('expensive')]: 500 }),
     );
     expect(result.map(r => r.address)).toEqual([
-      token('expensive'), // $500
-      token('cheap'), // $2
-      token('unpriced-large'), // no price: balance desc
+      token('expensive'),
+      token('cheap'),
+      token('unpriced-large'),
       token('unpriced-small'),
     ]);
   });
@@ -110,7 +103,6 @@ describe('capKnownTokenRows', () => {
     const { shown, hidden } = capKnownTokenRows(rows);
     expect(shown).toHaveLength(KNOWN_TOKEN_ROW_CAP);
     expect(hidden).toBe(11 - KNOWN_TOKEN_ROW_CAP);
-    // The cap keeps the FRONT of the ordered list (highest-value rows).
     expect(shown[0]?.address).toBe(rows[0]?.address);
   });
 
@@ -141,7 +133,6 @@ describe('knownTokensForChain', () => {
   });
 
   it('curates a list for every POPULAR_CHAINS member with non-empty checksummed addresses', () => {
-    // Spot members from each end of the curated map: mainnet and celo.
     for (const chainId of [1, 42220]) {
       const tokens = knownTokensForChain(chainId);
       expect(tokens.length).toBeGreaterThan(0);

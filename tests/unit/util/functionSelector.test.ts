@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ContractFunction } from '@/util/contractInteraction';
+import type { ContractFunction } from '@/types/contractInteraction';
 import { getFunctionSelector } from '@/util/functionSelector';
 
 describe('functionSelector', () => {
-  // Signature building is pinned transitively: getFunctionSelector hashes
-  // the built signature, so a wrong signature yields a wrong selector.
   describe('getFunctionSelector', () => {
     it('returns correct selector for balanceOf(address)', () => {
       const func: ContractFunction = {
@@ -61,7 +59,10 @@ describe('functionSelector', () => {
     it('returns null for invalid function', () => {
       const func = {
         name: '',
+        type: 'function',
         inputs: [{ name: 'account', type: 'address' }],
+        outputs: [],
+        stateMutability: 'view',
       } as ContractFunction;
       expect(getFunctionSelector(func)).toBeNull();
     });

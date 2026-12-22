@@ -1,20 +1,3 @@
-// Global command palette (Ctrl/Cmd+K): one keystroke away from every page
-// and power tool the explorer ships — including the ones with no topbar
-// entry (SQL console, Ops, Signatures, Coverage legend, Broadcast). The
-// component renders NOTHING until opened; the only persistent footprint is
-// the global Ctrl/Cmd+K listener (and the topbar-trigger opener
-// registration), both removed on unmount.
-//
-// Chain-scoped destinations need a chain: the optional `currentChainId`
-// prop wins, then the remembered chain (the SAME reader the landing page
-// uses — readRememberedChainId from @/views/Home/Landing, storage key
-// 'be:lastChainId'), then the app's preferred entry chain (mainnet-first,
-// same order as the '/' redirect). Hints always name the chain the action
-// would open, so a fallback destination is never a surprise.
-//
-// Touch fallback: the palette is a keyboard affordance — hidden below
-// 768px entirely (media query on the overlay), where the Tools hub page
-// (/tools) lists every tool as tappable cards.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { css, cx } from '@linaria/core';
@@ -29,14 +12,6 @@ import {
   storeThemePreference,
 } from '@/themePreference';
 
-// --- Open control (module-scoped, dependency-light) ---
-//
-// The topbar trigger needs to open the palette without importing a React
-// tree of its own, and a palette that is not mounted must make the call a
-// no-op (nothing to open). A tiny registry of openers solves both: the
-// component registers/unregisters around its mount lifecycle, everyone
-// else just calls openCommandPalette().
-
 type PaletteOpener = () => void;
 
 const openers = new Set<PaletteOpener>();
@@ -49,36 +24,20 @@ function unregisterCommandPaletteOpener(opener: PaletteOpener): void {
   openers.delete(opener);
 }
 
-/**
- * Open the mounted command palette (topbar trigger, future call sites).
- * No palette mounted → no-op.
- */
 export function openCommandPalette(): void {
   openers.forEach(opener => opener());
 }
 
-// --- Pure action model (exported for the unit tests) ---
-
-export type PaletteAction = {
+type PaletteAction = {
   id: string;
   title: string;
-  /** One-line hint rendered under the title; chain actions name their chain. */
   hint: string;
-  /** Navigation destination; absent for command-style actions (`run`). */
   to?: string;
-  /** Renders the muted 'admin' chip (SQL console, Ops). */
   admin?: boolean;
-  /** Imperative action for entries without a destination (theme toggle). */
   run?: () => void;
-  /** Extra filter terms matched case-insensitively alongside the title. */
   keywords?: string[];
 };
 
-/**
- * The palette's full action list for one effective chain. Pure: the chain
- * id and its display name are resolved by the caller (prop → remembered →
- * preferred) so the tests never touch localStorage to pin the output.
- */
 export function buildPaletteActions(chainId: number, chainName: string): PaletteAction[] {
   const on = `${chainName}`;
   return [
@@ -192,11 +151,6 @@ export function buildPaletteActions(chainId: number, chainName: string): Palette
   ];
 }
 
-/**
- * Case-insensitive substring filter over each action's title and keyword
- * list. Empty/whitespace query returns the full list (the palette opens
- * as a browsable menu, not an empty box).
- */
 export function filterActions(actions: PaletteAction[], query: string): PaletteAction[] {
   const needle = query.trim().toLowerCase();
   if (needle === '') return actions;
@@ -206,27 +160,17 @@ export function filterActions(actions: PaletteAction[], query: string): PaletteA
   });
 }
 
-/**
- * Wrapping move for ↑/↓ keyboard navigation: (active + delta) mod count.
- * An empty list keeps index 0 (Enter is a no-op there by construction).
- */
 export function nextActiveIndex(activeIndex: number, optionCount: number, delta: 1 | -1): number {
   if (optionCount <= 0) return 0;
   return (activeIndex + delta + optionCount) % optionCount;
 }
 
-// The theme action reuses the exact cycle the topbar control runs — same
-// helpers, same storage key — so the two can never disagree.
 export function cycleThemePreference(): void {
   const next = nextThemePreference(readThemePreference());
   setDocumentThemeAttribute(next);
   storeThemePreference(next);
 }
 
-// --- Styles ---
-
-// Below 768px the palette is hidden entirely: it is a keyboard
-// affordance, and the Tools hub page (/tools) is the touch fallback.
 const overlay = css`
   position: fixed;
   inset: 0;
@@ -297,8 +241,6 @@ const optionTitleStyle = css`
   white-space: nowrap;
 `;
 
-// Same stance as the topbar's muted SQL/Ops entries: the chip marks the
-// admin tier without hiding the entry (discoverable, honestly labeled).
 const adminChipStyle = css`
   font-size: var(--haze-text-xs);
   color: var(--haze-color-text-muted);
@@ -331,15 +273,10 @@ const footnoteStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
-// --- Component ---
-
-export type CommandPaletteProps = {
-  /** Chain context for chain-scoped destinations; falls back to the
-   *  remembered chain, then the preferred entry chain. */
+type CommandPaletteProps = {
   currentChainId?: number;
 };
 
-// Referential stable empty list for the closed state (see below).
 const NO_ACTIONS: PaletteAction[] = [];
 
 export default function CommandPalette({ currentChainId }: CommandPaletteProps = {}) {
@@ -349,10 +286,6 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Actions are (re)built when the palette opens so the remembered-chain
-  // fallback and the chain name are read at open time, not mount time —
-  // a chain picked five minutes ago is stale context. While closed the
-  // palette renders nothing, so the empty list costs nothing.
   const actions = useMemo(() => {
     if (!open) return NO_ACTIONS;
     const effectiveChainId = currentChainId ?? readRememberedChainId() ?? getPreferredChainId();
@@ -361,12 +294,8 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
 
   const filtered = useMemo(() => filterActions(actions, query), [actions, query]);
 
-  // Clamps a stale index (e.g. it pointed past the end of a list that
-  // just shrank) so highlight, aria-activedescendant and Enter all agree.
   const effectiveActive = Math.min(activeIndex, Math.max(filtered.length - 1, 0));
 
-  // Global Ctrl/Cmd+K listener: attached for the component's whole
-  // lifetime, removed on unmount (no leak).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -378,16 +307,12 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Topbar-trigger bridge: registered while mounted, unregistered on
-  // unmount so openCommandPalette() is a no-op with no palette around.
   useEffect(() => {
     const opener = () => setOpen(true);
     registerCommandPaletteOpener(opener);
     return () => unregisterCommandPaletteOpener(opener);
   }, []);
 
-  // Every open starts fresh: empty query, first option, focus in the
-  // input (the palette's single focus stop — the honest focus trap).
   useEffect(() => {
     if (!open) return;
     setQuery('');
@@ -423,20 +348,14 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
       event.preventDefault();
       close();
     } else if (event.key === 'Tab') {
-      // Focus trap: the input is the only focusable element; there is no
-      // second stop to cycle to, so Tab stays put instead of escaping to
-      // the page behind the modal overlay.
       event.preventDefault();
     }
   };
 
-  // Click on the scrim (not the dialog) closes — the standard modal
-  // dismissal alongside Esc.
   const onOverlayMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) close();
   };
 
-  // Nothing until opened — the listener above is the only footprint.
   if (!open) return null;
 
   const activeOptionId =

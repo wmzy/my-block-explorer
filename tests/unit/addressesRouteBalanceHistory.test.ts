@@ -1,8 +1,3 @@
-// Route-level tests for the additive ?balanceHistory=1 payload of
-// GET /chains/:chainId/addresses/:address/transactions: the opt-in
-// attaches balancePoints/balancePointsCount, any other param value (or
-// none) keeps the response byte-identical for existing consumers, and
-// the service receives the option explicitly.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -15,7 +10,6 @@ vi.mock('@/services/AddressService', () => ({
   },
 }));
 
-// Pass-through: the limiter has its own coverage in rateLimit.test.ts.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -24,16 +18,11 @@ import addressesRoutes from '@/routes/addresses';
 import { addressService } from '@/services/AddressService';
 import type { AddressTransactionsResult } from '@/services/AddressService';
 
-// All-digit address: viem's checksum leaves it byte-identical, so the
-// service receives exactly the string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 
 const app = new Hono();
 app.route('/', addressesRoutes);
 
-// One discovered tx (incoming 1 wei at block 100) — the pure computation
-// under test runs in the mocked service's return value, so the fixture
-// mirrors what the real service would attach.
 const mockTxResult = (): AddressTransactionsResult => ({
   transactions: [
     {
@@ -73,7 +62,6 @@ describe('GET .../transactions — ?balanceHistory=1 opt-in', () => {
       { blockNumber: '100', timestamp: '2026-01-01T00:00:00.000Z', cumulativeValue: '0' },
       { blockNumber: '100', timestamp: '2026-01-01T00:00:00.000Z', cumulativeValue: '1' },
     ]);
-    // Count includes the leading 0 anchor.
     expect(body.balancePointsCount).toBe(2);
   });
 
@@ -95,13 +83,8 @@ describe('GET .../transactions — ?balanceHistory=1 opt-in', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    // The additive fields are absent, not null/empty.
     expect('balancePoints' in body).toBe(false);
     expect('balancePointsCount' in body).toBe(false);
-    // The pre-existing contract is untouched. (tx rows carry no
-    // timestamp: formatTransactionForApi only converts Date instances,
-    // and the discovered set stores ISO strings — pre-existing behavior
-    // this additive change deliberately does not alter.)
     expect(body.chainId).toBe(1);
     expect(body.address).toBe(ROUTE_ADDRESS);
     expect(body.total).toBe(1);

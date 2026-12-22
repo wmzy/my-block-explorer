@@ -45,7 +45,6 @@ export default [
       'react-refresh': reactRefresh,
     },
     rules: {
-      // TypeScript rules
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -54,16 +53,12 @@ export default [
           caughtErrorsIgnorePattern: '^_',
         },
       ],
-      // Allow any in test files and for specific internal patterns
       '@typescript-eslint/no-explicit-any': 'error',
-      // Non-null assertions are permitted: viem/drizzle generics legitimately
-      // need them where types are structurally correct but not provable.
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/prefer-nullish-coalescing': 'error',
       '@typescript-eslint/prefer-optional-chain': 'error',
       '@typescript-eslint/no-unnecessary-type-assertion': 'error',
 
-      // General code quality rules
       'no-console': ['warn', { allow: ['warn', 'error'] }],
       'no-debugger': 'error',
       'no-alert': 'error',
@@ -77,23 +72,19 @@ export default [
       'prefer-template': 'error',
       'object-shorthand': 'error',
 
-      // React Hooks rules
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
 
-      // React Refresh rules
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
 
-      // Stylistic overrides
       '@stylistic/comma-dangle': ['error', 'always-multiline'],
       '@stylistic/object-curly-spacing': ['error', 'always'],
-      '@stylistic/brace-style': 'off', // Conflicts with auto-fix
-      '@stylistic/operator-linebreak': 'off', // Conflicts with auto-fix
-      '@stylistic/arrow-parens': 'off', // Conflicts with auto-fix
-      '@stylistic/multiline-ternary': 'off', // Conflicts with auto-fix
-      '@stylistic/jsx-one-expression-per-line': 'off', // Conflicts with auto-fix
+      '@stylistic/brace-style': 'off',
+      '@stylistic/operator-linebreak': 'off',
+      '@stylistic/arrow-parens': 'off',
+      '@stylistic/multiline-ternary': 'off',
+      '@stylistic/jsx-one-expression-per-line': 'off',
 
-      // Performance related rules
       'no-loop-func': 'error',
       'no-inner-declarations': 'error',
       'no-return-assign': 'error',
@@ -107,11 +98,6 @@ export default [
     },
   },
   {
-    // Type-aware rule for non-test TypeScript under src/ (.tsx and
-    // __tests__ are out): a Promise that is neither awaited nor handled is a
-    // silently dropped job — fire-and-forget work must say so with `void`.
-    // This is the one rule that consumes the type information
-    // parserOptions.project (above) already pays for.
     files: ['src/**/*.ts'],
     ignores: ['src/**/__tests__/**'],
     rules: {
@@ -119,9 +105,6 @@ export default [
     },
   },
   {
-    // Console allowlist: files where console output IS the interface.
-    // CLI entry points print startup banners and command UX; the rpc
-    // integration test states it runs on mocked responses.
     files: [
       'src/cli.ts',
       'src/server.ts',
@@ -132,13 +115,6 @@ export default [
     },
   },
   {
-    // localStorage guard: application code must not touch localStorage raw.
-    // Every storage owner routes through the guarded helpers in
-    // util/storageAccess.ts — reads are try/catch and degrade to
-    // null/absent, writes are best-effort and swallow quota/private-mode
-    // failures — so a full or storage-blocked browser degrades gracefully
-    // instead of crashing the app (see util/storageKeys.ts for the key
-    // manifest every owner imports its key constant from).
     files: ['src/**'],
     rules: {
       'no-restricted-globals': [
@@ -166,12 +142,6 @@ export default [
     },
   },
   {
-    // localStorage allowlist — the only two files that legitimately touch
-    // localStorage raw. storageAccess.ts IS the guarded helper; backupRestore
-    // enumerates localStorage.length/key(i) for the backup scan (no helper
-    // covers enumeration) and its per-key restore loop must catch each
-    // write's own error to report it, which writeStorageItem's boolean
-    // would swallow.
     files: ['src/services/backupRestore.ts', 'src/util/storageAccess.ts'],
     rules: {
       'no-restricted-globals': 'off',
@@ -179,31 +149,12 @@ export default [
     },
   },
   {
-    // Test fixtures legitimately widen types to fake viem/drizzle surfaces;
-    // `as any` stays visible as a warning there but never blocks CI. Source
-    // code (src/**) is held to the strict no-any error.
     files: ['tests/**', 'src/util/__tests__/**'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
-  // Runtime boundaries, enforced instead of documented. The repo runs two
-  // module graphs (browser + Node) out of one src/ tree, and mixing them is
-  // the failure mode that has broken the vite.config build and dragged the
-  // browser RPC graph into the backend more than once. These rules make a
-  // violation a lint error at the import site.
   {
-    // Browser/leaf modules. `services/[a-z]*` is the frontend-hook half of
-    // the mixed services directory (PascalCase services are backend-owned
-    // and listed in the backend zone below); `util/**` is the single shared
-    // helpers directory. Both must never reach a server module — including
-    // by RELATIVE path, which is how a former utils/serialization.ts once
-    // smuggled the pino logger in. The lowercase backend files in services/
-    // are excluded explicitly. `config/**` is shared pure data/config (chain
-    // registry, RPC fallbacks, curated lists) imported by BOTH module graphs
-    // — it gets the same browser-safe treatment as util/**, so a server
-    // import there can never leak into the browser bundle through the
-    // backend's own imports of it.
     files: [
       'src/views/**/*.{ts,tsx}',
       'src/components/**/*.{ts,tsx}',
@@ -216,9 +167,6 @@ export default [
       'src/themePreference.ts',
     ],
     ignores: [
-      // Lowercase backend modules under src/services match the browser glob
-      // above by name: list each one here AND in the backend zone below, or
-      // their database/logger imports fail no-restricted-imports.
       'src/services/providerCeilings.ts',
       'src/services/selfDestruct.ts',
       'src/services/browseCache.ts',
@@ -321,12 +269,10 @@ export default [
       '*.log',
       '.env*',
       'data/**',
-      // Config files not in tsconfig
       'eslint.config.mjs',
       'prettier.config.mjs',
       'vite.config.ts',
       'drizzle.config.ts',
-      // Examples
       'examples/**',
     ],
   },

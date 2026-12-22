@@ -1,14 +1,3 @@
-// The /ops danger-zone contract: the card is part of the dashboard (only
-// when the summary loaded), opening it fetches a preview (the shared CLI
-// enumeration), every target renders with its size — missing ones say
-// "not present" — the Erase button stays disabled until the operator
-// types the exact phrase the API demands, and a 202 swaps the dialog to
-// the terminal state + toast (the page itself is about to go offline —
-// the toast is what survives that flip). The uninstall endpoints sit
-// behind the STRICT gate, so failure faces include the zero-config
-// 'unconfigured' 403 (in-page uninstall disabled by design; the copy
-// offers the terminal alternative). Everything else classifies through
-// the page's established error helpers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -23,9 +12,6 @@ const { mockUseOpsSummary, mockFetchPreview, mockRequestUninstall } = vi.hoisted
   mockRequestUninstall: vi.fn(),
 }));
 
-// The page now recovers from backend-offline failures through the
-// discovery layer's reconnect (util/useReconnectRefetch); stub the context
-// hook like the contract-page family does.
 const { mockReconnect } = vi.hoisted(() => ({ mockReconnect: vi.fn() }));
 
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
@@ -152,9 +138,6 @@ describe('the danger card', () => {
   });
 });
 
-// Return-type annotation instead of an `as` cast: tsc needs the
-// HTMLButtonElement narrowing for `.disabled`, eslint's
-// no-unnecessary-type-assertion flags the cast — the helper satisfies both.
 const executeButton = (): HTMLButtonElement => screen.getByTestId('uninstall-execute');
 
 describe('preview flow', () => {
@@ -166,13 +149,10 @@ describe('preview flow', () => {
       expect(screen.getByTestId('uninstall-preview')).toBeInTheDocument();
     });
     expect(mockFetchPreview).toHaveBeenCalledTimes(1);
-    // Existing target: label + size + file count (row AND total line);
-    // missing: said so.
     expect(screen.getByText('data')).toBeInTheDocument();
     expect(screen.getAllByText(/20.83 MB/)).toHaveLength(2);
     expect(screen.getAllByText(/3 files?/)).toHaveLength(2);
     expect(screen.getByText('not present')).toBeInTheDocument();
-    // The typed-confirmation instruction names the exact phrase.
     expect(screen.getByText('uninstall', { selector: 'code' })).toBeInTheDocument();
   });
 
@@ -223,10 +203,6 @@ describe('preview flow', () => {
     });
   });
 
-  // The strict gate's zero-config face (no ADMIN_TOKEN on the server): the
-  // in-page action is disabled BY DESIGN, so the copy must say so and
-  // offer both real ways out instead of a token-field hint that cannot
-  // fix a tokenless server.
   it('renders the fail-closed face for an unconfigured server, with the CLI alternative', async () => {
     mockFetchPreview.mockRejectedValue(
       new ApiError(
@@ -242,7 +218,6 @@ describe('preview flow', () => {
     expect(error).toHaveTextContent(/fails closed/);
     expect(error).toHaveTextContent(/reload this page/);
     expect(error).toHaveTextContent(/my-block-explorer uninstall/);
-    // No preview was served, so nothing renders as deletable.
     expect(screen.queryByTestId('uninstall-preview')).not.toBeInTheDocument();
   });
 });
@@ -262,8 +237,6 @@ describe('execute flow', () => {
       expect(screen.getByTestId('uninstall-accepted')).toBeInTheDocument();
     });
     expect(mockRequestUninstall).toHaveBeenCalledWith('uninstall');
-    // The shared haze-ui toast mock — the terminal toast is what survives
-    // the page's upcoming offline flip.
     const { toast } = await import('haze-ui');
     expect(toast.danger).toHaveBeenCalledWith(
       'Erasure scheduled — the backend is shutting down and exits after deleting.',
@@ -286,7 +259,6 @@ describe('execute flow', () => {
       expect(screen.getByTestId('uninstall-error')).toBeInTheDocument();
     });
     expect(screen.getByTestId('uninstall-error')).toHaveTextContent(/retry after 7s/);
-    // Back to confirm: the operator can read why and try again.
     expect(screen.getByTestId('uninstall-confirm-input')).toBeInTheDocument();
   });
 });
@@ -296,8 +268,6 @@ describe('uninstallErrorText — pure classification', () => {
     expect(uninstallErrorText(new ApiError('Invalid admin token.', 403))).toMatch(
       /requires an admin token/,
     );
-    // The strict tier's zero-config face: fail-closed by design, with the
-    // two real ways out (token + reload, or the CLI).
     expect(
       uninstallErrorText(
         new ApiError(

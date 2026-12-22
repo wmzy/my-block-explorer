@@ -1,17 +1,3 @@
-// Opt-in indexed transaction sources (Etherscan-compatible `txlist`).
-//
-// The explorer's default address history is the RPC balance-change
-// heuristic: honest, local, but weak on busy mainnet addresses. An
-// operator who has a trusted indexer (their own Blockscout/Etherscan-
-// compatible instance, a private explorer) can point the backend at it
-// per chain via:
-//
-//   INDEXER_TX_APIS='{"1":"https://eth.blockscout.com","137":"…"}'
-//
-// Opt-in by design: nothing leaves the machine unless configured, the
-// provider must be Etherscan-compatible (`module=account&action=txlist`),
-// and any failure/malformed answer falls back to the RPC heuristic. The
-// response carries the source host so the UI can label provenance.
 export type IndexedTxSource = {
   baseUrl: string;
   host: string;
@@ -58,7 +44,6 @@ export function indexedTxSourceFor(
   return parse(raw).get(chainId) ?? null;
 }
 
-/** Exported for tests: drop the env-string cache. */
 export function resetIndexedSourceCache(): void {
   cache.clear();
 }

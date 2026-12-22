@@ -1,13 +1,4 @@
-// NFT Holdings (discovered) section of the address Overview card.
-// Presentation over rows the caller already fetched (the transfers tab's
-// participant-mode scan — the same rows the Token Holdings section
-// aggregates): the component never fetches transfers itself. The only
-// network it does is the lazy per-item metadata preview (first 24 owned
-// items: name + thumbnail via the nftMetadata service), which never
-// blocks the rows. Renders NOTHING when the scanned window holds no NFT
-// rows — clean absence, no empty-state card — and always carries the
-// scan-window caveat when it does render.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import type { TokenTransfer } from '@/services/tokenTransfers';
@@ -25,10 +16,8 @@ import { Badge } from '@/components/ui/Badge';
 import { linkStyle } from '@/components/ui/DataTable';
 import { shimmerPulse } from '@/components/ui/skeleton';
 import { cellText, formatBigInt, formatNumber, shortTokenId } from '@/util/format';
+import { NftThumb } from '@/components/ui/NftThumb';
 
-// One contract block: head line (link + standard badge + held count) and
-// a muted meta line beneath. Rows right-align into the InfoItem value
-// column on desktop and left-align when the card stacks at phone width.
 const nftRow = css`
   margin-bottom: var(--haze-space-2);
 
@@ -66,34 +55,24 @@ const nftRowMeta = css`
   }
 `;
 
-// Completeness caveat: must render with every list — discovered NFT
-// holdings are a partial scan, never a claim of full holdings.
 const nftCaveat = css`
   margin: var(--haze-space-2) 0 0;
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Note for shared-signature rows whose standard stayed unresolved — the
-// section never silently drops what it could not classify.
 const nftNote = css`
   margin: var(--haze-space-1) 0 0;
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Clamp disclosure for negative in-window nets (see nftHoldings.ts).
 const nftInconsistent = css`
   color: var(--haze-color-warning);
 `;
 
-// How many owned items get lazy metadata previews (name + thumbnail).
-// Purely a display cap: the discovered-holdings rows above stay complete.
 const NFT_METADATA_PREVIEW_LIMIT = 24;
 
-// Per-item metadata preview strip inside one contract row: thumbnails +
-// names for resolved items, ordered like the holdings rows. Mirrors the
-// row's right-align/desktop, left-align/phone stacking.
 const nftItemStrip = css`
   display: flex;
   flex-wrap: wrap;
@@ -106,9 +85,6 @@ const nftItemStrip = css`
   }
 `;
 
-// One preview chip: 44px thumbnail + truncated name (full name in the
-// title attribute). Max-width keeps one long name from monopolizing the
-// strip; the name clips with an ellipsis.
 const nftItemChip = css`
   display: inline-flex;
   align-items: center;
@@ -132,8 +108,6 @@ const nftThumb = css`
   flex-shrink: 0;
 `;
 
-// Muted placeholder when the item has no image or the image failed to
-// load — never a broken-image glyph.
 const nftThumbPlaceholder = css`
   display: inline-flex;
   align-items: center;
@@ -143,10 +117,6 @@ const nftThumbPlaceholder = css`
   border: 1px solid var(--haze-color-border);
 `;
 
-// Metadata-slot skeleton: the shared NFT shimmer pulse (components/ui/
-// skeleton) over this surface's border placeholder — opacity-pulse only
-// (compositor-friendly). Rendered solely while the metadata batch is in
-// flight — the rows above never block on it.
 const nftThumbShimmer = cx(
   shimmerPulse,
   css`
@@ -154,8 +124,6 @@ const nftThumbShimmer = cx(
   `,
 );
 
-// Muted per-item note when metadata could not be fetched (transport
-// failure) — retryable, so it never claims the item has no metadata.
 const nftItemUnavailable = css`
   display: inline-flex;
   align-items: center;
@@ -164,56 +132,13 @@ const nftItemUnavailable = css`
   font-size: var(--haze-text-xs);
 `;
 
-/** Exact held-count copy: '3 token ids' vs '2 ids · 12 units total'. */
 function heldCountText(holding: NftContractHolding): string {
   if (holding.standard === 'erc721') {
     return `${holding.heldCount} token ${holding.heldCount === 1 ? 'id' : 'ids'}`;
   }
-  // Raw base units with grouping separators — never an invented decimal
-  // interpretation (ERC-1155 decimals are not read anywhere here).
   return `${holding.heldCount} ${holding.heldCount === 1 ? 'id' : 'ids'} · ${formatBigInt(holding.totalUnits)} units total`;
 }
 
-// Thumbnail with honest degradation: no image (or an unresolvable one)
-// and load failures both land on a muted placeholder icon — never a
-// broken-image glyph. The failed state is sticky per mount.
-function NftItemThumb({ src, alt }: { src: string | null; alt: string }) {
-  const [failed, setFailed] = useState(false);
-
-  if (src === null || failed) {
-    return (
-      <span
-        className={cx(nftThumb, nftThumbPlaceholder)}
-        title={failed ? 'image failed to load' : 'no image'}
-        aria-hidden="true"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" />
-          <circle cx="5.5" cy="6.5" r="1.2" fill="currentColor" />
-          <path
-            d="M2.5 12.2 6.5 8.2l3 3 2-2 2.9 2.9"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </span>
-    );
-  }
-  return (
-    <img className={nftThumb} src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />
-  );
-}
-
-/**
- * Per-item metadata preview strip for one contract row. `metadata` is
- * undefined while the batch resolves → shimmer placeholders confined to
- * this slot; the surrounding rows render and settle independently.
- * Outcome honesty: 'ok' renders thumbnail + name (name omitted when the
- * item genuinely has none), 'unavailable' renders a muted retryable note,
- * 'none' renders NOTHING — the row's sample-id display already covers
- * items without metadata.
- */
 function NftItemPreviews({
   items,
   metadata,
@@ -242,7 +167,12 @@ function NftItemPreviews({
         if (outcome?.status === 'ok') {
           return (
             <span key={item.tokenId} className={nftItemChip} data-testid="nft-item-chip">
-              <NftItemThumb src={outcome.image} alt={outcome.name ?? `token ${item.tokenId}`} />
+              <NftThumb
+                src={outcome.image}
+                alt={outcome.name ?? `token ${item.tokenId}`}
+                className={nftThumb}
+                placeholderClassName={nftThumbPlaceholder}
+              />
               {outcome.name !== null && (
                 <span className={nftItemName} title={outcome.name}>
                   {outcome.name}
@@ -258,8 +188,6 @@ function NftItemPreviews({
             </span>
           );
         }
-        // 'none' (or a missing entry): nothing extra — the sample ids above
-        // already display these items.
         return null;
       })}
     </div>
@@ -313,22 +241,14 @@ function NftContractRow({
   );
 }
 
-export type NftHoldingsProps = {
-  /** Participant-mode transfer rows the caller already fetched. */
+type NftHoldingsProps = {
   transfers: readonly TokenTransfer[];
-  /** The viewed address (checksummed or lowercase — compared loosely). */
   address: string;
   chainId: number;
-  /** True while the caller's scan is in flight without rows yet. */
   loading: boolean;
 };
 
 export default function NftHoldings({ transfers, address, chainId, loading }: NftHoldingsProps) {
-  // Shared-signature tokens (ERC-20/721) need metadata classification.
-  // useTokenMetas rides the SAME module-level cache the transfers tab and
-  // the Token Holdings section use, so tokens they already resolved cost
-  // nothing here; entries stay undefined while loading → 'unknown' → the
-  // rows count as unclassified until the shared cache settles.
   const metaTokens = useMemo(
     () => [
       ...new Set(
@@ -354,10 +274,6 @@ export default function NftHoldings({ transfers, address, chainId, loading }: Nf
     [transfers, address, classifyShared],
   );
 
-  // Metadata preview window: the first NFT_METADATA_PREVIEW_LIMIT owned
-  // items across the holdings (holdings order, ascending id order within
-  // each). totalOwnedItems counts everything held, so the view can
-  // disclose the cap instead of implying completeness.
   const preview = useMemo(() => {
     const items: NftMetadataItem[] = [];
     const byContract = new Map<string, NftMetadataItem[]>();
@@ -385,13 +301,8 @@ export default function NftHoldings({ transfers, address, chainId, loading }: Nf
     return { items, byContract, totalOwnedItems };
   }, [aggregated]);
 
-  // Lazy per-item resolution riding the service's module cache; never
-  // blocks the rows above (skeletons live inside the metadata slot only).
   const nftMetadata = useNftMetadata(chainId, preview.items);
 
-  // Clean absence in both nothing-yet states: first scan still in flight,
-  // and a settled scan with no NFT rows (ERC-20-only windows included —
-  // never an empty-state card).
   if (loading && transfers.length === 0) return null;
   if (aggregated.holdings.length === 0) return null;
 

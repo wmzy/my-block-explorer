@@ -20,7 +20,6 @@ describe('Server Validation', () => {
 
       validAddresses.forEach(address => {
         expect(() => getValidatedAddress(address)).not.toThrow();
-        // getAddress returns checksum format, not lowercase
         expect(getValidatedAddress(address)).toMatch(/^0x[a-fA-F0-9]{40}$/);
       });
     });
@@ -29,11 +28,11 @@ describe('Server Validation', () => {
       const invalidAddresses = [
         '',
         '0x',
-        '0x123', // Too short
-        '0x12345678901234567890123456789012345678901', // Too long
-        '1234567890123456789012345678901234567890', // Missing 0x prefix
-        '0xGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG', // Invalid hex characters
-        '0x123456789012345678901234567890123456789Z', // Invalid character at end
+        '0x123',
+        '0x12345678901234567890123456789012345678901',
+        '1234567890123456789012345678901234567890',
+        '0xGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+        '0x123456789012345678901234567890123456789Z',
       ];
 
       invalidAddresses.forEach(address => {
@@ -45,22 +44,16 @@ describe('Server Validation', () => {
     });
 
     it('should normalize address case', () => {
-      // All-lowercase carries no checksum information: normalized.
       const lowercaseAddress = '0xabcdef1234567890123456789012345678901234';
       const result = getValidatedAddress(lowercaseAddress);
-      // getAddress returns checksum format, not lowercase
       expect(result).toMatch(/^0x[a-fA-F0-9]{40}$/);
       expect(result.length).toBe(42);
 
-      // A VALID mixed-case checksum address passes through unchanged.
       const validChecksummed = '0x5a5A5a5a5A5a5a5a5a5A5a5A5A5a5a5A5A5A5A5A';
       expect(getValidatedAddress(validChecksummed)).toBe(validChecksummed);
     });
 
     it('should reject a mixed-case address that fails the EIP-55 checksum', () => {
-      // Same body as the valid checksummed fixture above with one flipped
-      // letter case: mixed-case input carries checksum information, so a
-      // mismatch is rejected instead of silently corrected.
       const badChecksum = '0x5A5A5a5a5A5a5a5a5a5A5a5A5A5a5a5A5A5A5A5A';
       let message = '';
       try {
@@ -180,8 +173,6 @@ describe('Server Validation', () => {
       } catch (error) {
         expect(error).toBeInstanceOf(HTTPException);
         expect((error as HTTPException).status).toBe(400);
-        // Shape failures read as format errors (the frontend branches its
-        // guidance on this tier via the shared 'Invalid address' prefix).
         expect((error as HTTPException).message).toContain('Invalid address format');
       }
     });

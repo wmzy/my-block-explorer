@@ -11,6 +11,7 @@ import { CoverageBadge } from '@/components/ui/CoverageBadge';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { post, isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
+import { ADMIN_TOKEN_REQUIRED_MESSAGE } from '@/util/adminGate';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { CustomAbiPanel } from './CustomAbiPanel';
@@ -33,16 +34,11 @@ const pageStyles = css`
   padding: 20px;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Phone widths: trade page gutters for content width (mono hashes and
-     code blocks need every pixel at 375px). */
   @media (max-width: 768px) {
     padding: 12px;
   }
 `;
 
-// tests/unit/responsiveLayout.test.tsx pins the mobile rules of the page
-// shell (the tab-strip scroller below and the breakable address chip
-// here) to THIS file's source — keep both style blocks in this file.
 const headerStyles = css`
   margin-bottom: 30px;
 
@@ -79,16 +75,10 @@ const headerStyles = css`
   }
 `;
 
-// Cross-verification links sit directly under the page header: always
-// reachable, including while the source is still loading or errored (the
-// previous spot lived inside the loaded contract-source card).
 const headerExternalLinks = css`
   margin-top: 8px;
 `;
 
-// Page-level coverage badge row: sits under the page header (after the
-// cross-verification links) — one aggregated honesty chip; the per-source
-// explanations expand from its ⓘ affordance.
 const coverageBadgeStyles = css`
   margin: 8px 0 16px;
 `;
@@ -125,9 +115,6 @@ const tabsStyles = css`
     }
   }
 
-  /* Narrow screens: five tabs never fit a phone row — the tab strip gets
-     its own horizontal scroll (labels never squeeze or wrap mid-word) and
-     the proxy toggle stacks underneath. */
   @media (max-width: 768px) {
     flex-direction: column;
     align-items: stretch;
@@ -144,26 +131,13 @@ const tabsStyles = css`
   }
 `;
 
-// Renders under both /chain/:chainId/contract/:address and its /events
-// subpath (same view per the route table); the subpath only changes the
-// default tab when ?tab= is absent.
 export default function Contract() {
   const [refreshing, setRefreshing] = useState(false);
-  // Visible outcome of the last Force Refresh: success notice or failure
-  // reason (403 gets the admin-token pointer). Null until one exists.
   const [cacheNotice, setCacheNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
   );
-  // Increments to focus + scroll the custom ABI panel's textarea (the
-  // unlock pointers rendered by the locked ABI/Interact tabs).
   const [abiFocusSignal, setAbiFocusSignal] = useState(0);
-  // Session-only dismissal of the shadowed-custom-ABI notice: Keep hides
-  // the banner without touching the stored paste (view state is enough —
-  // a fresh mount or contract switch may legitimately re-show it).
   const [shadowNoticeDismissed, setShadowNoticeDismissed] = useState(false);
-  // Whether the in-page Sourcify verification panel (unverified contracts
-  // only) is expanded. Session view state: the panel is an on-demand
-  // affordance, not a URL-worthy tab.
   const [verifyPanelOpen, setVerifyPanelOpen] = useState(false);
   const [, setShowRpcConfig, rpcConfigControl] = useControl<boolean>(null, false);
   const [contractTarget, setContractTarget] = useState<'proxy' | 'impl'>('impl');
@@ -182,10 +156,6 @@ export default function Contract() {
     handleStoragePathChange,
   } = useContractRouteState();
 
-  // The proxy/implementation toggle is per-contract view state, but the route
-  // reuses this component across contracts. A 'proxy' selection made on one
-  // contract silently followed the user to the next address (where it decides
-  // which layout address the Storage tab reads). Render-phase resync.
   const contractIdentity = `${chainId}:${address}`;
   const contractIdentityRef = useRef(contractIdentity);
   if (contractIdentityRef.current !== contractIdentity) {
@@ -219,28 +189,16 @@ export default function Contract() {
     contractTarget,
   });
 
-  // Chain switches replace the current entry via the shared Wave A helper,
-  // keeping the address param so the same contract reloads on the target
-  // chain without pushing a history entry.
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/contract/${address ?? ''}`, { replace: true });
 
   const isProxy = contractSource?.isProxy && !!contractSource?.implementationContract;
 
-  // EIP-2535 diamond facets from a fresh Sourcify fetch (the list is
-  // ephemeral — cache hits read it back undefined; see the backend type).
-  // More than one facet means the single Implementation row must not
-  // masquerade as the whole diamond.
   const diamondFacets = (contractSource?.implementationAddresses ?? []).filter(
     (facet): facet is string => !!facet,
   );
   const isDiamond = diamondFacets.length > 1;
 
-  // On-chain proxy probe gate: fire only when no server-side proxy data
-  // exists — no implementation address, no facet list, and nothing the
-  // verification services have already ruled on (verified payloads). A
-  // backend-flagged proxy whose implementation could not be resolved
-  // (isProxy without an address) still gets the on-chain second chance.
   const serverKnowsImplementation =
     !!contractSource?.implementationAddress || diamondFacets.length > 0;
   const proxyProbeEnabled =
@@ -266,15 +224,6 @@ export default function Contract() {
 
   useEffect(() => {
     if (contractSource?.isProxy && contractSource?.implementationContract && !tabFromUrl) {
-      // Proxies default to the Interact tab once their layout is known —
-      // unless the Implementation view would land locked (unverified
-      // implementation, nothing pasted): Interact would greet the user
-      // with a dead unlock pointer, so Events (always queryable) keeps
-      // real content on screen. Written with replace: this is a
-      // programmatic default, not a user navigation — it must not push a
-      // history entry the user never made.
-      // Functional form: keep sibling search params (?revoke= survives the
-      // proxy default-tab rewrite).
       void setSearch(prev => ({ ...prev, tab: implViewLocked ? 'events' : 'interact' }), {
         replace: true,
       });
@@ -282,16 +231,9 @@ export default function Contract() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- proxies default to the interact tab once their layout is known
   }, [contractSource]);
 
-  // The route reuses this component across chains/addresses (params change
-  // without a remount): per-contract view state resets here — the
-  // custom-ABI re-read lives in useStoredCustomAbi.
   useEffect(() => {
-    // A notice from the previous contract never carries over.
     setCacheNotice(null);
-    // A fresh contract deserves a fresh shadow notice if its paste is
-    // shadowed too.
     setShadowNoticeDismissed(false);
-    // Nor an open verification panel from the previous contract.
     setVerifyPanelOpen(false);
   }, [currentChainId, address]);
 
@@ -312,7 +254,7 @@ export default function Contract() {
         kind: 'error',
         text:
           err instanceof ApiError && err.status === 403
-            ? 'Requires admin token — set it via ⚙️ RPC → Admin token. The server must have ADMIN_TOKEN configured.'
+            ? ADMIN_TOKEN_REQUIRED_MESSAGE
             : 'Failed to clear cache — the explorer API is unreachable or returned an error.',
       });
     } finally {
@@ -336,9 +278,6 @@ export default function Contract() {
       <>
         <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
         <div className={pageStyles}>
-          {/* Same recovery state as Home/Blocks: the deep link names a
-              chain this explorer has no configuration for, so offer the
-              deterministic CTAs instead of a bare error dead end. */}
           <UnsupportedChainState chainId={currentChainId} />
         </div>
       </>
@@ -362,11 +301,6 @@ export default function Contract() {
           )}
         </div>
 
-        {/* One aggregated coverage chip above the cards: per-source
-            explanations expand from its ⓘ affordance; the event-driven
-            notices below (custom-ABI, diamond) stay inline. Hidden only on
-            the not-a-contract guidance card, where there is no data page
-            to summarize. */}
         {!isNotAContractState && (
           <CoverageBadge
             level={contractCoverage.level}
@@ -379,9 +313,6 @@ export default function Contract() {
         {loading && <LoadingState message="Loading contract information..." />}
 
         {isNotAContractState ? (
-          // P1-2: the backend reports this address carries no code (C-1
-          // contract) — a dedicated state with the address-page link beats
-          // the generic error strip for a navigable dead end.
           <NotAContractState chainId={currentChainId} address={address} />
         ) : sourceError && isBackendUnreachable(sourceError) ? (
           <BackendOfflineState
@@ -417,10 +348,6 @@ export default function Contract() {
               onConfigureRpc={() => setShowRpcConfig(true)}
             />
 
-            {/* On-chain proxy detection (unverified contracts only, see the
-                proxyProbeEnabled gate): probes lazily on mount and renders
-                nothing unless a proxy was detected, so verified pages and
-                probe misses keep their exact layout. */}
             <ProxyDetectionCard
               chainId={currentChainId}
               address={address}
@@ -458,10 +385,6 @@ export default function Contract() {
               handleClearCustomAbi={handleClearCustomAbi}
             />
 
-            {/* Paste-ABI unlock: shown whenever the server has no usable ABI.
-                The note's tier matches the unlock hints — an unverified
-                implementation is not "no ABI anywhere" while the proxy's
-                own ABI is on the server. */}
             {serverAbiUnavailable && (
               <CustomAbiPanel
                 storedRaw={customAbiRaw ?? ''}
@@ -496,7 +419,6 @@ export default function Contract() {
           </>
         )}
 
-        {/* RPC configuration dialog */}
         <RpcConfig
           open={rpcConfigControl}
           chainId={currentChainId}

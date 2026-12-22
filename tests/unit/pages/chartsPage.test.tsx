@@ -1,21 +1,11 @@
-// Charts page (/chain/:chainId/charts) view-layer tests: hooks mocked with
-// settled ChartStats results, the REAL page rendered — every card's source
-// label (the honesty contract made visible), gap-preserving bars and line
-// segments, per-reason unavailable states (page-level and fee-section),
-// first-load skeletons, the cross-chain no-flash guard, the young-chain
-// day-count note, and the unsupported-chain early return.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, cleanup } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom/vitest';
+import './helpers/topNavigationMock';
+import './helpers/home/unsupportedChainStateMock';
 import ChartsPage from '@/views/Charts';
 import type { ChartsResult, ChartsSnapshot } from '@/services/chartStats';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">TopNav chain={currentChainId}</div>
-  ),
-}));
 
 vi.mock('@/config/chains', () => ({
   getChainInfo: (chainId: number) => {
@@ -34,14 +24,6 @@ vi.mock('@/config/chains', () => ({
   ],
 }));
 
-vi.mock('@/views/Home/UnsupportedChainState', () => ({
-  UnsupportedChainState: ({ chainId, rawChainId }: { chainId: number; rawChainId?: string }) => (
-    <div data-testid="unsupported-chain">
-      unsupported {chainId} {rawChainId ?? ''}
-    </div>
-  ),
-}));
-
 const mockUseChartStats = vi.fn<(...args: unknown[]) => unknown>();
 
 vi.mock('@/services/chartStats', async importOriginal => {
@@ -50,24 +32,16 @@ vi.mock('@/services/chartStats', async importOriginal => {
 });
 
 const DAY = 86_400_000;
-// The fetch layer grids by UTC day ending yesterday; freeze the fixture
-// grid to the same shape.
 const TODAY = Date.UTC(2026, 8, 22);
 const GRID = Array.from({ length: 30 }, (_, i) => TODAY - (30 - i) * DAY);
 
 type FixtureOptions = {
-  /** Grid index whose point is unresolvable — rendered as a gap. */
   gapDay?: number;
-  /** Number of charted days (young chains resolve fewer). */
   chartedDays?: number;
-  /** Days with a fee point (default: every charted day). */
   gasDays?: number;
-  /** Mark some fee days partially covered. */
   partialGas?: boolean;
   gasReason?: 'rpc-cap' | 'method-not-supported' | 'pre-eip-1559' | 'rpc-error' | null;
-  /** Thins some sampled tx days below the 16-sample basis. */
   thinTxDays?: boolean;
-  /** Renders the tx card in its unavailable state (empty series). */
   txReason?: 'method-not-supported' | 'rpc-error' | null;
 };
 
@@ -102,8 +76,6 @@ const okSnapshot = (options: FixtureOptions = {}): ChartsSnapshot => {
   const gasCharted = gasDaily.length > 0 && options.gasReason !== 'pre-eip-1559' ? gasDaily : [];
   const gasExpected = blocksPerDay.reduce((total, point) => total + point.blocks, 0);
   const gasCovered = gasCharted.reduce((total, point) => total + point.coveredBlocks, 0);
-  // Sampled tx/day follows the resolved days (a boundary gap drops the
-  // day here too); a txReason fixture empties the whole series.
   const txPerDay =
     options.txReason === undefined || options.txReason === null
       ? blocksPerDay.map((point, index) => ({
@@ -169,7 +141,6 @@ describe('Charts page', () => {
       ),
     ).toBeVisible();
 
-    // Every chart names its derivation basis verbatim.
     expect(
       screen.getByText('block numbers at day boundaries — derived from block timestamps'),
     ).toBeVisible();
@@ -180,10 +151,8 @@ describe('Charts page', () => {
     expect(
       screen.getByText('extrapolated from 16 sampled blocks per day — counts, not indexer truth'),
     ).toBeVisible();
-    // The fee chart labels the block window actually covered.
     expect(screen.getByText(/^daily averages · fee windows cover/)).toBeVisible();
 
-    // Five aria-labelled charts.
     expect(screen.getByRole('img', { name: 'Blocks mined per day' })).toBeVisible();
     expect(screen.getByRole('img', { name: 'Average block time per day' })).toBeVisible();
     expect(screen.getByRole('img', { name: 'Gas used by the day-boundary block' })).toBeVisible();
@@ -194,9 +163,7 @@ describe('Charts page', () => {
       screen.getByRole('img', { name: 'Extrapolated transactions per day from sampled blocks' }),
     ).toBeVisible();
 
-    // One bar per charted day per bar chart.
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(90);
-    // Both fee series drew line segments.
     expect(screen.getAllByTestId('chart-line').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -207,7 +174,6 @@ describe('Charts page', () => {
 
     const blocksCard = await screen.findByTestId('charts-blocks-day');
     const svg = within(blocksCard).getByRole('img', { name: 'Blocks mined per day' });
-    // The view's own frame constants (src/views/Charts/index.tsx).
     const PLOT_LEFT = 46;
     const PLOT_TOP = 8;
     const PLOT_BOTTOM_EDGE = 216 - 30;
@@ -218,24 +184,18 @@ describe('Charts page', () => {
       const x = Number(bar.getAttribute('x'));
       const y = Number(bar.getAttribute('y'));
       const height = Number(bar.getAttribute('height'));
-      // Within the plot box horizontally — a bar drawn from x = 8 sits in
-      // the y tick label column, which is what the old symmetric pad did.
       expect(x).toBeGreaterThanOrEqual(PLOT_LEFT);
       expect(x + Number(bar.getAttribute('width'))).toBeLessThanOrEqual(632);
-      // Anchored between the top and bottom gridlines.
       expect(y).toBeGreaterThanOrEqual(PLOT_TOP);
       expect(y + height).toBeLessThanOrEqual(PLOT_BOTTOM_EDGE);
     }
 
-    // The gridlines and the marks share one frame: the bottom gridline is
-    // the zero baseline the bars stand on.
     const gridlines = svg.querySelectorAll('line');
     const gridlineYs = [...gridlines].map(line => Number(line.getAttribute('y1')));
     expect(gridlineYs).toContain(PLOT_BOTTOM_EDGE);
     const tallestBottom = Math.max(...bars.map(bar => Number(bar.getAttribute('y')) + Number(bar.getAttribute('height'))));
     expect(tallestBottom).toBeCloseTo(PLOT_BOTTOM_EDGE, 6);
 
-    // Lines are inside the same box on both axes.
     const feeCard = screen.getByTestId('charts-gas-fees');
     const lines = within(feeCard).getAllByTestId('chart-line');
     expect(lines.length).toBeGreaterThanOrEqual(2);
@@ -256,12 +216,9 @@ describe('Charts page', () => {
     renderCharts('/chain/1/charts');
 
     expect(await screen.findByTestId('charts-blocks-day')).toBeVisible();
-    // 29 bars per bar chart (blocks, gas-used, tx/day), never a zero-filled 30th.
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(87);
-    // The block-time line breaks into two segments around the gap.
     const blockTimeCard = screen.getByTestId('charts-block-time');
     expect(within(blockTimeCard).getAllByTestId('chart-line')).toHaveLength(2);
-    // The sampled tx card gapped the same day.
     const txCard = screen.getByTestId('charts-tx-day');
     expect(within(txCard).getAllByTestId('chart-bar')).toHaveLength(29);
   });
@@ -301,7 +258,6 @@ describe('Charts page', () => {
           'Fee history unavailable — this endpoint does not implement eth_feeHistory.',
         );
       }
-      // The boundary-derived charts kept rendering.
       expect(screen.getByTestId('charts-blocks-day')).toBeVisible();
       expect(screen.queryByTestId('charts-unavailable')).not.toBeInTheDocument();
 
@@ -314,8 +270,6 @@ describe('Charts page', () => {
 
     renderCharts('/chain/1/charts');
 
-    // The fixture leaves one day's priority average null — the legend still
-    // names the series because most days carry it.
     const feeCard = await screen.findByTestId('charts-gas-fees');
     expect(within(feeCard).getByText('Priority fee (25th pct reward, avg)')).toBeVisible();
   });
@@ -336,7 +290,6 @@ describe('Charts page', () => {
           'Transaction counts unavailable — too few sampled blocks answered to extrapolate any day.',
         );
       }
-      // The boundary-derived charts kept rendering.
       expect(screen.getByTestId('charts-blocks-day')).toBeVisible();
       expect(screen.queryByTestId('charts-unavailable')).not.toBeInTheDocument();
 
@@ -413,8 +366,6 @@ describe('Charts page', () => {
     renderCharts('/chain/999999/charts');
 
     expect(await screen.findByTestId('unsupported-chain')).toHaveTextContent('unsupported 999999');
-    // The unsupported branch returns before the feed body mounts, so no
-    // RPC traffic is ever issued for a chain that cannot render.
     expect(mockUseChartStats).not.toHaveBeenCalled();
   });
 });

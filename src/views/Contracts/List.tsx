@@ -1,9 +1,3 @@
-// Cached-contract directory: every contract_sources row this explorer has
-// fetched for the chain (opening or force-refreshing a contract page
-// populates the cache). Server-side ?q= filtering (name substring or
-// address prefix — same rule as the global search's local hits) and
-// offset pagination both ride the URL (?q=, ?offset=), so filtered views
-// and deep pages are shareable links.
 import { useDebouncedQueryParam } from '@/util/useDebouncedQueryParam';
 import { css } from '@linaria/core';
 import { TypedLink, useMatched, useSearch, useSetSearch } from '@native-router/react';
@@ -25,10 +19,10 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { PageCoverageBadge } from '@/views/PageCoverageBadge';
-import { getChainInfo, getChainName } from '@/config/chains';
+import { getChainInfo } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
-import { chainRedirect } from '@/views/chainNav';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { chainPageInfo, chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { CONTRACT_DIRECTORY_PAGE_SIZE, useContractDirectory } from '@/services/contractDirectory';
 import { formatNumber, formatRelativeTime } from '@/util/format';
 import { errorMessage } from '@/util/errorHandler';
@@ -44,10 +38,6 @@ const verificationSourceText = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Search params: ?q= is the server-side filter (any string is a legal
-// query, so plain optional() — no catch needed); ?offset= is the page
-// offset (0 when absent or garbage, same degradation as ?page= on the
-// transactions list). Exported for the page tests.
 export const searchSchema = z.object({
   q: z.string().optional(),
   offset: z.coerce.number().int().min(0).catch(0),
@@ -61,32 +51,19 @@ export default function ContractsList() {
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
   const chainInfo = getChainInfo(currentChainId);
 
-  // The ?q= filter box (shared directory debounce): committing a value
-  // also strips 'offset' — a new filter always restarts at page 1.
   const qFilter = useDebouncedQueryParam('q', qParam, setSearch, {
     extraKeysToStrip: ['offset'],
   });
 
-  // The hook runs for the rendered chain even when unsupported (chainId 0
-  // resolves to undefined without a request — liveHeadFeed pattern); the
-  // unsupported branch below renders before any table does.
   const query = useContractDirectory(chainInfo ? currentChainId : 0, qParam, offset);
   const { data, loading, error, refetch, fetching } = query;
 
-  // Settle guard (gasHistory pattern): the query store keeps the previous
-  // args' settle across an argument switch, so only a payload whose own
-  // echo matches the rendered (chain, q, offset) is trusted — anything
-  // else renders as pending, never as someone else's page. A fetch error
-  // outranks the pending look (the error state explains the wait).
   const pageMatchesArgs =
     data?.chainId === currentChainId && data.offset === offset && (data.q ?? '') === (qParam ?? '');
   const contracts = pageMatchesArgs ? data.contracts : [];
   const total = pageMatchesArgs ? data.total : 0;
   const showSkeleton = error === undefined && (loading || (data !== undefined && !pageMatchesArgs));
 
-  // Chain switches replace the current entry via the shared Wave A helper
-  // (Transactions/List pattern); a ?q= filter legitimately survives — the
-  // directory of another chain may well hold the same name.
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, '/contracts', { replace: true });
 
@@ -95,7 +72,6 @@ export default function ContractsList() {
   const hasNext = offset + contracts.length < total;
 
   const goPrev = () => {
-    // Push, not replace: every page becomes a history entry.
     void setSearch(prev => ({
       ...prev,
       offset: String(Math.max(0, offset - CONTRACT_DIRECTORY_PAGE_SIZE)),
@@ -109,14 +85,7 @@ export default function ContractsList() {
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          {/* Unsupported-chain deep link: recovery CTAs instead of a bare
-              error (Home/Blocks/Transactions pattern). */}
-          <UnsupportedChainState chainId={currentChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
     );
   }
 
@@ -127,7 +96,7 @@ export default function ContractsList() {
         <div className={listToolbar}>
           <PageHeader
             title="Contracts"
-            chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+            chainInfo={chainPageInfo(currentChainId)}
           />
           <div className={toolbarActions}>
             <div className={filterBox}>
@@ -140,8 +109,6 @@ export default function ContractsList() {
           </div>
         </div>
 
-        {/* Honesty line under the toolbar: this lists the explorer's own
-            cache, not an on-chain registry — the empty state says so too. */}
         <div className={sourceNote}>
           Cached contract sources on this explorer — open a contract page to cache more.
         </div>
@@ -172,10 +139,6 @@ export default function ContractsList() {
           />
         )}
 
-        {/* Empty directory / empty filtered page: a normal business
-            outcome, not a failure — the info-toned EmptyState family. The
-            copy says exactly what the list is (the local cache) and how to
-            grow it. */}
         {!showSkeleton && !error && contracts.length === 0 && (
           <EmptyState
             message={
@@ -210,8 +173,6 @@ export default function ContractsList() {
                         {row.name}
                       </TypedLink>
                     ) : (
-                      // Unverified cache rows carry no name — an em-dash,
-                      // never a fabricated label.
                       '—'
                     )}
                   </td>

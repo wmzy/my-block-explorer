@@ -1,24 +1,11 @@
-// Token lens page (/chain/:chainId/token/:address): a token-contract-first
-// view of one token. Everything reuses the address page's established
-// machinery — the Multicall3 token probes (services/tokenMetadata), the
-// token-mode eth_getLogs scan (services/tokenTransfers, rendered by the
-// REAL TokenTransfers component so the scan logic is never forked), and
-// the BigInt-exact discovered-holders netting (views/Address/
-// tokenOverview, wrapped by ./tokenMath for ranking/shares/mint-burn).
-// Discovered aggregates (holders, mint/burn) always carry the
-// scanned-window caveat — nothing on this page is indexer truth.
-//
-// An EOA / non-token contract landing here is a fact, not a failure
-// (RouterError's not_a_contract precedent, as an in-page card): the view
-// self-guards, so the route needs NO loader — see NotATokenContractState.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink, useMatched, useSearch } from '@native-router/react';
 import { getAddress } from 'viem';
 
 import TopNavigation from '@/components/TopNavigation';
-import { chainRedirect } from '@/views/chainNav';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { chainPageInfo, chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
@@ -59,7 +46,7 @@ import { addressSearchSchema } from '@/views/Address/search';
 import { classifyTokenOverview } from '@/services/tokenClassification';
 import { TokenFactsRows, TokenStandardBadge } from '@/components/ui/TokenOverviewFacts';
 import TokenTransfers, { TRANSFER_LIMIT } from '@/views/Address/TokenTransfers';
-import { getChainInfo, getChainName } from '@/config/chains';
+import { getChainInfo } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
 import { cellText, formatNumber, formatRawUnits } from '@/util/format';
 import { codeVerdict } from '@/util/address';
@@ -70,19 +57,14 @@ import { scanAbiRisks, type AbiRiskFlag } from '@/util/abiRiskScan';
 import { aggregateMintBurn, formatSharePct, rankHolderShares } from './tokenMath';
 import { deriveNftItems } from './nftItems';
 import NftGrid from './NftGrid';
+import { toggledInSet } from '@/util/setMembership';
 
-// Top-10 ranking, per the discovered-holders surface contract (the address
-// page's card shows the top 5; the dedicated page widens it).
 const TOP_HOLDER_COUNT = 10;
 
 const cardMargin = css`
   margin-top: var(--haze-space-5);
 `;
 
-// Card header row (title + classification badge): wraps on narrow screens
-// — the honest long badge ("standard unknown — possibly ERC-721") never
-// fits a ~340px row next to the title (same breakpoint/convention as the
-// address page's Token Overview header).
 const headerRow = css`
   display: flex;
   justify-content: space-between;
@@ -94,15 +76,12 @@ const headerRow = css`
   }
 `;
 
-// Long token names never push the page into horizontal scroll.
 const titleStyle = css`
   & h1 {
     overflow-wrap: anywhere;
   }
 `;
 
-// Checksummed address + cross-view links under the page header: wrap
-// (never clip) on narrow screens.
 const addressRow = css`
   display: flex;
   align-items: center;
@@ -119,8 +98,6 @@ const headerLinks = css`
   margin-bottom: var(--haze-space-5);
 `;
 
-// Completeness caveat under every discovered aggregate: scanned windows
-// are partial, never a claim of full coverage.
 const caveat = css`
   margin: var(--haze-space-2) 0 0;
   color: var(--haze-color-text-muted);
@@ -131,9 +108,6 @@ const mutedValue = css`
   color: var(--haze-color-text-muted);
 `;
 
-// One ranked holder row: rank number, address link, share bar, share
-// percentage, discovered net. Wraps on narrow screens instead of
-// crushing the bar out of existence.
 const holderRankRow = css`
   display: flex;
   align-items: center;
@@ -154,8 +128,6 @@ const rankNumber = cx(
   `,
 );
 
-// Share-of-discovered-supply bar, hand-rolled (no chart dependency — the
-// Gas panel's sparkline visual language: primary fill on a subtle track).
 const shareTrack = css`
   flex: 1 1 120px;
   min-width: 60px;
@@ -199,13 +171,6 @@ const nextStepLinks = css`
   }
 `;
 
-// --- Contract functions (risk scan) card ---
-
-// Severity glyphs (color-independent, the CoverageBadge idiom): an
-// exclamation mark for 'warning', a lowercase-i mark for 'info' — the two
-// severities stay distinguishable without color; the palette below only
-// reinforces the shape. Deliberately NOT the coverage vocabulary's shapes
-// (those glyphs mean data-sourcing levels, not risk severities).
 const ABI_RISK_GLYPHS: Record<AbiRiskFlag['severity'], ReactNode> = {
   warning: (
     <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -221,16 +186,12 @@ const ABI_RISK_GLYPHS: Record<AbiRiskFlag['severity'], ReactNode> = {
   ),
 };
 
-// Flag chips wrap under the title on narrow screens (chips carry short
-// labels, but a long flag list still needs the row to break).
 const riskChipRow = css`
   display: flex;
   flex-wrap: wrap;
   gap: var(--haze-space-2);
 `;
 
-// One flag chip = a quiet toggle: severity-tinted (subtle background +
-// matching text token), color-independent glyph, expands its own detail.
 const riskChip = css`
   display: inline-flex;
   align-items: center;
@@ -260,8 +221,6 @@ const riskChipGlyph = css`
   flex-shrink: 0;
 `;
 
-// Expanded per-flag detail (the CoverageBadge detail-list convention):
-// the flag's detail sentence plus its exact matching signatures.
 const riskDetailList = css`
   margin: var(--haze-space-2) 0 0;
   padding: var(--haze-space-2) var(--haze-space-3);
@@ -273,8 +232,6 @@ const riskDetailList = css`
   display: flex;
   flex-direction: column;
   gap: var(--haze-space-1);
-  /* Long honesty sentences wrap at a readable measure instead of
-     stretching the page grid. */
   max-width: 72ch;
 `;
 
@@ -283,8 +240,6 @@ const riskDetailHeading = css`
   font-weight: var(--haze-weight-medium);
 `;
 
-// Matching signatures in mono, one per line — they are identifiers, not
-// prose (the truncated-hash convention's font).
 const riskEvidenceList = css`
   margin: 0;
   padding: 0;
@@ -292,10 +247,6 @@ const riskEvidenceList = css`
   font-family: var(--haze-font-mono);
 `;
 
-// --- Price History card (browser-side DefiLlama /chart series) ---
-
-// Sparkline box: uniformly scaled viewBox like the Charts page line
-// charts, so point markers stay circular at any card width.
 const priceChartBox = css`
   display: block;
   width: 100%;
@@ -312,16 +263,12 @@ const priceDotLatest = css`
   fill: var(--haze-color-primary);
 `;
 
-// Hollow live-spot marker (drawn only when the spot layer has a price):
-// visually secondary to the series' own filled last-point dot.
 const priceDotSpot = css`
   fill: none;
   stroke: var(--haze-color-text-muted);
   stroke-width: 1.5;
 `;
 
-// First→last date labels under the chart, from the real point
-// timestamps (never the window bounds — only observed days claim space).
 const priceDateRow = cx(
   monoStyle,
   css`
@@ -355,8 +302,6 @@ const priceFactValue = css`
   font-size: var(--haze-text-sm);
 `;
 
-// Header side: source chip + window toggle (the spot rows' "via
-// DefiLlama" convention), wraps under the title on narrow screens.
 const priceHeaderSide = css`
   display: inline-flex;
   align-items: center;
@@ -386,8 +331,6 @@ const windowToggleActive = css`
   border-color: var(--haze-color-primary);
 `;
 
-// Chart-shaped loading placeholder: the shared shimmer + chart shape
-// (components/ui/skeleton) with this surface's height.
 const priceChartSkeleton = cx(
   shimmerPulse,
   chartSkeletonShape,
@@ -396,14 +339,6 @@ const priceChartSkeleton = cx(
   `,
 );
 
-/**
- * Dedicated not-a-token state (RouterError's not_a_contract precedent, as
- * an in-page card): an EOA, an EIP-7702 delegated account or a plain
- * contract deep-linked onto the token route is a fact about the address,
- * not a failure of the explorer — the card says which of the three it is
- * and hands the user the views that DO apply. Exported so a future
- * loader-level guard (or RouterError) could reuse the same verdict card.
- */
 export function NotATokenContractState({
   chainId,
   address,
@@ -419,10 +354,6 @@ export function NotATokenContractState({
       : reason === 'delegated-eoa'
         ? 'This address is an EIP-7702 delegated account — it borrows code from another contract but is not a token contract itself.'
         : 'A contract is deployed here, but none of the standard token probes (name, symbol, decimals, totalSupply) responded — it is not an ERC-20-style token.';
-  // The contract view only exists for deployed code: a plain EOA has
-  // nothing there, and a delegated EOA borrows code without deploying a
-  // contract at this address (the address page's convention — no contract
-  // link for delegated accounts either).
   const showsContractLink = reason === 'no-token-interface';
   return (
     <Card>
@@ -451,7 +382,6 @@ export function NotATokenContractState({
   );
 }
 
-// Shared page chrome for the guard states below (nav, header).
 function TokenPageShell({
   chainId,
   onChainChange,
@@ -465,32 +395,17 @@ function TokenPageShell({
     <>
       <TopNavigation currentChainId={chainId} onChainChange={onChainChange} />
       <PageContainer>
-        <PageHeader title="Token" chainInfo={`${getChainName(chainId)} • Chain ID: ${chainId}`} />
+        <PageHeader title="Token" chainInfo={chainPageInfo(chainId)} />
         {children}
       </PageContainer>
     </>
   );
 }
 
-// --- Price History card ---
-
-// Sparkline geometry: uniformly scaled viewBox like the Charts page line
-// charts, so point markers stay circular at any card width.
 const PRICE_CHART_WIDTH = 320;
 const PRICE_CHART_HEIGHT = 96;
 const PRICE_CHART_PAD = 8;
 
-/**
- * The ok-state chart body: the daily series through the Charts page's
- * gap-preserving primitives — a day without an observation stays an
- * honest gap (never zero-filled, never interpolated), exactly like the
- * Charts page series. First→last date labels come from the real point
- * timestamps; Low/High/Latest facts carry the extent and the last
- * observation. `spotPrice` (when the spot layer also has one) draws a
- * hollow live marker at the series' end, on the series' own scale —
- * clamped to the box when the live value sits outside the charted
- * range, with that fact disclosed in the marker's title.
- */
 function PriceHistoryChart({
   outcome,
   spotPrice,
@@ -514,11 +429,8 @@ function PriceHistoryChart({
   const lastMarker = markers.length > 0 ? markers[markers.length - 1] : undefined;
   const firstPoint = points[0];
   const lastPoint = points[points.length - 1];
-  if (firstPoint === undefined || lastPoint === undefined) return null; // ok ⇒ ≥1 point
+  if (firstPoint === undefined || lastPoint === undefined) return null;
 
-  // The spot marker reuses the line geometry's exact transform (the
-  // same defaults buildLineSegments applies internally), so it can only
-  // land where the series itself would plot it.
   const spotY =
     spotPrice !== null && lastMarker !== undefined
       ? lineYScaler(
@@ -592,17 +504,6 @@ function PriceHistoryChart({
   );
 }
 
-/**
- * Price History card: this token's daily USD series from the
- * browser-side DefiLlama /chart layer — the same key builders and
- * honesty contract as the spot rows in the overview card above. Tri-
- * state like the Gas panel: a chart-shaped shimmer while loading, the
- * chart when ok, and a single muted line carrying the reason when
- * unavailable (the card collapses to that line — never a spinner-
- * forever, never an error card). The 30d/7d toggle covers both
- * supported windows; an already-fetched window re-renders from cache
- * without a loading flash.
- */
 function PriceHistoryCard({
   chainId,
   address,
@@ -662,28 +563,10 @@ function PriceHistoryCard({
   );
 }
 
-/**
- * Contract functions (risk scan): the static vocabulary scan of this
- * token's VERIFIED ABI (see scanAbiRisks). One severity-tinted chip per
- * flag — glyph shapes carry the severity without color — and each chip
- * toggles its own expanded detail listing the exact matching signatures.
- * The mandatory caveat renders exactly once, in every state: presence of
- * a signature in an ABI is not reachability, and none of this is an
- * audit.
- */
 function AbiRiskScanCard({ flags }: { flags: readonly AbiRiskFlag[] }) {
-  // Expanded flag ids (independent toggles — several chips can be open).
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) => {
-    setOpenIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
+    setOpenIds(prev => toggledInSet(prev, id));
   };
 
   return (
@@ -751,14 +634,8 @@ export default function TokenPage() {
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
   const chainInfo = getChainInfo(currentChainId);
   const address = params.address ?? '';
-  // Two-tier URL-param guard (the address page's twin, @/util/addressValidity):
-  // a shape error or a checksum error renders the guidance card — an
-  // invalid-checksum address is NEVER rendered as a valid token page.
   const validity = checkAddressValidity(address);
 
-  // All hooks run before the guard returns below (rules of hooks); invalid
-  // or unsupported targets park the queries on the services' disabled-key
-  // shape (chainId 0 / enabled false → zero network).
   const codeQuery = useContractCode(
     validity.valid && chainInfo !== null ? currentChainId : 0,
     address,
@@ -767,31 +644,16 @@ export default function TokenPage() {
   const hasCode = codeVerdict(code) !== 'eoa';
   const delegatedEoa = isEip7702Designator(code);
 
-  // Token detection: the settle-aware probe distinguishes "still reading"
-  // from "answered with nothing" (a plain contract) and from a
-  // transport-level failure (which per the service's honesty contract is
-  // NOT a not-a-token verdict). Same multicall/cache path as the address
-  // page's card — the two consumers share one batch.
   const probe = useTokenOverviewProbe(
     currentChainId,
     address,
     validity.valid && chainInfo !== null && hasCode && !delegatedEoa,
   );
-  // USD price of this token (browser-side DefiLlama layer): unknown
-  // chain/token settles null without any network and the overview card
-  // below renders no price rows — USD is strictly an enhancement here.
   const tokenPrice = useTokenUsdPrice(currentChainId, address);
   const classification = classifyTokenOverview(probe.reads);
   const isToken = classification !== null;
   const isErc20 = classification?.isErc20 === true;
 
-  // Token-directory recorder (services/tokenDirectory): opening a token
-  // page adds the token to this browser's viewed list — display hints are
-  // the resolved overview when it landed. Primitive deps only, so the
-  // write fires once per visit and once more if the overview resolves
-  // richer hints; re-visits dedupe by address (firstSeen kept). Guarded
-  // to settled tokens — a not-a-token landing must not pollute the
-  // directory.
   const readsSymbol = classification?.symbol ?? null;
   const readsName = classification?.name ?? null;
   useEffect(() => {
@@ -802,15 +664,8 @@ export default function TokenPage() {
     });
   }, [currentChainId, address, validity.valid, chainInfo, isToken, readsSymbol, readsName]);
 
-  // Scan window (?ttWindow=) through the ADDRESS page's shared schema:
-  // the piggyback query below keys identically to the transfers section's
-  // page-1 token-mode query, so one scan feeds both (the address page's
-  // own holders convention).
   const { ttWindow: ttWindowParam } = useSearch(addressSearchSchema);
 
-  // Holders + mint/burn feed: page-1 token-mode scan rows through the
-  // shared query cache (zero extra scans — the transfers section's own
-  // first-page query is the same key).
   const holdersQuery = useTokenTransfers(
     isToken ? currentChainId : 0,
     address,
@@ -819,16 +674,11 @@ export default function TokenPage() {
     ttWindowParam,
     'token',
   );
-  // Mode guard (address-page convention): the store keeps the previous
-  // settle across args switches, and a participant settle must never feed
-  // the aggregation; pre-mode legacy payloads are trusted as-is.
   const holdersData =
     holdersQuery.data !== undefined &&
     (holdersQuery.data.mode === undefined || holdersQuery.data.mode === 'token')
       ? holdersQuery.data
       : undefined;
-  // Memoized rows feed the two aggregations below (the raw expression is
-  // a fresh array each render, which would churn their deps).
   const scanRows = useMemo(() => holdersData?.transfers ?? [], [holdersData]);
 
   const holders = useMemo(
@@ -840,32 +690,13 @@ export default function TokenPage() {
     [isToken, scanRows, address, isErc20],
   );
 
-  // Distinct NFT items the SAME rows evidence (721 topic shapes, 1155
-  // single/batch families) for the Items grid below — zero extra scans.
-  // A proven-ERC-20 contract derives nothing (the section is skipped
-  // entirely, per the discovery contract); for a standard-unknown token
-  // the derivation decides from the row shapes alone.
   const nftItems = useMemo(
     () => (isErc20 ? [] : deriveNftItems(scanRows, address)),
     [isErc20, scanRows, address],
   );
 
-  // --- Static ABI risk scan (verified source only) ---
-  // The server's source/verification answer, on the shared immutable
-  // cache (the Contract page's own query — zero extra network when the
-  // user arrives from there). Parked on the disabled key (chainId 0)
-  // until the token verdict lands.
   const sourceQuery = useContractSource(isToken ? currentChainId : 0, address);
 
-  // The scan gate: ONLY a verified server ABI qualifies — an unverified
-  // answer, a missing envelope or an unparseable ABI string all render
-  // NO card (null below). A custom ABI pasted on the Contract page is a
-  // local annotation that never reaches this page: nothing here reads
-  // localStorage, so the card's trust story stays server-verified only.
-  // Proxy tokens execute in the implementation, so a backend-resolved
-  // verified implementation ABI is the scanned surface (the events-
-  // indexing precedent); otherwise the contract's own — each ABI only
-  // under its own verification status.
   const verifiedAbi = useMemo(() => {
     if (!isToken) return null;
     const envelope: unknown = sourceQuery.data;
@@ -881,7 +712,6 @@ export default function TokenPage() {
       : null;
   }, [isToken, sourceQuery.data]);
 
-  // Null = nothing verified to scan (no card); [] = scanned clean.
   const riskFlags = useMemo(
     () => (verifiedAbi !== null ? scanAbiRisks(verifiedAbi) : null),
     [verifiedAbi],
@@ -890,16 +720,9 @@ export default function TokenPage() {
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/token/${address}`, { replace: true });
 
-  // --- Guards (after every hook) ---
-
   if (chainInfo === null) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          <UnsupportedChainState chainId={currentChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
     );
   }
 
@@ -959,9 +782,6 @@ export default function TokenPage() {
   }
 
   if (probe.reads === undefined) {
-    // Settled WITHOUT reads = transport-level failure (the service keeps
-    // reads honestly absent instead of guessing "not a token") — surface
-    // the failure, never the not-a-token verdict.
     return (
       <TokenPageShell
         chainId={currentChainId}
@@ -984,7 +804,6 @@ export default function TokenPage() {
   }
 
   if (classification === null) {
-    // The contract answered and NO probe responded: settled not-a-token.
     return (
       <TokenPageShell
         chainId={currentChainId}
@@ -999,17 +818,11 @@ export default function TokenPage() {
     );
   }
 
-  // --- Token page proper ---
-
   const { name, symbol, decimals, totalSupply } = classification;
   const title =
     name !== null && symbol !== null ? `${name} (${symbol})` : (name ?? symbol ?? 'Token');
-  // The param passed the two-tier guard, so checksumming is safe for
-  // display; the raw param stays canonical in the URL.
   const displayAddress = getAddress(address);
   const symbolSuffix = symbol !== null ? ` ${symbol}` : '';
-  // Amount formatter with the TOKEN's own decimals — never a guessed
-  // divisor (raw base units when decimals is unknown, like the supply).
   const formatNet = (net: bigint): string => formatRawUnits(net, decimals);
 
   return (
@@ -1018,7 +831,7 @@ export default function TokenPage() {
       <PageContainer>
         <PageHeader
           title={title}
-          chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+          chainInfo={chainPageInfo(currentChainId)}
           className={titleStyle}
         />
 
@@ -1040,11 +853,6 @@ export default function TokenPage() {
 
         <PageCoverageBadge routePath="/chain/:chainId/token/:address" />
 
-        {/* Overview: the address page's Token Overview card semantics —
-            "ERC-20" only when decimals AND totalSupply responded; lines
-            appear exactly when their probe responded; supply formats with
-            the TOKEN's decimals, raw base units when decimals is
-            unknown. */}
         <Card>
           <CardHeader>
             <div className={headerRow}>
@@ -1076,33 +884,14 @@ export default function TokenPage() {
           </CardContent>
         </Card>
 
-        {/* Static ABI risk scan: renders ONLY when the server's VERIFIED
-            ABI parsed (unverified / missing / unparseable answers render
-            nothing — a pasted custom ABI never qualifies on this page).
-            Sits below the overview so the token facts lead. */}
         {riskFlags !== null && <AbiRiskScanCard flags={riskFlags} />}
 
-        {/* Price history: the same browser-side DefiLlama layer as the
-            spot rows above, as a daily sparkline through the Charts
-            page's gap-preserving primitives. The card always renders
-            for a token — unavailable collapses it to one muted line
-            carrying the reason (honest, never an error card); the spot
-            snapshot from the overview card doubles as the live marker. */}
         <PriceHistoryCard chainId={currentChainId} address={address} spotPrice={tokenPrice} />
 
-        {/* Items grid: distinct NFT items the scan rows evidenced, with
-            lazy per-item metadata (honest none/unavailable states, see
-            NftGrid). Renders ONLY when the derivation yielded items —
-            non-NFT tokens (and empty scans) stay byte-identical, no
-            empty-state card — and never for a proven ERC-20, whose
-            shared-signature rows are amounts, not ids. */}
         {!isErc20 && nftItems.length > 0 && (
           <NftGrid chainId={currentChainId} contract={address} items={nftItems} />
         )}
 
-        {/* Holders: ERC-20 semantics only (an unknown-standard token
-            renders no holder rows instead of guessing meaning for ids);
-            shares divide by the DISCOVERED supply, never totalSupply. */}
         {isErc20 && holders !== null && (
           <Card className={cardMargin}>
             <CardHeader>
@@ -1122,11 +911,6 @@ export default function TokenPage() {
                   {holders.shares.map((holder, index) => (
                     <div key={holder.address} className={holderRankRow}>
                       <span className={rankNumber}>{index + 1}</span>
-                      {/* ENS inline (deferred wave-1 item): the holder's
-                          address link upgrades in place to a verified
-                          ENS name when one resolves — bounded to the
-                          displayed top-N rows (TOP_HOLDER_COUNT), the
-                          transactions-list fan-out convention. */}
                       <EnsInline address={holder.address} chainId={currentChainId} />
                       <div className={shareTrack}>
                         {holder.shareBps !== null && (
@@ -1157,8 +941,6 @@ export default function TokenPage() {
           </Card>
         )}
 
-        {/* Mint / burn: events counted for every standard, amounts summed
-            only under proven ERC-20 semantics. */}
         {mintBurn !== null && (
           <Card className={cardMargin}>
             <CardHeader>
@@ -1203,13 +985,6 @@ export default function TokenPage() {
           </Card>
         )}
 
-        {/* Transfers: the REAL address-page component (never a fork). It
-            detects this token through the same module-cached probes (zero
-            extra multicall), scans in token mode by default, and brings
-            the tab's whole honesty surface: coverage banners, cache-
-            bypassing Retry, "Search deeper" (?ttWindow=), ?ttPage=
-            pagination and the events-indexing CTA. isContract is true by
-            construction here — the probes answering means code executed. */}
         <Card className={cardMargin}>
           <CardHeader>
             <CardTitle>Token Transfers</CardTitle>

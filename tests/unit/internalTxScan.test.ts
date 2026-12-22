@@ -1,8 +1,3 @@
-// Internal-tx scan pure logic: tree→row flattening (value filter, address
-// filter, root exclusion, depth/row bounds) and cross-tx aggregation
-// (ordering determinism, per-tx failure/unsupported classification, the
-// honest summary/scope labels). All fixtures are already-normalized
-// callTracer trees (the shape util/traceFormat produces).
 import { describe, it, expect } from 'vitest';
 import {
   aggregateInternalTxns,
@@ -101,9 +96,6 @@ describe('flattenInternalTxTree', () => {
       ],
     });
     const { rows } = flattenInternalTxTree('0xtx', root, VIEWED);
-    // Depth-1 value transfer to the viewed address first, its zero-value
-    // address-matched child second, the unrelated-but-value-carrying
-    // delegatecall last — sibling order and parent-before-child preserved.
     expect(rowSummary(rows)).toEqual([
       'CALL@1:viewed',
       'STATICCALL@2:other',
@@ -327,8 +319,6 @@ describe('selectTraceScope', () => {
   });
 
   it('clamps nothing itself: an extreme depth takes the whole list, a sub-minimum one is honored', () => {
-    // The clamp into 10..200 is the URL layer's job — the scan honors
-    // exactly the depth it is handed (here: below the supported floor).
     expect(selectTraceScope(txs, 5000)).toEqual({ txs, truncated: false });
     expect(selectTraceScope(txs, 3).txs).toHaveLength(3);
     expect(selectTraceScope(txs, 0)).toEqual({ txs: [], truncated: true });

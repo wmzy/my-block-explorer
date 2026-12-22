@@ -12,17 +12,7 @@ type SetupRequiredScreenProps = {
   isConnecting: boolean;
   onSetApiUrl: (url: string) => Promise<boolean>;
   onDiscover: () => void;
-  /**
-   * When set, the screen is shown as an overlay on top of the running
-   * (degraded-mode) app and this closes it again. Without it the screen is
-   * the full-page gate (nothing to go back to).
-   */
   onClose?: () => void;
-  /**
-   * Whether the page itself is served over HTTPS. On HTTPS pages the browser
-   * may block the automatic localhost port scan (mixed content; notably
-   * Safari), so an explainer is shown. Defaults to document.location.
-   */
   isHttpsPage?: boolean;
 };
 
@@ -34,9 +24,6 @@ const PACKAGE_MANAGERS: { key: PackageManager; label: string; command: string }[
   { key: 'bunx', label: 'bunx', command: 'bunx my-block-explorer --port 8201' },
 ];
 
-// While the setup screen is open, keep re-probing so the "automatically
-// detect" promise is literal: the user starts the backend and the screen
-// flips without a manual Refresh click.
 const REPROBE_INTERVAL_MS = 4000;
 
 const containerStyle = css`
@@ -49,9 +36,6 @@ const containerStyle = css`
   background: var(--haze-color-bg);
 `;
 
-// The content column rides the shared enter-rise (components/ui/motion
-// panelEnterBase), pinned to this screen's original taller, slower
-// rise: 20px over 0.6s with no scale-down.
 const contentWrapperStyle = cx(
   panelEnterBase,
   css`
@@ -211,13 +195,6 @@ const argPartStyle = css`
   color: var(--haze-color-success);
 `;
 
-// The step-1 copy control: the shared CopyButton (label-swap feedback —
-// 'Copied ✓' / 'Copy failed') with the standard bordered chrome, pinned
-// to the code block's top-right corner. Always visible: the former
-// hover-reveal selector spelled the wrapper's source-level name, which
-// linaria hashes, so it never matched and the old button sat at
-// opacity 0 with the 'Copied!' toast as the only feedback — the toast
-// duplicated exactly what the label swap now reports, so it is gone.
 const codeActionStyle = cx(
   copyButtonBase,
   css`
@@ -356,9 +333,6 @@ export function SetupRequiredScreen({
 
   const currentCommand = PACKAGE_MANAGERS.find(p => p.key === packageManager)?.command ?? '';
 
-  // Interval re-probe. The latest callbacks are read through refs so the
-  // timer itself is created once per mount and always fires against
-  // fresh props (a parent re-render must not restart the countdown).
   const onDiscoverRef = useRef(onDiscover);
   useEffect(() => {
     onDiscoverRef.current = onDiscover;
@@ -371,8 +345,6 @@ export function SetupRequiredScreen({
   useEffect(() => {
     let reprobeInFlight = false;
     const timer = setInterval(() => {
-      // Skip while a discovery round or a manual connect is already in
-      // progress (the gate wires isConnecting to the hook's isScanning).
       if (isConnectingRef.current || reprobeInFlight) return;
       reprobeInFlight = true;
       void Promise.resolve(onDiscoverRef.current())

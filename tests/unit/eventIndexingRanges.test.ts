@@ -1,20 +1,3 @@
-/**
- * Range-bound semantics of EventIndexingService:
- * - block tags materialize to concrete numbers before storage (no sentinel
- *   rows are written; Contract D),
- * - legacy sentinel rows are resolved defensively when indexing starts, so
- *   getLogs never runs with negative bounds,
- * - an unknown creation block is never fabricated (Contract C): Index All
- *   starts at the real creation block or genesis, First errors explicitly,
- * - catchup extends the furthest indexed block to the chain tip (Contract B),
- * - insert durability: only duplicate-class row errors are skippable; any
- *   other insert failure fails the range (status 'error') WITHOUT advancing
- *   the checkpoint, so a resume replays the batch instead of losing rows,
- * - provider range caps: a shrinkable getLogs error halves the span, keeps
- *   tiling the window without gaps, and the learned per-chain ceiling makes
- *   later batches (and later jobs) start small.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -22,10 +5,6 @@ const mocks = vi.hoisted(() => ({
   getContractCreationBlock: vi.fn(),
 }));
 
-// createLogger children share these spies: the service's insert-failure and
-// duplicate-skip decisions must be observable (and pino must stay silent in
-// test output). The alias resolves to the same file the service imports
-// relatively, so the mock intercepts both.
 const logMocks = vi.hoisted(() => ({
   warn: vi.fn(),
   error: vi.fn(),
@@ -41,28 +20,17 @@ vi.mock('@/services/RpcManager', () => ({
   rpcManager: { getClient: mocks.getClient },
 }));
 
-// getContractCreationBlockCached probes the chain through this helper; the
-// mock decides per test whether creation is known (resolves) or unknown
-// (rejects -> the cache returns null).
 vi.mock('@/util/events', () => ({
   getContractCreationBlock: mocks.getContractCreationBlock,
 }));
 
-// Factory mock without importOriginal: loading the real drizzle module would
-// open the DuckDB file. The chainable builders below cover every query shape
-// the range functions use; selects are routed by table identity.
 const dbState = vi.hoisted(() => ({
   inserts: [] as Array<{ table: unknown; values: Record<string, unknown> }>,
   updates: [] as Array<{ table: unknown; set: Record<string, unknown> }>,
   creationInfoRows: [] as Array<Record<string, unknown>>,
   orderedRangeRows: [] as Array<Record<string, unknown>>,
   rawRangeRows: [] as Array<Record<string, unknown>>,
-  // What a getNextRangeId select (coalesce(max(range_id), 0)) reports;
-  // bumpable by tests to simulate a concurrent insert landing between the
-  // read and the write.
   maxId: 0,
-  // Optional per-insert-call rejection: consulted when the builder is
-  // awaited, so tests can fail the chunk insert, the row retry, or both.
   insertReject: null as null | ((table: unknown, values: unknown) => Error | null),
 }));
 
@@ -81,7 +49,6 @@ vi.mock('@/database/drizzle', async () => {
     return [];
   };
 
-  // Drizzle query builders are thenable; awaiting resolves the routed rows.
   const selectBuilder = (withFields: boolean) => {
     const state = { table: undefined as unknown, ordered: false };
     const b: Record<string, unknown> = {
@@ -159,8 +126,6 @@ const CHAIN_ID = 1;
 const ADDRESS = '0x1234567890123456789012345678901234567890' as `0x${string}`;
 const EMPTY_ABI = [] as Abi;
 
-// One chain-tip-per-test client: 'latest'/'finalized' tags and getBlockNumber
-// all resolve to `tip`, so tests control the resolved toBlock concretely.
 const makeClient = (tip: bigint) => ({
   getBlockNumber: vi.fn(async (): Promise<bigint> => tip),
   getBlock: vi.fn(async () => ({ number: tip, timestamp: 1_700_000_000n })),
@@ -171,9 +136,6 @@ const makeClient = (tip: bigint) => ({
   ),
 });
 
-// A minimal decodable Transfer event so decodeLogs produces real rows and
-// insertEvents is actually exercised (empty-ABI logs decode to nothing and
-// would skip the insert path entirely).
 const TRANSFER_ABI = [
   {
     type: 'event',
@@ -238,8 +200,6 @@ beforeEach(() => {
   logMocks.info.mockClear();
   logMocks.debug.mockClear();
   mocks.getClient.mockReset().mockResolvedValue(makeClient(20_000_000n));
-  // Default: creation unknown (the probe CONCLUDES null) unless a test opts
-  // into known. A rejecting probe now means a FAILED lookup, not unknown.
   mocks.getContractCreationBlock.mockReset().mockResolvedValue(null);
 });
 
@@ -296,7 +256,6 @@ describe('addIndexingRange stores only concrete numbers', () => {
   });
 
   it('clamps a numeric toBlock beyond the chain head and reports the truncation', async () => {
-    // Tip is 20,000,000: a numeric 25M toBlock cannot exist on this chain.
     const result = await addIndexingRange(CHAIN_ID, ADDRESS, {
       fromBlock: 100,
       toBlock: 25_000_000,
@@ -306,7 +265,6 @@ describe('addIndexingRange stores only concrete numbers', () => {
     expect(lastInsert()?.values.fromBlock).toBe(100n);
     expect(lastInsert()?.values.toBlock).toBe(20_000_000n);
     expect(result.truncatedToBlock).toBe(20_000_000);
-    // The resolved bounds ride along so quick creators report real bounds.
     expect(result.fromBlock).toBe(100);
     expect(result.toBlock).toBe(20_000_000);
   });
@@ -332,10 +290,6 @@ describe('addIndexingRange stores only concrete numbers', () => {
 });
 
 describe('addIndexingRange range-id race (read-then-insert)', () => {
-  // Two concurrent adds for the same (chain, address) both mint
-  // max(range_id)+1; the loser's insert dies on the range PK (23505).
-  // The service must recompute once and retry once — and still error
-  // honestly if the duplicate class persists.
   const duplicateError = () => {
     const err = new Error(
       'Constraint Error: Duplicate key "1:0x1234..:1" violates primary key constraint',
@@ -345,9 +299,6 @@ describe('addIndexingRange range-id race (read-then-insert)', () => {
   };
 
   it('recomputes the id once and retries the insert after losing the race', async () => {
-    // The concurrent winner's row lands between our read and our insert:
-    // our first insert (rangeId 1) hits the PK, and the re-read now sees
-    // the winner's row as max(range_id).
     dbState.insertReject = (table, values) => {
       if (
         table === indexingRanges &&
@@ -378,7 +329,6 @@ describe('addIndexingRange range-id race (read-then-insert)', () => {
     await expect(
       addIndexingRange(CHAIN_ID, ADDRESS, { fromBlock: 100, toBlock: 200 }),
     ).rejects.toThrow(/Duplicate key/);
-    // Exactly one recompute + one retry — no retry loop.
     const rangeInserts = dbState.inserts.filter(i => i.table === indexingRanges);
     expect(rangeInserts).toHaveLength(2);
   });
@@ -431,10 +381,8 @@ describe('startIndexingRange resolves legacy sentinel rows', () => {
       expect(args.fromBlock).toBeGreaterThanOrEqual(0n);
       expect(args.toBlock).toBeGreaterThanOrEqual(0n);
     }
-    // earliest -> 0, latest sentinel -> the chain tip.
     expect(client.getLogs.mock.calls[0][0].fromBlock).toBe(0n);
     expect(client.getLogs.mock.calls.at(-1)?.[0].toBlock).toBe(12_345n);
-    // Completed at the resolved tip with concrete progress recorded.
     expect(lastUpdateSet()).toMatchObject({ currentBlock: 12_345n, status: 'completed' });
   });
 });
@@ -443,8 +391,6 @@ describe('createRangeAll (Index All)', () => {
   it('starts exactly at a known creation block', async () => {
     dbState.creationInfoRows.push({ creationBlockNumber: 5_000_000n });
 
-    // 5M -> 20M is a 15M-block span: past the full-history gate, so the
-    // confirmation rides along to preserve the test's intent.
     const result = await createRangeAll(CHAIN_ID, ADDRESS, { confirmFullHistory: true });
 
     expect(result.success).toBe(true);
@@ -453,8 +399,6 @@ describe('createRangeAll (Index All)', () => {
   });
 
   it('starts from genesis when the creation block is unknown', async () => {
-    // 20M blocks of span — confirmed, so the genesis start is exercised
-    // rather than the gate.
     const result = await createRangeAll(CHAIN_ID, ADDRESS, { confirmFullHistory: true });
 
     expect(result.success).toBe(true);
@@ -465,7 +409,6 @@ describe('createRangeAll (Index All)', () => {
 
 describe('createRangeAll full-history gate', () => {
   it('refuses an unconfirmed full-history span without storing a row', async () => {
-    // Tip 20M, creation unknown -> a 20M-block span from genesis.
     const result = await createRangeAll(CHAIN_ID, ADDRESS);
 
     expect(result.success).toBe(false);
@@ -486,7 +429,6 @@ describe('createRangeAll full-history gate', () => {
   });
 
   it('skips the gate when the span is at most a million blocks', async () => {
-    // Creation at 19,999,500 -> a 500-block span: no confirmation needed.
     dbState.creationInfoRows.push({ creationBlockNumber: 19_999_500n });
 
     const result = await createRangeAll(CHAIN_ID, ADDRESS);
@@ -533,8 +475,6 @@ describe('createRangeFirst (First N blocks)', () => {
 
 describe('createRangeContinue (Continue N blocks)', () => {
   it('continues from the furthest existing toBlock, not the first listed range', async () => {
-    // First row by ordering ends at 200; the furthest range ends at 900 —
-    // continuing from ranges[0] would silently skip 200..900.
     dbState.orderedRangeRows.push(
       rangeRow({ rangeId: 1, fromBlock: 10n, toBlock: 200n }),
       rangeRow({ rangeId: 2, fromBlock: 500n, toBlock: 900n }),
@@ -560,8 +500,6 @@ describe('createRangeContinue (Continue N blocks)', () => {
 
 describe('createRangeCatchup (Catch up to tip)', () => {
   it('extends from the furthest indexed block to the chain tip', async () => {
-    // First row by ordering is NOT the furthest: catchup must take the max
-    // toBlock across every existing range, inclusive start.
     dbState.orderedRangeRows.push(
       rangeRow({ rangeId: 1, fromBlock: 10n, toBlock: 100n }),
       rangeRow({ rangeId: 2, fromBlock: 500n, toBlock: 900n }),
@@ -591,21 +529,16 @@ describe('insert durability: row insert errors', () => {
     const client = makeClient(20_000_000n);
     client.getLogs.mockImplementation(async () => [makeLog(100)]);
     mocks.getClient.mockResolvedValue(client);
-    // Every contract_events insert fails with a lock error — the exact class
-    // the old blanket catch used to swallow while the range 'completed'.
     dbState.insertReject = () => new Error('IO Error: lock conflict');
 
     const result = await startIndexingRange(CHAIN_ID, ADDRESS, 1, TRANSFER_ABI);
 
-    // The failure surfaces instead of silently completing.
     expect(result.success).toBe(false);
     expect(result.error).toContain('lock conflict');
     const errorUpdate = dbState.updates.find(u => u.set.status === 'error');
     expect(errorUpdate).toBeDefined();
     expect(errorUpdate?.set.errorMessage).toContain('lock conflict');
     expect(logMocks.error).toHaveBeenCalled();
-    // Checkpoint discipline: no update ever carried a currentBlock, so the
-    // failed batch was NOT recorded as done — a resume replays it.
     for (const u of dbState.updates) {
       expect(u.set.currentBlock).toBeUndefined();
     }
@@ -616,7 +549,6 @@ describe('insert durability: row insert errors', () => {
     const client = makeClient(20_000_000n);
     client.getLogs.mockImplementation(async () => [makeLog(100)]);
     mocks.getClient.mockResolvedValue(client);
-    // Chunk insert fails (batch aborts), single-row insert succeeds.
     let chunkFailed = false;
     dbState.insertReject = (_table, values) => {
       if (Array.isArray(values) && values.length > 1 && !chunkFailed) {
@@ -641,9 +573,6 @@ describe('insert durability: row insert errors', () => {
     const client = makeClient(20_000_000n);
     client.getLogs.mockImplementation(async () => [makeLog(100)]);
     mocks.getClient.mockResolvedValue(client);
-    // Chunk AND row inserts fail with the duckdb duplicate shape: dedup is
-    // legitimate (the row already exists under the PK), so the row is
-    // skipped, warned about, and the range still completes.
     dbState.insertReject = () =>
       new Error('Constraint Error: Duplicate key "1:0xcd..:0" violates primary key constraint');
 
@@ -677,8 +606,6 @@ describe('insert durability: row insert errors', () => {
 });
 
 describe('getLogs provider range-cap adaptation', () => {
-  // Distinct chain ids per test: the learned ceiling map is module-level
-  // state inside the service and must not leak between tests.
   const CAP_CHAIN = 7701;
 
   const cappedClient = (tip: bigint, cap: bigint, served: Array<{ from: bigint; to: bigint }>) => {
@@ -697,21 +624,16 @@ describe('getLogs provider range-cap adaptation', () => {
     const served: Array<{ from: bigint; to: bigint }> = [];
     const client = cappedClient(20_000_000n, 500n, served);
     mocks.getClient.mockResolvedValue(client);
-    // Two BATCH_SIZE windows: [0,1999] and [2000,3999].
     dbState.rawRangeRows.push(rangeRow({ fromBlock: 0n, toBlock: 3_999n }));
 
     const result = await startIndexingRange(CAP_CHAIN, ADDRESS, 1, EMPTY_ABI);
 
     expect(result.success).toBe(true);
     const spans = client.getLogs.mock.calls.map(([args]) => args.toBlock - args.fromBlock + 1n);
-    // First window shrank 2000 -> 1000 -> 500 before succeeding.
     expect(spans.slice(0, 3)).toEqual([2000n, 1000n, 500n]);
-    // Every subsequent call — including the whole second window — starts at
-    // the remembered 500-block ceiling, never back at 2000.
     for (const span of spans.slice(3)) {
       expect(span).toBe(500n);
     }
-    // No silent loss: the successful spans tile [0, 3999] contiguously.
     expect(served[0]?.from).toBe(0n);
     expect(served.at(-1)?.to).toBe(3_999n);
     for (let i = 1; i < served.length; i++) {
@@ -727,8 +649,6 @@ describe('getLogs provider range-cap adaptation', () => {
     dbState.rawRangeRows.push(rangeRow({ fromBlock: 0n, toBlock: 1_999n }));
     await startIndexingRange(chainId, ADDRESS, 1, EMPTY_ABI);
 
-    // Second job, same chain, fresh client: the ceiling (500) must be
-    // applied to its very first getLogs instead of re-failing at 2000.
     const served2: Array<{ from: bigint; to: bigint }> = [];
     const client2 = cappedClient(20_000_000n, 500n, served2);
     mocks.getClient.mockResolvedValue(client2);
@@ -745,20 +665,11 @@ describe('getLogs provider range-cap adaptation', () => {
 });
 
 describe('pausing an in-flight range keeps the checkpoint honest', () => {
-  // A pause must record WHERE THE WALK ACTUALLY GOT TO. The close-out
-  // used to write the range's END bound unconditionally, so a paused row
-  // claimed the whole window was indexed; the next resume then saw
-  // currentBlock already past the end, treated the range as complete and
-  // fetched NOTHING — the remaining events were silently lost while the
-  // UI reported a finished range.
   it('records real progress, not the range end, when a batch loop aborts', async () => {
-    // Three BATCH_SIZE windows: [0,1999] [2000,3999] [4000,5999].
     dbState.rawRangeRows.push(rangeRow({ fromBlock: 0n, toBlock: 5_999n }));
     const svc = await import('@/services/EventIndexingService');
     const client = makeClient(20_000_000n);
     mocks.getClient.mockResolvedValue(client);
-    // Pause while the SECOND batch is being fetched: the first batch's
-    // checkpoint is already persisted, so this aborts mid-walk.
     let calls = 0;
     client.getLogs.mockImplementation(async () => {
       calls += 1;
@@ -771,22 +682,14 @@ describe('pausing an in-flight range keeps the checkpoint honest', () => {
     const closeOut = dbState.updates.at(-1)?.set;
     expect(result.success).toBe(true);
     expect(closeOut?.status).toBe('paused');
-    // The checkpoint is the last batch actually completed ([2000,3999] ran
-    // before the abort took effect) — and, decisively, NOT the range's
-    // toBlock, which is what the old close-out always wrote. It is the last
-    // COVERED block (3999), not the stepped-to next batch start (4000):
-    // resume adds +1, so persisting 4000 skipped block 4000 entirely.
     expect(closeOut?.currentBlock).toBe(3_999n);
     expect(closeOut?.currentBlock).not.toBe(5_999n);
 
-    // And the walk really did stop early rather than running to the end:
-    // the third window was never fetched.
     const servedThrough = client.getLogs.mock.calls.at(-1)?.[0].toBlock ?? -1n;
     expect(servedThrough).toBeLessThan(5_999n);
   });
 
   it('a resume after a pause continues from the checkpoint and fetches the remainder', async () => {
-    // First run: pause after the first batch.
     dbState.rawRangeRows.push(rangeRow({ fromBlock: 0n, toBlock: 5_999n }));
     const svc = await import('@/services/EventIndexingService');
     const client = makeClient(20_000_000n);
@@ -800,8 +703,6 @@ describe('pausing an in-flight range keeps the checkpoint honest', () => {
     await svc.startIndexingRange(CHAIN_ID, ADDRESS, 1, EMPTY_ABI);
     const pausedAt = dbState.updates.at(-1)?.set.currentBlock as bigint;
 
-    // Second run: the row now carries the paused checkpoint and 'paused'
-    // status, exactly as it was persisted.
     dbState.updates.length = 0;
     client.getLogs.mockClear();
     client.getLogs.mockImplementation(async () => []);
@@ -812,9 +713,6 @@ describe('pausing an in-flight range keeps the checkpoint honest', () => {
 
     await svc.startIndexingRange(CHAIN_ID, ADDRESS, 1, EMPTY_ABI);
 
-    // The remainder really is fetched, and the run finishes complete.
-    // No gap: the last covered block was 3999, so resume must fetch from
-    // 4000 — the block after the checkpoint, never 4001 (which skipped it).
     expect(pausedAt).toBe(3_999n);
     const firstResumeCall = client.getLogs.mock.calls[0]?.[0];
     expect(firstResumeCall?.fromBlock).toBe(pausedAt + 1n);
@@ -824,8 +722,6 @@ describe('pausing an in-flight range keeps the checkpoint honest', () => {
   });
 
   it('a pause leaves no block uncovered: the resumed walk fetches every un-indexed block', async () => {
-    // Same pause point as above; this time we record exactly which blocks
-    // the two runs asked for and prove the union is [0, 5999] with no hole.
     dbState.rawRangeRows.push(rangeRow({ fromBlock: 0n, toBlock: 5_999n }));
     const svc = await import('@/services/EventIndexingService');
     const client = makeClient(20_000_000n);
@@ -848,7 +744,6 @@ describe('pausing an in-flight range keeps the checkpoint honest', () => {
     );
     await svc.startIndexingRange(CHAIN_ID, ADDRESS, 1, EMPTY_ABI);
 
-    // Sort by start and assert the windows tile [0,5999] contiguously.
     const sorted = [...served].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     expect(sorted[0]?.from).toBe(0n);
     expect(sorted.at(-1)?.to).toBe(5_999n);

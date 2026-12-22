@@ -1,17 +1,3 @@
-// Items (discovered) grid of the token page: the distinct NFT items the
-// page's token-mode scan rows evidenced (see ./nftItems), as tiles with
-// lazy per-item metadata through the nftMetadata service. The service's
-// honesty states ARE the tile states: 'ok' renders image + name (each
-// degrading honestly when the metadata genuinely lacks it — a failed
-// image load lands on a muted placeholder, never a broken-image glyph),
-// 'none' renders an id-only tile with a "no metadata" chip (a definitive
-// answer — not retryable), and 'unavailable' renders an id-only tile
-// with an "unavailable" chip plus a per-tile retry (transport failures
-// are never cached by the service, so a retry is a genuine
-// re-resolution of that one item). Clicking a tile copies its token id
-// — no navigation; the tile's title carries the full id. The mandatory
-// caveat renders in every non-empty state: this is a discovery grid
-// over a scanned window, never the collection's supply.
 import { useCallback, useMemo, useState } from 'react';
 import { css, cx } from '@linaria/core';
 
@@ -27,41 +13,30 @@ import { useCopyFeedback, useCopyLabel } from '@/util/useCopyFeedback';
 import { formatNumber, shortTokenId } from '@/util/format';
 import { shimmerPulse } from '@/components/ui/skeleton';
 import { NFT_ITEMS_LIMIT, type NftItem } from './nftItems';
+import { NftThumb } from '@/components/ui/NftThumb';
 
-export type NftGridProps = {
+type NftGridProps = {
   chainId: number;
-  /** The NFT contract (any spelling — the service lowercases its keys). */
   contract: string;
-  /** Derivation output (see deriveNftItems); non-empty by contract. */
   items: readonly NftItem[];
 };
 
-// Same spacing as the page's other cards (index.tsx's cardMargin twin —
-// that one is module-private, so each card keeps its own).
 const sectionMargin = css`
   margin-top: var(--haze-space-5);
 `;
 
-// Completeness caveat (index.tsx's caveat twin): discovered items are a
-// partial scan, never a claim of the collection.
 const caveat = css`
   margin: var(--haze-space-2) 0 0;
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Responsive tile wrap: auto-fill between 136px and 160px keeps a 2-
-// column minimum at 375px (287px of card-content width holds two 136px
-// tiles plus the 8px gap) and grows to ~6 columns on desktop.
 const tileGrid = css`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(136px, 160px));
   gap: var(--haze-space-2);
 `;
 
-// One tile: quiet surface, hover lift on the clickable affordance. The
-// metadata slot (image + name) sits above the always-present id line so
-// id-only tiles never change height when metadata settles.
 const tile = css`
   display: flex;
   flex-direction: column;
@@ -84,8 +59,6 @@ const tile = css`
   }
 `;
 
-// The image slot: square, covering — 136–160px per the grid track, so
-// never a letterboxed or distorted thumbnail.
 const tileImage = css`
   width: 100%;
   aspect-ratio: 1;
@@ -94,8 +67,6 @@ const tileImage = css`
   display: block;
 `;
 
-// Muted placeholder when the item has no image or the image failed to
-// load — never a broken-image glyph.
 const tileImagePlaceholder = css`
   display: flex;
   align-items: center;
@@ -104,9 +75,6 @@ const tileImagePlaceholder = css`
   background: var(--haze-color-bg-muted);
 `;
 
-// Metadata-slot skeleton while the batch resolves: the shared NFT shimmer
-// pulse (components/ui/skeleton) over this surface's muted placeholder —
-// opacity-pulse only (compositor-friendly).
 const tileImageShimmer = cx(
   shimmerPulse,
   css`
@@ -114,7 +82,6 @@ const tileImageShimmer = cx(
   `,
 );
 
-// One-line tile name; the title attribute carries the full text.
 const tileName = css`
   font-size: var(--haze-text-xs);
   overflow: hidden;
@@ -122,8 +89,6 @@ const tileName = css`
   white-space: nowrap;
 `;
 
-// The token id line — an identifier, so mono (the truncated-hash
-// convention's font). Holds one line at any id length.
 const tileId = css`
   font-family: var(--haze-font-mono);
   font-size: var(--haze-text-xs);
@@ -133,15 +98,11 @@ const tileId = css`
   white-space: nowrap;
 `;
 
-// Transient copy confirmation in place of the id prefix.
 const tileCopied = css`
   font-size: var(--haze-text-xs);
   color: var(--haze-color-success);
 `;
 
-// Quiet metadata chips: "no metadata" (definitive) and "metadata
-// unavailable" (retryable) — muted, never an error red, because neither
-// is a failure of the page.
 const tileChip = css`
   align-self: flex-start;
   font-size: var(--haze-text-xs);
@@ -151,9 +112,6 @@ const tileChip = css`
   padding: 0 var(--haze-space-2);
 `;
 
-// The 1155 amount line (net mint/burn of the window) and the burned
-// marker for ids whose net went below zero (floored at 0 — never a
-// fabricated supply).
 const tileAmount = css`
   font-size: var(--haze-text-xs);
 `;
@@ -163,8 +121,6 @@ const tileBurned = css`
   color: var(--haze-color-warning);
 `;
 
-// Per-tile retry for the 'unavailable' state: a real button (the tile
-// itself is a div, so nesting stays valid HTML), sized to the chip row.
 const retryButton = css`
   align-self: flex-start;
   font-size: var(--haze-text-xs);
@@ -186,61 +142,15 @@ const retryButton = css`
   }
 `;
 
-// Image with honest degradation: no image, an unresolvable one, or a
-// load failure all land on the muted placeholder. The failed state is
-// sticky per mount (retrying the <img> adds noise, not honesty).
-function TileImage({ src, alt }: { src: string | null; alt: string }) {
-  const [failed, setFailed] = useState(false);
-
-  if (src === null || failed) {
-    return (
-      <span
-        className={cx(tileImage, tileImagePlaceholder)}
-        title={failed ? 'image failed to load' : 'no image'}
-        aria-hidden="true"
-      >
-        <svg width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" />
-          <circle cx="5.5" cy="6.5" r="1.2" fill="currentColor" />
-          <path
-            d="M2.5 12.2 6.5 8.2l3 3 2-2 2.9 2.9"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </span>
-    );
-  }
-  return (
-    <img
-      className={tileImage}
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      data-testid="nft-tile-image"
-    />
-  );
-}
-
 type NftTileProps = {
   item: NftItem;
   contract: string;
-  /** The service outcome for this tile, once the batch has landed. */
   outcome: NftMetadataOutcome | undefined;
-  /** Per-tile retry handler for the 'unavailable' state. */
   onRetry: (item: NftMetadataItem) => void;
-  /** True while THIS tile's retry request is in flight. */
   retrying: boolean;
 };
 
 function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
-  // Shared copy-feedback hook: timer lifecycle (pending-reset cancelled on
-  // new copies, cleared on unmount) is the hook's own discipline. The
-  // label swap is the shared useCopyLabel — a real copy confirms in
-  // place, a denied clipboard says 'Copy failed' (never a false
-  // confirmation), idle shows the id.
   const copyFeedback = useCopyFeedback();
 
   const copyId = () => {
@@ -269,12 +179,17 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
       }}
     >
       {outcome === undefined ? (
-        // Batch in flight: the metadata slot shimmers; the id line is
-        // row-derived and never blocks.
         <span className={cx(tileImage, tileImageShimmer)} aria-hidden="true" />
       ) : outcome.status === 'ok' ? (
         <>
-          <TileImage src={outcome.image} alt={outcome.name ?? `token ${item.tokenId}`} />
+          <NftThumb
+            src={outcome.image}
+            alt={outcome.name ?? `token ${item.tokenId}`}
+            className={tileImage}
+            placeholderClassName={tileImagePlaceholder}
+            iconSize={24}
+            testId="nft-tile-image"
+          />
           {outcome.name !== null && (
             <span className={tileName} title={outcome.name} data-testid="nft-tile-name">
               {outcome.name}
@@ -306,7 +221,7 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
           data-testid="nft-tile-retry"
           disabled={retrying}
           onClick={event => {
-            event.stopPropagation(); // the tile's copy click must not fire
+            event.stopPropagation();
             onRetry({ contract, tokenId: item.tokenId, standard: item.standard });
           }}
         >
@@ -354,8 +269,6 @@ export default function NftGrid({ chainId, contract, items }: NftGridProps) {
   );
   const metadata = useNftMetadata(chainId, metadataItems);
 
-  // Per-tile retry results override the hook's batch map for their tile
-  // only; one retry in flight at a time keeps the fan-out honest.
   const [retries, setRetries] = useState<ReadonlyMap<string, NftMetadataOutcome>>(() => new Map());
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
 
@@ -364,10 +277,6 @@ export default function NftGrid({ chainId, contract, items }: NftGridProps) {
       if (retryingKey !== null) return;
       const key = nftMetadataKey(retryItem.contract, retryItem.tokenId, retryItem.standard);
       setRetryingKey(key);
-      // fetchNftMetadataBatch never rejects (the service's contract) and
-      // does not cache 'unavailable' outcomes — this is a genuine
-      // re-resolution of the one item, definitive outcomes landing on
-      // the service cache for the whole page.
       void fetchNftMetadataBatch(chainId, [retryItem]).then(batch => {
         const outcome = batch.get(key) ?? UNAVAILABLE_OUTCOME;
         setRetries(prev => {

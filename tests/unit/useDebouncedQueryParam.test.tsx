@@ -1,10 +1,3 @@
-// useDebouncedQueryParam (util/useDebouncedQueryParam): the debounced
-// ?q= input discipline the Contracts/Tokens/Signatures filter boxes
-// share — the input leads the URL (debounced, history-replacing commits
-// that strip the key plus extras when the filter clears), external URL
-// changes sync the input back, and the one discrimination between the
-// two directions is the last-pushed ref. Plus useDebouncedValue, the
-// plain trailing-edge debounce twin.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, render, act, screen } from '@testing-library/react';
 import { isControl } from 'react-use-control';
@@ -43,9 +36,6 @@ describe('useDebouncedQueryParam', () => {
   it('starts the input from the deep-linked ?q=', () => {
     const { result } = renderQ('deep');
     expect(result.current.value).toBe('deep');
-    // The controller exposes a genuine react-use-control Control: that is
-    // what haze-ui's Input accepts for live state (a plain value is only
-    // its initial value).
     expect(isControl(result.current.control)).toBe(true);
   });
 
@@ -65,8 +55,6 @@ describe('useDebouncedQueryParam', () => {
       { replace?: boolean },
     ];
     expect(opts).toEqual({ replace: true });
-    // The updater strips q AND the extras (a new filter restarts at page
-    // 1) while preserving every other key.
     expect(updater({ q: 'old', offset: 40, keep: 'me' })).toEqual({ keep: 'me', q: 'vitalik' });
   });
 
@@ -112,7 +100,6 @@ describe('useDebouncedQueryParam', () => {
   it('never writes when the URL already carries the trimmed input', () => {
     const { result } = renderQ('vitalik');
 
-    // Same value (untrimmed variant of an equal trim) — no commit.
     act(() => {
       result.current.setValue('vitalik');
     });
@@ -151,10 +138,6 @@ describe('useDebouncedQueryParam', () => {
     expect(result.current.value).toBe('deep');
   });
 
-  // The promise above must hold for the REAL consumer, not just the hook's
-  // internal state: haze-ui's Input ignores a plain `value` prop after
-  // mount and only follows a Control. Rendered through the actual Input
-  // (the setup file's stub would model whatever we told it to).
   it('syncs an external URL change into a REAL haze-ui Input', async () => {
     const { Input } = await vi.importActual<typeof import('haze-ui')>('haze-ui');
 
@@ -168,7 +151,6 @@ describe('useDebouncedQueryParam', () => {
     const { rerender } = render(<Harness q="deep" />);
     expect(screen.getByLabelText('filter')).toHaveValue('deep');
 
-    // Deep link / back-forward moves the param the hook mirrors.
     rerender(<Harness q="deeper" />);
     expect(screen.getByLabelText('filter')).toHaveValue('deeper');
   });
@@ -184,8 +166,6 @@ describe('useDebouncedQueryParam', () => {
     });
     expect(setSearch).toHaveBeenCalledTimes(1);
 
-    // The URL now carries exactly what we pushed — input must NOT be
-    // reset (and, mid-edit, a further keystroke is not clobbered).
     act(() => {
       result.current.setValue('typed2');
     });

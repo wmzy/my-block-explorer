@@ -1,7 +1,3 @@
-// Search history storage contract: entries record the chain the search
-// actually landed on, legacy entries (written before per-chain recording)
-// stay readable and re-run on the currently selected chain, and the
-// newest-first / dedupe / cap rules hold across both generations.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   clearSearchHistory,
@@ -36,9 +32,6 @@ describe('searchHistory', () => {
   });
 
   it('dedupes by query: a re-run replaces its entry with the chain last searched', () => {
-    // Cross-chain hunting (the same hash offered to network after network)
-    // must not flood the history: one entry per query, carrying the chain
-    // the search last actually ran on.
     recordSearchHistoryEntry('0xabc', 137);
     recordSearchHistoryEntry('0xdef', 1);
     recordSearchHistoryEntry('0xabc', 137);
@@ -62,9 +55,6 @@ describe('searchHistory', () => {
   });
 
   it('reads legacy entries that predate the chainId field', () => {
-    // Entries written before destinations were recorded carry no chain —
-    // they must survive the read (consumers fall back to the current
-    // chain), not be filtered out as corrupt.
     localStorage.setItem(
       SEARCH_HISTORY_STORAGE_KEY,
       JSON.stringify([{ query: 'old-search' }, { query: '0xnew', chainId: 137 }]),
@@ -81,10 +71,10 @@ describe('searchHistory', () => {
       SEARCH_HISTORY_STORAGE_KEY,
       JSON.stringify([
         { query: 'legacy' },
-        { chainId: 137 }, // no query
-        { query: 42, chainId: 1 }, // query not a string
-        { query: 'bad-chain', chainId: '137' }, // chain not a number
-        { query: 'fractional', chainId: 13.7 }, // chain not an integer
+        { chainId: 137 },
+        { query: 42, chainId: 1 },
+        { query: 'bad-chain', chainId: '137' },
+        { query: 'fractional', chainId: 13.7 },
       ]),
     );
 
@@ -96,8 +86,6 @@ describe('searchHistory', () => {
 
     recordSearchHistoryEntry('uniswap', 137);
 
-    // The new record carries strictly more information; the unknown-chain
-    // duplicate must not linger beside it.
     expect(readSearchHistory()).toEqual([{ query: 'uniswap', chainId: 137 }]);
   });
 

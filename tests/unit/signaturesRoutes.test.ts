@@ -1,8 +1,3 @@
-// Signature routes contract: selector validation (shape per kind), the
-// 25-selector cap, repeatable/comma-batched param parsing, and the
-// { results: { [selector]: outcome } } mapping. The service is mocked —
-// these tests pin the route wiring, not service semantics (mirroring
-// eventsRoutesErrorBodies.test.ts).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -37,14 +32,11 @@ describe('GET /signatures - selector validation', () => {
   });
 
   it('rejects a selector whose shape does not match its kind', async () => {
-    // A 32-byte value under the function param is a kind confusion, not a
-    // function selector.
     const res = await request(`/signatures?function=${EVENT_TOPIC0}`);
 
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe('invalid_selector');
 
-    // And the mirror case: 4-byte under the event param.
     const res2 = await request(`/signatures?event=${FN_SELECTOR}`);
     expect(res2.status).toBe(400);
     expect(((await res2.json()) as { error: string }).error).toBe('invalid_selector');
@@ -116,7 +108,6 @@ describe('GET /signatures - batching contract', () => {
     const res = await request(`/signatures?function=${tooMany}`);
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe('too_many_selectors');
-    // Duplicates do not count toward the cap.
     const dupes = await request(`/signatures?function=${many.join(',')}&function=${many[0]}`);
     expect(dupes.status).toBe(200);
   });

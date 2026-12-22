@@ -1,11 +1,3 @@
-// Global /api/search behavioral contract: an explicit ?chainId= declares
-// the chain, so chain-relative queries (transaction/block hashes, block
-// numbers) resolve on exactly that chain with the same semantics as the
-// per-chain endpoint — including BigInt-safe payload serialization. Only
-// without a usable chain hint do they come back as needsChain (with the
-// supported-chain list); address/free-text queries keep their pre-existing
-// mainnet fallback. The service layer is mocked so these tests pin the
-// route's dispatching, not the upstream lookups.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const TX_HASH = '0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060';
@@ -81,7 +73,6 @@ describe('GET /search (global)', () => {
     expect(body.searchedChainId).toBe(137);
     expect(body.chainId).toBe(137);
     expect(body.data.hash).toBe(TX_HASH);
-    // BigInt fields survive as strings, not a 500 from JSON.stringify.
     expect(body.data.timestamp).toBe('1700000000');
     expect(mockGetTransactionByHash).toHaveBeenCalledWith(137, TX_HASH);
   });
@@ -110,8 +101,6 @@ describe('GET /search (global)', () => {
     expect(body.needsChain).toBe(true);
     expect(body.type).toBe('transaction');
     expect(body.query).toBe(TX_HASH);
-    // The picker list is the curated popular set — not the full viem
-    // universe — each entry carrying its native symbol for filtering.
     expect(body.scope).toBe('popular');
     expect(body.supportedChains).toHaveLength(POPULAR_CHAINS.length);
     expect(body.supportedChains[0]).toEqual({
@@ -119,14 +108,11 @@ describe('GET /search (global)', () => {
       name: POPULAR_CHAINS[0].name,
       symbol: POPULAR_CHAINS[0].nativeCurrency.symbol,
     });
-    // Ambiguity is answered without burning any upstream lookup.
     expect(mockGetTransactionByHash).not.toHaveBeenCalled();
     expect(mockGetBlockByHash).not.toHaveBeenCalled();
   });
 
   it('answers needsChain for an unsupported chainId hint instead of silently searching mainnet', async () => {
-    // 1234567890 is not in the viem chain registry the config derives its
-    // supported set from.
     const res = await searchRoutes.request(`/search?q=${TX_HASH}&chainId=1234567890`);
     expect(res.status).toBe(200);
 

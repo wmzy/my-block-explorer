@@ -1,20 +1,8 @@
-// middleware/rpc-url-visibility: the shared URL-secret gate behind GET
-// /rpc-configs and GET /chains/custom. redactUrl is pinned purely
-// (scheme + host survive, everything after the host is dropped,
-// unparseable input degrades to the opaque marker); requestSeesFullUrl
-// is pinned through a probe route whose request env carries
-// @hono/node-server's { incoming: { socket } } shape — the same
-// injection the route-level visibility suites use. The allowlist is
-// pinned to loopback-only so ambient CORS_ALLOWED_ORIGINS cannot flip a
-// case.
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Hono } from 'hono';
 
 import { redactUrl, requestSeesFullUrl } from '@/middleware/rpc-url-visibility';
 
-// A probe route answering with the gate verdict for the request itself —
-// the route suites (rpcConfigRoutesVisibility / customChainsRoutes) pin
-// the end-to-end redaction; this pins the shared module's own contract.
 const probe = new Hono();
 probe.get('/', c => c.json({ seesFullUrl: requestSeesFullUrl(c) }));
 
@@ -34,9 +22,6 @@ const verdict = async (init?: RequestInit, env?: object) => {
 };
 
 beforeAll(() => {
-  // Pin the allowlist to loopback-only (rpcConfigRoutesVisibility.test.ts
-  // pattern): the shared policy also admits CORS_ALLOWED_ORIGINS /
-  // FRONTEND_URL, which the ambient environment must not leak in.
   delete process.env.CORS_ALLOWED_ORIGINS;
   delete process.env.FRONTEND_URL;
 });

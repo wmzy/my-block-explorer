@@ -1,12 +1,3 @@
-// Route-level contract of the optional `stateOverride` body field on
-// POST /chains/:chainId/contracts/:address/simulate and .../estimate-gas
-// (eth_call-style state overrides, foundry parity). The services are
-// stubbed at the module boundary so these tests pin the route↔validator↔
-// service seam without any RPC or DuckDB access: absent or {} must reach
-// the service as undefined (byte-identical legacy behavior), a valid map
-// must arrive parsed but untouched (hex strings, no numeric coercion),
-// and every invalid shape must 400 with `invalid_state_override` plus
-// field-path'd detail sentences naming the offending address and field.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -31,9 +22,6 @@ vi.mock('@/services/ContractInteractionService', () => ({
   },
 }));
 
-// The route module pulls the RPC/verification-oriented services for its
-// OTHER endpoints; stubbed so this test imports only the simulate /
-// estimate-gas paths' real code (same set as contractDirectoryRoutes).
 vi.mock('@/services/IdeService', () => ({
   detectInstalledIdes: () => [],
   getDetectedIdesInfo: () => ({}),
@@ -51,7 +39,6 @@ const OVERRIDE_ADDR = '0xdef0000000000000000000000000000000000002';
 const MIXED_CASE_ADDR = `0xAbC${'0'.repeat(37)}`;
 const SLOT = `0x${'01'.padStart(64, '0')}`;
 const VALUE_32 = `0x${'ab'.repeat(32)}`;
-// 62 hex chars — one byte short of a 32-byte storage value.
 const VALUE_31 = `0x${'ab'.repeat(31)}`;
 const CODE = '0x6001600101';
 
@@ -137,7 +124,6 @@ describe('POST /chains/:chainId/contracts/:address/simulate stateOverride', () =
     expect(res.status).toBe(200);
     expect(mocks.simulateContractWithABI).toHaveBeenCalledTimes(1);
     expect(simulateParams()?.stateOverride).toBeUndefined();
-    // The success response shape is unchanged by the optional field.
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.functionName).toBe('mint');
@@ -185,7 +171,6 @@ describe('POST /chains/:chainId/contracts/:address/simulate stateOverride', () =
     const body = await res.json();
     expect(body.error).toBe('invalid_state_override');
     expect(body.details.some((d: string) => d.startsWith(`${OVERRIDE_ADDR}.state[`))).toBe(true);
-    // Invalid input fails fast: no source fetch, no service call.
     expect(mocks.getContractSource).not.toHaveBeenCalled();
     expect(mocks.simulateContractWithABI).not.toHaveBeenCalled();
   });

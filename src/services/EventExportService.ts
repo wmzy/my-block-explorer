@@ -1,18 +1,9 @@
-/**
- * CSV export of filtered contract events.
- *
- * Filter semantics live in EventIndexingService.buildEventFilterConditions so
- * the list, count, and export queries all agree on what a filter matches.
- */
-
 import { and, count, desc, sql } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../database/init';
 import { contractEvents } from '../database/schema';
 import { buildEventFilterConditions, type EventQueryFilters } from './EventIndexingService';
 import { csvTimestamp, escapeCsvField } from '../util/csv';
 
-// Export refuses (HTTP 400 in the route) rather than truncates when the
-// filtered set is larger: a silently capped CSV would masquerade as complete.
 export const EXPORT_MAX_ROWS = 100_000;
 
 export const getFilteredEventCount = async (
@@ -41,8 +32,6 @@ export const fetchFilteredEventsForExport = async (
       eventName: contractEvents.eventName,
       decodedArgs: contractEvents.decodedArgs,
       address: contractEvents.contractAddress,
-      // NULL (adapter maps omitted defaults to NULL) means not-yet-finalized,
-      // the same rule reorg reconciliation applies.
       isFinalized: sql<boolean>`coalesce(${contractEvents.isFinalized}, false)`,
     })
     .from(contractEvents)
@@ -50,7 +39,6 @@ export const fetchFilteredEventsForExport = async (
     .orderBy(desc(contractEvents.blockNumber), desc(contractEvents.logIndex))
     .limit(EXPORT_MAX_ROWS);
 
-/** Minimal row shape buildEventsCsv understands (DB rows or test fixtures). */
 export type CsvEventRow = {
   blockNumber: bigint | number;
   blockTimestamp: number | string | Date | null;
@@ -59,15 +47,9 @@ export type CsvEventRow = {
   eventName: string | null;
   decodedArgs: string | null;
   address: string;
-  // null only for hand-built rows that predate the column
   isFinalized: boolean | null;
 };
 
-// Field quoting and timestamp rendering are the shared CSV primitives
-// from util/csv.ts (one definition for both exporters; blockTimestamp
-// arrives as number | string | Date depending on the read path).
-
-/** Render filtered event rows as CSV with a fixed column order. */
 export const buildEventsCsv = (rows: readonly CsvEventRow[]): string => {
   const lines = [
     'block_number,block_timestamp,tx_hash,log_index,event_name,decoded_args,address,is_finalized',

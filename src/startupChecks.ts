@@ -1,20 +1,3 @@
-// Startup security posture for the standalone API server (src/server.ts).
-//
-// Side-effect-free on import with a dependency-free import graph (the one
-// import is cors-origins.ts, itself zero-import, mirroring its own
-// precedent): src/api-app.ts is imported by the server, the tsup bundle and
-// tests alike, so nothing in that graph may decide to exit the process at
-// module-load time. server.ts calls runStartupSecurityChecks() explicitly, right
-// before listen().
-//
-// Policy (public-deployment safety):
-// - HOST unset is the local default bind and is treated as loopback.
-// - Non-loopback bind + no ADMIN_TOKEN: warn loudly — every endpoint gated
-//   by requireAdminTokenIfConfigured runs wide open to the network.
-// - Non-loopback bind + ENABLE_DEBUG_API=1: refuse to start (raw SQL
-//   execution on a reachable interface), unless ALLOW_INSECURE_START=1
-//   explicitly accepts the risk — in which case the warning still fires.
-
 import { isLoopbackRemoteAddress } from './middleware/cors-origins';
 
 export type StartupSecurityEnv = {
@@ -24,32 +7,18 @@ export type StartupSecurityEnv = {
   allowInsecureStart?: string | undefined;
 };
 
-export type StartupSecurityLevel = 'ok' | 'warn' | 'fatal';
+type StartupSecurityLevel = 'ok' | 'warn' | 'fatal';
 
-export type StartupSecurityPosture = {
+type StartupSecurityPosture = {
   loopback: boolean;
   adminTokenConfigured: boolean;
   debugApiEnabled: boolean;
   level: StartupSecurityLevel;
 };
 
-// Mutating routes all sit behind the opt-in gate
-// (requireAdminTokenIfConfigured): enforced when ADMIN_TOKEN is set, wide
-// open when it is not. Only the raw-SQL surfaces use the strict
-// fail-closed gate instead — the /api/sql console subtree and the
-// /api/ops/uninstall pair (docs/API.md, Auth section) — so a tokenless
-// public bind exposes every write surface except those two.
-
 export function isLoopbackHost(host: string | undefined): boolean {
-  // Unset/empty host = default bind; treated as loopback per policy above.
   const value = (host ?? '').trim().toLowerCase();
   if (!value) return true;
-  // Tolerate bracketed IPv6 forms ("[::1]"); the shared socket-address
-  // loopback predicate (middleware/cors-origins.ts, kept import-free for
-  // the Vite dev server) decides the address forms. HOST-only extras on
-  // top of it: the 'localhost' spelling and the expanded ::1 form — plus,
-  // via the predicate's ::ffff:-stripping normalization, a HOST spelled
-  // as a v4-mapped loopback, which the old local copy misread as remote.
   const unbracketed = value.replace(/^\[/, '').replace(/\]$/, '');
   return (
     unbracketed === 'localhost' ||
@@ -66,9 +35,6 @@ export function evaluateStartupSecurity(env: StartupSecurityEnv): StartupSecurit
   if (!loopback && debugApiEnabled && env.allowInsecureStart !== '1') {
     return { loopback, adminTokenConfigured, debugApiEnabled, level: 'fatal' };
   }
-  // Warn whenever the bind is public and something security-relevant is
-  // missing: no token at all, or the debug API exposed via the explicit
-  // ALLOW_INSECURE_START escape hatch.
   if (!loopback && (!adminTokenConfigured || debugApiEnabled)) {
     return { loopback, adminTokenConfigured, debugApiEnabled, level: 'warn' };
   }
@@ -119,9 +85,6 @@ function fatalMessage(host: string | undefined): string {
   ].join('\n');
 }
 
-// Reads the process environment (overridable for tests) and acts on the
-// evaluated posture: fatal exits before listen, warn prints the multi-line
-// warning. Returns the posture so callers (and tests) can assert it.
 export function runStartupSecurityChecks(
   env: NodeJS.ProcessEnv = process.env,
 ): StartupSecurityPosture {

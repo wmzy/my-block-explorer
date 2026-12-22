@@ -1,11 +1,3 @@
-// Ops summary route contract: the OPT-IN admin gate (open with no
-// ADMIN_TOKEN — the zero-config local world; 403 once a token is
-// configured and the header is missing or wrong), the independent
-// per-section degradation ({error:'unavailable'} for a failing section
-// while every other section and the 200 stay intact), the always-present
-// meta + rateLimit sections, and the 6/min-burst-3 rate bucket. The
-// OpsService collectors are faked at the module boundary so this file
-// exercises the route's own assembly logic only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { getRateLimitStats, resetRateLimiterState } from '@/middleware/rate-limit';
@@ -132,8 +124,6 @@ describe('GET /api/ops/summary — section assembly', () => {
 
   it('degrades ONLY the failing section to {error:"unavailable"}', async () => {
     delete process.env.ADMIN_TOKEN;
-    // The documented pre-migration case: watch_subscriptions lacks the
-    // webhook column and the select throws.
     collectors.collectWatchSummary.mockRejectedValue(
       new Error('Binder Error: Refer to column "webhook_url"'),
     );
@@ -163,7 +153,6 @@ describe('GET /api/ops/summary — section assembly', () => {
     expect(body.indexing).toEqual({ error: 'unavailable' });
     expect(body.watch).toEqual({ error: 'unavailable' });
     expect(body.deepScan).toEqual({ error: 'unavailable' });
-    // Process-local facts survive every collector failure.
     expect(body.meta).toEqual(collectors.meta);
     expect(body.rateLimit.buckets).toEqual(expect.any(Array));
   });
@@ -192,8 +181,6 @@ describe('rate limiting — 6/min, burst 3', () => {
   it('counts hits and rejections in the stats snapshot', async () => {
     delete process.env.ADMIN_TOKEN;
     await Promise.all(Array.from({ length: 4 }, () => getSummary()));
-    // 4 evaluated requests: the burst of 3 admitted, the 4th rejected —
-    // the snapshot totals are facts the dashboard renders.
     const own = getRateLimitStats().find(bucket => bucket.name === 'ops-summary');
     expect(own).toMatchObject({ capacity: 3, requestsPerMinute: 6, hits: 4, rejected: 1 });
   });

@@ -1,24 +1,3 @@
-// Watchlist panel (Home): ONE source of truth — the backend's watch
-// subscriptions (routes/watch.ts + services/WatchService.ts). The former
-// browser-local list is gone: it split the mental model (two lists, two
-// persistence planes) and mirrored writes silently.
-//
-// 1. Live matches: derived from the same subscription rows. Matching runs
-//    only while THIS page is open against blocks pushed by the live SSE
-//    stream — the copy says so. The backend keeps watching (and webhook
-//    delivery running) while it runs; browser notifications still need an
-//    open tab.
-// 2. Subscriptions: add/remove + webhook status, all through the API. A
-//    backend-less session renders the honest offline card instead of a
-//    dead form.
-//
-// Cost control (a full-block fetch is the expensive part) for matches:
-// - the fetch happens ONLY while the watchlist is non-empty;
-// - at most ONE fetch per block event (the stream manager already
-//   de-duplicates blocks, and a per-chain scanned marker here makes the
-//   guard local and testable);
-// - only the first MAX_TXS_SCANNED transactions of a block are examined;
-// - a failed fetch skips that block silently (no retry, no error surface).
 import { css, cx } from '@linaria/core';
 import { useEffect, useRef, useState } from 'react';
 import { TypedLink } from '@native-router/react';
@@ -32,7 +11,9 @@ import { createRpcClient } from '@/util/realTimeData';
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
 import { isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { useLiveBlockEvents, useWatchEvents, type LiveBlockPayload } from '@/services/liveChain';
+import { ADMIN_TOKEN_REQUIRED_MESSAGE, describeApiError } from '@/util/adminGate';
+import { useLiveBlockEvents, useWatchEvents } from '@/services/liveChain';
+import type { LiveBlockPayload } from '@/types/blockchain';
 import {
   deleteWatchSubscription,
   fetchWatchEvents,
@@ -40,33 +21,22 @@ import {
   useWatchSubscriptions,
   watchEventKey,
   WATCH_FEED_ITEMS,
-  type WatchEventView,
 } from '@/services/watch';
+import type { WatchFeedEvent } from '@/types/watch';
 
-// Hard ceiling on transactions examined per block: enough to cover real
-// blocks comfortably, bounded enough that a pathological block cannot
-// make matching expensive.
 const MAX_TXS_SCANNED = 500;
 
-// Both a browser-notification storm guard and the in-page list length:
-// newest matches first, older ones fall off.
 const MAX_MATCHES_KEPT = 5;
 
-// Minimal structural view of a viem full-block transaction — matching
-// needs exactly from/to/hash.
 type ScannedTransaction = { hash: string; from: string; to: string | null };
 
-export type WatchlistMatch = {
+type WatchlistMatch = {
   chainId: number;
   address: string;
   blockNumber: string;
   txHash: string;
 };
 
-/**
- * Pure matcher: which watched addresses appear as from/to in the given
- * transactions (case-insensitive), at most `cap` results, in scan order.
- */
 export function findWatchedMatches(
   transactions: readonly ScannedTransaction[],
   watchedLower: ReadonlySet<string>,
@@ -88,8 +58,6 @@ export function findWatchedMatches(
   }
   return matches;
 }
-
-// --- styles ---
 
 const panelCard = css`
   margin-bottom: var(--haze-space-6);
@@ -158,8 +126,6 @@ const permissionRow = css`
   font-size: var(--haze-text-xs);
   color: var(--haze-color-text-muted);
 `;
-
-// --- server-side watching (backend) styles ---
 
 const serverSection = css`
   margin-top: var(--haze-space-4);
@@ -243,28 +209,17 @@ const gapRow = css`
   }
 `;
 
-// --- component: live matches (derived from the server subscriptions) ---
-
 export default function Watchlist({ chainId, live }: { chainId: number; live: boolean }) {
   const [matches, setMatches] = useState<WatchlistMatch[]>([]);
-  // 'unsupported' is our own tier for browsers without the Notification
-  // API (matching still runs; only the OS-level alert is missing).
   const [permission, setPermission] = useState<'unsupported' | NotificationPermission>(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
   );
 
-  // Per-chain marker of the last block whose full transaction list was
-  // fetched: one fetch per block event even if the stream re-delivers or
-  // a re-render re-fires the callback. Stored with its chain so a chain
-  // switch cannot collide on block numbers.
   const scannedRef = useRef<{ chainId: number; number: string } | null>(null);
 
   const permissionRef = useRef(permission);
   permissionRef.current = permission;
 
-  // The subscription list IS the watchlist. `useWatchSubscriptions` is
-  // the same query the management card below renders, so both halves can
-  // never disagree (the single-source contract).
   const subs = useWatchSubscriptions(chainId);
   const watched = (subs.data ?? [])
     .filter(row => row.chainId === chainId)
@@ -277,9 +232,6 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     void Notification.requestPermission().then(setPermission);
   };
 
-  // Per-live-block matching. Runs only when subscriptions exist (cost
-  // control) and only while the stream actually delivers blocks —
-  // useLiveBlockEvents never fires in polling mode.
   useLiveBlockEvents(chainId, block => {
     const watchedNow = watchedRef.current;
     if (watchedNow.length === 0) return;
@@ -289,13 +241,8 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     void scanLiveBlock(chainId, block, new Set(watchedNow.map(entry => entry.toLowerCase())));
   });
 
-  // Failure of the per-block scan is a state, not silence (AGENTS.md
-  // invariant 9: query failures are not data). The next live block retries;
-  // the copy says so instead of implying "no matches in that block".
   const [scanError, setScanError] = useState<string | null>(null);
 
-  // The scan itself. A failed block fetch records the failure (once per
-  // failure streak) and skips that block; scannedRef has already moved on.
   const scanLiveBlock = async (
     chainId: number,
     block: LiveBlockPayload,
@@ -413,37 +360,11 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
         </Card>
       )}
 
-      {/* Section 2: the backend's own watch service (DB-backed
-          subscriptions + live feed) and the only add/remove surface. Owns
-          its backend-presence guard so this panel never renders a dead
-          form. */}
       <ServerWatchPanel chainId={chainId} />
     </div>
   );
 }
 
-// --- component: server-side watching (section 2) ---
-
-// Two-tier copy mirrors the browser panel's add rejections; duplicate and
-// full are the SERVER's verdicts here and surface with its messages.
-// Same guidance the Contract view's gated writes give (403 = the browser
-// has no/wrong token while the server requires ADMIN_TOKEN).
-const ADMIN_TOKEN_GUIDANCE =
-  'Requires admin token — set it via ⚙ RPC → Admin token. The server must have ADMIN_TOKEN configured.';
-
-const describeServerError = (error: unknown, fallback: string): string => {
-  if (error instanceof ApiError) {
-    return error.status === 403 ? `${error.message} — ${ADMIN_TOKEN_GUIDANCE}` : error.message;
-  }
-  return fallback;
-};
-
-/**
- * Backend-presence gate: no discovered API base → the honest offline
- * card (never a dead form); a base (initial, late discovery, or manual
- * switch) renders the live panel. Split so the connected half can use
- * hooks unconditionally behind the guard.
- */
 function ServerWatchPanel({ chainId }: { chainId: number }) {
   const [apiBase, setApiBaseState] = useState(getApiBase);
   useEffect(() => onApiBaseChange(() => setApiBaseState(getApiBase())), []);
@@ -471,18 +392,12 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   const subs = useWatchSubscriptions(chainId);
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const [events, setEvents] = useState<WatchEventView[]>([]);
-  // One Control per field: the form clears itself after a successful save
-  // (handleAdd), and haze-ui's Input only follows a programmatic reset
-  // through a Control — a plain value prop is its initial value.
+  const [events, setEvents] = useState<WatchFeedEvent[]>([]);
   const [addressInput, setAddressInput, addressControl] = useControl('');
   const [labelInput, setLabelInput, labelControl] = useControl('');
   const [webhookInput, setWebhookInput, webhookControl] = useControl('');
   const [addError, setAddError] = useState<string | null>(null);
 
-  // Seed the feed with the ring buffer's newest entries; live updates
-  // arrive through the SSE watch frames below. A failed seed leaves the
-  // feed empty (it fills from the stream) — never fabricated rows.
   useEffect(() => {
     let alive = true;
     fetchWatchEvents(chainId, WATCH_FEED_ITEMS)
@@ -495,7 +410,6 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
     };
   }, [chainId]);
 
-  // Live tail: prepend each pushed event, deduped by its stable key.
   useWatchEvents(chainId, event => {
     setEvents(prev =>
       [event, ...prev.filter(existing => watchEventKey(existing) !== watchEventKey(event))].slice(
@@ -524,14 +438,12 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       setWebhookInput('');
       void subs.refetch();
     } catch (error) {
-      setAddError(describeServerError(error, 'Failed to add the subscription.'));
+      setAddError(describeApiError(error, 'Failed to add the subscription.'));
     } finally {
       setBusy(false);
     }
   };
 
-  // Per-row webhook clear: the API's "empty string = clear" channel.
-  // The label rides along unchanged so the row keeps its annotation.
   const handleClearWebhook = async (address: string, label: string | null) => {
     setBusy(true);
     setRemoveError(null);
@@ -539,7 +451,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       await saveWatchSubscription(chainId, address, label, '');
       void subs.refetch();
     } catch (error) {
-      setRemoveError(describeServerError(error, 'Failed to clear the webhook.'));
+      setRemoveError(describeApiError(error, 'Failed to clear the webhook.'));
     } finally {
       setBusy(false);
     }
@@ -552,9 +464,8 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       await deleteWatchSubscription(chainId, address);
       void subs.refetch();
     } catch (error) {
-      // 404 = someone else removed it first; the refetch shows the truth.
       if (!(error instanceof ApiError && error.status === 404)) {
-        setRemoveError(describeServerError(error, 'Failed to remove the subscription.'));
+        setRemoveError(describeApiError(error, 'Failed to remove the subscription.'));
       } else {
         void subs.refetch();
       }
@@ -563,7 +474,6 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
     }
   };
 
-  // Backend dropped after discovery: same honest card as never-connected.
   if (subs.error !== undefined && isBackendUnreachable(subs.error)) {
     return (
       <Card className={serverSection}>
@@ -593,7 +503,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       <CardContent>
         {subs.error !== undefined && (
           <div className={serverErrorRow}>
-            Could not load subscriptions — {describeServerError(subs.error, 'request failed')}.
+            Could not load subscriptions — {describeApiError(subs.error, 'request failed', ADMIN_TOKEN_REQUIRED_MESSAGE)}.
           </div>
         )}
         {removeError !== null && <div className={serverErrorRow}>{removeError}</div>}

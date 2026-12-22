@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { db, sqlCountTotal } from '../../database/init';
-import { contractEvents, indexingRanges } from '../../database/schema';
+import { contractEvents } from '../../database/schema';
 import { rpcManager } from '../RpcManager';
 import { withTimeoutOrNull } from '../../util/withTimeout';
 import {
@@ -8,13 +8,9 @@ import {
   type EventArgFilters,
   type EventTopicFilters,
 } from './eventFilters';
-import type { RangeStatus } from './types';
+import { getIndexingRanges } from './rangeStore';
+import type { RangeStatus } from '@/types/indexingRange';
 
-// Distinct event count for a block range (chainId, contract, from..to
-// inclusive) — the honest basis for a range's totalEventsIndexed.
-// insertEvents reports attempted rows even when the upsert conflicted, so an
-// accumulated counter would double-count events that overlap/catchup re-walks
-// re-inserted; a COUNT over the stored table cannot.
 export const countRangeEvents = async (
   chainId: number,
   address: `0x${string}`,
@@ -44,20 +40,6 @@ type RangeSummary = {
   progress: number;
 };
 
-/**
- * Blocks of one range actually indexed, from the walked checkpoint.
- *
- * The walk persists the LAST block a batch covered (batchTo going forward,
- * batchFrom going backward), so the count is INCLUSIVE of `currentBlock`
- * and direction-aware — the same shape as the frontend's coveredBlocksOf
- * and EventStatistics' coverage union. The old
- * `currentBlock - fromBlock` undercounted one block per range (a
- * checkpoint at block 0 counted nothing at all), which fed both the
- * per-range percentage and the aggregate indexed-block total.
- *
- * Clipped into the range bounds: an aborted forward walk persists a
- * checkpoint already stepped past the end bound.
- */
 const walkedBlockCount = (range: {
   fromBlock: unknown;
   toBlock: unknown;
@@ -97,9 +79,6 @@ export const getIndexingStatus = async (
 }> => {
   let latestBlock = 0;
   try {
-    // One shared 10s budget covers client creation AND the head read
-    // (the hand-rolled twin races below shared a single deadline); a
-    // timeout is a missing value, so latestBlock simply stays 0.
     const blockNumber = await withTimeoutOrNull(
       (async () => {
         const client = await rpcManager.getClient(chainId);
@@ -112,7 +91,6 @@ export const getIndexingStatus = async (
     // ignore
   }
 
-  // Query actual event count and types from contract_events table
   const [eventTypeRows, countResult] = await Promise.all([
     db
       .select({ eventName: contractEvents.eventName })
@@ -128,14 +106,8 @@ export const getIndexingStatus = async (
   const eventTypes = eventTypeRows.map(r => r.eventName).filter((n): n is string => !!n);
   const actualTotalEvents = sqlCountTotal(countResult);
 
-  // Query indexingRanges for range-based aggregation
-  const rangeRows = await db
-    .select()
-    .from(indexingRanges)
-    .where(and(eq(indexingRanges.chainId, chainId), eq(indexingRanges.address, address)))
-    .orderBy(desc(indexingRanges.priority), desc(indexingRanges.createdAt));
+  const rangeRows = await getIndexingRanges(chainId, address);
 
-  // Aggregate range statistics
   let totalRanges = 0;
   let completedRanges = 0;
   let pendingRanges = 0;
@@ -149,11 +121,6 @@ export const getIndexingStatus = async (
     const fromBlock = Number(r.fromBlock);
     const toBlock = Number(r.toBlock);
     const currentBlock = r.currentBlock !== null ? Number(r.currentBlock) : null;
-    // Block numbers are INCLUSIVE on both ends: a range from 0 to 0 covers
-    // one block, not zero. The old `to - from` denominator is why a
-    // completed range could never reach 100% and why the weighted average
-    // below drifted against its own numerator (walkedBlockCount counts the
-    // checkpoint itself).
     const spanBlocks = toBlock - fromBlock + 1;
 
     totalRanges++;
@@ -193,17 +160,13 @@ export const getIndexingStatus = async (
       fromBlock,
       toBlock,
       currentBlock,
-      status: r.status as RangeStatus,
+      status: r.status,
       progress,
     };
   });
 
-  // Calculate weighted average progress
   const totalProgress = totalBlocks > 0 ? Math.round((indexedBlocks / totalBlocks) * 100) : 0;
 
-  // Status is derived from the RANGE table — the only job state this
-  // service persists (the former indexing_progress row was never written
-  // by the range-based model; the table is dropped by migration 0019).
   const derivedStatus =
     totalRanges === 0
       ? 'idle'
@@ -216,7 +179,6 @@ export const getIndexingStatus = async (
             : pausedRanges > 0
               ? 'paused'
               : 'completed';
-  // Furthest checkpoint any range has walked. 0 = nothing indexed yet.
   const lastIndexedBlock = ranges.reduce(
     (max, range) => Math.max(max, range.currentBlock ?? 0),
     0,
@@ -227,14 +189,9 @@ export const getIndexingStatus = async (
     chainId,
     contractAddress: address,
     status: derivedStatus,
-    // The range model never records the contract's creation block (the
-    // contract's own creation-info endpoint is the source for that); 0 is
-    // the honest "unknown" this field has always carried here.
     creationBlock: 0,
     lastIndexedBlock,
     latestBlock,
-    // Not tracked per range: finality is reconciled per event row
-    // (isFinalized), not by a range-level finalized head.
     lastFinalizedBlock: 0,
     totalEventsIndexed: actualTotalEvents,
     eventTypes,
@@ -263,9 +220,6 @@ export const getContractEvents = async (
     topics?: EventTopicFilters;
   } = {},
 ) => {
-  // Unified API pagination: offset+limit. `page`/`pageSize` in the
-  // RESPONSE are derived view fields for the page-oriented events table —
-  // never accepted as request params.
   const { offset = 0, limit = 50, ...filters } = options;
   const page = Math.floor(offset / limit) + 1;
 
@@ -292,7 +246,6 @@ export const getContractEvents = async (
     total,
     offset,
     limit,
-    // Derived view fields (events table compatibility).
     page,
     pageSize: limit,
     totalPages: Math.ceil(total / limit),
@@ -315,9 +268,6 @@ export const getEventStatistics = async (chainId: number, address: `0x${string}`
       .groupBy(contractEvents.eventName),
   ]);
 
-  // The grouped per-row counts are raw count(*), surfaced by the adapter as
-  // strings — normalize so the statistics payload keeps its documented
-  // int() contract (the total unwraps through sqlCountTotal already).
   const eventsByType: Record<string, number> = {};
   for (const row of typeResult) {
     if (row.eventName) {

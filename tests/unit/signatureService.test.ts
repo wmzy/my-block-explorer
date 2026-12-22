@@ -1,12 +1,5 @@
-// SignatureService behavior: DuckDB-first caching with immutable hits,
-// TTL-bounded NOT_FOUND rows, one batched openchain round trip per flush
-// with in-flight dedup, and honest { unavailable } degradation on upstream
-// failure. The database client and global fetch are mocked — no network,
-// no DuckDB file lock.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Partial mock: the real signatureCache table export stays intact so
-// drizzle operators receive real columns; only the db client is faked.
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
   insert: vi.fn(),
@@ -29,22 +22,16 @@ import {
 const MS_PER_HOUR = 1000 * 60 * 60;
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * MS_PER_HOUR);
 
-const FN_SELECTOR = '0xa9059cbb'; // transfer(address,uint256)
-const FN_SELECTOR_2 = '0x23b872dd'; // transferFrom(address,address,uint256)
+const FN_SELECTOR = '0xa9059cbb';
+const FN_SELECTOR_2 = '0x23b872dd';
 const EVENT_TOPIC0 = `0x${'dd'.repeat(32)}`;
 
 const fn = (selector: string): SelectorLookup => ({ kind: 'function', selector });
 const ev = (selector: string): SelectorLookup => ({ kind: 'event', selector });
 
-// Narrows an outcome to its resolved form for assertions; unavailable and
-// absent outcomes collapse to an empty list, which every expectation below
-// would catch as a mismatch.
 const signaturesOf = (outcome: SignatureLookupOutcome | undefined): string[] =>
   outcome !== undefined && 'signatures' in outcome ? outcome.signatures : [];
 
-// A minimal openchain-shaped payload: names carry the candidate list in
-// popularity order; absent selectors mean "no match". Entry shapes are
-// deliberately unknown — malformed-candidate handling is under test.
 const openchainPayload = (
   overrides: {
     function?: Record<string, unknown[]>;
@@ -102,7 +89,6 @@ describe('SignatureService - database-first resolution', () => {
         selector: FN_SELECTOR,
         signature: JSON.stringify(['transfer(address,uint256)']),
         source: 'openchain',
-        // Hits are immutable: no TTL applies however old the row is.
         fetchedAt: hoursAgo(30 * 24),
       },
     ]);
@@ -135,12 +121,6 @@ describe('SignatureService - database-first resolution', () => {
   });
 
   it('refetches a NOT_FOUND row whose fetchedAt is null (never pins the miss)', async () => {
-    // Pins the null contract explicitly: a missing timestamp is EXPIRED,
-    // never fresh, so the miss is re-asked. (The pre-negativeCache
-    // formula reached the same outcome only arithmetically — its
-    // `(ts?.getTime() ?? 0)` bound null to the epoch, yielding a huge
-    // finite age — the shared helper makes the property a stated
-    // contract instead of an accident of parenthesization.)
     selectReturns([{ kind: 'function', selector: FN_SELECTOR, signature: null, fetchedAt: null }]);
     fetchMock.mockResolvedValue(
       okResponse(
@@ -160,7 +140,6 @@ describe('SignatureService - database-first resolution', () => {
         kind: 'function',
         selector: FN_SELECTOR,
         signature: null,
-        // One hour past the 24h negative window.
         fetchedAt: hoursAgo(25),
       },
     ]);
@@ -179,7 +158,6 @@ describe('SignatureService - database-first resolution', () => {
       signatures: ['transfer(address,uint256)'],
       source: 'openchain',
     });
-    // The stale negative row is refreshed in place by the upsert.
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject([
       { kind: 'function', selector: FN_SELECTOR, signature: '["transfer(address,uint256)"]' },
@@ -231,14 +209,11 @@ describe('SignatureService - openchain fetch and persistence', () => {
       signatures: ['Swap(address,uint256,uint256)'],
       source: 'openchain',
     });
-    // One batched round trip for the mixed request: both kinds ride the
-    // same URL as comma-joined params.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain(`function=${FN_SELECTOR}`);
     expect(url).toContain(`event=${EVENT_TOPIC0}`);
 
-    // Found candidates persist with their full ordered list.
     expect(captured[0]).toMatchObject([
       {
         kind: 'function',
@@ -289,8 +264,6 @@ describe('SignatureService - openchain fetch and persistence', () => {
       new Map([[FN_SELECTOR, { unavailable: true }]]),
     );
 
-    // ok:true but result not an object — still unavailable, never a
-    // fabricated "not found".
     fetchMock.mockResolvedValueOnce(okResponse({ ok: true, result: 'nope' }));
     await expect(signatureService.lookup([fn(FN_SELECTOR)])).resolves.toEqual(
       new Map([[FN_SELECTOR, { unavailable: true }]]),
@@ -341,8 +314,6 @@ describe('SignatureService - openchain fetch and persistence', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0][0] as string;
-    // URLSearchParams encodes the batch separators; the upstream decodes
-    // them back to openchain's comma convention.
     expect(url).toContain(`function=${FN_SELECTOR}%2C${FN_SELECTOR_2}`);
     expect(url).toContain(`event=${EVENT_TOPIC0}`);
   });

@@ -1,31 +1,10 @@
-// Ops aggregation service: the read-only data behind GET /api/ops/summary
-// (src/routes/ops.ts). Pure derivation helpers (no fs, no DB, no env, no
-// clock) are separated from the collectors so filename parsing, count
-// folding and size summarization are unit-testable with injected
-// listings/rows; the collectors compose them with node:fs scans and
-// read-only DuckDB queries against the main database.
-//
-// Honesty rules: a collector reports exactly what it can see and throws
-// only when its section genuinely cannot be assembled (the route degrades
-// that ONE section to {error:'unavailable'} via Promise.allSettled).
-// Missing directories are facts about a fresh install (empty lists, zero
-// totals — not errors); a per-chain file name that does not match the
-// documented pattern keeps its raw stem with chainId: null rather than
-// being silently dropped; a main database whose size cannot be stat'ed
-// reports mainDbBytes: null, never a fabricated number.
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sql } from 'drizzle-orm';
-// Relative imports on purpose: this module rides the api-app import graph,
-// which is also loaded by the tsup server bundle and by tests — the repo's
-// backend modules use relative specifiers as a convention.
 import { addressScanJobs, db, indexingRanges } from '../database/init';
 import { parseMainDbPath } from '../database/dbPath';
 import { appVersion } from '../version';
 
-// --- Pure helpers (unit-tested with injected inputs) ---
-
-/** Count + total size of a file listing — the shape of every fs section. */
 export function summarizeFiles(files: readonly { bytes: number }[]): {
   files: number;
   bytes: number;
@@ -35,15 +14,6 @@ export function summarizeFiles(files: readonly { bytes: number }[]): {
   return { files: files.length, bytes };
 }
 
-/**
- * Per-chain database file identity from the documented layout
- * (docs/INSTALLATION.md): data/chains/{type}/{name}-{id}.db. The chain
- * NAME may itself contain dashes (`optimism-sepolia-11155420.db`), so the
- * id is the LAST dash-delimited segment. A stem without a numeric tail
- * (`weird-name.db`) keeps the whole stem with chainId: null — reported,
- * not dropped, because the file still occupies disk; an id outside
- * Number.isSafeInteger is equally untrusted and degrades the same way.
- */
 export function deriveChainFileMeta(
   chainType: string,
   fileName: string,
@@ -62,12 +32,6 @@ export function deriveChainFileMeta(
   return { chainType, name: stem, chainId: null };
 }
 
-/**
- * Fold rows into per-status counts. Rows may carry a pre-aggregated
- * `count` (a GROUP BY result — number, or string when the driver
- * stringified a bigint) or omit it (each row counts 1). A malformed count
- * contributes 0 instead of poisoning the total with NaN.
- */
 export function countByStatus(
   rows: readonly { status: string; count?: number | string }[],
 ): Record<string, number> {
@@ -80,15 +44,12 @@ export function countByStatus(
   return out;
 }
 
-/** Per-chain status counts, chains sorted by id (stable response shape). */
 export function groupCountsByChain(
   rows: readonly { chainId: number | string; status: string; count?: number | string }[],
 ): Array<{ chainId: number; statuses: Record<string, number>; total: number }> {
   const byChain = new Map<number, Array<{ status: string; count?: number | string }>>();
   for (const row of rows) {
     const chainId = Number(row.chainId);
-    // chain_id is INTEGER NOT NULL in the schema; a non-numeric value means
-    // the row did not come from that table — skip rather than emit NaN.
     if (!Number.isSafeInteger(chainId)) continue;
     const existing = byChain.get(chainId);
     if (existing === undefined) {
@@ -107,9 +68,7 @@ export function groupCountsByChain(
     .sort((a, b) => a.chainId - b.chainId);
 }
 
-// --- Section types (mirrored by the frontend service, src/services/opsSummary.ts) ---
-
-export type ChainDbFile = {
+type ChainDbFile = {
   chainType: string;
   name: string;
   chainId: number | null;
@@ -117,48 +76,43 @@ export type ChainDbFile = {
   mtime: string;
 };
 
-export type StorageSummary = {
-  /** null = the configured file could not be stat'ed — unknown, not zero. */
+type StorageSummary = {
   mainDbBytes: number | null;
   perChainDbFiles: ChainDbFile[];
   solcCache: { files: number; bytes: number };
 };
 
-export type IndexingSummary = {
+type IndexingSummary = {
   total: number;
   chains: Array<{ chainId: number; statuses: Record<string, number>; total: number }>;
 };
 
-export type WatchSubscriptionSummary = {
+type WatchSubscriptionSummary = {
   chainId: number;
   address: string;
   webhookConfigured: boolean;
 };
 
-export type WatchSummary = {
+type WatchSummary = {
   total: number;
   subscriptions: WatchSubscriptionSummary[];
 };
 
-export type DeepScanSummary = {
+type DeepScanSummary = {
   total: number;
   byStatus: Record<string, number>;
 };
 
-export type MetaSummary = {
+type MetaSummary = {
   version: string;
   uptimeSeconds: number;
   timestamp: string;
 };
 
-// --- Collectors (fs + read-only DuckDB; one section each) ---
-
 const listDir = async (path: string): Promise<string[]> => {
   try {
     return await readdir(path);
   } catch {
-    // Missing (or momentarily unreadable) directory: an empty listing is
-    // the honest answer for a fresh install, not a section failure.
     return [];
   }
 };
@@ -171,7 +125,6 @@ const fileSize = async (path: string): Promise<number | null> => {
   }
 };
 
-/** data/ footprint: main db size, legacy data/chains files, solc compiler cache. */
 export async function collectStorageSummary(): Promise<StorageSummary> {
   const mainDbPath = parseMainDbPath(process.env.DATABASE_URL);
   const dataRoot = dirname(mainDbPath);
@@ -214,7 +167,6 @@ export async function collectStorageSummary(): Promise<StorageSummary> {
   };
 }
 
-/** Indexing ranges per chain by status — a read-only GROUP BY, no jobs touched. */
 export async function collectIndexingSummary(): Promise<IndexingSummary> {
   const rows = await db
     .select({
@@ -231,13 +183,6 @@ export async function collectIndexingSummary(): Promise<IndexingSummary> {
   return { total, chains };
 }
 
-/**
- * Watch subscriptions straight from the table — NOT WatchService: the ops
- * snapshot must not depend on the watcher's in-memory state, and the
- * webhook_url column is arriving in a sibling change, so a database from
- * before that migration makes this select throw (unknown column). The
- * caller degrades exactly this section to {error:'unavailable'}.
- */
 export async function collectWatchSummary(): Promise<WatchSummary> {
   const result: unknown = await db.execute(
     sql`select chain_id, address, webhook_url from watch_subscriptions order by chain_id, address`,
@@ -253,15 +198,12 @@ export async function collectWatchSummary(): Promise<WatchSummary> {
     subscriptions.push({
       chainId,
       address: typeof record.address === 'string' ? record.address : String(record.address),
-      // Unset is NULL by writer convention (empty string on PUT means
-      // "clear" and stores NULL), but a defensive trim covers any stray.
       webhookConfigured: typeof record.webhook_url === 'string' && record.webhook_url.trim() !== '',
     });
   }
   return { total: subscriptions.length, subscriptions };
 }
 
-/** Deep-scan job counts by status — same main DB, same read-only posture. */
 export async function collectDeepScanSummary(): Promise<DeepScanSummary> {
   const rows = await db
     .select({
@@ -277,7 +219,6 @@ export async function collectDeepScanSummary(): Promise<DeepScanSummary> {
   return { total, byStatus };
 }
 
-/** Process facts for the header card — never fails (appVersion degrades to 'unknown'). */
 export function collectMetaSummary(): MetaSummary {
   return {
     version: appVersion(),

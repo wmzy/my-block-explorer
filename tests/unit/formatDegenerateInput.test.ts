@@ -1,16 +1,3 @@
-// Display formatters rendered their raw arithmetic on bad input instead
-// of a degraded state, so a value the app could not read reached the page
-// as "Invalid Date" / "NaN undefined" / "NaNd NaNh" / "NaN%" / "-5s".
-//
-// Every source here is genuinely reachable with junk: an unparseable or
-// empty timestamp string from a row or a payload, and a negative / NaN
-// size or duration from a byte count the server could not compute (the
-// ops storage section already reports mainDbBytes: null for that, and the
-// uninstall preview reports a missing size as unknown — but a NaN that
-// slips past a type guard still landed on the page verbatim).
-//
-// The rule: absence and nonsense render an explicit placeholder. Zero and
-// legitimate values are untouched.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   formatDateTime,
@@ -41,7 +28,6 @@ describe('degenerate input renders a placeholder, never NaN/Invalid', () => {
     expect(formatRelativeTime('2026-10-01T11:30:00.000Z')).toBe('30 min ago');
     expect(formatRelativeTime('2026-10-01T09:00:00.000Z')).toBe('3 hours ago');
     expect(formatRelativeTime('2026-09-29T12:00:00.000Z')).toBe('2 days ago');
-    // A timestamp in the future must not claim "just now".
     expect(formatRelativeTime('2026-10-01T13:30:00.000Z')).toBe('in 1h 30m');
   });
 
@@ -74,9 +60,6 @@ describe('degenerate input renders a placeholder, never NaN/Invalid', () => {
   });
 
   it('formatDateTime renders one pinned en-US shape for every input kind', () => {
-    // Same instant as ISO string, epoch millis, and Date: the unified
-    // absolute renderer must not depend on the host locale or the input
-    // form (the per-view toLocaleString copies it replaced did both).
     const iso = '2026-11-09T14:03:05.000Z';
     const expected = new Date(iso).toLocaleString('en-US', {
       year: 'numeric',

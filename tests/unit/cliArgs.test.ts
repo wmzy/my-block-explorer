@@ -1,18 +1,8 @@
-// Arg-surface contract for the my-block-explorer bin: src/cliArgs.ts is
-// the pure half of src/cli.ts (no process.exit, no console, no server
-// graph), so every branch below runs in-process. The allowNegative pin is
-// the load-bearing one: --no-open only parses because of that flag, and
-// the failure mode of dropping it lives in the built bundle, not types.
 import { describe, it, expect, afterAll } from 'vitest';
 import { mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// The no-side-effects pin runs FIRST and controls the import: the module
-// must be loaded while cwd is an empty temp dir, so a regression that
-// adds a static server-graph import to cliArgs.ts (the DuckDB adapter
-// constructor mkdirs data/) materializes data/ right here and fails the
-// assertion below instead of silently passing on an already-dirty cwd.
 const emptyCwd = mkdtempSync(join(tmpdir(), 'cliargs-no-side-effects-'));
 const previousCwd = process.cwd();
 process.chdir(emptyCwd);
@@ -70,9 +60,6 @@ describe('parseCliArgs — serve shape', () => {
   });
 
   it('parses --no-open as open:false — the allowNegative dependence', () => {
-    // With allowNegative dropped, util.parseArgs rejects --no- prefixed
-    // flags as unknown options ("Unknown option '--no-open'"); the result
-    // here must be a serve with open:false, never an error result.
     const result = parseCliArgs(['--no-open']);
     expect(result).toEqual({ kind: 'serve', port: undefined, open: false });
   });
@@ -151,10 +138,6 @@ describe('parseCliArgs — junk args', () => {
 
 describe('parseCliArgs — import-time side effects', () => {
   it('importing the module in an empty cwd creates no data/ directory', () => {
-    // The DuckDB adapter constructor mkdirs data/ relative to cwd; the
-    // whole point of the cliArgs extraction is that --help/--version stay
-    // side-effect-free in an empty directory. cliArgs was first imported
-    // (top of this file) with cwd = emptyCwd, so any leak lands there.
     expect(existsSync(join(emptyCwd, 'data'))).toBe(false);
     expect(existsSync(join(emptyCwd, 'data', 'blockchain.db'))).toBe(false);
   });

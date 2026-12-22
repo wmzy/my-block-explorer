@@ -1,15 +1,3 @@
-/**
- * AddressScanService walk engine against a real in-memory DuckDB (the
- * adapter auto-applies drizzle/*, so migration 0013's tables exist) and a
- * scripted RPC client: empty-segment advance, change discovery with
- * persisted findings, provider-error honesty (verbatim message, never
- * silently complete), checkpoint persistence and resume-from-cursor,
- * catch-up requeue from a completed walk, pause, conflict/force
- * semantics, delete, restart reconciliation, and the findings-hydration
- * read-path cache (remember / clear / evict-beyond-1000 / recency
- * refresh).
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -23,9 +11,6 @@ vi.mock('@/database/drizzle', async () => {
   return { db, ...schema };
 });
 vi.mock('@/database/init', async importOriginal => {
-  // Pass the REAL exports (sqlCountTotal et al.) through: services import
-  // helpers from '@/database/init', and swapping the module wholesale for
-  // the drizzle schema strips them.
   const actual = await importOriginal<typeof import('@/database/init')>();
   const mocked = await import('@/database/drizzle');
   return { ...actual, ...mocked };
@@ -35,9 +20,6 @@ vi.mock('@/services/ContractSourceService', () => ({ contractSourceService: {} }
 import { resetProviderCeilingsForTests } from '@/services/providerCeilings';
 
 beforeEach(async () => {
-  // The learned stride store is process-wide by design; this file's
-  // earlier cases persist a balanceScan shrink that would legitimately
-  // change a later walk's first batch. Start each case from a clean slate.
   await db.delete(providerLimitsByKind);
   resetProviderCeilingsForTests();
 });
@@ -77,8 +59,6 @@ import { addressService } from '@/services/AddressService';
 import type { DiscoveredTransaction } from '@/services/AddressService';
 import type { PublicClient } from 'viem';
 
-// Unique per call: tests share one in-memory database, so each test (and
-// each row a test inserts) needs its own (chain, address) key.
 let addressCounter = 0;
 const uniqueAddress = (): `0x${string}` => {
   addressCounter += 1;
@@ -100,7 +80,6 @@ type ClientSpec = {
   balances: (blockNumber: bigint) => bigint | Promise<bigint>;
   blocks?: Record<string, BlockSpec>;
   head?: bigint;
-  /** Scripts debug_traceTransaction: raw callTracer payload per tx hash, or a thrown provider error. */
   trace?: (hash: string) => unknown;
 };
 
@@ -125,7 +104,6 @@ const buildClient = (spec: ClientSpec): PublicClient =>
       if (method !== 'debug_traceTransaction') {
         throw new Error(`unexpected rpc method in test: ${method}`);
       }
-      // No trace script = a provider without the debug namespace.
       if (!spec.trace) {
         throw new Error('the method debug_traceTransaction does not exist/is not available');
       }
@@ -155,7 +133,6 @@ const getInternalTxs = async (chainId: number, address: string) =>
       and(eq(addressScanInternalTxs.chainId, chainId), eq(addressScanInternalTxs.address, address)),
     );
 
-// Every debug_traceTransaction the walk issued (any hash), in order.
 const traceCallHashes = (client: PublicClient): string[] => {
   const fn = client.request as unknown as {
     mock: { calls: Array<[{ method: string; params: unknown[] }]> };
@@ -173,8 +150,6 @@ const balanceCallBlocks = (client: PublicClient): bigint[] => {
 describe('deep scan walk engine', () => {
   it('advances empty segments checkpoint-by-checkpoint and completes flat walks', async () => {
     const address = uniqueAddress();
-    // Zero balance since genesis: every checkpoint pair compares equal,
-    // so each 50k-block segment verifies empty in a single read.
     const client = buildClient({ balances: () => 0n, head: 200_000n });
     mocks.client = client;
 
@@ -187,7 +162,6 @@ describe('deep scan walk engine', () => {
     expect(created.ok).toBe(true);
     if (!created.ok || created.result.outcome !== 'created') throw new Error('not created');
     expect(created.result.job.status).toBe('pending');
-    // 202-async start: the loop runs in the background; tests await it.
     expect(created.result.started).not.toBeNull();
     await created.result.started;
 
@@ -195,11 +169,7 @@ describe('deep scan walk engine', () => {
     expect(row?.status).toBe('complete');
     expect(row?.cursorBlock).toBe(200_000n);
     expect(row?.txsFound).toBe(0);
-    // Genesis-anchored completion derives complete coverage.
     expect(toScanJobDto(row).coverage).toBe('complete');
-    // Checkpoint efficiency: the baseline at block -1 is definitionally
-    // 0 (no read), then one read per segment: 49999, 99999, 149999,
-    // 199999, and the final 1-block segment to 200000.
     expect(balanceCallBlocks(client)).toEqual([49_999n, 99_999n, 149_999n, 199_999n, 200_000n]);
   });
 
@@ -269,10 +239,7 @@ describe('deep scan walk engine', () => {
 
     const row = await getJob(1, address);
     expect(row?.status).toBe('error');
-    // Verbatim provider message.
     expect(row?.errorMessage).toBe(providerMessage);
-    // Progress before the failure is checkpointed: the first 50k segment
-    // verified empty before the second segment's read failed.
     expect(row?.cursorBlock).toBe(49_999n);
     expect(toScanJobDto(row).coverage).toBeNull();
   });
@@ -282,8 +249,6 @@ describe('deep scan walk engine', () => {
     let firstSegmentReadFailed = false;
     const client = buildClient({
       balances: bn => {
-        // The very first checkpoint read (block 49999 with the default
-        // 50k batch) throttles once; smaller strides must succeed.
         if (!firstSegmentReadFailed && bn === 49_999n) {
           firstSegmentReadFailed = true;
           throw new Error('query limit exceeded: 100 req/interval');
@@ -305,15 +270,12 @@ describe('deep scan walk engine', () => {
 
     const row = await getJob(1, address);
     expect(row?.status).toBe('complete');
-    // The ladder shrank the stride: the first successful checkpoint lands
-    // at 24999 (25k batch), proving the batch halved instead of failing.
     const blocks = balanceCallBlocks(client).filter(bn => bn !== 49_999n);
     expect(blocks[0]).toBe(24_999n);
   });
 
   it('resumes exactly from the checkpointed cursor, never re-reading below it', async () => {
     const address = uniqueAddress();
-    // Simulate a paused mid-walk job: cursor 400, change at 600.
     await db.insert(addressScanJobs).values({
       chainId: 1,
       address,
@@ -356,8 +318,6 @@ describe('deep scan walk engine', () => {
     expect(row?.status).toBe('complete');
     expect(row?.cursorBlock).toBe(1000n);
     expect(row?.txsFound).toBe(1);
-    // Everything the walk read (baseline at 400, checkpoints, binary
-    // search) sits at or above the resume cursor.
     for (const bn of balanceCallBlocks(client)) {
       expect(bn).toBeGreaterThanOrEqual(400n);
     }
@@ -367,7 +327,6 @@ describe('deep scan walk engine', () => {
 
   it('catch-up requeues a completed walk and resumes from the cursor with findings intact', async () => {
     const address = uniqueAddress();
-    // A completed 0..1000 genesis walk that already found one tx at 600.
     await db.insert(addressScanJobs).values({
       chainId: 1,
       address,
@@ -386,7 +345,6 @@ describe('deep scan walk engine', () => {
       blockNumber: 600n,
     });
 
-    // The chain moved on: head 1500, a second change lands at 1300.
     const client = buildClient({
       head: 1500n,
       balances: bn => (bn < 600n ? 0n : bn < 1300n ? 5n : 9n),
@@ -410,8 +368,6 @@ describe('deep scan walk engine', () => {
     const caughtUp = await catchupScanJob(1, address);
     expect(caughtUp.ok).toBe(true);
     if (!caughtUp.ok) throw new Error('catchup failed');
-    // The returned job: requeued as pending, extended to the head, with
-    // cursor/blocksWalked preserved and blocksTotal recomputed.
     expect(toScanJobDto(caughtUp.job)).toMatchObject({
       status: 'pending',
       toBlock: 1500,
@@ -428,11 +384,8 @@ describe('deep scan walk engine', () => {
     expect(row?.toBlock).toBe(1500n);
     expect(row?.cursorBlock).toBe(1500n);
     expect(row?.txsFound).toBe(2);
-    // The pre-catchup finding survived; the new one joined it.
     const foundBlocks = (await getFindings(1, address)).map(f => f.blockNumber);
     expect(foundBlocks.sort((a, b) => Number(a - b))).toEqual([600n, 1300n]);
-    // Contiguous-cursor semantics: every balance read sits at or above
-    // the preserved cursor — no re-walk of the verified segment.
     for (const bn of balanceCallBlocks(client)) {
       expect(bn).toBeGreaterThanOrEqual(1000n);
     }
@@ -440,8 +393,6 @@ describe('deep scan walk engine', () => {
 
   it('pauses the live loop at the last checkpointed segment', async () => {
     const address = uniqueAddress();
-    // Balance reads block on manual release, so the test can pause the
-    // loop WHILE it is inside the walk (between checkpoint reads).
     const pendingReads: Array<(value: bigint) => void> = [];
     const client = buildClient({
       balances: () =>
@@ -460,18 +411,14 @@ describe('deep scan walk engine', () => {
     });
     if (!created.ok || created.result.outcome !== 'created') throw new Error('not created');
 
-    // Segment 1's checkpoint read at 49999: release it as empty (0n).
     await vi.waitFor(() => expect(pendingReads.length).toBe(1));
     pendingReads.shift()!(0n);
 
-    // Segment 2's read at 99999 is now in flight; pause mid-walk.
     await vi.waitFor(() => expect(pendingReads.length).toBe(1));
     expect(pauseScanJob(1, address)).toBe(true);
     pendingReads.shift()!(0n);
     await created.result.started;
 
-    // The loop settled segment 2, checkpointed its cursor, then observed
-    // the abort and flipped to paused instead of continuing.
     const row = await getJob(1, address);
     expect(row?.status).toBe('paused');
     expect(row?.cursorBlock).toBe(99_999n);
@@ -490,9 +437,6 @@ describe('deep scan walk engine', () => {
         },
       },
     });
-    // Gate the change block's getBlock: the walk is then mid-segment —
-    // past discovery (the balance search settled on block 100), right
-    // before the findings INSERT.
     const resolvers: Array<() => void> = [];
     let changeBlockReads = 0;
     let holdChangeBlock = true;
@@ -520,9 +464,6 @@ describe('deep scan walk engine', () => {
     if (!created.ok || created.result.outcome !== 'created') throw new Error('not created');
 
     await vi.waitFor(() => expect(changeBlockReads).toBe(1));
-    // While the segment is in flight, DELETE races it: the handle is
-    // flagged synchronously, then findings and job row are wiped. The
-    // gated walk must not resurrect either when it resumes.
     await deleteScanJob(1, address);
     resolvers.shift()!();
     await created.result.started;
@@ -571,10 +512,6 @@ describe('deep scan walk engine', () => {
     if (!created.ok || created.result.outcome !== 'created') throw new Error('not created');
 
     await vi.waitFor(() => expect(changeBlockReads).toBe(1));
-    // Force-replace onto bounds that EXCLUDE the old walk's change
-    // block: a block-100 finding in the new job would be foreign data.
-    // `started` here is the OLD loop's done promise (the replacement's
-    // own start is queued behind the draining loop).
     const replaced = await createOrReplaceScanJob(1, address, {
       fromBlock: 500,
       toBlock: 1000,
@@ -589,8 +526,6 @@ describe('deep scan walk engine', () => {
     const row = await getJob(1, address);
     expect(row?.fromBlock).toBe(500n);
     expect(row?.txsFound).toBe(0);
-    // The pinned invariant: NOTHING of the aborted old walk survived —
-    // its discovered tx is not a finding of the replacement job.
     const findings = await getFindings(1, address);
     expect(findings).toHaveLength(0);
     expect(findings.some(finding => finding.txHash === oldWalkTx)).toBe(false);
@@ -609,7 +544,6 @@ describe('deep scan walk engine', () => {
     expect(first.ok && first.result.outcome).toBe('created');
     if (first.ok && first.result.outcome === 'created') await first.result.started;
 
-    // Different bounds, no force → conflict.
     const conflict = await createOrReplaceScanJob(1, address, {
       fromBlock: 500,
       toBlock: 1000,
@@ -618,7 +552,6 @@ describe('deep scan walk engine', () => {
     });
     expect(conflict.ok && conflict.result.outcome).toBe('conflict');
 
-    // Same bounds → idempotent, existing row returned untouched.
     const again = await createOrReplaceScanJob(1, address, {
       fromBlock: 0,
       toBlock: 1000,
@@ -627,8 +560,6 @@ describe('deep scan walk engine', () => {
     });
     expect(again.ok && again.result.outcome).toBe('idempotent');
 
-    // A completed genesis job found one finding in the earlier test run;
-    // force-replace must wipe findings and reset the cursor.
     await db.insert(addressScanFindings).values({
       chainId: 1,
       address,
@@ -654,7 +585,6 @@ describe('deep scan walk engine', () => {
 
   it('restarts an errored job from its checkpoint on an idempotent re-POST', async () => {
     const address = uniqueAddress();
-    // Errored mid-walk at cursor 3000 (checkpointed).
     await db.insert(addressScanJobs).values({
       chainId: 1,
       address,
@@ -674,7 +604,6 @@ describe('deep scan walk engine', () => {
       force: false,
       includeTraces: false,
     });
-    // Same bounds → idempotent outcome, but the errored job restarts.
     expect(retried.ok && retried.result.outcome).toBe('idempotent');
     if (retried.ok && retried.result.outcome === 'idempotent') {
       expect(retried.result.started).not.toBeNull();
@@ -717,7 +646,6 @@ describe('deep scan walk engine', () => {
     const addressA = uniqueAddress();
     const addressB = uniqueAddress();
     const addressC = uniqueAddress();
-    // One shared client dispatching per-address manual gates.
     const gates = new Map<string, Array<(value: bigint) => void>>();
     const client = {
       getBlockNumber: vi.fn(async () => 1000n),
@@ -756,13 +684,11 @@ describe('deep scan walk engine', () => {
       created[label] = { started: result.result.started };
     }
 
-    // A and B occupy both slots, gated mid-segment; C queues as pending.
     await vi.waitFor(() => expect(gates.get(addressA)).toHaveLength(1));
     await vi.waitFor(() => expect(gates.get(addressB)).toHaveLength(1));
     expect((await getJob(1, addressC))?.status).toBe('pending');
     expect(gates.get(addressC)).toBeUndefined();
 
-    // Complete A: the freed slot pumps C's queued start.
     gates.get(addressA)![0](0n);
     await created.A.started;
     expect((await getJob(1, addressA))?.status).toBe('complete');
@@ -790,7 +716,6 @@ describe('deep scan walk engine', () => {
       status: 'running',
       txsFound: 0,
       errorMessage: null,
-      // An old checkpoint; the boot sweep flips it unconditionally.
       updatedAt: new Date(Date.now() - 5 * 60 * 1000),
     });
     await db.insert(addressScanJobs).values({
@@ -813,7 +738,6 @@ describe('deep scan walk engine', () => {
       status: 'running',
       txsFound: 0,
       errorMessage: null,
-      // Fresh checkpoint — flips anyway (no peer process can exist).
       updatedAt: new Date(),
     });
 
@@ -822,9 +746,6 @@ describe('deep scan walk engine', () => {
     const stranded = await getJob(1, strandedAddress);
     expect(stranded?.status).toBe('error');
     expect(stranded?.errorMessage).toBe('Interrupted by server restart — resume to continue');
-    // Freshness is irrelevant: Docker's single-writer lock means a row
-    // still 'running' at boot cannot belong to a live peer, so it flips
-    // too. Other statuses stay untouched; the second run is a no-op.
     expect((await getJob(1, liveAddress))?.status).toBe('error');
     await reconcileInterruptedAddressScans();
     expect((await getJob(1, pausedAddress))?.status).toBe('paused');
@@ -848,11 +769,7 @@ describe('deep scan walk engine', () => {
           number: 100n,
           timestamp: 1700000123n,
           transactions: [
-            // tx0: top-level transfer into the scanned address (a finding).
             { hash: tx0, from: otherA, to: address, value: 5n },
-            // tx1: never touches the address top-level — but its trace
-            // carries an internal call INTO the address, which is exactly
-            // why the walk traces the whole block, not just its own txs.
             { hash: tx1, from: otherB, to: victim, value: 1n },
           ],
         },
@@ -866,7 +783,6 @@ describe('deep scan walk engine', () => {
             value: '0x5',
             calls: [
               { type: 'CALL', from: address, to: victim, value: '0x2' },
-              // No value reported → stored as honest 0n.
               { type: 'DELEGATECALL', from: address, to: otherB },
             ],
           };
@@ -903,7 +819,6 @@ describe('deep scan walk engine', () => {
     expect(row?.status).toBe('complete');
     expect(row?.tracesRequested).toBe(true);
     expect(row?.tracesSupported).toBe(true);
-    // Only tx0 touches the address top-level; traces see more than the walk.
     expect(row?.txsFound).toBe(1);
     expect(row?.tracesRecorded).toBe(3);
 
@@ -932,7 +847,6 @@ describe('deep scan walk engine', () => {
       callType: 'call',
       reverted: true,
     });
-    // Timestamps derive from the block timestamp, ISO-UTC on the wire.
     for (const r of rows) {
       expect(new Date(r.blockTimestamp).toISOString()).toBe(
         new Date(1_700_000_123_000).toISOString(),
@@ -976,15 +890,10 @@ describe('deep scan walk engine', () => {
     await created.result.started;
 
     const row = await getJob(1, address);
-    // Tracing must never fail the job: the walk completed.
     expect(row?.status).toBe('complete');
     expect(row?.tracesSupported).toBe(false);
     expect(row?.tracesRecorded).toBe(0);
-    // Coverage honesty: 'complete' derives from the walk alone (genesis
-    // anchor), never from trace rows.
     expect(toScanJobDto(row).coverage).toBe('complete');
-    // One probe at the FIRST change block; the second change block makes
-    // zero trace RPC calls after the unsupported verdict.
     expect(traceCallHashes(client)).toHaveLength(1);
     expect(await getInternalTxs(1, address)).toHaveLength(0);
   });
@@ -1021,8 +930,6 @@ describe('deep scan walk engine', () => {
     expect(await getInternalTxs(1, address)).toHaveLength(0);
     const row = await getJob(1, address);
     expect(row?.tracesRequested).toBe(false);
-    // The additive DTO fields are present even for non-traced jobs, with
-    // the pinned defaults (false / not-yet-probed null / 0).
     expect(toScanJobDto(row)).toMatchObject({
       tracesRequested: false,
       tracesSupported: null,
@@ -1033,13 +940,8 @@ describe('deep scan walk engine', () => {
   it('re-traces a resumed block without duplicating rows (composite-PK onConflictDoNothing)', async () => {
     const address = uniqueAddress();
     const otherA = `0x${'11'.repeat(20)}`;
-    // Annotated: template expressions over .repeat() infer plain string,
-    // but the address-typed columns are `0x${string}`.
     const victim: `0x${string}` = `0x${'55'.repeat(20)}`;
     const txHash: `0x${string}` = `0x${'dd'.repeat(32)}`;
-    // A paused walk whose previous run crashed AFTER writing the trace
-    // row but BEFORE checkpointing the cursor past block 100 — the exact
-    // window the composite-PK dedupe defends.
     await db.insert(addressScanJobs).values({
       chainId: 1,
       address,
@@ -1146,8 +1048,6 @@ describe('deep scan walk engine', () => {
     expect(page.total).toBe(3);
     expect(page.offset).toBe(0);
     expect(page.limit).toBe(50);
-    // Newest-first by block, then tx index within the block (the pinned
-    // DTO carries no transactionIndex — order proves the tiebreak).
     expect(page.transactions.map(t => [t.blockNumber, t.transactionHash])).toEqual([
       [300, tx300],
       [100, tx100b],
@@ -1162,17 +1062,14 @@ describe('deep scan walk engine', () => {
       reverted: false,
       tracePath: '0',
     });
-    // Timestamp is ISO-8601 UTC off the block timestamp.
     expect(page.transactions[0].timestamp).toBe(new Date(1_700_000_300_000).toISOString());
 
-    // Pagination windows over the same set.
     const window1 = await listInternalTransactions(1, address, { offset: 1, limit: 1 });
     expect(window1.transactions.map(t => t.blockNumber)).toEqual([100]);
     expect(window1.total).toBe(3);
     expect(window1.offset).toBe(1);
     expect(window1.limit).toBe(1);
 
-    // Unknown address: an honest empty page, never an error.
     expect(
       await listInternalTransactions(1, `0x${'f'.repeat(40)}`, { offset: 0, limit: 50 }),
     ).toEqual({ transactions: [], total: 0, offset: 0, limit: 50 });
@@ -1182,10 +1079,6 @@ describe('deep scan walk engine', () => {
 describe('getAddressTransactions deep-scan merge (service level)', () => {
   it('serves findings through the heuristic zero-balance skip, with the honesty coverage floor', async () => {
     const address = uniqueAddress();
-    // Non-zero nonce (an outgoing tx once existed) but balance 0 now:
-    // the heuristic honestly reports coverage 'none' with no list — the
-    // persisted deep-scan findings are the only channel that can serve
-    // this address's history.
     mocks.client = buildClient({ balances: () => 0n, head: 1000n });
 
     const finding: DiscoveredTransaction = {
@@ -1197,21 +1090,14 @@ describe('getAddressTransactions deep-scan merge (service level)', () => {
       timestamp: '2026-09-24T00:00:00.000Z',
     };
 
-    // First call: fresh search path (heuristic skip) + merge.
     const fresh = await addressService.getAddressTransactions(1, address, 20, 0, undefined, {
       deepScanFindings: [finding],
     });
     expect(fresh.transactions.map(tx => tx.hash)).toEqual([finding.hash]);
     expect(fresh.total).toBe(1);
     expect(fresh.reason).toBe('zero-balance');
-    // Honesty floor: heuristic 'none' cannot stand while findings are
-    // served; 'partial' is the honest verdict short of a route-level
-    // complete lift.
     expect(fresh.coverage).toBe('partial');
 
-    // Second call: the cached canonical result serves with the SAME
-    // merge semantics (cache stays heuristic-only; findings merge at
-    // read time).
     const cached = await addressService.getAddressTransactions(1, address, 20, 0, undefined, {
       deepScanFindings: [finding],
     });
@@ -1219,7 +1105,6 @@ describe('getAddressTransactions deep-scan merge (service level)', () => {
     expect(cached.total).toBe(1);
     expect(cached.coverage).toBe('partial');
 
-    // Without findings the legacy verdict returns: 'none', empty list.
     const legacy = await addressService.getAddressTransactions(1, address, 20, 0, undefined);
     expect(legacy.transactions).toEqual([]);
     expect(legacy.total).toBe(0);
@@ -1228,7 +1113,6 @@ describe('getAddressTransactions deep-scan merge (service level)', () => {
 });
 
 describe('hydrateFindings read-path cache', () => {
-  // Minimal scripted client for the hydration RPC surface only.
   const hydrateClient = () => {
     const getTransaction = vi.fn(
       async ({ hash }: { hash: `0x${string}` }) => ({
@@ -1298,9 +1182,7 @@ describe('hydrateFindings read-path cache', () => {
 
     const txs = Array.from({ length: 1000 }, (_, i) => envelope(i));
     rememberHydratedTransactions(txs);
-    // Re-setting an early entry refreshes its recency to newest.
     rememberHydratedTransactions([txs[0]]);
-    // One more write overflows to 1001 and evicts the oldest untouched key.
     const extra = envelope(1000);
     rememberHydratedTransactions([extra]);
 
@@ -1309,8 +1191,6 @@ describe('hydrateFindings read-path cache', () => {
       `0x${'bb'.repeat(20)}`,
       [txs[0], txs[1], extra].map(findingOf),
     );
-    // Only the evicted txs[1] goes back to RPC; the refreshed txs[0] and
-    // the newest extra still hit the cache.
     expect(getTransaction).toHaveBeenCalledTimes(1);
     expect(getTransaction).toHaveBeenCalledWith({ hash: txs[1].hash });
     expect(out[0]).toEqual(txs[0]);
@@ -1319,10 +1199,6 @@ describe('hydrateFindings read-path cache', () => {
   });
 });
 
-// The transactions endpoint hydrates scan findings over RPC, so its read
-// must be bounded and deterministic (newest first) — an unbounded read was
-// one hydrate per persisted finding on every request, and an unordered one
-// made truncation arbitrary.
 describe('getScanFindings — bounded, newest-first total order', () => {
   const seed = async (
     address: `0x${string}`,

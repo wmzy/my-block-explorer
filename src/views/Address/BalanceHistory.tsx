@@ -1,17 +1,3 @@
-// Balance over time (discovered) — collapsible Address-page card.
-//
-// Self-contained: fetches its own page of the SAME discovered-tx
-// endpoint the tx list uses, extended with ?balanceHistory=1 (the
-// backend serves both from one canonical ~60s search cache, so the chart
-// and the on-screen list can never disagree). The chart itself is
-// computed client-side (./balanceHistory) and anchored to the LIVE RPC
-// balance passed in as a prop — the newest point is always the balance
-// shown elsewhere on the page.
-//
-// Honesty contract (project-wide): the underlying discovery is a
-// heuristic, so the chart always carries the incompleteness caveat, and
-// a live-balance/deltas mismatch renders as an explicit unknown-history
-// step rather than a silently offset curve.
 import { css, cx } from '@linaria/core';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
@@ -32,34 +18,21 @@ import {
   type BalanceTxInput,
 } from '@/views/Address/balanceHistory';
 
-// The route clamps limit to 50 — the widest page there is. The chart
-// wants as many of the discovered points as one response can carry;
-// when discovery found more, the caveat says so instead of truncating
-// silently.
 const CHART_TX_LIMIT = 50;
 
-/** Response envelope of the extended transactions endpoint (fields the card consumes). */
 export type BalanceHistoryPage = {
   chainId: number;
   address: string;
   transactions: BalanceTxInput[];
-  /** Discovered (deduped) count — may exceed transactions.length (page cap). */
   total: number;
   coverage?: 'complete' | 'partial' | 'none';
   reason?: 'no-transactions' | 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
   searchWindowBlocks?: number;
-  /** Backend-computed cumulative series (anchor + one point per discovered tx). */
   balancePoints?: { blockNumber: string; timestamp: string; cumulativeValue: string }[];
   balancePointsCount?: number;
 };
 
-/**
- * Fetch the chart's own page from the extended endpoint. Like the tx
- * list, this rides `longRunningApi` (the server scans under its own 30s
- * budget) and resolves undefined without a request for gated keys
- * (chainId <= 0 / empty address).
- */
-export function fetchAddressBalanceHistory(
+function fetchAddressBalanceHistory(
   chainId: number,
   address: string,
   searchWindow?: number,
@@ -73,49 +46,24 @@ export function fetchAddressBalanceHistory(
   );
 }
 
-// The window rides in the cache key: a widened ?window= must resolve to
-// a fresh entry, never a stale narrow-window chart.
-export const balanceHistoryCache = createQueryCache<
+const balanceHistoryCache = createQueryCache<
   BalanceHistoryPage | undefined,
   [number, string, number | undefined]
 >('address-balance-history');
 
 const queryBalanceHistory = bindQueryFn(fetchAddressBalanceHistory, balanceHistoryCache);
 
-// Exported for the Overview card's SummaryStatsRow: same args → same
-// cache entry the BalanceHistory chart consumes, so the stats strip and
-// the chart can never disagree AND cost zero extra requests.
 export const useBalanceHistoryQuery = createQueryHook({ queryFn: queryBalanceHistory });
 
-export type BalanceHistoryProps = {
-  /**
-   * Live native balance in wei (BigInt of addressRealTime's balanceWei).
-   * null = live balance unavailable; the card degrades to a
-   * discovered-change-only chart labeled as such.
-   */
+type BalanceHistoryProps = {
   currentBalance: bigint | null;
-  /** Chain of the address — scopes the fetch and picks native-currency decimals/symbol. */
   chainId: number;
-  /** The viewed address; credit/debit direction compares case-insensitively. */
   address: string;
-  /**
-   * Optional search window (blocks). Pass the Address page's ?window= so
-   * the chart rides the SAME cached scan as the tx list; omit for the
-   * backend's default window.
-   */
   searchWindow?: number;
-  /** Collapsed by default; pass true to mount expanded. */
   defaultExpanded?: boolean;
-  /** Extra class for the card container (e.g. page-level spacing). */
   className?: string;
 };
 
-// --- styles ---
-
-// Fixed 240x96 viewBox stretched horizontally (preserveAspectRatio="none"),
-// gas-panel pattern; non-scaling strokes keep the line weight uniform at
-// any width. 96 (vs the gas sparkline's 48) leaves headroom for the
-// unknown-history step without flattening the curve.
 const balanceChartSvg = css`
   display: block;
   width: 100%;
@@ -131,8 +79,6 @@ const balanceChartLine = css`
   vector-effect: non-scaling-stroke;
 `;
 
-// The unknown-history step is not data — dashed so it never reads as a
-// mined balance change.
 const balanceChartGapLine = css`
   stroke: var(--haze-color-text-muted);
   stroke-width: 1.5;
@@ -146,9 +92,6 @@ const balanceChartArea = css`
   fill: var(--haze-color-primary-subtle);
 `;
 
-// Event markers: vertical ticks instead of circles — a circle would
-// stretch into an ellipse under preserveAspectRatio="none", while a
-// non-scaling-stroke tick stays uniform at any card width.
 const balanceChartTick = css`
   stroke: var(--haze-color-primary);
   stroke-width: 1.5;
@@ -169,9 +112,6 @@ const balanceFacts = css`
   row-gap: var(--haze-space-1);
   margin-top: var(--haze-space-3);
 
-  /* Narrow screens: the Now/Low/High trio never fits one ~340px row with
-     the window label — stack into label/value pairs (same breakpoint as
-     the app-wide stacking convention). */
   @media (max-width: 768px) {
     grid-template-columns: auto auto;
     column-gap: var(--haze-space-4);
@@ -218,8 +158,6 @@ const balanceUnavailable = css`
   padding: var(--haze-space-2) 0;
 `;
 
-// Chart-shaped first-load placeholder: the shared shimmer pulse
-// (components/ui/skeleton) over this surface's muted block.
 const balanceChartSkeleton = cx(
   shimmerPulse,
   css`
@@ -231,9 +169,6 @@ const balanceChartSkeleton = cx(
   `,
 );
 
-// --- helpers ---
-
-/** Tooltip text for one chart point — block number plus a formatted, kind-honest value. */
 function tickTitle(
   point: BalanceChartPoint,
   series: BalanceSeries,
@@ -257,8 +192,6 @@ function tickTitle(
   }
 }
 
-// Copy for a settled-but-empty discovery, mirroring the endpoint's
-// honesty semantics (coverage/reason) instead of a bare "no data".
 const EMPTY_DISCOVERY_COPY: Record<string, string> = {
   'zero-balance': 'Balance is zero — nothing to chart.',
   'no-outgoing-transactions': 'No outgoing transactions; incoming activity cannot be scanned.',
@@ -266,19 +199,6 @@ const EMPTY_DISCOVERY_COPY: Record<string, string> = {
   'default': 'No discovered transactions to chart.',
 };
 
-/**
- * Attach block times to the tx rows for the time-proportional x axis.
- * Exported: the Overview card's SummaryStatsRow applies the same
- * alignment so both surfaces show the same dates from one response.
- * The wire's tx rows carry NO timestamp (formatTransactionForApi only
- * converts Date instances while the discovered set stores ISO strings —
- * pre-existing behavior), but the backend balancePoints serialize theirs
- * as-is: anchor + one point per discovered tx, oldest first. When that
- * series covers the full set (length === total + 1), tx[i] (newest
- * first) aligns with the LAST entries of the points array. Any mismatch
- * leaves the rows untouched — the chart then falls back to even index
- * spacing, never to a fabricated time.
- */
 export function withBlockTimes(page: BalanceHistoryPage): BalanceTxInput[] {
   const points = page.balancePoints;
   if (
@@ -297,14 +217,6 @@ export function withBlockTimes(page: BalanceHistoryPage): BalanceTxInput[] {
   });
 }
 
-/**
- * Collapsible "Balance over time (discovered)" card for the Address
- * page. Hand-rolled SVG chart (gas-panel sparkline pattern): area +
- * polyline over block TIME, one tick per discovered transaction with a
- * block-number/balance tooltip, and a dashed leading step when the
- * discovered deltas do not reconcile with the live balance. See props
- * (JSDoc'd) for wiring; Main mounts this below the Overview card.
- */
 export function BalanceHistory({
   currentBalance,
   chainId,
@@ -315,9 +227,6 @@ export function BalanceHistory({
 }: BalanceHistoryProps) {
   const query = useBalanceHistoryQuery([chainId, address, searchWindow]);
 
-  // Cross-chain guard (gas-panel pattern): the query layer's store keeps
-  // the last settle across an args switch, so another chain's payload is
-  // treated as absent.
   const data = ownResult(query.data, { chainId });
 
   const chainInfo = getChainInfo(chainId);
@@ -331,8 +240,6 @@ export function BalanceHistory({
   );
   const geometry = useMemo(() => buildBalanceChartGeometry(series.points), [series.points]);
 
-  // Dashed unknown-history step (gap-origin → pre-history) drawn apart
-  // from the solid discovered-balance line.
   const gapFrom = series.hasResidualGap ? 1 : 0;
   const pathFrom = (from: number, to: number): string =>
     geometry.xs
@@ -351,8 +258,6 @@ export function BalanceHistory({
   let body: ReactNode;
   if (data !== undefined) {
     if (series.points.length === 0) {
-      // Nothing discovered AND no live balance — say why, per the
-      // endpoint's own coverage semantics.
       body = (
         <div className={balanceUnavailable} data-testid="balance-history-empty">
           {EMPTY_DISCOVERY_COPY[data.reason ?? 'default'] ?? EMPTY_DISCOVERY_COPY.default}
@@ -446,8 +351,6 @@ export function BalanceHistory({
       </div>
     );
   } else {
-    // Defensive: gated key (chainId <= 0) resolves undefined without an
-    // error — nothing to chart, and nothing to claim either.
     body = <div className={balanceUnavailable}>Balance history unavailable.</div>;
   }
 

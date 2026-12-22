@@ -1,10 +1,3 @@
-// Three-state segmented control (chain symbol / Gwei / Wei) for the
-// value-unit preference. Styling and a11y mirror the Address page's
-// segmented tabs: one role="group" strip of native buttons whose active
-// state rides on aria-pressed — exposed and styled from one source of
-// truth. The preference itself lives in util/units (storage + change
-// subscription), so clicking here re-renders every mounted consumer (the
-// Value and Transaction Fee rows) without a reload.
 import { css, cx } from '@linaria/core';
 import { useSyncExternalStore } from 'react';
 
@@ -19,8 +12,6 @@ const toggleGroupStyle = css`
   background: var(--haze-color-bg-subtle);
 `;
 
-// Compact variant of the Address page's tab button: the strip sits inside
-// an InfoGrid row beside mono figures, so it keeps the small text size.
 const segmentStyle = css`
   border: none;
   background: transparent;

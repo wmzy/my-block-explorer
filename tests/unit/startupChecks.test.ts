@@ -7,8 +7,6 @@ import {
   type StartupSecurityEnv,
 } from '@/startupChecks';
 
-// Pure posture logic; only the runner tests touch console/process, both
-// spied so nothing leaks into the suite output or exits the worker.
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -29,10 +27,6 @@ describe('isLoopbackHost', () => {
     expect(isLoopbackHost('::1')).toBe(true);
     expect(isLoopbackHost('[::1]')).toBe(true);
     expect(isLoopbackHost('0:0:0:0:0:0:0:1')).toBe(true);
-    // The fold onto the shared cors-origins socket predicate also
-    // accepts the v4-mapped spelling (its ::ffff:-stripping
-    // normalization): a HOST of ::ffff:127.0.0.1 is a loopback bind,
-    // which the old local copy misread as remote.
     expect(isLoopbackHost('::ffff:127.0.0.1')).toBe(true);
     expect(isLoopbackHost('[::ffff:127.0.0.1]')).toBe(true);
   });
@@ -96,17 +90,7 @@ describe('evaluateStartupSecurity', () => {
     expect(posture.level).toBe('ok');
   });
 
-  // The exhaustive posture matrix — loopback × ADMIN_TOKEN × ENABLE_DEBUG_API
-  // × ALLOW_INSECURE_START, every cell. The named cases above document the
-  // interesting rows; this pins the whole decision table so a future edit
-  // to evaluateStartupSecurity cannot silently shift an untouched cell.
-  // Derivation, exactly as the module header documents:
-  // - fatal ⟺ non-loopback ∧ debug ∧ no bypass
-  // - warn  ⟺ non-loopback ∧ ¬fatal ∧ (no token ∨ debug) — the bypass
-  //   only converts fatal to warn; it never silences the tokenless warning
-  // - ok    otherwise (every loopback bind, and fully-armed public binds)
   it.each([
-    // [host, adminToken, enableDebugApi, allowInsecureStart, expected level]
     ['localhost', 'secret', '1', '1', 'ok'],
     ['localhost', 'secret', '1', undefined, 'ok'],
     ['localhost', 'secret', undefined, '1', 'ok'],
@@ -169,8 +153,6 @@ describe('runStartupSecurityChecks', () => {
     expect(message).toContain('SECURITY WARNING');
     expect(message).toContain('ADMIN_TOKEN is not configured');
     expect(message).toContain('every mutating route is UNGATED');
-    // The only fail-closed exceptions, called out so the generic claim is
-    // anchored to the two raw-SQL surfaces that stay gated.
     expect(message).toContain('/api/sql');
     expect(message).toContain('/api/ops/uninstall');
   });

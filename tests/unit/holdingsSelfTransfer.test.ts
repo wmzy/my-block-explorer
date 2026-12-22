@@ -1,28 +1,3 @@
-// Holdings were netted from the server's collapsed `direction` field, so a
-// SELF-TRANSFER (from === to === the viewed address) counted as a full
-// outflow.
-//
-// The backend scans each event shape twice — once filtered by `from`,
-// once by `to` — and dedupes a self-transfer down to a SINGLE row whose
-// direction is 'out' (services/TokenTransferService.ts: "within each event
-// shape the outgoing query runs before the incoming one, so a
-// self-transfer (from == to == address) is recorded once with direction
-// 'out'"). `direction` is therefore a SCAN-ORDER artifact for exactly the
-// rows where both parties are the viewed address, and it is lossy: the
-// collapsed row has no way to say "both sides are me".
-//
-// aggregateTokenHoldings took `direction === 'in' ? +1 : -1`, so:
-//
-//   - an ERC-20 self-transfer of 1000 units netted to −1000 instead of 0
-//     (the card drops a holding the address still has, and can even show a
-//     negative balance);
-//   - an ERC-721 self-transfer decremented the id's held-count multiset
-//     to 0, so an NFT the address still owns disappeared from holdings.
-//
-// Both sibling aggregators already net from/to and say why
-// (nftHoldings.ts: "In/out is derived from the row's from/to against the
-// viewed address (NOT the backend `direction` field)"; tokenOverview.ts
-// the same). This is the odd one out.
 import { describe, it, expect } from 'vitest';
 
 import { aggregateTokenHoldings } from '@/views/Address/holdings';
@@ -44,12 +19,10 @@ const transfer = (overrides: Overrides): TokenTransfer => ({
   from: OTHER,
   to: ADDRESS,
   value: '1000',
-  // The backend's collapsed verdict: a self-transfer is recorded as 'out'.
   direction: 'out',
   ...overrides,
 });
 
-/** Self-transfer as the backend actually serves it: one row, direction 'out'. */
 const selfTransfer = (overrides: Overrides = {}): TokenTransfer =>
   transfer({ from: ADDRESS, to: ADDRESS, ...overrides });
 
@@ -60,7 +33,6 @@ describe('aggregateTokenHoldings — a self-transfer changes no balance', () => 
   it('nets an ERC-20 self-transfer to zero instead of an outflow', () => {
     const holdings = aggregateTokenHoldings([selfTransfer({ value: '1000' })], erc20(), ADDRESS);
 
-    // The address sent 1000 to itself: it still holds what it held.
     expect(holdings).toHaveLength(0);
   });
 
@@ -131,8 +103,6 @@ describe('aggregateTokenHoldings — a self-transfer changes no balance', () => 
   });
 
   it('ignores a token-mode row, which says nothing about the holder', () => {
-    // Mint/burn rows carry direction 'none' and neither party is the viewed
-    // address; they must not move its balance.
     const holdings = aggregateTokenHoldings(
       [
         transfer({

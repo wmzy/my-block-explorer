@@ -1,31 +1,21 @@
-// Revoke-prefill wiring: the FunctionCallForm's initialArgs land in the
-// argument inputs once on mount (user edits still win, submit carries the
-// parsed prefill), and ContractInteract consumes a ?revoke= intent — the
-// verified ABI's exact-signature function wins over the bundled standard
-// fragment (with the honest standard-ABI note in that fallback), the
-// per-kind args are pre-filled on the rendered form, and an unverified
-// contract still gets the revoke surface via the fragment alone.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import './pages/helpers/token/contractInteractionMock';
+import {
+  CONTRACT,
+  TRANSFER_ABI as NO_APPROVE_ABI,
+  verifiedSource,
+} from './pages/helpers/token/interactFixtures';
+import { renderInteractAt, type InteractProps } from './pages/helpers/token/interactHarness';
+import { callFormProps, renderCallForm } from './pages/helpers/token/callFormHarness';
 
 import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
-import { ContractInteract } from '@/views/Contract/ContractInteract';
 import { simulateContract } from '@/util/contractInteraction';
-import type { EnhancedContractFunction } from '@/util/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractAbi';
 import type { ContractSource } from '@/views/Contract/types';
 import type { RevokeIntent } from '@/views/Contract/revokeIntent';
 
-vi.mock('@/util/contractInteraction', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/util/contractInteraction')>();
-  return {
-    ...actual,
-    readContract: vi.fn(),
-    simulateContract: vi.fn(),
-  };
-});
-
-const CONTRACT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SPENDER = '0x1111111111111111111111111111111111111111';
 const OPERATOR = '0x2222222222222222222222222222222222222222';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -47,9 +37,6 @@ const erc1155Intent: RevokeIntent = {
   spender: OPERATOR,
 };
 
-// MKR-style parameter names on purpose: same canonical signature as the
-// standard fragment but distinguishable input labels, so the tests can
-// tell the verified-ABI form from the fragment form apart.
 const VERIFIED_APPROVE_ABI = JSON.stringify([
   {
     type: 'function',
@@ -63,39 +50,10 @@ const VERIFIED_APPROVE_ABI = JSON.stringify([
   },
 ]);
 
-const NO_APPROVE_ABI = JSON.stringify([
-  {
-    type: 'function',
-    name: 'transfer',
-    inputs: [
-      { name: 'to', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-    ],
-    outputs: [{ name: '', type: 'bool' }],
-    stateMutability: 'nonpayable',
-  },
-]);
+const simpleSource = (abi: string): ContractSource => verifiedSource(abi, CONTRACT, 'Token');
 
-const simpleSource = (abi: string): ContractSource => ({
-  chainId: 1,
-  address: CONTRACT,
-  name: 'Token',
-  sourceCode: '',
-  abi,
-  verificationStatus: 'verified',
-  verificationSource: 'sourcify',
-  lastChecked: '2026-01-01T00:00:00Z',
-});
-
-const renderInteract = (props: Partial<Parameters<typeof ContractInteract>[0]> = {}) =>
-  render(
-    <ContractInteract
-      chainId={1}
-      contractAddress={CONTRACT}
-      contractSource={simpleSource(VERIFIED_APPROVE_ABI)}
-      {...props}
-    />,
-  );
+const renderInteract = (props: InteractProps = {}) =>
+  renderInteractAt(CONTRACT, simpleSource(VERIFIED_APPROVE_ABI), props);
 
 beforeEach(() => {
   vi.mocked(simulateContract).mockReset();
@@ -118,20 +76,11 @@ describe('FunctionCallForm initialArgs prefill', () => {
 
   const renderForm = (initialArgs?: readonly string[]) => {
     const onCall = vi.fn();
-    render(
-      <FunctionCallForm
-        func={approveWrite}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        initialArgs={initialArgs}
-        defaultExpanded
-      />,
-    );
+    renderCallForm(approveWrite, onCall, {
+      contractAddress: CONTRACT,
+      initialArgs,
+      defaultExpanded: true,
+    });
     return onCall;
   };
 
@@ -174,8 +123,6 @@ describe('FunctionCallForm initialArgs prefill', () => {
 
     expect(screen.getByLabelText('spender (address)')).toHaveValue(SPENDER);
     expect(screen.getByLabelText('value (uint256)')).toHaveValue('');
-    // Without an abi carrying a 1-input approve overload, the padded
-    // empty input is honestly required — no omission is promised.
     expect(screen.getByLabelText('value (uint256)')).toHaveAttribute(
       'placeholder',
       'Enter uint256',
@@ -184,54 +131,19 @@ describe('FunctionCallForm initialArgs prefill', () => {
 
   it('re-prefills when the payload itself changes, never on unrelated renders', () => {
     const onCall = vi.fn();
-    const { rerender } = render(
-      <FunctionCallForm
-        func={approveWrite}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        initialArgs={[SPENDER, '0']}
-        defaultExpanded
-      />,
-    );
+    const formProps = (initialArgs: readonly string[]) =>
+      callFormProps(approveWrite, onCall, {
+        contractAddress: CONTRACT,
+        initialArgs,
+        defaultExpanded: true,
+      });
+    const { rerender } = render(<FunctionCallForm {...formProps([SPENDER, '0'])} />);
 
-    // User edits; a rerender with the SAME payload must not clobber it.
     fireEvent.change(screen.getByLabelText('value (uint256)'), { target: { value: '9' } });
-    rerender(
-      <FunctionCallForm
-        func={approveWrite}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        initialArgs={[SPENDER, '0']}
-        defaultExpanded
-      />,
-    );
+    rerender(<FunctionCallForm {...formProps([SPENDER, '0'])} />);
     expect(screen.getByLabelText('value (uint256)')).toHaveValue('9');
 
-    // A different payload (another intent landed on the same form) wins.
-    rerender(
-      <FunctionCallForm
-        func={approveWrite}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        initialArgs={[OPERATOR, '0']}
-        defaultExpanded
-      />,
-    );
+    rerender(<FunctionCallForm {...formProps([OPERATOR, '0'])} />);
     expect(screen.getByLabelText('spender (address)')).toHaveValue(OPERATOR);
     expect(screen.getByLabelText('value (uint256)')).toHaveValue('0');
   });
@@ -248,9 +160,6 @@ describe('ContractInteract revoke intent - function selection', () => {
     expect(screen.getByTestId('revoke-verified-abi-note')).toBeInTheDocument();
     expect(screen.queryByTestId('revoke-standard-abi-note')).not.toBeInTheDocument();
 
-    // The VERIFIED function's own parameter labels are prefilled (guy/wad,
-    // not the fragment's spender/value). Scoped to the card: the regular
-    // function list below renders the same signature's collapsed form.
     expect(within(card).getByLabelText('guy (address)')).toHaveValue(SPENDER);
     expect(within(card).getByLabelText('wad (uint256)')).toHaveValue('0');
 
@@ -260,7 +169,6 @@ describe('ContractInteract revoke intent - function selection', () => {
     expect(vi.mocked(simulateContract).mock.calls[0][0]).toMatchObject({
       functionName: 'approve',
       args: [SPENDER, '0'],
-      // Routed against the contract's own ABI, not a fragment.
       abi: VERIFIED_APPROVE_ABI,
     });
   });
@@ -276,7 +184,6 @@ describe('ContractInteract revoke intent - function selection', () => {
     expect(screen.queryByTestId('revoke-verified-abi-note')).not.toBeInTheDocument();
 
     const card = screen.getByTestId('revoke-intent-card');
-    // Fragment form prefilled through the fragment's own labels.
     expect(within(card).getByLabelText('spender (address)')).toHaveValue(SPENDER);
     expect(within(card).getByLabelText('value (uint256)')).toHaveValue('0');
 
@@ -285,8 +192,6 @@ describe('ContractInteract revoke intent - function selection', () => {
     await waitFor(() => expect(simulateContract).toHaveBeenCalledTimes(1));
     const callArgs = vi.mocked(simulateContract).mock.calls[0][0];
     expect(callArgs).toMatchObject({ functionName: 'approve', args: [SPENDER, '0'] });
-    // The routed ABI is the fragment — it names approve, and it is NOT the
-    // contract's (function-less) verified ABI.
     expect(callArgs.abi).toContain('approve');
     expect(callArgs.abi).not.toBe(NO_APPROVE_ABI);
   });
@@ -323,9 +228,6 @@ describe('ContractInteract revoke intent - function selection', () => {
   });
 
   it('renders an honest unavailable state for an intent that cannot map to a call', async () => {
-    // A structurally-typed but invalid intent (bad token address) —
-    // decodeRevokeIntent would never emit this from a URL, so this pins
-    // the defensive branch.
     const broken: RevokeIntent = { kind: 'erc20', token: 'not-an-address', spender: SPENDER };
 
     renderInteract({ revoke: broken });
@@ -333,8 +235,6 @@ describe('ContractInteract revoke intent - function selection', () => {
     expect(await screen.findByTestId('revoke-unavailable')).toHaveTextContent(
       'does not describe a revocable approval',
     );
-    // The regular panel still renders behind it: the verified function
-    // list keeps its collapsed approve form.
     expect(screen.getAllByText('approve').length).toBeGreaterThan(0);
   });
 

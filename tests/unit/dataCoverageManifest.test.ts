@@ -1,8 +1,3 @@
-// Structural contract for the data-coverage manifest (ADR-0002):
-// every route in the flat table declares its data surface, no entry goes
-// stale, and every non-live data surface claims the page-level badge it
-// must render. The route set itself is pinned by app.test.tsx; this test
-// pairs the two so a new page cannot ship without a coverage declaration.
 import { describe, it, expect } from 'vitest';
 
 import { routes } from '@/views';
@@ -35,9 +30,6 @@ describe('data coverage manifest', () => {
   });
 
   it('requires the page-level badge on every non-live data surface', () => {
-    // The ADR's contract: partial/sampled/discovered data is never presented
-    // bare. A live RPC surface may state its provenance in copy instead —
-    // a chip would just repeat "live" on every refresh.
     for (const [path, declaration] of Object.entries(ROUTE_COVERAGE)) {
       if (declaration.kind !== 'data') continue;
       if (declaration.level !== 'live') {
@@ -47,9 +39,6 @@ describe('data coverage manifest', () => {
   });
 
   it('matches the level the Contract page actually derives (manifest = fixture)', () => {
-    // A healthy surface: verified source, storage not opened yet, events
-    // channel always discovered. The static declaration must not read better
-    // (or worse) than the rendered worst-of aggregate.
     const rendered = deriveContractCoverage({
       source: { loading: false, failed: false, verificationStatus: 'verified' },
       storage: { visited: false, loading: false, failed: false, found: false, inferred: false },

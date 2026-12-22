@@ -20,15 +20,7 @@ import type {
 
 const logger = createLogger('storage-layout-service');
 
-// Each source is bounded by its own cap instead of a decorative global
-// budget: the explorer fetcher by the FETCHER_TIMEOUT_MS race below, the
-// evmole fallback by the viem transport's own timeout.
 const FETCHER_TIMEOUT_MS = 8_000;
-
-// "Not found" results are negative-cached for a bounded window only: the
-// contract may be verified (or even deployed) later, so a permanent
-// NOT_FOUND row would keep serving a false negative forever. The TTL is
-// the shared NOT_FOUND_CACHE_TTL_HOURS (util/negativeCache).
 
 type Fetcher = {
   explorers: Array<{ type: string; client: unknown; key?: string }>;
@@ -62,7 +54,7 @@ async function getFetcherForChain(chainId: number): Promise<Fetcher> {
   return FETCHER_CACHE[chainId];
 }
 
-export class StorageLayoutService {
+class StorageLayoutService {
   async getStorageLayout(chainId: number, address: Address): Promise<StorageLayoutResponse> {
     logger.info({ chainId, address }, 'Getting storage layout');
 
@@ -79,16 +71,8 @@ export class StorageLayoutService {
       logger.warn({ err: error }, 'Database lookup failed, continuing with API fetch');
     }
 
-    // A source that answers — with a layout, or with an honest "nothing
-    // there" (an EOA has no storage) — proves absence even when the other
-    // source failed. A source that threw, could not run, or timed out proves
-    // nothing: only an all-silent lookup is a FAILED read (invariant 9).
     let answered = false;
 
-    // The fetcher is bounded by FETCHER_TIMEOUT_MS through
-    // withTimeoutOrNull (a timeout is a missing value, not an error);
-    // the losing timer is cleared on settle, so a fast fetch (or
-    // failure) must not leave a live 8s timer behind per request.
     const fetcherOutcome = await withTimeoutOrNull(
       this.fetchFromStorageLayoutFetcher(chainId, address),
       FETCHER_TIMEOUT_MS,
@@ -123,9 +107,6 @@ export class StorageLayoutService {
     }
 
     if (!answered) {
-      // Nothing was learned about the contract: report the failed read and
-      // leave the negative cache alone — a transient outage must not pin a
-      // 24h false negative.
       logger.error({ chainId, address }, 'Storage layout lookup failed: no source answered');
       return { found: false, lookupFailed: true, error: 'Storage layout lookup failed' };
     }
@@ -136,8 +117,6 @@ export class StorageLayoutService {
     return { found: false, error: 'Storage layout not available for this contract' };
   }
 
-  // A source's verdict: `layout` null with failed=false is an honest "no
-  // layout here"; failed=true means the source threw and learned nothing.
   private async fetchFromStorageLayoutFetcher(
     chainId: number,
     address: Address,
@@ -169,7 +148,6 @@ export class StorageLayoutService {
     const client = await rpcManager.getClient(chainId);
     if (!client) {
       logger.warn({ chainId }, 'No RPC client for evmole');
-      // Could not even look: no answer, not "no layout".
       return { layout: null, failed: true };
     }
 
@@ -218,6 +196,31 @@ export class StorageLayoutService {
     }
   }
 
+  // Upserts the (chain, address) layout row; `layout` is layout JSON or the NOT_FOUND sentinel.
+  private async upsertLayout(
+    chainId: number,
+    formattedAddress: Address,
+    layout: string,
+    source: string | null,
+  ): Promise<void> {
+    await db
+      .insert(storageLayouts)
+      .values({
+        chainId,
+        address: formattedAddress,
+        layout,
+        source,
+        isProxy: false,
+        implementationAddress: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [storageLayouts.chainId, storageLayouts.address],
+        set: { layout, source, updatedAt: new Date() },
+      });
+  }
+
   async saveToDatabase(
     chainId: number,
     address: Address,
@@ -227,26 +230,7 @@ export class StorageLayoutService {
     try {
       const formattedAddress = checksumAddress(address);
 
-      await db
-        .insert(storageLayouts)
-        .values({
-          chainId,
-          address: formattedAddress,
-          layout: JSON.stringify(layout),
-          source,
-          isProxy: false,
-          implementationAddress: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: [storageLayouts.chainId, storageLayouts.address],
-          set: {
-            layout: JSON.stringify(layout),
-            source,
-            updatedAt: new Date(),
-          },
-        });
+      await this.upsertLayout(chainId, formattedAddress, JSON.stringify(layout), source);
 
       logger.info(
         { chainId, address: formattedAddress, source },
@@ -276,15 +260,10 @@ export class StorageLayoutService {
     const row = rows[0];
 
     if (row.layout === 'NOT_FOUND') {
-      // Negative entries expire after NOT_FOUND_CACHE_TTL_HOURS instead of
-      // sticking forever; updatedAt is when the miss was recorded. A null
-      // updatedAt reads as expired (util/negativeCache), never fresh.
       if (negativeEntryFresh(row.updatedAt, NOT_FOUND_CACHE_TTL_HOURS)) {
         throw new Error('CACHED_NOT_FOUND');
       }
 
-      // Expired negative entry: drop it so the caller refetches (and
-      // re-caches a hit or a fresh miss via cacheNotFound).
       logger.info(
         { chainId, address: formattedAddress, ageHours: ageHours(row.updatedAt).toFixed(1) },
         'Cached NOT_FOUND entry expired, removing row',
@@ -313,26 +292,7 @@ export class StorageLayoutService {
     try {
       const formattedAddress = checksumAddress(address);
 
-      await db
-        .insert(storageLayouts)
-        .values({
-          chainId,
-          address: formattedAddress,
-          layout: 'NOT_FOUND',
-          source: null,
-          isProxy: false,
-          implementationAddress: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: [storageLayouts.chainId, storageLayouts.address],
-          set: {
-            layout: 'NOT_FOUND',
-            source: null,
-            updatedAt: new Date(),
-          },
-        });
+      await this.upsertLayout(chainId, formattedAddress, 'NOT_FOUND', null);
 
       logger.debug({ chainId, address: formattedAddress }, 'Cached "not found" entry');
     } catch (error) {

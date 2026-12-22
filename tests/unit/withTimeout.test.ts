@@ -1,9 +1,3 @@
-// withTimeout/withTimeoutOrNull contract tests: the race guard rejects
-// with a TYPED TimeoutError (label + window in the message), propagates
-// real errors untouched, and — the part each caller's timer-hygiene test
-// depends on — clears the losing timer on BOTH outcomes so no ms-later
-// setTimeout outlives its race. withTimeoutOrNull keeps the stats
-// route's resolve-null contract: timeout → null, real error → reject.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TimeoutError, withTimeout, withTimeoutOrNull } from '@/util/withTimeout';
 
@@ -13,16 +7,12 @@ describe('withTimeout', () => {
   });
 
   afterEach(() => {
-    // Nothing pending may leak past a test — the whole point of the
-    // clear-the-loser discipline.
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
 
   it('rejects with a typed TimeoutError carrying the label and window', async () => {
     const pending = withTimeout(new Promise<string>(() => {}), 1_500, 'Probe');
-    // Handler attached BEFORE the timer fires, so the rejection is never
-    // even momentarily unhandled.
     const observed = pending.then(
       () => undefined,
       (e: unknown) => e,
@@ -47,7 +37,6 @@ describe('withTimeout', () => {
     resolve(7);
     await expect(raced).resolves.toBe(7);
 
-    // Far past the race window: the loser was cleared, not left to fire.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -61,7 +50,6 @@ describe('withTimeout', () => {
       5_000,
       'Real error',
     );
-    // Handler attached BEFORE the rejection fires (see the test above).
     const observed = raced.then(
       () => undefined,
       (e: unknown) => e,

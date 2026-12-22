@@ -1,5 +1,7 @@
 import { rpcManager } from './RpcManager';
 import { createRetryableRpcCall } from '../util/errorHandler';
+import { formatContractCallError, formatContractResult } from '../util/contractResult';
+import { isReadFunction, parseAbiFunctions } from '../util/contractAbi';
 import { ContractSourceService } from './ContractSourceService';
 import { createLogger } from '../server/logger';
 import type {
@@ -12,35 +14,9 @@ import type { StateOverride } from '../util/stateOverride';
 
 const logger = createLogger('contract-interaction-service');
 
-export type ContractFunction = {
-  name: string;
-  type: 'function';
-  inputs: ContractFunctionInput[];
-  outputs: ContractFunctionOutput[];
-  stateMutability: 'pure' | 'view' | 'nonpayable' | 'payable';
-};
+import type { ContractCallResult, ContractFunction } from '@/types/contractInteraction';
 
-export type ContractFunctionInput = {
-  name: string;
-  type: string;
-  internalType?: string;
-};
-
-export type ContractFunctionOutput = {
-  name: string;
-  type: string;
-  internalType?: string;
-};
-
-export type ContractCallResult = {
-  success: boolean;
-  result?: unknown;
-  error?: string;
-  gasUsed?: bigint;
-  gasLimit?: bigint;
-};
-
-export type ContractCallParams = {
+type ContractCallParams = {
   chainId: number;
   contractAddress: Address;
   functionName: string;
@@ -49,24 +25,12 @@ export type ContractCallParams = {
   from?: string;
 };
 
-// Converts one parsed state/stateDiff map into viem's {slot, value}[]
-// mapping form.
 const toViemStateMapping = (map: Record<`0x${string}`, `0x${string}`>): ViemStateMapping =>
   Object.entries(map).map(([slot, slotValue]) => ({
     slot: slot as `0x${string}`,
     value: slotValue,
   }));
 
-// Converts the parsed hex-string wire form (src/util/stateOverride.ts)
-// into the array-of-overrides shape viem's simulateContract /
-// estimateContractGas accept. Numeric coercion lives here and only here:
-// balance becomes bigint, nonce a number. Returns undefined untouched so
-// requests without an override are byte-identical to before.
-//
-// The cast is needed because viem types StateOverride as a OneOf union on
-// state/stateDiff that cannot express "both keys present, one undefined";
-// a request genuinely carrying both is forwarded verbatim so the node's
-// own conflict error surfaces instead of us silently dropping half of it.
 const toViemStateOverride = (
   override: StateOverride | undefined,
 ): ViemStateOverride | undefined => {
@@ -88,9 +52,6 @@ export class ContractInteractionService {
     this.contractSourceService = new ContractSourceService();
   }
 
-  /**
-   * Parse a contract ABI and extract callable functions
-   */
   async getContractFunctions(
     chainId: number,
     contractAddress: Address,
@@ -117,46 +78,48 @@ export class ContractInteractionService {
         abi = JSON.parse(contractSource.abi);
       }
 
-      const functions = abi.filter(
-        (item: unknown) => (item as { type?: string }).type === 'function',
-      ) as ContractFunction[];
+      const functions = parseAbiFunctions(JSON.stringify(abi));
 
-      const readFunctions = functions.filter(
-        func => func.stateMutability === 'view' || func.stateMutability === 'pure',
-      );
-
-      const writeFunctions = functions.filter(
-        func => func.stateMutability === 'nonpayable' || func.stateMutability === 'payable',
-      );
+      const readFunctions = functions.filter(isReadFunction);
+      const writeFunctions = functions.filter(func => !isReadFunction(func));
 
       return { readFunctions, writeFunctions };
     } catch (error) {
-      // An empty list is the honest answer for a contract whose ABI has no
-      // functions (or for an EOA, which has no ABI at all). A failed
-      // source read or unparseable ABI is not: rethrow, so the route
-      // answers 500 instead of "this contract has no callable functions".
       logger.error({ err: error }, 'Failed to get contract functions');
       throw error;
     }
   }
 
-  /**
-   * Call a read-only contract function (readContract) - with a provided ABI
-   */
+  // Client + parsed ABI (+ state override) shared by the three call methods; null when the
+  // caller supplied no ABI.
+  private async prepareCall(
+    params: ContractCallParams & { abi: string; stateOverride?: StateOverride },
+  ): Promise<{
+    client: Awaited<ReturnType<typeof rpcManager.getClient>>;
+    abi: Abi;
+    stateOverride: ViemStateOverride | undefined;
+  } | null> {
+    const client = await rpcManager.getClient(params.chainId);
+    if (!params.abi) return null;
+    return {
+      client,
+      abi: JSON.parse(params.abi) as Abi,
+      stateOverride: toViemStateOverride(params.stateOverride),
+    };
+  }
+
   async readContractWithABI(
     params: ContractCallParams & { abi: string },
   ): Promise<ContractCallResult> {
     try {
-      const client = await rpcManager.getClient(params.chainId);
-
-      if (!params.abi) {
+      const prepared = await this.prepareCall(params);
+      if (!prepared) {
         return {
           success: false,
           error: 'Contract ABI not provided',
         };
       }
-
-      const abi = JSON.parse(params.abi);
+      const { client, abi } = prepared;
 
       const readCall = createRetryableRpcCall(async () => {
         return await client.readContract({
@@ -171,35 +134,29 @@ export class ContractInteractionService {
 
       return {
         success: true,
-        result: this.formatContractResult(result),
+        result: formatContractResult(result),
       };
     } catch (error: unknown) {
       logger.error({ err: error }, 'Read contract failed');
       return {
         success: false,
-        error: this.formatError(error),
+        error: formatContractCallError(error),
       };
     }
   }
 
-  /**
-   * Simulate a contract call (simulateContract) - with a provided ABI
-   */
   async simulateContractWithABI(
     params: ContractCallParams & { abi: string; stateOverride?: StateOverride },
   ): Promise<ContractCallResult> {
     try {
-      const client = await rpcManager.getClient(params.chainId);
-
-      if (!params.abi) {
+      const prepared = await this.prepareCall(params);
+      if (!prepared) {
         return {
           success: false,
           error: 'Contract ABI not provided',
         };
       }
-
-      const abi = JSON.parse(params.abi);
-      const stateOverride = toViemStateOverride(params.stateOverride);
+      const { client, abi, stateOverride } = prepared;
 
       const simulateCall = createRetryableRpcCall(async () => {
         return await client.simulateContract({
@@ -217,21 +174,18 @@ export class ContractInteractionService {
 
       return {
         success: true,
-        result: this.formatContractResult(simulation.result),
+        result: formatContractResult(simulation.result),
         gasUsed: simulation.request.gas,
       };
     } catch (error: unknown) {
       logger.error({ err: error }, 'Simulate contract failed');
       return {
         success: false,
-        error: this.formatError(error),
+        error: formatContractCallError(error),
       };
     }
   }
 
-  /**
-   * Estimate gas for a contract call - with a provided ABI
-   */
   async estimateContractGasWithABI(
     params: ContractCallParams & { abi: string; stateOverride?: StateOverride },
   ): Promise<{
@@ -241,14 +195,9 @@ export class ContractInteractionService {
     maxPriorityFeePerGas?: bigint;
   } | null> {
     try {
-      const client = await rpcManager.getClient(params.chainId);
-
-      if (!params.abi) {
-        return null;
-      }
-
-      const abi = JSON.parse(params.abi);
-      const stateOverride = toViemStateOverride(params.stateOverride);
+      const prepared = await this.prepareCall(params);
+      if (!prepared) return null;
+      const { client, abi, stateOverride } = prepared;
 
       const estimateGas = createRetryableRpcCall(async () => {
         return await client.estimateContractGas({
@@ -264,7 +213,6 @@ export class ContractInteractionService {
 
       const gasLimit = await estimateGas();
 
-      // Get the current gas price
       const [gasPrice, feeData] = await Promise.all([
         client.getGasPrice().catch(() => null),
         client.estimateFeesPerGas().catch(() => null),
@@ -281,51 +229,6 @@ export class ContractInteractionService {
       return null;
     }
   }
-
-  /**
-   * Format a contract call result
-   */
-  private formatContractResult(result: unknown): unknown {
-    if (typeof result === 'bigint') {
-      return result.toString();
-    }
-
-    if (Array.isArray(result)) {
-      return result.map(item => this.formatContractResult(item));
-    }
-
-    if (typeof result === 'object' && result !== null) {
-      const formatted: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(result)) {
-        formatted[key] = this.formatContractResult(value);
-      }
-      return formatted;
-    }
-
-    return result;
-  }
-
-  /**
-   * Format an error message
-   */
-  private formatError(error: unknown): string {
-    if (typeof error === 'object' && error !== null) {
-      if ('message' in error && typeof error.message === 'string') {
-        return error.message;
-      }
-
-      if ('shortMessage' in error && typeof error.shortMessage === 'string') {
-        return error.shortMessage;
-      }
-    }
-
-    if (typeof error === 'string') {
-      return error;
-    }
-
-    return 'Unknown error occurred';
-  }
 }
 
-// Export a singleton instance
 export const contractInteractionService = new ContractInteractionService();

@@ -1,8 +1,3 @@
-// jsdom tests for the Balance-over-time (discovered) card: settled-data
-// rendering (points, tooltips, mandatory caveats), the honest degradation
-// states (unanchored without a live balance, query error), and the
-// collapsible interaction. The HTTP layer is mocked — these pin VIEW
-// behavior, not the endpoint (covered in addressesRouteBalanceHistory).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -23,13 +18,9 @@ vi.mock('@/util/http', () => ({
 const WEI = 1_000_000_000_000_000_000n;
 const OTHER = '0x9999999999999999999999999999999999999999';
 
-// The viewed address is the tx participant (per-test addresses also prove
-// the component scopes its own cache key); fixtures are built around it.
 const settledPage = (address: string): BalanceHistoryPage => ({
   chainId: 1,
   address,
-  // Newest first on the wire: incoming 3 ETH at block 200, outgoing
-  // 1 ETH at block 100 — deltas sum to +2 ETH.
   transactions: [
     {
       hash: '0xtx200',
@@ -49,8 +40,6 @@ const settledPage = (address: string): BalanceHistoryPage => ({
   total: 2,
   coverage: 'partial',
   searchWindowBlocks: 2_500_000,
-  // Backend points (oldest first) carry the block times the tx rows
-  // themselves lack on the wire.
   balancePoints: [
     { blockNumber: '100', timestamp: '2026-01-01T00:00:00Z', cumulativeValue: '0' },
     { blockNumber: '100', timestamp: '2026-01-01T00:00:00Z', cumulativeValue: (-WEI).toString() },
@@ -93,22 +82,18 @@ describe('BalanceHistory card — settled data', () => {
     const address = '0x1111111111111111111111111111111111111111';
     mocks.get.mockResolvedValue(settledPage(address));
 
-    renderCard(address, 2n * WEI); // deltas reconcile: −1 + 3 = +2
+    renderCard(address, 2n * WEI);
 
     const chart = await screen.findByTestId('balance-chart');
     expect(chart).toBeInTheDocument();
-    // Anchor + two tx points.
     const ticks = chart.querySelectorAll('[data-testid="balance-point"]');
     expect(ticks).toHaveLength(3);
-    // Mandatory honesty caveat, always present with data.
     expect(screen.getByTestId('balance-history-caveats').textContent).toContain(
       'Computed from discovered transactions — may be incomplete',
     );
-    // Reconciled: no unknown-history caveat.
     expect(screen.getByTestId('balance-history-caveats').textContent).not.toContain(
       'balance before the oldest discovered transaction is unknown',
     );
-    // Window label echoes the searched window.
     expect(screen.getByText(/Searched the most recent 2,500,000 blocks/)).toBeInTheDocument();
   });
 
@@ -126,7 +111,6 @@ describe('BalanceHistory card — settled data', () => {
     );
     expect(titles).toContain('Block #100 — -1 ETH');
     expect(titles).toContain('Block #200 — 2 ETH');
-    // The anchor explains itself instead of posing as a mined balance.
     expect(titles.some(t => t.includes('before the oldest discovered transaction'))).toBe(true);
   });
 
@@ -134,17 +118,13 @@ describe('BalanceHistory card — settled data', () => {
     const address = '0x1111111111111111111111111111111111111133';
     mocks.get.mockResolvedValue(settledPage(address));
 
-    // Deltas sum to +2 but the live balance is 5 → residual 3.
     renderCard(address, 5n * WEI);
 
     await screen.findByTestId('balance-chart');
-    // gap-origin + pre-history + two tx points.
     expect(screen.getAllByTestId('balance-point')).toHaveLength(4);
     expect(screen.getByTestId('balance-history-caveats').textContent).toContain(
       'balance before the oldest discovered transaction is unknown',
     );
-    // The newest point still equals the on-screen live balance (it also
-    // happens to be the window high — both facts render 5 ETH).
     expect(screen.getAllByText('5 ETH').length).toBeGreaterThanOrEqual(1);
   });
 
@@ -158,7 +138,6 @@ describe('BalanceHistory card — settled data', () => {
     expect(screen.getByTestId('balance-history-caveats').textContent).toContain(
       'showing discovered change only',
     );
-    // "Now" is honestly absent, not zero.
     expect(screen.getByText('—')).toBeInTheDocument();
   });
 
@@ -182,7 +161,6 @@ describe('BalanceHistory card — settled data', () => {
     renderCard(address, 0n);
 
     const chart = await screen.findByTestId('balance-chart');
-    // One point: the current balance, labeled as such — never a fake series.
     const ticks = chart.querySelectorAll('[data-testid="balance-point"]');
     expect(ticks).toHaveLength(1);
     expect(ticks[0].querySelector('title')?.textContent).toBe('Current balance — 0 ETH');
@@ -192,7 +170,6 @@ describe('BalanceHistory card — settled data', () => {
     const address = '0x1111111111111111111111111111111111111177';
     mocks.get.mockResolvedValue(emptyPage(address));
 
-    // No live balance either → nothing to chart, and the card says why.
     renderCard(address, null);
 
     expect(await screen.findByTestId('balance-history-empty')).toHaveTextContent(
@@ -224,7 +201,6 @@ describe('BalanceHistory card — collapsible', () => {
 
     const header = screen.getByRole('button', { name: /Balance over time \(discovered\)/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
-    // Content stays mounted (the fetch runs even collapsed) but hidden.
     await waitFor(() => expect(screen.getByTestId('balance-chart')).toBeInTheDocument());
     expect(screen.getByTestId('balance-chart').closest('[aria-hidden="true"]')).not.toBeNull();
 

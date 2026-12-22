@@ -1,11 +1,3 @@
-// The canonical Multicall3 constant and the outcome-narrowing helpers it
-// ships with (util/multicall): one home for what four services
-// (tokenMetadata, tokenDirectory, knownTokenBalances, ApprovalScanService)
-// each re-declared. The narrowing contract: with allowFailure viem wraps
-// each result as { status: 'success', result } or
-// { status: 'failure', error }, test doubles may hand back a bare null
-// for a reverted call, and anything unrecognized decodes to null — a
-// failed or stubbed read is an honest absence, never a guessed value.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -45,8 +37,6 @@ describe('readMulticallValue', () => {
   });
 
   it('decodes a success whose result is not a string/number to null', () => {
-    // totalSupply-shaped reads belong to readMulticallBigint; the value
-    // helper must not leak them through as-is.
     expect(readMulticallValue({ status: 'success', result: 123n })).toBeNull();
     expect(readMulticallValue({ status: 'success', result: true })).toBeNull();
     expect(readMulticallValue({ status: 'success' })).toBeNull();

@@ -1,22 +1,11 @@
-/**
- * Integration tests for the events CSV export endpoint: happy path (headers,
- * escaping), the >100k rejection, and shared filter-param validation.
- */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import app from '@/api-app';
 import * as exportService from '@/services/EventExportService';
 
-// The export endpoint is rate-limited in production (5/min, burst 2) and
-// test requests share the single no-conninfo fallback bucket — this file
-// fires 6 exports in well under a second. These tests exercise validation
-// and serialization, not throttling; the limiter has dedicated coverage in
-// tests/unit/rateLimit.test.ts.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
 
-// Mock the EventIndexingService to avoid database access
 vi.mock('@/services/EventIndexingService', () => ({
   addIndexingRange: vi.fn(),
   getIndexingRanges: vi.fn().mockResolvedValue([]),
@@ -26,7 +15,6 @@ vi.mock('@/services/EventIndexingService', () => ({
   pauseIndexingRange: vi.fn(),
   resumeIndexingRange: vi.fn(),
   getActiveRangeJob: vi.fn().mockReturnValue(false),
-  // api-app calls this at module scope; it must resolve or import fails.
   reconcileInterruptedRanges: vi.fn().mockResolvedValue(undefined),
   getContractEvents: vi.fn().mockResolvedValue({
     events: [],
@@ -50,14 +38,10 @@ vi.mock('@/services/EventIndexingService', () => ({
   updateRangeStatus: vi.fn(),
 }));
 
-// Keep the real EventExportService implementation (so the route's CSV
-// building runs for real) while making the two db-touching functions spyable.
 vi.mock('@/services/EventExportService', async importOriginal => ({
   ...(await importOriginal<typeof import('@/services/EventExportService')>()),
 }));
 
-// Minimal RFC 4180 parser: fields may be quoted, embedded quotes are doubled,
-// and embedded newlines stay inside the quoted field.
 const parseCsv = (csv: string): string[][] => {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -157,10 +141,8 @@ describe('Events CSV export API', () => {
       'Transfer',
       decodedArgs,
       contractAddress,
-      // Unfinalized rows still export (no behavior break); the flag is a column.
       'false',
     ]);
-    // The export filter must reach the count/fetch queries.
     expect(countSpy).toHaveBeenCalledWith(
       chainId,
       contractAddress,

@@ -1,21 +1,8 @@
-// Pure CLI argument parsing for the my-block-explorer bin, extracted from
-// src/cli.ts so the arg surface is unit-testable without spawning the
-// entry file (which boots the server graph and opens a browser).
-//
-// HARD CONSTRAINT (pinned in AGENTS.md): this module must NOT statically
-// import anything from the server graph — ./server, ./api-app, anything
-// under ./database, ./services, … — because src/cli.ts dynamic-imports
-// ./server precisely so `--help`, `--version` and subcommands work in an
-// empty directory without constructing the DuckDB adapter, whose
-// constructor mkdirs data/ (fabricating the very thing `uninstall`
-// measures). The import budget is node:util plus import-free pure leaves
-// (errorMessage, parseStrictInteger) — nothing from the server graph;
-// anything richer belongs in cli.ts after the kind has been decided.
 import { parseArgs } from 'node:util';
 import { errorMessage } from './util/errorHandler';
 import { parseStrictInteger } from './util/strictInteger';
 
-export type CliArgsResult =
+type CliArgsResult =
   | { kind: 'help' }
   | { kind: 'version' }
   | { kind: 'uninstall'; assumeYes: boolean; force: boolean }
@@ -24,12 +11,6 @@ export type CliArgsResult =
 
 const USAGE_HINT = 'Run \'my-block-explorer --help\' for usage.';
 
-/**
- * Parse the bin's argv (process.argv.slice(2)) into the action cli.ts must
- * take. Pure: no process.exit, no console, no filesystem — callers decide
- * how to print and exit, which is exactly what makes the matrix below
- * testable in-process.
- */
 export function parseCliArgs(argv: string[]): CliArgsResult {
   let values: {
     port?: string;
@@ -53,16 +34,10 @@ export function parseCliArgs(argv: string[]): CliArgsResult {
       },
       args: argv,
       allowPositionals: true,
-      // --no-open depends on this: util.parseArgs rejects --no- prefixed
-      // flags as unknown options unless allowNegative is set. The failure
-      // is invisible to types and unit tests that construct values by
-      // hand — it only fires at runtime against real argv, so it stays
-      // pinned in tests/unit/cliArgs.test.ts.
       allowNegative: true,
       strict: true,
     }));
   } catch (error) {
-    // Unknown options/flags (strict mode) land here.
     return {
       kind: 'error',
       message: errorMessage(error),
@@ -92,12 +67,6 @@ export function parseCliArgs(argv: string[]): CliArgsResult {
     };
   }
 
-  // Strict parse: a port binds a socket, so a value the user never
-  // typed is a silent misconfiguration. parseInt accepted a valid
-  // prefix — '8201x' was 8201, '8e3' was 8000, and '0x2001' was
-  // 8193 (hex, not decimal). The import-free leaf keeps this
-  // module's no-server-graph constraint (util/validation would
-  // drag viem in for one number rule).
   const portArg =
     values.port !== undefined ? parseStrictInteger(values.port) : undefined;
   if (portArg !== undefined && (portArg === null || portArg < 1 || portArg > 65535)) {

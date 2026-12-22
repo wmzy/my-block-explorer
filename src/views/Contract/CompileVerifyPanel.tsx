@@ -1,11 +1,3 @@
-// In-page local compile verification panel for chains the remote
-// verifiers cannot cover (anvil/hardhat/private deployments): pick a solc
-// build, paste the Standard JSON input (a Hardhat build-info file works
-// verbatim — the backend unwraps it), and this explorer's backend
-// recompiles with the official soljson build and matches the runtime
-// bytecode against the chain's own RPC. Unlike the manual trust mark this
-// is a real match, and the outcome tiers are honest: exact, match after
-// ignoring the metadata hash, or mismatch with the first differing byte.
 import { useEffect, useMemo, useState } from 'react';
 import { css, cx } from '@linaria/core';
 import * as ff from 'fetch-fun';
@@ -22,7 +14,6 @@ import {
   verifySubmitLayout,
 } from './styles';
 
-// The compilers endpoint's entry shape (see CompileVerifyService).
 type CompilerVersionEntry = {
   version?: string;
   longVersion?: string;
@@ -31,13 +22,9 @@ type CompilerVersionEntry = {
 
 type CompilerListResponse = {
   versions?: CompilerVersionEntry[];
-  /** Set when the list came from the local soljson cache (or is empty). */
   degraded?: string;
 };
 
-// The compile endpoint's response union (see routes/verify.ts). Fields
-// stay optional — the http layer answers unknown shapes with undefined,
-// never with fabricated data.
 type CompileVerifyResponse = {
   verified?: boolean;
   tier?: 'exact' | 'matches-metadata-only';
@@ -55,9 +42,6 @@ type CompileVerifyResponse = {
   };
 };
 
-// The compile outcome builds on the shared panel union (verifyShared):
-// the verified payload carries the compile tiers, plus this panel's two
-// extra channels (bytecode mismatch, compiler errors).
 type CompilePanelResult = PanelResult<{
   tier: 'exact' | 'matches-metadata-only';
   contractName: string;
@@ -66,9 +50,6 @@ type CompilePanelResult = PanelResult<{
   compiledAuxdata?: string;
 }> | { kind: 'mismatch'; text: string } | { kind: 'compile-error'; errors: string[] };
 
-// Compiling runs a real compiler (download on first use + wasm compile):
-// the default 10s per-attempt budget would abort healthy runs, and even
-// the 35s long-running budget is tight for a first-time download.
 const compileApi = longRunningApi.pipe(ff.timeout, 120_000);
 
 const panelStyles = css`
@@ -164,9 +145,6 @@ const truncateHex = (hex: string | undefined, chars = 64): string => {
   return body.length <= chars ? body : `${body.slice(0, chars)}…`;
 };
 
-// Live JSON-shape feedback for the Standard JSON textarea so a doomed 400
-// never round-trips. A Hardhat build-info file passes too (the backend
-// unwraps its `input` member).
 type JsonFeedback =
   { ok: true; parsed: Record<string, unknown>; buildInfo: boolean } | { ok: false; reason: string };
 
@@ -211,8 +189,6 @@ export function CompileVerifyPanel({
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CompilePanelResult | null>(null);
 
-  // The version list is chain-independent and 24h server-cached; fetched
-  // once per mount (the panel only renders while open).
   useEffect(() => {
     let cancelled = false;
     get<CompilerListResponse>(`/api/chains/${chainId}/contracts/${address}/verify/compilers`)
@@ -233,9 +209,6 @@ export function CompileVerifyPanel({
 
   const jsonFeedback = useMemo(() => parseJsonFeedback(jsonText), [jsonText]);
 
-  // A Hardhat build-info file names its compiler (solcVersion); when the
-  // version select is untouched, preselect it if it exists in the list —
-  // an affordance, never a silent override.
   const derivedVersion = useMemo(() => {
     if (versions === null || !jsonFeedback?.ok) return '';
     const declared = jsonFeedback.parsed.solcVersion;
@@ -265,9 +238,6 @@ export function CompileVerifyPanel({
     setSubmitting(true);
     setResult(null);
     try {
-      // The pasted object goes to the backend verbatim: a plain Standard
-      // JSON input compiles as-is, a Hardhat build-info file is unwrapped
-      // server-side (its `input` member detected there).
       const response = await post<CompileVerifyResponse>(
         `/api/chains/${chainId}/contracts/${address}/verify/compile`,
         {
@@ -307,8 +277,6 @@ export function CompileVerifyPanel({
         });
       }
     } catch (error) {
-      // Infra failures get plain-word attribution via the shared
-      // taxonomy (verifyShared); 504 names the compile-side time budget.
       setResult({
         kind: 'error',
         text: describeSubmitError(error, {

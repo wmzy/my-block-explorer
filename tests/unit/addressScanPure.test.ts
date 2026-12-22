@@ -1,18 +1,5 @@
-/**
- * Pure deep-scan helpers: bounds validation (tags, ordering, negatives,
- * the includeTraces opt-in), conflict/force decision table, catch-up
- * decision table (status × head), checkpoint math (cursor advance,
- * blocksWalked/blocksTotal), coverage derivation (genesis-only), the
- * job DTO mapping (incl. the additive traces* fields), the trace-frame
- * flattening for internal transactions, and the heuristic ∪ findings
- * merge.
- */
-
 import { describe, it, expect, vi } from 'vitest';
 
-// AddressService's module graph touches db/rpc — none of it runs for the
-// pure merge function, but the module-level singleton needs the imports
-// to resolve. Shallow mocks keep this test file free of DuckDB/RPC.
 vi.mock('@/database/init', () => ({ db: {}, indexedAddresses: {} }));
 vi.mock('@/services/RpcManager', () => ({ rpcManager: {} }));
 vi.mock('@/services/ContractSourceService', () => ({ contractSourceService: {} }));
@@ -105,7 +92,6 @@ describe('validateScanJobBody', () => {
 
   it('rejects from after to on every comparable combination', () => {
     expect(validateScanJobBody({ fromBlock: 10, toBlock: 5 })).toMatchObject({ ok: false });
-    // latest (head) before earliest (0) is an inverted range
     expect(validateScanJobBody({ fromBlock: 'latest', toBlock: 'earliest' })).toMatchObject({
       ok: false,
     });
@@ -162,9 +148,6 @@ describe('decideScanJobCreation — conflict/force semantics', () => {
 
 describe('planCatchup — catch-up decision table', () => {
   it('rejects a running walk first, regardless of the head relation', () => {
-    // The running check precedes the head comparison on every
-    // combination — extending bounds under a live loop is unsafe even
-    // when the head has not moved.
     for (const head of [500, 1000, 1500]) {
       expect(planCatchup({ status: 'running', toBlock: 1000 }, head)).toEqual({
         action: 'invalid-state',
@@ -273,8 +256,6 @@ describe('toScanJobDto', () => {
   });
 
   it('normalizes storage-null traces* fields to the additive DTO defaults', () => {
-    // Pre-migration rows (and DuckDB's constraint-free ADD COLUMN) read
-    // back null — the DTO contract pins false / null (not yet probed) / 0.
     const dto = toScanJobDto(
       row({ tracesRequested: null, tracesSupported: null, tracesRecorded: null }),
     );
@@ -315,8 +296,6 @@ describe('toScanJobDto', () => {
 });
 
 describe('flattenTraceFramesForAddress', () => {
-  // Mixed-case scanned address: matching is case-insensitive, and frames
-  // below match via lowercase to's AND a checksummed from.
   const SCANNED = '0xAbCdEf0123456789AbCdEf0123456789AbCdEf01';
   const scannedLower = SCANNED.toLowerCase();
   const OTHER_A = `0x${'11'.repeat(20)}`;
@@ -331,24 +310,16 @@ describe('flattenTraceFramesForAddress', () => {
     extra: Record<string, unknown> = {},
   ): Record<string, unknown> => ({ type, from, to, gas: '0x1', gasUsed: '0x1', ...extra });
 
-  // Raw Geth-style payload normalized through the REAL normalizer, so
-  // depths are computed exactly as the walk sees them.
   const tree = normalizeCallTrace({
-    // depth 0 — the external transaction itself: involves the scanned
-    // address with value, but the root is never a recorded frame.
     type: 'CALL',
     from: OTHER_A,
     to: SCANNED,
     value: '0x5',
     calls: [
-      // [0] kept: to-side lowercase match, value-carrying, reverted.
       rawFrame('CALL', OTHER_A, scannedLower, {
         value: '0x3',
         error: 'execution reverted',
       }),
-      // [1] dropped: CREATE is not a recorded call type — but its
-      // subtree still walks, and its STATICCALL child to the scanned
-      // address IS kept (value unreported → honest 0n).
       {
         type: 'CREATE',
         from: SCANNED,
@@ -357,10 +328,7 @@ describe('flattenTraceFramesForAddress', () => {
         init: '0x6000',
         calls: [rawFrame('STATICCALL', OTHER_C, scannedLower)],
       },
-      // [2] dropped: SELFDESTRUCT involves the address but is not a call.
       { type: 'SELFDESTRUCT', from: SCANNED, to: OTHER_B },
-      // [3] dropped: a CALL between two OTHER addresses — value alone is
-      // not the deep-scan filter; its child still keeps a path slot.
       rawFrame('CALL', OTHER_C, OTHER_D, {
         value: '0x9',
         calls: [rawFrame('CALLCODE', SCANNED, OTHER_B, { value: '0x2' })],
@@ -402,8 +370,6 @@ describe('flattenTraceFramesForAddress', () => {
 
   it('matches case-insensitively on both from and to sides', () => {
     const frames = flattenTraceFramesForAddress(tree, scannedLower, 7);
-    // '0' matched via lowercase to; '3.0' matched via the checksummed
-    // from — both survive the lowercase-scan variant of the address.
     expect(frames.map(f => f.tracePath)).toEqual(['0', '1.0', '3.0']);
   });
 
@@ -458,8 +424,6 @@ describe('mergeDiscoveredTransactions', () => {
     const heuristic = [tx('0xa', 5), tx('0xb', 3)];
     const findings = [tx('0xA', 5), tx('0xc', 9)];
     const merged = mergeDiscoveredTransactions(heuristic, findings);
-    // Sorted by block desc: 0xc(9), 0xa(5), 0xb(3); the case-variant
-    // duplicate 0xA dedupes into the heuristic's 0xa entry.
     expect(merged.map(t => t.hash)).toEqual(['0xc', '0xa', '0xb']);
     expect(merged.length).toBe(3);
   });

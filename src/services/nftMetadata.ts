@@ -1,71 +1,35 @@
-// Per-item NFT metadata service (name/description/image) for the NFT
-// inventory views. Each (chainId, contract, tokenId) is resolved entirely
-// browser-side: tokenURI(uint256) / uri(uint256) through the shared viem
-// client, ERC-1155 {id} substitution, ipfs:// rewriting through the
-// user's gateway preference, then one JSON fetch. Honesty contract:
-// definitive answers (contract revert, non-string uri return, unparseable
-// token id, non-http(s) metadata URI, sparse-but-real JSON) resolve to
-// 'none' or 'ok' and ARE cached for the TTL; transport failures (RPC
-// throw without a revert marker, JSON fetch reject, non-object JSON)
-// resolve to 'unavailable' and are NOT cached so the next call retries.
-// This layer never rejects and never throws out of a fetch. The hook
-// collapses the item list into a content digest (plus chain and gateway)
-// so identity-churn re-renders (fresh array literals from the parent) do
-// not refetch.
-
 import { useEffect, useState } from 'react';
 import { parseAbi, type Address } from 'viem';
 
 import { createRpcClient } from '@/util/realTimeData';
 import { createTtlLruCache } from '@/util/ttlLruCache';
-// Shared JSON GET leaf (budget + non-2xx reject + parse).
 import { fetchJson as fetchJsonWithBudget } from '@/util/fetchJson';
-// Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from '@/util/isRecord';
-// The Error-cause chain flattener (errorHandler's one copy).
 import { flattenErrorMessage } from '@/util/errorHandler';
 import { IPFS_GATEWAY_STORAGE_KEY } from '@/util/storageKeys';
 import { readStorageItem, removeStorageItem, writeStorageItem } from '@/util/storageAccess';
 
-// Canonical literal lives in the manifest (util/storageKeys.ts);
-// re-exported so existing consumers keep this import point.
 export { IPFS_GATEWAY_STORAGE_KEY };
 
 export const DEFAULT_IPFS_GATEWAY = 'https://ipfs.io';
 
 export const NFT_METADATA_CACHE_TTL_MS = 60 * 60 * 1000;
 
-export const NFT_METADATA_FETCH_TIMEOUT_MS = 5_000;
+const NFT_METADATA_FETCH_TIMEOUT_MS = 5_000;
 
-/** Which per-token URI function an item's contract implements. */
 export type NftMetadataStandard = 'erc721' | 'erc1155';
 
-/** One NFT to resolve metadata for. tokenId is the plain decimal string. */
 export type NftMetadataItem = {
   contract: string;
   tokenId: string;
   standard: NftMetadataStandard;
 };
 
-/**
- * Honest per-item result: 'ok' carries whatever the metadata JSON really
- * said (fields may be null — sparse metadata is real metadata), 'none'
- * means the chain definitively has no resolvable metadata URI, and
- * 'unavailable' means the transport failed (retryable, not cached).
- */
 export type NftMetadataOutcome =
   | { status: 'ok'; name: string | null; image: string | null; description: string | null }
   | { status: 'none' }
   | { status: 'unavailable' };
 
-/**
- * Stable per-item identity: lowercase contract + raw decimal token id +
- * the standard the item is being asked about. The standard is part of the
- * identity on purpose — erc721 resolves `tokenURI(id)` and erc1155
- * `uri(id)`, so they are DIFFERENT questions that must not share a cache
- * entry (a hybrid contract emitting both log shapes for one id would
- * otherwise be served one standard's metadata for the other).
- */
 export function nftMetadataKey(
   contract: string,
   tokenId: string,
@@ -74,10 +38,6 @@ export function nftMetadataKey(
   return `${contract.toLowerCase()}:${tokenId}:${standard}`;
 }
 
-// --- pure URI helpers ---
-
-// A plain decimal non-negative integer; anything else is unparseable and
-// never reaches the contract read.
 const DECIMAL_TOKEN_ID = /^\d+$/;
 
 const parseTokenId = (tokenId: string): bigint | null => {
@@ -85,8 +45,6 @@ const parseTokenId = (tokenId: string): bigint | null => {
   try {
     return BigInt(tokenId);
   } catch {
-    // BigInt rejects shapes like leading zeros even though the regex
-    // accepted them; treat as unparseable.
     return null;
   }
 };
@@ -96,29 +54,15 @@ const tokenIdToHex64 = (tokenId: string): string | null => {
   return parsed === null ? null : parsed.toString(16).padStart(64, '0');
 };
 
-/**
- * ERC-1155 {id} substitution: replace the literal placeholder with the
- * 64-char zero-padded lowercase hex of the token id (per the spec, no
- * 0x prefix). A URI without {id} is returned unchanged (ERC-721 path and
- * lazy ERC-1155 contracts); a placeholder plus unparseable id → null.
- */
 export function substituteUriId(uri: string, tokenId: string): string | null {
   if (!uri.includes('{id}')) return uri;
   const hex = tokenIdToHex64(tokenId);
   return hex === null ? null : uri.replaceAll('{id}', hex);
 }
 
-// Bare-CID heuristics apply ONLY when unambiguous: a 46-char CIDv0
-// (Qm + 44 base58 chars) or a lowercase base32 CIDv1 (baf + 10+ chars).
 const CIDV0_PATTERN = /^Qm[1-9A-HJ-NP-Za-km-z]{44}$/;
 const CIDV1_PATTERN = /^baf[a-z0-9]{10,}$/;
 
-/**
- * Pure rewrite of one metadata/image URI into a fetchable https URL
- * through the given gateway (assumed already normalized, no trailing
- * slash). http(s)/data URIs pass through unchanged; anything that is
- * neither an ipfs form nor an unambiguous bare CID resolves to null.
- */
 export function resolveIpfsUri(uri: string, gateway: string): string | null {
   if (uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('data:')) {
     return uri;
@@ -126,12 +70,10 @@ export function resolveIpfsUri(uri: string, gateway: string): string | null {
 
   if (uri.startsWith('ipfs://')) {
     let rest = uri.slice('ipfs://'.length);
-    // Some contracts double-prefix: ipfs://ipfs/<cid>.
     if (rest.startsWith('ipfs/')) rest = rest.slice('ipfs/'.length);
     return rest === '' ? null : `${gateway}/ipfs/${rest}`;
   }
 
-  // Unschemed path form: "ipfs/<cid>" or "/ipfs/<cid>", sub-path kept.
   const pathForm = uri.startsWith('/') ? uri.slice(1) : uri;
   if (pathForm.startsWith('ipfs/')) {
     const rest = pathForm.slice('ipfs/'.length);
@@ -142,17 +84,9 @@ export function resolveIpfsUri(uri: string, gateway: string): string | null {
     return `${gateway}/ipfs/${uri}`;
   }
 
-  // CID-like but wrong length/charset, or plain garbage: no honest URL.
   return null;
 }
 
-// --- gateway preference ---
-
-/**
- * Normalize a user gateway input: trim, strip ALL trailing slashes,
- * prepend https:// when no scheme is present. Empty/whitespace-only (or
- * all-slash) input normalizes to '' (meaning: use the default).
- */
 export function normalizeIpfsGateway(value: string): string {
   const trimmed = value.trim();
   if (trimmed === '') return '';
@@ -161,18 +95,14 @@ export function normalizeIpfsGateway(value: string): string {
   return bare.includes('://') ? bare : `https://${bare}`;
 }
 
-/** Current gateway preference, defaulting when unset or empty. */
 export function getIpfsGateway(): string {
-  // Storage unavailable (private mode) reads as absent → the default.
   const stored = readStorageItem(IPFS_GATEWAY_STORAGE_KEY);
   const normalized = stored === null ? '' : normalizeIpfsGateway(stored);
   return normalized === '' ? DEFAULT_IPFS_GATEWAY : normalized;
 }
 
-/** Persist the gateway preference; an empty value clears it (default). */
 export function setIpfsGateway(value: string): void {
   const normalized = normalizeIpfsGateway(value);
-  // Storage unavailable (private mode): preference is not persisted.
   if (normalized === '') {
     removeStorageItem(IPFS_GATEWAY_STORAGE_KEY);
   } else {
@@ -180,28 +110,17 @@ export function setIpfsGateway(value: string): void {
   }
 }
 
-// --- metadata JSON shaping ---
-
 type NftMetadataFields = {
   name: string | null;
   image: string | null;
   description: string | null;
 };
 
-// Display strings are trimmed; empty/whitespace or non-string → null.
 const readTrimmedField = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
-// The image chain of the de-facto metadata schema: first non-empty
-// string wins. The RAW (untrimmed) value is kept — the caller rewrites
-// it through resolveIpfsUri afterwards.
 const IMAGE_FIELDS = ['image', 'image_url', 'image_data'] as const;
 
-/**
- * Pick name/description/image out of a fetched metadata document. Input
- * that is not a plain object (null, array, primitive) is malformed →
- * null. Missing/empty/non-string fields stay honest nulls.
- */
 export function pickNftMetadataFields(json: unknown): NftMetadataFields | null {
   if (!isRecord(json)) {
     return null;
@@ -217,30 +136,19 @@ export function pickNftMetadataFields(json: unknown): NftMetadataFields | null {
   };
 }
 
-// --- failure classification ---
-
-/**
- * Whether an error chain carries a contract revert (the call executed
- * and the contract refused) — the definitive-answer marker. Anything
- * else (transport, timeout, decode) is retryable.
- */
 export function isContractRevertError(error: unknown): boolean {
   return /revert/i.test(flattenErrorMessage(error));
 }
 
-// --- batch resolution ---
-
-/** Injectable contract read: one tokenURI/uri call per item. */
 export type NftUriReader = (call: {
   address: string;
   functionName: 'tokenURI' | 'uri';
   tokenId: bigint;
 }) => Promise<unknown>;
 
-/** Injectable metadata-document fetcher. */
 export type NftJsonFetcher = (url: string) => Promise<unknown>;
 
-export type NftMetadataDeps = {
+type NftMetadataDeps = {
   readUri?: NftUriReader;
   fetchJson?: NftJsonFetcher;
 };
@@ -248,22 +156,13 @@ export type NftMetadataDeps = {
 const tokenUriAbi = parseAbi(['function tokenURI(uint256 tokenId) view returns (string)']);
 const uriAbi = parseAbi(['function uri(uint256 id) view returns (string)']);
 
-// Shared viem client type without importing viem's client types directly.
 type RpcClient = Awaited<ReturnType<typeof createRpcClient>>;
 
-/**
- * Default reader over the shared browser RPC client. The client promise
- * is memoized per batch so one invocation performs at most one
- * createRpcClient call no matter how many items it resolves; a rejected
- * client surfaces as a readUri rejection per item.
- */
 const makeDefaultReadUri = (chainId: number): NftUriReader => {
   let clientPromise: Promise<RpcClient> | undefined;
   return async call => {
     clientPromise ??= createRpcClient(chainId);
     const client = await clientPromise;
-    // Branch per function so viem infers each readContract's return type
-    // from its own ABI slice.
     if (call.functionName === 'tokenURI') {
       return client.readContract({
         address: call.address as Address,
@@ -281,12 +180,6 @@ const makeDefaultReadUri = (chainId: number): NftUriReader => {
   };
 };
 
-/**
- * Default metadata fetcher: delegates to the shared fetchJson leaf
- * (util/fetchJson.ts) — 5s budget, non-2xx → reject. The historical
- * per-site AbortSignal.timeout feature-detect (older jsdom) is absorbed
- * by the leaf's universal AbortController budget.
- */
 const defaultFetchJson = (url: string): Promise<unknown> =>
   fetchJsonWithBudget(url, NFT_METADATA_FETCH_TIMEOUT_MS);
 
@@ -295,41 +188,28 @@ const UNAVAILABLE_OUTCOME: NftMetadataOutcome = Object.freeze({
   status: 'unavailable',
 });
 
-// `${gateway}|${chainId}:${lower contract}:${tokenId}` → cached outcome
-// (util/ttlLruCache: TTL + bounded LRU, lazy expiry on read). The
-// gateway rides in the key so switching the preference refetches
-// naturally. The bound only engages at inventory-scale item churn; an
-// eviction costs one refetch, never a wrong answer.
 const NFT_METADATA_CACHE_MAX_ENTRIES = 2_000;
 const metadataCache = createTtlLruCache<NftMetadataOutcome>({
   ttlMs: NFT_METADATA_CACHE_TTL_MS,
   maxEntries: NFT_METADATA_CACHE_MAX_ENTRIES,
 });
 
-// Same key → never-rejecting in-flight promise. Concurrent batches for
-// one item share a single resolution; the entry is deleted on settle.
 const inflight = new Map<string, Promise<NftMetadataOutcome>>();
 
 const outcomeCacheKey = (gateway: string, chainId: number, itemKey: string): string =>
   `${gateway}|${chainId}:${itemKey}`;
 
-/** Test-only hook to clear module state between test cases. */
 export function resetNftMetadataCacheForTests(): void {
   metadataCache.clear();
   inflight.clear();
 }
 
-/**
- * Resolve one item's outcome. Never throws: every failure path maps to
- * the honesty split (definitive → 'none', transport → 'unavailable').
- */
 const resolveOne = async (
   item: NftMetadataItem,
   gateway: string,
   readUri: NftUriReader,
   fetchJson: NftJsonFetcher,
 ): Promise<NftMetadataOutcome> => {
-  // Unparseable token id: definitively unresolvable, no contract call.
   const tokenId = parseTokenId(item.tokenId);
   if (tokenId === null) return NONE_OUTCOME;
 
@@ -341,8 +221,6 @@ const resolveOne = async (
       tokenId,
     });
   } catch (error) {
-    // A revert is the contract's definitive "no metadata URI" answer;
-    // anything else is a transport failure worth retrying.
     return isContractRevertError(error) ? NONE_OUTCOME : UNAVAILABLE_OUTCOME;
   }
   if (typeof rawUri !== 'string') return NONE_OUTCOME;
@@ -350,9 +228,6 @@ const resolveOne = async (
   const substituted = substituteUriId(rawUri, item.tokenId);
   if (substituted === null) return NONE_OUTCOME;
 
-  // The JSON fetch stage requires an http(s) URL: rewrite ipfs forms,
-  // keep http(s) as-is, and treat data:/unresolvable URIs as definitive
-  // 'none' (this browser layer does not decode inline payloads).
   const url = resolveIpfsUri(substituted, gateway);
   if (url === null || (!url.startsWith('http://') && !url.startsWith('https://'))) {
     return NONE_OUTCOME;
@@ -376,9 +251,6 @@ const resolveOne = async (
   };
 };
 
-// Launches one item's resolution as a never-rejecting in-flight promise,
-// caching definitive outcomes (ok/none) for the TTL and dropping the
-// in-flight entry on settle.
 const launchOne = (
   entryKey: string,
   work: () => Promise<NftMetadataOutcome>,
@@ -398,13 +270,6 @@ const launchOne = (
   return promise;
 };
 
-/**
- * Resolve metadata for a batch of items. Never rejects; keys are
- * nftMetadataKey values. Fresh (≤1h) cache entries and in-flight
- * resolutions are shared instead of duplicating network work; duplicate
- * input items collapse to one entry; chainId <= 0 or an empty list
- * returns an empty Map with zero network access.
- */
 export async function fetchNftMetadataBatch(
   chainId: number,
   items: readonly NftMetadataItem[],
@@ -415,17 +280,12 @@ export async function fetchNftMetadataBatch(
 
   const gateway = getIpfsGateway();
 
-  // Collapse duplicates by item key; first occurrence wins. The key
-  // carries the standard, so the two shapes of a hybrid contract stay
-  // distinct entries instead of one shape's answer serving the other.
   const unique = new Map<string, NftMetadataItem>();
   for (const item of items) {
     const itemKey = nftMetadataKey(item.contract, item.tokenId, item.standard);
     if (!unique.has(itemKey)) unique.set(itemKey, item);
   }
 
-  // The default reader memoizes createRpcClient inside this invocation,
-  // so a fully-cached batch performs zero client work.
   const readUri = deps?.readUri ?? makeDefaultReadUri(chainId);
   const fetchJson = deps?.fetchJson ?? defaultFetchJson;
 
@@ -456,20 +316,12 @@ export async function fetchNftMetadataBatch(
   return out;
 }
 
-// Content digest of the item list: order-insensitive item identities (each
-// already carrying contract + token id + standard). The effect below
-// depends on this string (plus chain and gateway) only, so a parent
-// passing a fresh array literal each render does not refetch.
 const nftItemsKey = (items: readonly NftMetadataItem[]): string =>
   [...items]
     .map(item => nftMetadataKey(item.contract, item.tokenId, item.standard))
     .sort()
     .join('|');
 
-// Round-trips a digest back into fetch items. Contract addresses, decimal
-// token ids and standard names contain no ':', so splitting is
-// unambiguous: the trailing segment is the standard, the first separator
-// splits contract from token id.
 const itemsFromKey = (key: string): NftMetadataItem[] =>
   key
     .split('|')
@@ -484,22 +336,13 @@ const itemsFromKey = (key: string): NftMetadataItem[] =>
       };
     });
 
-// Shared constant for the empty-item case: defined immediately, no
-// network, stable identity across renders.
 const EMPTY_NFT_METADATA_MAP = new Map<string, NftMetadataOutcome>();
 
-/**
- * Plain state/effect hook over fetchNftMetadataBatch. Returns undefined
- * until the batch lands, then the outcome Map keyed by nftMetadataKey;
- * an empty item list returns an empty Map without any network access.
- */
 export function useNftMetadata(
   chainId: number,
   items: readonly NftMetadataItem[],
 ): Map<string, NftMetadataOutcome> | undefined {
   const key = nftItemsKey(items);
-  // Read at digest time: a gateway switch must refetch, and the batch
-  // cache is gateway-keyed so the miss is natural.
   const gateway = getIpfsGateway();
 
   const [metadata, setMetadata] = useState<Map<string, NftMetadataOutcome> | undefined>(() =>
@@ -508,8 +351,6 @@ export function useNftMetadata(
 
   useEffect(() => {
     if (key === '') return;
-    // A changed digest means a different item set (or gateway): drop the
-    // previous map so consumers see the honest loading state.
     setMetadata(undefined);
     let cancelled = false;
     void fetchNftMetadataBatch(chainId, itemsFromKey(key)).then(fetched => {

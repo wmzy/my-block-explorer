@@ -1,13 +1,6 @@
-// The shared-cursor bounded pool behind the cross-chain probe, the block
-// timestamp fan-out, the watch sweep and the address trace walk. The
-// contract under test: outcomes land at their INPUT index no matter the
-// completion order, the width cap is never exceeded, shouldStop drains
-// the pool without claiming new items (in-flight work still settles),
-// and empty input resolves to [].
 import { describe, it, expect, vi } from 'vitest';
 import { runBoundedPool } from '@/util/boundedPool';
 
-/** A promise the test controls from the outside. */
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
 
 const deferred = <T>(): Deferred<T> => {
@@ -27,9 +20,6 @@ describe('runBoundedPool — shared-cursor scheduling', () => {
   });
 
   it('lands outcomes in input order under out-of-order completion', async () => {
-    // Width 3 lets every item start at once; the gates then complete in
-    // REVERSE order, so only index-addressed slots can keep the aggregate
-    // in input order.
     const gates = [deferred<number>(), deferred<number>(), deferred<number>()];
     const worker = (item: number, index: number) => gates[index].promise.then(() => item * 2);
 
@@ -60,8 +50,6 @@ describe('runBoundedPool — shared-cursor scheduling', () => {
         }),
     );
 
-    // Let queued work claim and settle before releasing the gates, so the
-    // cap is genuinely exercised rather than trivially unhit.
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     expect(inFlight).toBe(2);
     for (const gate of gates) gate.resolve(0);
@@ -91,7 +79,6 @@ describe('runBoundedPool — shared-cursor scheduling', () => {
     expect(result[3]).toBeUndefined();
     expect(result[4]).toBeUndefined();
     expect(result[5]).toBeUndefined();
-    // Holes (never claimed), not claimed-but-undefined slots.
     expect(3 in result).toBe(false);
   });
 
@@ -106,7 +93,6 @@ describe('runBoundedPool — shared-cursor scheduling', () => {
       index => {
         claimed.push(index);
         if (index === 0) {
-          // Claimed first, settles LAST — after the flag has tripped.
           return releaseSlow.promise.then(() => 'slow');
         }
         return Promise.resolve('fast').then(value => {
@@ -121,8 +107,6 @@ describe('runBoundedPool — shared-cursor scheduling', () => {
     expect(claimed).toEqual([0, 1]);
 
     releaseSlow.resolve(0);
-    // The slow in-flight item settled into its input slot; the rest are
-    // unclaimed holes.
     const outcomes = await pool;
     expect(outcomes.length).toBe(4);
     expect(outcomes[0]).toBe('slow');

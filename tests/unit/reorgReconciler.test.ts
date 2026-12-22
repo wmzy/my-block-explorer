@@ -1,6 +1,3 @@
-// Reorg reconciler lifecycle: a periodic, single-flight pass that never
-// stacks slow receipt sweeps and stops cleanly (waiting for an in-flight
-// pass) before DuckDB closes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ reconcile: vi.fn() }));
@@ -62,7 +59,6 @@ describe('reorg reconciler', () => {
     expect(mocks.reconcile).toHaveBeenCalledTimes(1);
 
     resolvePass();
-    // stop awaits the in-flight pass before resolving.
     await stopReorgReconciler();
     expect(mocks.reconcile).toHaveBeenCalledTimes(1);
   });
@@ -73,7 +69,6 @@ describe('reorg reconciler', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
 
-    // The next tick still runs: the rejection did not kill the interval.
     mocks.reconcile.mockResolvedValue(undefined);
     await vi.advanceTimersByTimeAsync(1000);
     expect(mocks.reconcile).toHaveBeenCalledTimes(2);

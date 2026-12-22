@@ -34,8 +34,6 @@ const layoutStyles = css`
   width: 100%;
   overflow: hidden;
 
-  /* Phone widths: the fixed 260px file tree beside the code pane leaves the
-     code a sliver — stack the tree above the code instead. */
   @media (max-width: 768px) {
     flex-direction: column;
     min-height: 0;
@@ -52,8 +50,6 @@ const treeContainerStyles = css`
   padding: 8px;
   flex-shrink: 0;
 
-  /* Phone widths: full-width strip above the code pane, height-capped so a
-     long file tree never claims the viewport. */
   @media (max-width: 768px) {
     width: 100%;
     min-width: 0;
@@ -92,9 +88,6 @@ const codeBlockStyles = css`
   overflow-y: auto;
   margin: 0;
 
-  /* Phone widths: keep code formatting intact and scroll sideways inside
-     the block (the card never widens); wrapping is kept on wide screens
-     where lines fit. */
   @media (max-width: 768px) {
     white-space: pre;
     padding: 12px;

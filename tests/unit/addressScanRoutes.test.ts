@@ -1,18 +1,6 @@
-/**
- * Deep-scan route contract conformance: the five /scan endpoints (202
- * async start, 200 idempotent, 400 invalid_bounds / scan_conflict /
- * invalid_state / already_caught_up, 404 no_scan_job, 204 idempotent
- * delete), admin opt-in gating on writes, the shared 3/min burst-2 write
- * limiter, and the additive deepScan field on the transactions endpoint
- * (absent key when no job row exists — legacy responses byte-identical).
- */
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
-// Pure helpers stay real (bounds validation, DTO derivation); everything
-// db/RPC-touching is scripted per test. A shallow db mock keeps the real
-// module graph from opening DuckDB.
 vi.mock('@/database/drizzle', () => ({ db: {} }));
 vi.mock('@/services/AddressService', () => ({
   addressService: { getAddressTransactions: mocks.getAddressTransactions },
@@ -42,7 +30,6 @@ import type { AddressScanJobRecord } from '@/database/schema';
 import type { ScanJobDto } from '@/services/AddressScanService';
 import type { AddressTransactionsResult } from '@/services/AddressService';
 
-// All-digit address: viem's checksum leaves it byte-identical.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 
 const mocks = vi.hoisted(() => ({
@@ -126,7 +113,6 @@ describe('POST /chains/:chainId/addresses/:address/scan', () => {
     const res = await app.request(scanPath(), { method: 'POST' });
     expect(res.status).toBe(202);
     const body = await res.json();
-    // Exactly the pinned field set — nothing more.
     expect(Object.keys(body).sort()).toEqual(
       [
         'blocksTotal',
@@ -150,8 +136,6 @@ describe('POST /chains/:chainId/addresses/:address/scan', () => {
       cursorBlock: -1,
       blocksWalked: 0,
     });
-    // Absent body → default bounds AND includeTraces false (the pinned
-    // byte-identical absent behavior).
     expect(mocks.createOrReplaceScanJob).toHaveBeenCalledWith(1, ROUTE_ADDRESS, {
       fromBlock: 'earliest',
       toBlock: 'latest',
@@ -239,8 +223,6 @@ describe('POST /chains/:chainId/addresses/:address/scan', () => {
       { force: 'yes' },
       { fromBlock: 'latest', toBlock: 'earliest' },
     ]) {
-      // The real limiter allows burst 2; reset per iteration so every
-      // case reaches validation instead of the shared bucket.
       resetRateLimiterState();
       const res = await app.request(scanPath(), {
         method: 'POST',
@@ -335,7 +317,6 @@ describe('GET /chains/:chainId/addresses/:address/scan/internal-transactions', (
 
     const res = await app.request(internalTxnsPath('?offset=200&limit=500'));
     expect(res.status).toBe(200);
-    // The clamp is the route's job: the service never sees limit > 100.
     expect(mocks.listInternalTransactions).toHaveBeenCalledWith(1, ROUTE_ADDRESS, {
       offset: 200,
       limit: 100,
@@ -456,7 +437,6 @@ describe('POST /scan/catchup', () => {
     const res = await app.request(scanPath('/catchup'), { method: 'POST' });
     expect(res.status).toBe(202);
     const body = await res.json();
-    // Same pinned 10-field shape as the other scan endpoints.
     expect(Object.keys(body).sort()).toEqual(
       [
         'blocksTotal',
@@ -474,7 +454,6 @@ describe('POST /scan/catchup', () => {
         'updatedAt',
       ].sort(),
     );
-    // blocksTotal recomputed against the new head; walked unchanged.
     expect(body).toMatchObject({
       status: 'pending',
       fromBlock: 0,
@@ -557,8 +536,6 @@ describe('POST /scan/catchup', () => {
     expect(first.status).toBe(202);
     expect(second.status).toBe(202);
 
-    // Third write in the same window — the catchup draws from the SAME
-    // bucket as create/pause/resume/delete, not a new one.
     const third = await app.request(scanPath('/catchup'), { method: 'POST' });
     expect(third.status).toBe(429);
     expect(await third.json()).toMatchObject({ error: 'rate_limited' });
@@ -604,7 +581,6 @@ describe('admin opt-in gating on scan writes', () => {
     expect(wrongToken.status).toBe(403);
     expect(mocks.createOrReplaceScanJob).not.toHaveBeenCalled();
 
-    // Limiter state resets in beforeEach, so this request is in-burst.
     const rightToken = await app.request(scanPath(), {
       method: 'POST',
       headers: { 'x-admin-token': 'secret-token' },
@@ -655,8 +631,6 @@ describe('address-scan-write limiter (3/min, burst 2)', () => {
     expect(first.status).toBe(202);
     expect(second.status).toBe(202);
 
-    // The four write routes share one bucket: the third write (any verb)
-    // is over burst within the same minute.
     const third = await app.request(scanPath('/resume'), { method: 'POST' });
     expect(third.status).toBe(429);
     expect(await third.json()).toMatchObject({ error: 'rate_limited' });
@@ -673,9 +647,6 @@ describe('GET transactions — additive deepScan contract', () => {
     const res = await app.request(txPath());
     expect(res.status).toBe(200);
     const body = await res.json();
-    // The heuristic fixture carries no `reason`, and safeJsonResponse
-    // drops undefined values — the legacy shape has no reason key. This
-    // is the byte-identity pin: exactly the pre-deep-scan key set.
     expect(Object.keys(body).sort()).toEqual(
       [
         'address',
@@ -723,7 +694,6 @@ describe('GET transactions — additive deepScan contract', () => {
     const deepScan = body.deepScan as ScanJobDto;
     expect(deepScan.status).toBe('running');
     expect(deepScan.txsFound).toBe(3);
-    // The route passes the hydrated envelopes to the service merge.
     expect(mocks.getAddressTransactions).toHaveBeenCalledWith(
       1,
       ROUTE_ADDRESS,
@@ -733,7 +703,6 @@ describe('GET transactions — additive deepScan contract', () => {
       expect.objectContaining({ deepScanFindings: hydrated }),
     );
     expect(body.total).toBe(1);
-    // Job not complete → heuristic coverage verdict stands.
     expect(body.coverage).toBe('partial');
   });
 
@@ -749,7 +718,6 @@ describe('GET transactions — additive deepScan contract', () => {
     expect(body.reason).toBe('deep-scan');
     expect(body.deepScan.coverage).toBe('complete');
 
-    // A finished walk that is NOT genesis-anchored must not lift.
     mocks.getScanJobRow.mockResolvedValue(
       jobRow({ status: 'complete', cursorBlock: 1000n, fromBlock: 50n, toBlock: 1000n }),
     );
@@ -777,8 +745,6 @@ describe('GET transactions — additive deepScan contract', () => {
     const res = await app.request(txPath());
     expect(res.status).toBe(200);
     const body = await res.json();
-    // The scan row says complete, but its rows are NOT in this response:
-    // the heuristic verdict must stand (ADR-0002).
     expect(body.coverage).toBe('partial');
     expect(body.reason).toBeUndefined();
     expect(body.deepScan.coverage).toBe('complete');
@@ -799,7 +765,6 @@ describe('GET transactions — additive deepScan contract', () => {
     const res = await app.request(txPath());
     expect(res.status).toBe(200);
     const body = await res.json();
-    // deepScan still reported; no findings merged.
     expect(body.deepScan.status).toBe('running');
     expect(mocks.getAddressTransactions).toHaveBeenCalledWith(
       1,
@@ -832,7 +797,6 @@ describe('GET transactions — bounded findings read', () => {
     const body = await res.json();
 
     expect(mocks.getScanFindings).toHaveBeenCalledWith(1, ROUTE_ADDRESS, { limit: 501 });
-    // The probe row past the bound is not hydrated.
     expect(mocks.hydrateFindings).toHaveBeenCalledTimes(1);
     expect(mocks.hydrateFindings.mock.calls[0]?.[2]).toEqual(rows.slice(0, 500));
     expect(body.findingsTruncated).toBe(true);
@@ -864,7 +828,6 @@ describe('GET transactions — bounded findings read', () => {
     const res = await app.request(txPath());
     const body = await res.json();
 
-    // The scan row says complete, but this response lacks its older rows.
     expect(body.findingsTruncated).toBe(true);
     expect(body.coverage).toBe('partial');
     expect(body.reason).toBeUndefined();
@@ -885,7 +848,6 @@ describe('GET transactions — a failed scan-state read is a 503, not "no scan"'
     expect(body.error).toBe('scan_state_unavailable');
     expect(JSON.stringify(body)).not.toContain('DuckDB');
     expect(JSON.stringify(body)).not.toContain('locked');
-    // The heuristic list was never fetched: this is not a silent degrade.
     expect(mocks.getAddressTransactions).not.toHaveBeenCalled();
   });
 

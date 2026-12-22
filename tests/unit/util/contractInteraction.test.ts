@@ -1,20 +1,7 @@
-// Pure-function tests for the Interact utils: the canonical
-// functionSignature (name + input types) that keys results per overload,
-// and parseContractFunctionsUnified's proxy/impl merge — same-name
-// overloads with different parameters are distinct entries; only an exact
-// signature match is deduped. The networked paths resolve their viem
-// client through the async createRpcClient factory (user RPC config +
-// custom chains), so any chain the factory serves works — including ids
-// outside every hardcoded list — and factory failures flow through the
-// documented error contracts.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import {
-  functionSignature,
-  parseContractFunctionsUnified,
-  readContract,
-  simulateContract,
-} from '@/util/contractInteraction';
+import { functionSignature, parseContractFunctionsUnified } from '@/util/contractAbi';
+import { readContract, simulateContract } from '@/util/contractInteraction';
 import { createRpcClient } from '@/util/realTimeData';
 
 vi.mock('@/util/realTimeData', async importOriginal => {
@@ -84,15 +71,11 @@ describe('parseContractFunctionsUnified overload dedupe', () => {
       'transfer(address,uint256)',
       'transfer(address,uint256,bytes)',
     ]);
-    // Impl entries come first; the proxy-only overload is tagged 'proxy'.
     expect(transfers[0].source).toBe('impl');
     expect(transfers[1].source).toBe('proxy');
   });
 
   it('dedupes a proxy entry whose signature exactly matches the impl', () => {
-    // Different parameter names keep the ABI JSON strings distinct (the
-    // merge loop only runs for differing strings) while the signatures
-    // still collide: to/amount vs recipient/value, both address,uint256.
     const functions = parseContractFunctionsUnified(
       abi(
         fn('transfer', [
@@ -114,9 +97,6 @@ describe('parseContractFunctionsUnified overload dedupe', () => {
   });
 
   it('treats a proxy entry without an inputs key as a zero-arg signature', () => {
-    // Raw ABI JSON may omit `inputs` entirely; it must count as name(),
-    // not crash the dedupe (impl has transfer(address,uint256), so the
-    // zero-arg proxy overload is a distinct entry and is kept).
     const functions = parseContractFunctionsUnified(
       JSON.stringify([
         { type: 'function', name: 'transfer', outputs: [], stateMutability: 'view' },

@@ -1,10 +1,3 @@
-// Verify route contract: admin gating, the tight rate-limiter wiring,
-// bundle validation 400s (missing metadata.json, caps, non-string values),
-// param validation, the response mapping for every service outcome
-// (success refreshes the source cache, domain outcomes answer 200 with
-// sourcify's words, typed upstream failures answer 502
-// sourcify_unreachable). The heavy services are mocked; the bundle
-// validator under test is the real one.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -16,8 +9,6 @@ const mocks = vi.hoisted(() => ({
   createRateLimiter: vi.fn(),
 }));
 
-// ContractSourceService pulls in DuckDB; only the calls the routes
-// make are needed.
 vi.mock('@/services/ContractSourceService', () => ({
   contractSourceService: {
     clearCache: mocks.clearCache,
@@ -27,9 +18,6 @@ vi.mock('@/services/ContractSourceService', () => ({
   },
 }));
 
-// The limiter has dedicated coverage (rateLimit.test.ts); here a spy
-// records the wiring while passing every request through so tests can
-// fire freely.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: (...args: unknown[]) => {
     mocks.createRateLimiter(...args);
@@ -43,8 +31,6 @@ import { contractVerifyService, SourcifyUnreachableError } from '@/services/Cont
 const app = new Hono();
 app.route('/', verifyRoutes);
 
-// All-digit address: checksum-neutral, so the service receives exactly
-// the string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 const PATH = `/chains/1/contracts/${ROUTE_ADDRESS}/verify`;
 const MANUAL_PATH = `/chains/1/contracts/${ROUTE_ADDRESS}/verify/manual`;
@@ -67,9 +53,6 @@ const validFiles = (): Record<string, string> => ({
 });
 
 beforeEach(() => {
-  // Individual resets instead of clearAllMocks: the limiter spy records a
-  // single import-time call, which the wiring assertion below must still
-  // see after any earlier test's cleanup.
   delete process.env.ADMIN_TOKEN;
   submitSpy.mockReset();
   submitSpy.mockResolvedValue({ ok: true, status: 'perfect' });
@@ -88,9 +71,6 @@ afterEach(() => {
 
 describe('POST /chains/:chainId/contracts/:address/verify - wiring', () => {
   it('registers a dedicated limiter for the external POST (see verifyRateLimit.test.ts)', async () => {
-    // The limiter module is mocked to a passthrough here so tests can fire
-    // freely; its real config and behavior are pinned in
-    // verifyRateLimit.test.ts, which runs the route unmocked.
     const res = await postJson(PATH, { files: validFiles() });
 
     expect(res.status).toBe(200);
@@ -205,8 +185,6 @@ describe('outcome mapping', () => {
     const body = await res.json();
     expect(body).toEqual({ verified: true, status: 'partial', verificationStatus: 'partial' });
     expect(submitSpy).toHaveBeenCalledWith(1, ROUTE_ADDRESS, validFiles());
-    // The same clear-cache call the Force Refresh endpoint uses, so the
-    // next read re-fetches from Sourcify.
     expect(mocks.clearCache).toHaveBeenCalledWith(1, ROUTE_ADDRESS);
     expect(mocks.getContractSource).toHaveBeenCalledWith(1, ROUTE_ADDRESS);
   });
@@ -393,15 +371,11 @@ describe('POST .../verify/manual - admin gate & success', () => {
     });
 
     expect(res.status).toBe(200);
-    // The save receives exactly the validated fields, keyed for the
-    // service upsert.
     expect(mocks.saveManualVerification).toHaveBeenCalledWith(1, ROUTE_ADDRESS, {
       abi: validAbi(),
       sourceCode: 'contract C {}',
       name: 'C',
     });
-    // Same read-back pattern as the sourcify route: the response carries
-    // what the next GET will serve.
     expect(mocks.getContractSource).toHaveBeenCalledWith(1, ROUTE_ADDRESS);
     const body = await res.json();
     expect(body.verified).toBe(true);
@@ -433,8 +407,6 @@ describe('DELETE .../verify/manual', () => {
     expect(res.status).toBe(404);
     const body = await res.json();
     expect(body.error).toBe('not_found');
-    // The guard lives in the service (only manual rows are deletable);
-    // the route never falls back to an unconditional clearCache.
     expect(mocks.deleteManualVerification).toHaveBeenCalledWith(1, ROUTE_ADDRESS);
     expect(mocks.clearCache).not.toHaveBeenCalled();
   });

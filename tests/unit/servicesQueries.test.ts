@@ -1,6 +1,3 @@
-// Observable behavior of the frontend data-services layer: fetch guards,
-// hook result shape, immutable-cache serving across mounts, and the
-// loader↔hook shared cache.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -12,8 +9,6 @@ import { fetchStorageLayout, useContractSource } from '@/services/contracts';
 import { fetchSearch, fetchChainSearch } from '@/services/search';
 import { contractSourceLoader, useContractSourceData } from '@/services/dataloaders';
 
-// The service layer's only network dependency is util/http; mocking it keeps
-// these tests on the query layer's observable behavior.
 vi.mock('@/util/http', () => {
   const get = vi.fn().mockResolvedValue(undefined);
   const post = vi.fn().mockResolvedValue(undefined);
@@ -118,7 +113,6 @@ describe('scenario hooks (result shape + caching)', () => {
 
     const second = renderHook(() => useContractSource(1, '0xabc'));
     await act(async () => {});
-    // The 24h cache served the remount: settled data, no second request.
     expect(second.result.current.data).toEqual({ contractSource: { name: 'ERC20' } });
     expect(second.result.current.loading).toBe(false);
     expect(mockedGet).toHaveBeenCalledTimes(1);
@@ -175,7 +169,6 @@ describe('route data loaders (immutable triplets)', () => {
     const { result } = renderHook(() => useContractSource(1, '0xabc'));
     await act(async () => {});
 
-    // Cache hit from the loader's entry: no second request, data served.
     expect(result.current.data).toEqual({ contractSource: { name: 'Token' } });
     expect(mockedGet).toHaveBeenCalledTimes(1);
   });

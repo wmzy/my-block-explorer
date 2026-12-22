@@ -1,17 +1,3 @@
-// The ABI tab's multi-select must survive the Contract view re-rendering.
-// The panel resets its selection on a "different ABI" signal, but that
-// signal was the identity of a useMemo that depends on the `abi` PROP —
-// and every call site computes that prop inline
-// (`abi={parseAbiEntries(contractSource.abi)}`), so the array is a NEW
-// object on every parent render. The memo therefore never holds, the
-// reset effect fires on every render, and any parent re-render (a toast,
-// a search-param update, a query-cache notification) silently wiped the
-// user's checkboxes mid-selection.
-//
-// The reset must key on the ABI's CONTENT, not on a derived array's
-// identity. These tests drive the panel through a parent that recreates
-// the prop exactly as the Contract view does, and through a parent that
-// genuinely swaps in a different ABI (the case the reset exists for).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { useState } from 'react';
@@ -51,7 +37,6 @@ const ABI_B = JSON.stringify([
   { type: 'function', name: 'totalSupply', inputs: [], outputs: [{ type: 'uint256' }] },
 ]);
 
-/** The Contract view's exact call shape: parse inline, fresh array per render. */
 function InlineParseParent({ raw }: { raw: string }) {
   const [, bump] = useState(0);
   return (
@@ -62,7 +47,6 @@ function InlineParseParent({ raw }: { raw: string }) {
   );
 }
 
-/** A parent that swaps the whole ABI (a different contract's source). */
 function SwitchingParent() {
   const [raw, setRaw] = useState(ABI_A);
   return (
@@ -91,8 +75,6 @@ describe('AbiListPanel selection identity', () => {
     });
     expect(copyCount()).toHaveTextContent('Copy selected (1)');
 
-    // The very thing that used to wipe it: a parent re-render that
-    // rebuilds the `abi` prop array.
     act(() => {
       screen.getByRole('button', { name: 'rerender parent' }).click();
     });
@@ -129,7 +111,6 @@ describe('AbiListPanel selection identity', () => {
       screen.getByRole('button', { name: 'switch abi' }).click();
     });
 
-    // A different contract's ABI must not inherit the previous selection.
     expect(copyCount()).toHaveTextContent('Copy selected (0)');
     expect(screen.getByRole('checkbox', { name: 'totalSupply() returns (uint256)' })).toBeVisible();
   });

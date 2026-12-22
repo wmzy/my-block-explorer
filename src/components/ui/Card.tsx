@@ -1,15 +1,9 @@
 import { css, cx } from '@linaria/core';
-// Per-component submodule import instead of the 'haze-ui' barrel: the local
-// wrapper shares the component name, so a barrel import would need an `as`
-// alias — which vite-plugin-haze-ui (1.0.1) cannot map to CSS when the braces
-// keep Prettier's inner spaces. Non-barrel specifiers are outside the plugin's
-// collection; the explicit CSS side-effect import below mirrors what the
-// plugin injects for barrel imports (css-manifest.json families: Card -> card).
 import { Card as HazeCard } from 'haze-ui/components/Card';
 import 'haze-ui/css/card.css';
 import type { ReactNode } from 'react';
 
-export type CardProps = {
+type CardProps = {
   children: ReactNode;
   className?: string;
   variant?: 'elevated' | 'outlined' | 'filled';
@@ -28,7 +22,7 @@ const cardHeaderStyle = css`
   border-bottom: 1px solid var(--haze-color-border);
 `;
 
-export type CardHeaderProps = {
+type CardHeaderProps = {
   children: ReactNode;
   className?: string;
 };
@@ -40,14 +34,12 @@ export function CardHeader({ children, className }: CardHeaderProps) {
 const cardTitleStyle = css`
   font-size: var(--haze-text-lg);
   font-weight: var(--haze-weight-semibold);
-  /* Headings read tighter than body copy — normal leading at 18px leaves a
-   * sloppy gap under every card header. */
   line-height: var(--haze-leading-tight);
   margin: 0;
   color: var(--haze-color-text);
 `;
 
-export type CardTitleProps = {
+type CardTitleProps = {
   children: ReactNode;
   className?: string;
   as?: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
@@ -63,7 +55,7 @@ const cardDescriptionStyle = css`
   margin: var(--haze-space-1) 0 0 0;
 `;
 
-export type CardDescriptionProps = {
+type CardDescriptionProps = {
   children: ReactNode;
   className?: string;
 };
@@ -76,7 +68,7 @@ const cardContentStyle = css`
   padding: var(--haze-space-6);
 `;
 
-export type CardContentProps = {
+type CardContentProps = {
   children: ReactNode;
   className?: string;
 };

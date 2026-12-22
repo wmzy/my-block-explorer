@@ -1,16 +1,3 @@
-// Vertical geometry of the Charts page's line series (src/views/Charts/
-// chartSvg.ts) and the Token page's price sparkline, which shares it.
-//
-// lineYScaler(extent, top, height) documents itself as mapping values into
-// [top, top + height] — higher value, smaller y. It instead computed
-// `usable = height - top`, so the bottom of the range landed `top` pixels
-// above the plot bottom: every caller passes height = boxHeight - 2*pad
-// (the pad already removed on BOTH sides), so the series was squeezed into
-// [pad, boxHeight-2*pad-pad] and the axis gridlines the page draws for the
-// same extent (Charts/index.tsx yForTick, which spans the true plot box)
-// did not line up with the plotted line. On the 96px Token price chart 8 of
-// 88 plot pixels were wasted; on the 216px Charts line chart, 8 of 200.
-
 import { describe, it, expect } from 'vitest';
 import {
   buildLineSegments,
@@ -26,9 +13,6 @@ import {
 const WIDTH = 320;
 const HEIGHT = 96;
 const PAD = 8;
-// The helpers now take the plot box they must land in. `frameWithPad` is
-// the symmetric box this file has always used, so every assertion below
-// still describes the same geometry through the new API.
 const FRAME = frameWithPad(WIDTH, HEIGHT, PAD);
 
 describe('lineYScaler', () => {
@@ -43,7 +27,6 @@ describe('lineYScaler', () => {
   it('spans exactly the box the caller describes, not box-minus-top', () => {
     const plotHeight = HEIGHT - 2 * PAD;
     const y = lineYScaler(extent, PAD, plotHeight);
-    // The midpoint must sit at the middle of the plot box.
     expect(y(50)).toBeCloseTo(PAD + plotHeight / 2, 10);
   });
 
@@ -62,9 +45,6 @@ describe('lineYScaler', () => {
 });
 
 describe('line chart geometry agrees with the page axis', () => {
-  // Charts/index.tsx draws the axis gridlines with its own transform over
-  // the full plot box. The plotted line must land on the same y for the
-  // same value, otherwise the line visibly detaches from its own axis.
   const yForTick = (value: number, min: number, max: number, plotTop: number, plotBottom: number) => {
     const span = max - min;
     const normalized = span > 0 ? (value - min) / span : 0.5;
@@ -97,7 +77,6 @@ describe('line chart geometry agrees with the page axis', () => {
     const segments = buildLineSegments(values, FRAME);
     const points = linePoints(values, FRAME);
     expect(segments).toHaveLength(1);
-    // 'M…L…' — one command per value, in the same order as the markers.
     const commands = segments[0].split(' ');
     expect(commands).toHaveLength(values.length);
     for (const [index, command] of commands.entries()) {

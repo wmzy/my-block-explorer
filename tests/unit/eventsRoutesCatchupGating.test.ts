@@ -1,128 +1,18 @@
-/**
- * Route-level behavior for the events range API:
- * - quick mode 'catchup' (dispatch, no blockCount required, contract 400 body
- *   when no previous range exists, generic envelope for other failures),
- * - PATCH bound validation (numbers or block tags only),
- * - mutating routes are wrapped in requireAdminTokenIfConfigured while the
- *   GET endpoints stay open,
- * - contract-address validation tiers (all-lower/all-upper pass, mixed case
- *   must be EIP-55 correct) with lowercase storage keys preserved,
- * - a missing range is a 404 resource state on start/resume/delete while
- *   state conflicts stay 400,
- * - pause consumes updateRangeStatus's compare-and-set result: a refusal
- *   (row still live 'indexing' in the database) answers 400 invalid_state
- *   instead of the canned 'completed' body, and a row lost to a race
- *   answers the shared 404.
- *
- * The service and middleware modules are mocked: these tests pin the route
- * wiring, not the service semantics (covered by eventIndexingRanges.test.ts)
- * or the token comparison itself (covered by adminToken.test.ts).
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resetRateLimiterState } from '@/middleware/rate-limit';
-
-const mocks = vi.hoisted(() => ({
-  gate: vi.fn(),
-  addIndexingRange: vi.fn(),
-  updateIndexingRange: vi.fn(),
-  deleteIndexingRange: vi.fn(),
-  startIndexingRange: vi.fn(),
-  pauseIndexingRange: vi.fn(),
-  resumeIndexingRange: vi.fn(),
-  getActiveRangeJob: vi.fn(),
-  updateRangeStatus: vi.fn(),
-  createRangeAll: vi.fn(),
-  createRangeRecent: vi.fn(),
-  createRangeFirst: vi.fn(),
-  createRangeContinue: vi.fn(),
-  createRangeCatchup: vi.fn(),
-  getIndexingRanges: vi.fn(),
-  getContractEvents: vi.fn(),
-  getEventStatistics: vi.fn(),
-  getIndexingStatus: vi.fn(),
-}));
-
-vi.mock('@/middleware/admin-token', () => ({
-  requireAdminTokenIfConfigured: mocks.gate,
-}));
-
-vi.mock('@/services/EventIndexingService', () => ({
-  addIndexingRange: mocks.addIndexingRange,
-  updateIndexingRange: mocks.updateIndexingRange,
-  deleteIndexingRange: mocks.deleteIndexingRange,
-  startIndexingRange: mocks.startIndexingRange,
-  pauseIndexingRange: mocks.pauseIndexingRange,
-  resumeIndexingRange: mocks.resumeIndexingRange,
-  getActiveRangeJob: mocks.getActiveRangeJob,
-  updateRangeStatus: mocks.updateRangeStatus,
-  createRangeAll: mocks.createRangeAll,
-  createRangeRecent: mocks.createRangeRecent,
-  createRangeFirst: mocks.createRangeFirst,
-  createRangeContinue: mocks.createRangeContinue,
-  createRangeCatchup: mocks.createRangeCatchup,
-  getIndexingRanges: mocks.getIndexingRanges,
-  getContractEvents: mocks.getContractEvents,
-  getEventStatistics: mocks.getEventStatistics,
-  getIndexingStatus: mocks.getIndexingStatus,
-  // Re-imported by the real EventExportService from the same module.
-  buildEventFilterConditions: vi.fn(() => []),
-}));
-
-vi.mock('@/services/EventExportService', () => ({
-  buildEventsCsv: vi.fn(),
-  EXPORT_MAX_ROWS: 100_000,
-  fetchFilteredEventsForExport: vi.fn(),
-  getFilteredEventCount: vi.fn(),
-}));
-
-vi.mock('@/services/ContractSourceService', () => ({
-  contractSourceService: {
-    getContractSource: vi.fn().mockResolvedValue(null),
-  },
-}));
-
-import app from '@/routes/events';
+import {
+  ADDRESS,
+  BASE,
+  CHAIN_ID,
+  mocks,
+  post,
+  request,
+  resetEventsRouteMocks,
+} from './helpers/eventsRoutesHarness';
 import { contractSourceService } from '@/services/ContractSourceService';
 import { getAddress } from 'viem';
 
-const CHAIN_ID = 1;
-const ADDRESS = '0x1234567890123456789012345678901234567890';
-const BASE = `/chains/${CHAIN_ID}/contracts/${ADDRESS}/events`;
-
-const request = (path: string, init?: RequestInit) => app.request(path, init);
-
-const post = (path: string, body: unknown) =>
-  request(path, {
-    method: 'POST',
-    body: JSON.stringify(body),
-    headers: { 'content-type': 'application/json' },
-  });
-
 beforeEach(() => {
-  vi.clearAllMocks();
-  // The quick-create POSTs below share the event-range-write bucket
-  // (6/min·burst 3); a full suite of rapid posts would 429 without the
-  // per-test reset (addressScanRoutes pattern).
-  resetRateLimiterState();
-  // Default gate behavior: allow through (the open/unset branch).
-  mocks.gate.mockImplementation(async (_c: unknown, next: () => Promise<void>) => {
-    await next();
-  });
-  mocks.getIndexingRanges.mockResolvedValue([]);
-  mocks.getContractEvents.mockResolvedValue({
-    events: [],
-    total: 0,
-    page: 1,
-    pageSize: 50,
-    totalPages: 0,
-  });
-  mocks.getEventStatistics.mockResolvedValue({
-    totalEvents: 0,
-    eventsByType: {},
-    uniqueEventTypes: 0,
-  });
-  mocks.getIndexingStatus.mockResolvedValue({ status: 'idle', ranges: [] });
+  resetEventsRouteMocks();
 });
 
 describe('quick range mode: catchup', () => {
@@ -156,8 +46,6 @@ describe('quick range mode: catchup', () => {
     expect(body.fromBlock).toBe(900);
     expect(body.toBlock).toBe(20_000_000);
     expect(typeof body.timestamp).toBe('string');
-    // No ABI resolves (the mocked contract source has none), so the range
-    // stays pending and the response says so instead of failing the create.
     expect(body.started).toBe(false);
     expect(body.startError).toContain('No ABI available');
     expect(mocks.startIndexingRange).not.toHaveBeenCalled();
@@ -176,7 +64,6 @@ describe('quick range mode: catchup', () => {
       error: 'no_previous_range',
       message: 'No previous range found. Cannot catch up.',
     });
-    // A failed create never auto-starts anything.
     expect(mocks.startIndexingRange).not.toHaveBeenCalled();
   });
 
@@ -270,7 +157,6 @@ describe('quick range mode: all (full-history gate)', () => {
     const res = await post(`${BASE}/ranges/quick`, { mode: 'all' });
 
     expect(res.status).toBe(400);
-    // Only an explicit true confirms — anything else keeps the gate.
     expect(mocks.createRangeAll).toHaveBeenCalledWith(CHAIN_ID, ADDRESS, {
       direction: undefined,
       priority: undefined,
@@ -279,15 +165,12 @@ describe('quick range mode: all (full-history gate)', () => {
     const body = await res.json();
     expect(body.error).toBe('full_history_confirmation_required');
     expect(body.message).toContain('20,000,000');
-    // `details` is the channel the frontend HTTP layer surfaces on
-    // ApiError — the UI arms its confirmation gate from these facts.
     expect(body.details).toEqual({
       reason: 'full-history-unconfirmed',
       spanBlocks: 20_000_000,
       fromBlock: 0,
       head: 20_000_000,
     });
-    // A refused create never auto-starts anything.
     expect(mocks.startIndexingRange).not.toHaveBeenCalled();
   });
 
@@ -350,8 +233,6 @@ describe('PATCH range bound validation', () => {
 
 describe('admin gating of mutating event routes', () => {
   it('runs the gate on every mutating range route', async () => {
-    // Each request reaches the handler fast: the gate is asserted per route
-    // regardless of the handler's own response (400/404 bodies are fine).
     const mutatingRequests: Array<[string, RequestInit]> = [
       [`${BASE}/ranges`, { method: 'POST' }],
       [`${BASE}/ranges/quick`, { method: 'POST' }],
@@ -393,11 +274,8 @@ describe('admin gating of mutating event routes', () => {
 });
 
 describe('contract address validation (EIP-55 tiers)', () => {
-  // Contains hex letters so case actually matters for the checksum.
   const LOWER = '0x1234567890abcdef1234567890abcdef12345678';
   const CHECKSUMMED = getAddress(LOWER);
-  // Wrong checksum: flip the first hex letter's case — still mixed-case,
-  // so it carries checksum information that no longer matches EIP-55.
   const BAD_CHECKSUM = CHECKSUMMED.replace(/[a-f]/, ch => ch.toUpperCase());
   const UPPER = `0x${LOWER.slice(2).toUpperCase()}`;
 
@@ -429,8 +307,6 @@ describe('contract address validation (EIP-55 tiers)', () => {
     const res = await request(`/chains/${CHAIN_ID}/contracts/${CHECKSUMMED}/events`);
 
     expect(res.status).toBe(200);
-    // Rows written with lowercase keys before checksum-tight validation
-    // must stay reachable from a checksummed URL.
     expect(mocks.getContractEvents.mock.calls[0]?.[1]).toBe(LOWER);
   });
 
@@ -499,8 +375,6 @@ describe('missing range: 404 resource state', () => {
 });
 
 describe('pause honesty: updateRangeStatus refusals surface instead of a canned body', () => {
-  // A forward range walked past its toBlock: the pause route's
-  // "already complete" branch, which flips the row to 'completed'.
   const completeRange = {
     chainId: CHAIN_ID,
     address: ADDRESS,
@@ -530,11 +404,6 @@ describe('pause honesty: updateRangeStatus refusals surface instead of a canned 
   });
 
   it('answers 400 invalid_state with the service refusal when the row is still live indexing', async () => {
-    // No in-process job (isActive false) but the DB row says 'indexing':
-    // the CAS in updateRangeStatus owns that row (a peer process sharing
-    // the database may be walking it). The route must not claim
-    // 'completed' — that body overstated the outcome while the row
-    // actually stayed 'indexing'.
     arrange();
     mocks.updateRangeStatus.mockResolvedValue({
       success: false,

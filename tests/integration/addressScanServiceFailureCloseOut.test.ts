@@ -1,11 +1,3 @@
-/**
- * The deep-scan walk's failure close-out, against a real in-memory DuckDB:
- * a rejection AFTER the compare-and-set flip to 'running' (an RPC client
- * that cannot be obtained, a baseline balance read that fails) must close
- * the row as 'error' with the message — never leave it 'running' forever.
- * The loop's own promise settles resolved: shutdown awaits it.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -87,9 +79,7 @@ describe('scan walk failure close-out', () => {
     mocks.client = client;
     const getClient = vi
       .fn()
-      // Call 1: createOrReplaceScanJob resolves the bounds.
       .mockResolvedValueOnce(client)
-      // Call 2: the walk's own client.
       .mockRejectedValue(new Error('RPC unavailable'));
     mocks.getClientImpl = () => getClient();
 
@@ -104,7 +94,6 @@ describe('scan walk failure close-out', () => {
     expect(created.result.job.status).toBe('pending');
     expect(created.result.started).not.toBeNull();
 
-    // Resolves (not rejects): the loop records the failure and exits.
     await created.result.started;
 
     const row = await getJob(41, address);
@@ -120,8 +109,6 @@ describe('scan walk failure close-out', () => {
       },
     });
 
-    // fromBlock > 0 so the walk reads a real baseline before the loop
-    // (a genesis anchor short-circuits to balance 0 by definition).
     const created = await createOrReplaceScanJob(42, address, {
       fromBlock: 10,
       toBlock: 110,
@@ -136,8 +123,6 @@ describe('scan walk failure close-out', () => {
     const row = await getJob(42, address);
     expect(row?.status).toBe('error');
     expect(row?.errorMessage).toBe('baseline read rejected');
-    // It never flipped to 'complete': the failure is not disguised as a
-    // successful walk.
     expect(row?.status).not.toBe('complete');
   });
 });

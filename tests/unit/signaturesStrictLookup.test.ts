@@ -1,10 +1,3 @@
-// The strict side of the signature service (the /signatures tool page's
-// data path): fetchSignaturesStrict surfaces transport failures as
-// rejections so the page can attribute backend-offline precisely, while
-// the never-rejecting fetchSignatures twin keeps the enhancement-layer
-// contract (every miss resolves { unavailable: true }, memoized facts
-// stay visible). useSignatureLookup maps the query result onto the page's
-// state machine. The HTTP layer is mocked — no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -87,14 +80,12 @@ describe('fetchSignaturesStrict - error surfacing', () => {
 
 describe('fetchSignatures - never-reject parity with the strict core', () => {
   it('resolves misses as unavailable where the strict core rejects, keeping memo hits visible', async () => {
-    // Prime the memo with a settled fact for one selector.
     respond({ [FN_SELECTOR]: foundOutcome });
     await fetchSignaturesStrict(FN_SELECTOR);
 
     mocks.get.mockRejectedValue(new Error('backend offline'));
     const outcomes = await fetchSignatures([FN_SELECTOR, FN_SELECTOR_2].join(','));
 
-    // The memoized fact survives the outage; only the miss degrades.
     expect(outcomes[FN_SELECTOR]).toEqual(foundOutcome);
     expect(outcomes[FN_SELECTOR_2]).toEqual({ unavailable: true });
   });
@@ -109,10 +100,6 @@ describe('useSignatureLookup - page state machine', () => {
   });
 
   it('reports loading while the lookup is in flight', async () => {
-    // The deferred pre-exists the render (useQuery.test.ts pattern): the
-    // runner starts the fetch a tick after mount, so the resolve handle
-    // must be bound before renderHook — releasing an already-resolved
-    // promise also settles a fetch that starts late.
     let resolveGet!: (value: { results: Record<string, unknown> }) => void;
     const pending = new Promise<{ results: Record<string, unknown> }>(resolve => {
       resolveGet = resolve;
@@ -165,9 +152,6 @@ describe('useSignatureLookup - page state machine', () => {
   });
 
   it('never serves the previous selector settle after an argument switch', async () => {
-    // Selector A settles found; selector B's fetch stays pending. The
-    // store keeps A's settle across the switch, but B must render loading
-    // — never A's outcome (per-key presence is the settle guard).
     respond({ [FN_SELECTOR]: foundOutcome });
     const { result, rerender } = renderHook(
       ({ selector }: { selector: string | undefined }) => useSignatureLookup(selector),
@@ -175,7 +159,6 @@ describe('useSignatureLookup - page state machine', () => {
     );
     await waitFor(() => expect(result.current.status).toBe('found'));
 
-    // Deferred pre-exists the rerender (see the loading test above).
     let resolveGet!: (value: { results: Record<string, unknown> }) => void;
     const pending = new Promise<{ results: Record<string, unknown> }>(resolve => {
       resolveGet = resolve;

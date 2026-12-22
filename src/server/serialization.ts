@@ -1,30 +1,19 @@
-/**
- * Serialization utilities
- * JSON serialization for BigInt and other special types
- */
-
 import { createLogger } from './logger';
+import { getChainName } from '../config/chains';
 import { bigintJsonReplacer } from '../util/jsonReplacer';
 
 const logger = createLogger('serialization');
 
-/**
- * Custom JSON serialization handling BigInt and circular references.
- * Not exported: safeJsonResponse (below) is its sole consumer and the
- * module's public surface.
- */
 function serializeForJson(obj: unknown): unknown {
   if (obj === null || obj === undefined) {
     return obj;
   }
 
-  // Track visited objects with a WeakSet to avoid cycles
   const seen = new WeakSet();
 
   try {
     return JSON.parse(
       JSON.stringify(obj, (key, value) => {
-        // Skip properties like socket/parser that cause cycles
         if (
           key === 'socket' ||
           key === 'parser' ||
@@ -37,19 +26,16 @@ function serializeForJson(obj: unknown): unknown {
         }
 
         if (typeof value === 'object' && value !== null) {
-          // Check for circular references
           if (seen.has(value)) {
             return '[Circular]';
           }
           seen.add(value);
         }
 
-        // Handle Date
         if (value instanceof Date) {
           return value.toISOString();
         }
 
-        // Handle Error
         if (value instanceof Error) {
           return {
             name: value.name,
@@ -58,14 +44,10 @@ function serializeForJson(obj: unknown): unknown {
           };
         }
 
-        // Skip functions
         if (typeof value === 'function') {
           return '[Function]';
         }
 
-        // Default path is the shared BigInt-safe leaf (util/jsonReplacer):
-        // bigint values become decimal strings, everything else passes
-        // through unchanged.
         return bigintJsonReplacer(key, value);
       }),
     );
@@ -79,12 +61,8 @@ function serializeForJson(obj: unknown): unknown {
   }
 }
 
-/** JSON-serializable value (result of JSON.parse) */
 type JsonLike = object | string | number | boolean | null;
 
-/**
- * Safe JSON response serialization
- */
 export function safeJsonResponse(data: unknown): JsonLike {
   try {
     const result = serializeForJson(data);
@@ -101,9 +79,6 @@ export function safeJsonResponse(data: unknown): JsonLike {
   }
 }
 
-/**
- * Format block data for API responses
- */
 export function formatBlockForApi(
   block: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
@@ -119,9 +94,6 @@ export function formatBlockForApi(
   };
 }
 
-/**
- * Format transaction data for API responses
- */
 export function formatTransactionForApi(
   transaction: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
@@ -146,4 +118,14 @@ export function formatTransactionForApi(
     timestamp:
       transaction.timestamp instanceof Date ? transaction.timestamp.toISOString() : undefined,
   };
+}
+
+// The common route envelope: chain identity, the route's own fields, then the timestamp.
+export function chainEnvelope(chainId: number, fields: Record<string, unknown>): JsonLike {
+  return safeJsonResponse({
+    chainId,
+    chainName: getChainName(chainId),
+    ...fields,
+    timestamp: new Date().toISOString(),
+  });
 }

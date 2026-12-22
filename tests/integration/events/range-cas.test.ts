@@ -1,20 +1,3 @@
-/**
- * Range write concurrency contract:
- * - the indexing loop's own writes (checkpoint, completion, error) are
- *   compare-and-set on status = 'indexing': a loop whose row was flipped
- *   out of the live state underneath it (foreign pause / status write)
- *   must not resurrect 'indexing' over the new status, nor mark
- *   'completed' a range someone else moved — its writes silently no-op,
- * - the happy path is unaffected: a normally-walked range still ends
- *   'completed' with its checkpoint advanced,
- * - updateRangeStatus refuses flips on rows in the live 'indexing' state
- *   (the loop's CAS writes own the row until it settles).
- *
- * Runs against a real in-memory DuckDB (the adapter auto-applies drizzle/*)
- * so the guarded UPDATEs are exercised as SQL, with a gated getLogs client
- * that parks the loop mid-batch for the concurrent-flip scenario.
- */
-
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -29,9 +12,6 @@ vi.mock('@/database/drizzle', async () => {
 });
 
 vi.mock('@/database/init', async importOriginal => {
-  // Pass the REAL exports (sqlCountTotal et al.) through: services import
-  // helpers from '@/database/init', and swapping the module wholesale for
-  // the drizzle schema strips them.
   const actual = await importOriginal<typeof import('@/database/init')>();
   const mocked = await import('@/database/drizzle');
   return { ...actual, ...mocked };
@@ -58,8 +38,6 @@ const CHAIN_ID = 1;
 const ADDRESS = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const EMPTY_ABI = [] as Abi;
 
-// Unique per test: tests share one in-memory database (PK includes
-// range_id), so every inserted range needs its own id.
 let rangeCounter = 0;
 const uniqueRangeId = (): number => {
   rangeCounter += 1;
@@ -103,8 +81,6 @@ const getRange = async (rangeId: number) => {
   return rows[0] ?? null;
 };
 
-// Client whose getLogs parks on a test-controlled gate; every call logs
-// its span so tests can assert the walk actually tiled the range.
 const gatedClient = (gate: Promise<void>) =>
   ({
     getLogs: vi.fn(async () => {
@@ -131,14 +107,11 @@ describe('startIndexingRange compare-and-set writes', () => {
 
     const startDone = startIndexingRange(CHAIN_ID, ADDRESS, rangeId, EMPTY_ABI);
 
-    // Park point: the claim write landed and the loop is inside getLogs.
     await vi.waitFor(async () => {
       expect((await getRange(rangeId))?.status).toBe('indexing');
       expect(client.getLogs).toHaveBeenCalled();
     });
 
-    // Foreign writer (another process sharing the DB, or any writer that
-    // moved the row out of the live state): pause the range mid-walk.
     await db
       .update(indexingRanges)
       .set({ status: 'paused', updatedAt: new Date() })
@@ -153,17 +126,12 @@ describe('startIndexingRange compare-and-set writes', () => {
     releaseLogs();
     const result = await startDone;
 
-    // The loop finished its walk (draining) but every CAS-guarded write
-    // no-opped: the foreign 'paused' verdict, checkpoint and counts all
-    // survive untouched.
     expect(result.success).toBe(true);
     const row = await getRange(rangeId);
     expect(row?.status).toBe('paused');
     expect(row?.currentBlock).toBeNull();
     expect(row?.errorMessage).toBeNull();
     expect(row?.totalEventsIndexed ?? 0).toBe(0);
-    // The walk really covered both batches before the final write was
-    // refused — the CAS refused the write, not the walk.
     expect(client.getLogs).toHaveBeenCalledTimes(2);
   });
 

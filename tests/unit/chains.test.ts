@@ -14,10 +14,6 @@ import {
   ensureBuiltInChainsLoaded,
 } from '@/config/chains';
 
-// These cases pin FULL viem-barrel semantics (LUKSO on the dead Kovan id
-// 42, corpus breadth, alias duplicates), so the lazy registry is loaded
-// before they run. Subset-only behavior is owned by
-// builtInChainsRegistry.test.ts.
 beforeAll(() => ensureBuiltInChainsLoaded());
 
 describe('Chains Configuration', () => {
@@ -70,18 +66,18 @@ describe('Chains Configuration', () => {
   describe('getChainSymbol', () => {
     it('应该返回有效链的代币符号', () => {
       expect(getChainSymbol(1)).toBe('ETH');
-      expect(getChainSymbol(137)).toBe('POL'); // Polygon现在使用POL代币
+      expect(getChainSymbol(137)).toBe('POL');
     });
 
     it('应该对无效链ID返回默认符号', () => {
-      expect(getChainSymbol(999999)).toBe('ETH'); // 实际实现返回ETH作为默认值
+      expect(getChainSymbol(999999)).toBe('ETH');
     });
   });
 
   describe('isChainSupported', () => {
     it('应该正确识别支持的链', () => {
-      expect(isChainSupported(1)).toBe(true); // Ethereum
-      expect(isChainSupported(137)).toBe(true); // Polygon
+      expect(isChainSupported(1)).toBe(true);
+      expect(isChainSupported(137)).toBe(true);
     });
 
     it('应该正确识别不支持的链', () => {
@@ -95,8 +91,8 @@ describe('Chains Configuration', () => {
       const chainIds = getSupportedChainIds();
       expect(Array.isArray(chainIds)).toBe(true);
       expect(chainIds.length).toBe(SUPPORTED_CHAINS.length);
-      expect(chainIds).toContain(1); // Ethereum
-      expect(chainIds).toContain(137); // Polygon
+      expect(chainIds).toContain(1);
+      expect(chainIds).toContain(137);
     });
 
     it('返回的链ID应该都是数字', () => {
@@ -110,13 +106,11 @@ describe('Chains Configuration', () => {
 
   describe('isPopularChain', () => {
     it('应该正确识别热门链', () => {
-      // 测试一些已知的热门链
-      expect(isPopularChain(1)).toBe(true); // Ethereum
-      expect(isPopularChain(137)).toBe(true); // Polygon
+      expect(isPopularChain(1)).toBe(true);
+      expect(isPopularChain(137)).toBe(true);
     });
 
     it('应该正确识别非热门链', () => {
-      // 找一个不在热门列表中的链进行测试
       const nonPopularChainId = SUPPORTED_CHAINS.find(
         chain => !POPULAR_CHAINS.some(popular => popular.id === chain.id),
       )?.id;
@@ -129,23 +123,18 @@ describe('Chains Configuration', () => {
 
   describe('getChainType', () => {
     it('应该正确识别主网', () => {
-      expect(getChainType(1)).toBe('mainnet'); // Ethereum
-      expect(getChainType(137)).toBe('mainnet'); // Polygon
-      expect(getChainType(8453)).toBe('mainnet'); // Base
+      expect(getChainType(1)).toBe('mainnet');
+      expect(getChainType(137)).toBe('mainnet');
+      expect(getChainType(8453)).toBe('mainnet');
     });
 
     it('classifies viem-flagged testnets by id: Holesky and Sepolia', () => {
-      // The flag must be preferred over the hardcoded ID/name lists: these
-      // two were previously misclassified as mainnets (no list entry, and
-      // "holesky" was missing from the name heuristic).
-      expect(getChainType(17000)).toBe('testnet'); // Holesky
-      expect(getChainType(11155111)).toBe('testnet'); // Sepolia
-      expect(getChainType(11155420)).toBe('testnet'); // OP Sepolia
+      expect(getChainType(17000)).toBe('testnet');
+      expect(getChainType(11155111)).toBe('testnet');
+      expect(getChainType(11155420)).toBe('testnet');
     });
 
     it('derives Holesky from the testnet flag, not the name heuristic', () => {
-      // Holesky's name matches none of the legacy keywords; only trusting
-      // viem's flag classifies it.
       const holesky = getChainInfo(17000);
       expect(holesky?.name.toLowerCase()).not.toContain('test');
       expect(holesky?.name.toLowerCase()).not.toContain('sepolia');
@@ -153,20 +142,16 @@ describe('Chains Configuration', () => {
     });
 
     it('treats chain 42 as LUKSO mainnet (dead Kovan id must not misclassify it)', () => {
-      // The legacy hardcoded list used to call 42 a testnet (Kovan); viem
-      // has since re-assigned the id to LUKSO mainnet.
       expect(getChainType(42)).toBe('mainnet');
     });
 
     it('returns unknown for chains absent from viem (dead testnet ids)', () => {
-      // Ropsten (3) and Rinkeby (4) were removed from viem entirely.
       expect(getChainType(3)).toBe('unknown');
       expect(getChainType(4)).toBe('unknown');
       expect(getChainType(999999)).toBe('unknown');
     });
 
     it('应该正确识别测试网', () => {
-      // 查找测试网链进行测试
       const testnetChain = SUPPORTED_CHAINS.find(
         chain =>
           chain.name.toLowerCase().includes('test') ||
@@ -184,8 +169,6 @@ describe('Chains Configuration', () => {
     it('returns every supported chain id exactly once', () => {
       const sortedChains = getSortedChains();
       expect(Array.isArray(sortedChains)).toBe(true);
-      // viem's barrel exports contain alias duplicates (same chain id under
-      // different exports); the sorted list must serve each id once.
       const ids = sortedChains.map(chain => chain.id);
       expect(new Set(ids).size).toBe(ids.length);
       expect(ids.length).toBe(new Set(SUPPORTED_CHAINS.map(c => c.id)).size);
@@ -195,7 +178,6 @@ describe('Chains Configuration', () => {
       const sortedChains = getSortedChains();
       const firstFewChains = sortedChains.slice(0, POPULAR_CHAINS.length);
 
-      // 检查前几个链是否都是热门链
       firstFewChains.forEach(chain => {
         expect(isPopularChain(chain.id)).toBe(true);
       });
@@ -236,14 +218,11 @@ describe('Chains Configuration', () => {
       const results = searchChains('eth');
 
       if (results.length > 1) {
-        // 精确匹配的应该排在前面
         const ethereumIndex = results.findIndex(chain => chain.id === 1);
         expect(ethereumIndex).toBeGreaterThanOrEqual(0);
 
-        // 热门链应该优先显示
         const firstResult = results[0];
         if (firstResult.id !== 1) {
-          // 如果第一个不是以太坊，那它应该是热门链或者名称以eth开头
           const isPopular = isPopularChain(firstResult.id);
           const startsWithEth = firstResult.name.toLowerCase().startsWith('eth');
           expect(isPopular || startsWithEth).toBe(true);

@@ -26,12 +26,6 @@ export type SourceFile = {
   content: string;
 };
 
-// Resolves a caller-supplied source filename to a path inside dir.
-// Standard JSON 'sources' keys flow here verbatim (CompileVerifyService
-// persists them as-is), so a hostile key — an absolute path or anything
-// with a '..' segment — must never reach writeFile: it is refused with
-// an error naming the file (honest failure, no silent skip). Ordinary
-// relative paths with subdirectories ('contracts/Foo.sol') pass.
 export function resolveContainedSourcePath(dir: string, filename: string): string {
   if (filename === '') {
     throw new Error('Refusing to write a source file with an empty filename');
@@ -42,7 +36,6 @@ export function resolveContainedSourcePath(dir: string, filename: string): strin
   if (filename.split(/[\\/]/).includes('..')) {
     throw new Error(`Refusing to write source file with a '..' segment: ${filename}`);
   }
-  // Backstop: whatever the shape, the resolved target must stay inside dir.
   const target = resolve(dir, filename);
   if (!target.startsWith(dir + sep)) {
     throw new Error(`Refusing to write source file outside the export directory: ${filename}`);
@@ -50,9 +43,6 @@ export function resolveContainedSourcePath(dir: string, filename: string): strin
   return target;
 }
 
-// Writes the export bundle — source files (containment-guarded above)
-// plus the README — into dir. Split out of openInIde so the write path
-// is unit-testable without spawning a real IDE process.
 export async function writeSourceExport(
   dir: string,
   sourceCode: string,
@@ -61,8 +51,6 @@ export async function writeSourceExport(
   readme: string,
 ): Promise<void> {
   if (sourceFiles && sourceFiles.length > 1) {
-    // Resolve every filename first: a hostile key aborts the export
-    // before anything is written, so a refused bundle is never partial.
     const paths = sourceFiles.map(file => resolveContainedSourcePath(dir, file.filename));
     for (const [index, file] of sourceFiles.entries()) {
       const filePath = paths[index];

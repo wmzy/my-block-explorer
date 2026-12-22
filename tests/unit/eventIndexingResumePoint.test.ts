@@ -1,28 +1,3 @@
-/**
- * Resume point selection: the walk's start position must come from the
- * checkpoint being PRESENT, not from its truthiness.
- *
- * `startIndexingRange` resumed with
- *
- *   currentBlock = range.currentBlock ? range.currentBlock - 1n : BigInt(resolvedToBlock)
- *
- * and `0n` is falsy, so a range checkpointed at block 0 was treated as
- * "never started". The reported bug: an indexing run interrupted exactly at
- * its first block (pause, RPC error, server restart — a `currentBlock: 0n`
- * row is written by the very first batch checkpoint of a forward range
- * starting at block 0, which is the shape every "Index all" range on a dev
- * chain has) re-indexes the whole window from the top on resume, issuing
- * thousands of pointless getLogs calls and re-inserting rows the upsert
- * already dedupes. The backward branch has the identical expression and the
- * identical hole.
- *
- * The sibling engine (AddressScanService) already distinguishes "no cursor"
- * explicitly (`cursor < 0n`), which is the contract these two branches need.
- *
- * Both directions are covered, plus the null (genuinely never started) case
- * that must keep starting from the range's own end.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -162,7 +137,6 @@ describe('resume point when the checkpoint is block 0', () => {
     expect(result.success).toBe(true);
     const reads = getLogsArgs(client);
     expect(reads.length).toBeGreaterThan(0);
-    // Blocks 1..5000 are the only unindexed ones; block 0 was done.
     expect(reads[0].fromBlock).toBe(1n);
     expect(reads[0].toBlock).toBeGreaterThan(0n);
     expect(reads.every(read => read.fromBlock > 0n)).toBe(true);
@@ -178,8 +152,6 @@ describe('resume point when the checkpoint is block 0', () => {
     const result = await startIndexingRange(CHAIN_ID, ADDRESS, 1, EMPTY_ABI);
 
     expect(result.success).toBe(true);
-    // A backward range checkpointed at 0 has nothing left below it, so the
-    // walk must not restart at the tip and read thousands of blocks.
     const reads = getLogsArgs(client);
     expect(reads.every(read => read.toBlock === 0n && read.fromBlock === 0n)).toBe(true);
   });
@@ -193,7 +165,6 @@ describe('resume point when the checkpoint is block 0', () => {
 
     expect(result.success).toBe(true);
     const reads = getLogsArgs(client);
-    // Forward from fromBlock: 0 is genuinely unindexed here.
     expect(reads[0].fromBlock).toBe(0n);
   });
 });

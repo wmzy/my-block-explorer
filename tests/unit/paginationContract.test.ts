@@ -1,7 +1,3 @@
-// The unified list-pagination contract: `offset`+`limit` everywhere for
-// list endpoints (the transfers feed keeps `cursor` — a scan position, not
-// a page). The shared zod schema owns parsing defaults and the OpenAPI
-// parameters are GENERATED from it, so spec and code cannot drift.
 import { describe, it, expect } from 'vitest';
 import { listPaginationSchema, parsePaginationParams } from '@/util/validation';
 import { openApiDocument } from '@/routes/openapi';

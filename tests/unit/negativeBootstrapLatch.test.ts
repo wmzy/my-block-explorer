@@ -1,20 +1,3 @@
-// The two one-shot bootstrap latches — the user's RPC configs
-// (util/realTimeData) and the custom-chain registry (services/customChains)
-// — used to mark themselves LOADED inside their own catch, so a single
-// failed request pinned the failure for the whole session. The app makes a
-// pre-connect call the DEFAULT path (DiscoveryGate renders children in
-// degraded mode while the backend is still down), so that was the normal
-// case, not an edge case: the browser then used viem's public default RPCs
-// for the rest of the session — the rate-limited endpoints the user
-// configured around — and viem's anvil placeholder for their dev chain.
-//
-// Rejections that are NOT "the backend is unreachable" (util/http's status
-// 0, raised while apiBase === '') stay latched: that is the zero-backend
-// mode, and retrying from every page would be a request storm. A real
-// backend answer (even a 403) is re-armed.
-//
-// Both bootstraps are driven through the SAME util/http `get`, so the mock
-// routes by URL and the assertions count per endpoint.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { http as viemHttp } from 'viem';
 
@@ -37,16 +20,10 @@ vi.mock('@/util/http', () => ({
   withSignal: (_api: unknown, signal?: AbortSignal) => ({ signal }),
 }));
 
-// The registry latch has one consumer inside the custom-ABI panel, which
-// the exercises below never render; stub the module so importing the
-// service does not drag the discovery gate in.
 vi.mock('@/components/ServiceSetup/RecoveryGate', () => ({
   useServiceDiscovery: () => ({ reconnect: vi.fn() }),
 }));
 
-// Chain 31337 is a real viem dev-chain placeholder (loopback 8545), so the
-// assertions compare the browser's wiring against viem's own default for it
-// — exactly what a registered custom chain overrides.
 vi.mock('viem', async importOriginal => {
   const actual = await importOriginal<typeof import('viem')>();
   return {
@@ -61,7 +38,6 @@ const CUSTOM_CHAINS = '/api/chains/custom';
 const ANVIL = 31337;
 const REGISTERED_URL = 'http://127.0.0.1:9545';
 
-// A registered custom chain as GET /api/chains/custom serves it.
 const registeredChain = {
   chainId: ANVIL,
   name: 'Local',
@@ -71,17 +47,13 @@ const registeredChain = {
   urlRedacted: false,
 };
 
-// The same chain as GET /api/rpc-configs serves it (note: `url`, not
-// `rpcUrl` — that is the endpoint's own field).
 const registeredRpcConfig = {
   chainId: ANVIL,
   url: REGISTERED_URL,
   urlRedacted: false,
 };
 
-// A real backend answered and the fetch failed (403, 5xx, network).
 const serverFailure = () => new ApiError('upstream unavailable', 503);
-// Exactly what util/http rejects with while apiBase === ''.
 const backendOffline = () => new ApiError('Backend not connected', 0);
 
 const callsTo = (url: string): number => getMock.mock.calls.filter(call => call[0] === url).length;
@@ -112,8 +84,6 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
     await createRpcClient(1);
     expect(callsTo(RPC_CONFIGS)).toBe(1);
 
-    // Drop the built client (what addCustomChain / the RPC modal do): the
-    // latch must still be open, so the next request re-asks.
     invalidateRpcClients();
     await createRpcClient(1);
 
@@ -122,13 +92,10 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
 
   it('realTimeData: the user-configured RPC wins over the viem default once the fetch recovers', async () => {
     const { createRpcClient } = await import('@/util/realTimeData');
-    // While the RPC-config fetch is down, no custom URL is known, so the
-    // client falls back to the chain's own default (viem's anvil 8545).
     rpcConfigsOutcome.impl = () => Promise.reject(serverFailure());
     await createRpcClient(ANVIL);
     expect(viemHttp).toHaveBeenLastCalledWith(undefined);
 
-    // The config endpoint recovers; the next client must pick it up.
     rpcConfigsOutcome.impl = () => Promise.resolve({ configs: [registeredRpcConfig] });
     invalidateRpcClients();
     await createRpcClient(ANVIL);
@@ -145,8 +112,6 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
     await createRpcClient(1);
     await createRpcClient(1);
 
-    // One shot, not three: the degraded mode is a stable state and the
-    // discovery reconnect is the re-probe path.
     expect(callsTo(RPC_CONFIGS)).toBe(1);
   });
 
@@ -166,17 +131,13 @@ describe('a failed bootstrap must not be latched as loaded for the session', () 
     const { ensureCustomChainsLoaded } = await import('@/services/customChains');
     chainsOutcome.impl = () => Promise.reject(serverFailure());
     await ensureCustomChainsLoaded();
-    // The gate's honest fallback: the chain is unknown.
     expect(getCustomChain(ANVIL)).toBeUndefined();
 
     chainsOutcome.impl = () => Promise.resolve({ chains: [registeredChain] });
     await ensureCustomChainsLoaded();
 
-    // The re-armed fetch registered the chain AND absorbed its RPC URL.
     expect(getCustomChain(ANVIL)?.name).toBe('Local');
 
-    // The absorbed URL is the one the browser's client cache now serves:
-    // viem's anvil placeholder (8545) is shadowed by the registered 9545.
     const { createRpcClient } = await import('@/util/realTimeData');
     await createRpcClient(ANVIL);
     expect(viemHttp).toHaveBeenLastCalledWith(REGISTERED_URL);

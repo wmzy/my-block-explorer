@@ -275,9 +275,6 @@ const adminNoticeStyles = css`
   margin-bottom: 12px;
 `;
 
-// Saving an RPC config hot-reloads the server-wide RpcManager, so the
-// custom-endpoint form carries a persistent heads-up that this affects
-// every user of the backend, not just this browser.
 const globalEffectHintStyles = css`
   background: var(--haze-color-warning-subtle);
   border: 1px solid color-mix(in srgb, var(--haze-color-warning) 25%, transparent);
@@ -289,8 +286,6 @@ const globalEffectHintStyles = css`
   margin-top: 8px;
 `;
 
-// Backup confirmation (what a restore WILL do) and the post-restore
-// per-section summary share one panel look: quiet box, tight list.
 const backupPanelStyles = css`
   background: var(--haze-color-bg-subtle);
   border: 1px solid var(--haze-color-border);
@@ -322,10 +317,6 @@ const backupPanelStyles = css`
   }
 `;
 
-// Quiet footer link to the coverage legend: reference material, not a
-// setting — muted like the preset descriptions, the link blue only on
-// hover. This keeps the coverage vocabulary discoverable from the
-// settings surface on every page, beyond the badge's ⓘ detail.
 const coverageFooterStyles = css`
   margin-top: 16px;
   padding-top: 12px;
@@ -358,8 +349,6 @@ const configRangeNoteStyles = css`
   margin-top: 4px;
 `;
 
-// Shared shape of the connection-test outcome banner; ok/error tints are
-// the haze soft-box recipes (composed at the JSX site).
 const testBannerStyles = css`
   padding: 12px;
   border-radius: 6px;
@@ -416,10 +405,6 @@ type Props = {
 };
 
 export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Props) {
-  // The dialog's open state IS the caller's control when one is passed
-  // (useControl adopts it) and this component's own state otherwise; the
-  // gate below and <Dialog> must read the same source, so the adopted
-  // control is what reaches Dialog.
   const [isOpen, setOpen, isOpenControl] = useControl(open, false);
 
   const handleClose = () => {
@@ -435,24 +420,13 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const [loading, setLoading] = useState(false);
   const [testResult, setTestResult] = useState<RpcTestResult | null>(null);
 
-  // Admin token entry: rpc-config writes are gated server-side by
-  // ADMIN_TOKEN (reads are open), so the modal always offers the field
-  // and flags a 403 from a save/delete with a notice.
   const [adminTokenInput, setAdminTokenInput] = useState('');
   const [adminTokenStored, setAdminTokenStored] = useState(() => hasAdminToken());
   const [saveForbidden, setSaveForbidden] = useState(false);
 
-  // IPFS gateway: browser-local preference the NFT metadata service uses
-  // to rewrite ipfs:// URIs into https URLs. Initialized from the stored
-  // value; Save persists the normalized form, Reset falls back to the
-  // default gateway.
   const [ipfsGatewayInput, setIpfsGatewayInput] = useState(() => getIpfsGateway());
   const [ipfsGatewayStored, setIpfsGatewayStored] = useState(() => getIpfsGateway());
 
-  // Backup & restore: the local-data portability section. Export gathers
-  // backend + browser parts and downloads explorer-backup.json; import
-  // parses the file, shows the exact write plan for confirmation, then
-  // executes it with per-section reporting.
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -467,16 +441,12 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const customFormId = useId();
   const ipfsGatewayInputId = useId();
 
-  // The open effect lists this as its dependency (exhaustive-deps), so the
-  // identity must be stable across renders while chainId is unchanged.
   const loadCurrentConfig = useCallback(async () => {
     try {
       const configs = await getRpcConfigs();
       const chainConfig = configs.find(c => c.chainId === chainId);
       setCurrentConfig(chainConfig ?? null);
     } catch (error) {
-      // Reads are open server-side, so a failure here is a transport or
-      // server problem, not the admin gate.
       console.error('Failed to load current config:', error);
       setCurrentConfig(null);
     }
@@ -495,28 +465,17 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     setAdminToken(token);
     setAdminTokenStored(true);
     setAdminTokenInput('');
-    // The http layer picks the token up on the next request; drop any
-    // stale save-403 notice and refetch so the config list updates.
     setSaveForbidden(false);
 
-    // Verify instead of toasting success blindly: hit a requireAdminToken
-    // endpoint (the http layer attaches the just-stored token) and report
-    // what the server actually said.
     try {
       await get('/api/sql/tables');
       toast.success('Admin token saved & verified.');
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
-        // requireAdminToken fails closed, so a 403 covers both a wrong
-        // token and a server with no ADMIN_TOKEN configured at all — the
-        // status alone cannot tell them apart, so say exactly that.
         toast.danger(
           'Token saved, but the server rejected it — wrong token, or the server has no ADMIN_TOKEN configured.',
         );
       } else {
-        // Transport failure (e.g. the degraded-mode fast reject 'Backend
-        // not connected — indexed data unavailable') or an unexpected
-        // server error: surface the real message verbatim.
         toast.danger(
           error instanceof ApiError ? error.message : 'Admin token saved, but verification failed.',
         );
@@ -535,9 +494,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     await loadCurrentConfig();
   };
 
-  // Persists the normalized gateway (trailing slashes trimmed, scheme
-  // defaulted to https). NftMetadata resolution keys its cache by gateway,
-  // so the next resolution picks the new value up without a reload.
   const handleSaveIpfsGateway = () => {
     const gateway = normalizeIpfsGateway(ipfsGatewayInput);
     if (!gateway) return;
@@ -554,9 +510,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     toast.success(`IPFS gateway reset to ${DEFAULT_IPFS_GATEWAY}.`);
   };
 
-  // Export: collectBackupParts absorbs every expected failure into the
-  // file's notes field (backend unreachable, admin gate, redacted URLs),
-  // so a landing here means the download itself failed.
   const handleExportBackup = async () => {
     setBackupBusy(true);
     setBackupMessage(null);
@@ -579,7 +532,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const handleBackupFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
     const file = input.files !== null ? input.files[0] : undefined;
-    // Reset so picking the same file again re-fires onChange.
     input.value = '';
     if (file === undefined) return;
 
@@ -615,8 +567,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       setPendingRestore(null);
       setPendingRestoreNotes([]);
     } catch (error) {
-      // executeRestore absorbs per-item failures into its report; a
-      // throw here is an unexpected crash and lands verbatim.
       console.error('Restore failed:', error);
       setBackupMessage(errorMessage(error, 'Restore failed.'));
     } finally {
@@ -626,7 +576,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
   const handlePresetSelect = async (preset: RpcPreset) => {
     if (preset.url.includes('YOUR_')) {
-      // Preset URL is a template: the user must supply their own API key.
       setCustomName(preset.name);
       setCustomUrl(preset.url);
       setShowCustomForm(true);
@@ -641,7 +590,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     setTestResult(null);
 
     try {
-      // Test the connection first; a failed probe never reaches the save.
       const result = await testRpcConnection(url, chainId);
       setTestResult(result);
 
@@ -652,7 +600,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         return;
       }
 
-      // Verify the chain ID matches the explorer's target chain.
       if (result.detectedChainId && result.detectedChainId !== chainId) {
         toast.danger(
           `Chain ID mismatch!\nExpected: ${chainId}\nActual: ${result.detectedChainId}\n\nPlease confirm the RPC URL corresponds to the correct chain.`,
@@ -660,7 +607,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         return;
       }
 
-      // Verify historical data support.
       if (!result.supportsHistory) {
         // eslint-disable-next-line no-alert
         const confirmContinue = window.confirm(
@@ -671,7 +617,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         }
       }
 
-      // Validate maxEventRange.
       const finalMaxEventRange = maxEventRange ?? result.maxEventRange;
       if (finalMaxEventRange && finalMaxEventRange > 10000) {
         // eslint-disable-next-line no-alert
@@ -683,7 +628,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         }
       }
 
-      // Save the config.
       await saveRpcConfig({
         chainId,
         name,
@@ -702,21 +646,12 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       toast.success('RPC configuration saved successfully!');
     } catch (error) {
       console.error('Failed to save config:', error);
-      // A 403 means the server has ADMIN_TOKEN configured but this
-      // browser's token is missing or wrong; flag it with the notice.
       if (error instanceof ApiError && error.status === 403) {
         setSaveForbidden(true);
       }
       if (error instanceof ApiError && error.status === 0) {
-        // Transport-level failure: the ApiError message is the real
-        // cause — most notably the degraded-mode fast reject ('Backend
-        // not connected — indexed data unavailable'), which is a
-        // diagnosis, not a network hiccup. Surface it instead of the
-        // generic network advice.
         toast.danger(error.message);
       } else {
-        // The 403 body carries a server message explaining the gate;
-        // show it verbatim. Anything else degrades to generic advice.
         toast.danger(
           error instanceof ApiError && error.status === 403 && error.message
             ? error.message
@@ -760,9 +695,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (customName.trim() && customUrl.trim()) {
-      // Strict parse: the range is persisted as the provider's event-query
-      // ceiling, and parseInt's prefix acceptance stored a value the user
-      // never typed ('5k' → 5, '1e4' → 1). Junk means "no override".
       const trimmedRange = customMaxEventRange.trim();
       const maxEventRange =
         trimmedRange === '' ? undefined : (parseStrictInteger(trimmedRange) ?? undefined);
@@ -779,7 +711,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         <button onClick={handleClose}>×</button>
       </div>
 
-      {/* Current configuration status */}
       <div className={sectionStyles}>
         <h3>Current status</h3>
         <div className={currentConfigStyles}>
@@ -809,7 +740,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
       {!showCustomForm && (
         <>
-          {/* Preset options */}
           {presets.length > 0 && (
             <div className={sectionStyles}>
               <h3>Recommended nodes</h3>
@@ -835,7 +765,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             </div>
           )}
 
-          {/* Custom option */}
           <div className={sectionStyles}>
             <h3>Custom node</h3>
             <p>If you have a private RPC node or one from another provider</p>
@@ -851,7 +780,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         </>
       )}
 
-      {/* Custom endpoint form */}
       {showCustomForm && (
         <div className={sectionStyles}>
           <h3>Add a custom RPC node</h3>
@@ -969,7 +897,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
           </form>
         </div>
       )}
-      {/* Admin token: rpc-config writes are gated server-side by ADMIN_TOKEN; reads are open */}
       <div className={sectionStyles}>
         <h3>Admin token</h3>
         {saveForbidden && (
@@ -1010,8 +937,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
           </button>
         </div>
       </div>
-      {/* IPFS gateway: browser-local preference the NFT metadata service
-          reads when rewriting ipfs:// token/image URIs to https */}
       <div className={sectionStyles}>
         <h3>IPFS gateway</h3>
         <p>
@@ -1054,10 +979,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
           </button>
         </div>
       </div>
-      {/* Backup & restore: one-click portability of the user's local
-          data — labels and custom chains from the backend, browser
-          preferences from localStorage (the single-user promise: your
-          data is yours). */}
       <div className={sectionStyles}>
         <h3>Backup &amp; restore</h3>
         <p>
@@ -1225,11 +1146,6 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         )}
       </div>
 
-      {/* Persistent discoverability for the coverage-honesty vocabulary:
-          the badge's ⓘ detail teaches it where a badge appears, this
-          footer keeps the legend reachable from the settings surface on
-          every page. Closing the modal on navigate leaves the legend
-          readable instead of a dialog parked over it. */}
       <div className={coverageFooterStyles}>
         <TypedLink to="/about/coverage" onClick={handleClose}>
           Coverage levels explained

@@ -1,26 +1,3 @@
-// Broadcast view (/chain/:chainId/broadcast): paste a fully-signed raw
-// transaction, read a LOCAL decode of what it will do, then send it to
-// the network through the RPC this explorer uses for the viewed chain.
-// No backend endpoint is involved — the page works in pure RPC-only mode.
-//
-// Honesty rules this page encodes:
-// - Broadcasting goes through THIS explorer's configured RPC for the
-//   chain. That endpoint sees the transaction (and anything it chooses
-//   to log) even though the explorer itself stores nothing about it —
-//   the intro line says both facts instead of implying privacy.
-// - The decode preview is computed locally in the browser from the
-//   pasted bytes alone. The RPC cannot forge what is shown here, and
-//   the preview card says so (its title names the provenance).
-// - A transaction signed for a DIFFERENT chain is the one case where
-//   broadcasting is blocked outright: the red warning names both chains
-//   and the disabled button's title explains itself. Everything else —
-//   pre-EIP-155 replayability, an unrecoverable sender — is disclosed
-//   in amber and left to the user's judgement; the explorer is a
-//   window, not a wallet.
-// - Failures show the RPC's verbatim message under one human sentence
-//   (common node rejections get a short classification prefix), and the
-//   textarea is never auto-cleared: the pasted bytes are the only copy
-//   of the transaction this page ever sees.
 import { useEffect, useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { navigate } from '@native-router/core';
@@ -39,7 +16,6 @@ import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo, getChainName } from '@/config/chains';
 import { formatGasPrice, formatNumber } from '@/util/format';
-import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { useDebouncedValue } from '@/util/useDebouncedQueryParam';
 import { errorMessage } from '@/util/errorHandler';
 import { createRpcClient } from '@/util/realTimeData';
@@ -49,11 +25,9 @@ import {
   type RawTransactionDecodeResult,
 } from '@/util/rawTxDecode';
 import { formatPoolValue } from '@/views/Transactions/Pending';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
-import { chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
+import { chainPageInfo, useChainPage } from '@/views/chainNav';
 
-// One-line labels for the decoded transaction types (tx-detail naming
-// family, uppercase spec form — never an invented marketing name).
 const TX_TYPE_LABELS: Record<DecodedRawTransaction['type'], string> = {
   legacy: 'Legacy',
   eip2930: 'EIP-2930',
@@ -62,13 +36,6 @@ const TX_TYPE_LABELS: Record<DecodedRawTransaction['type'], string> = {
   eip7702: 'EIP-7702',
 };
 
-/**
- * Failure-card classification: common node rejections get a short human
- * prefix so the verbatim message reads in context; "already known" gets
- * its own wording (the node did not reject the transaction — it already
- * had it). Anything unrecognized passes through unchanged: the RPC's own
- * words are the most honest text this page can show.
- */
 export function classifyBroadcastRejection(message: string): string {
   if (/already known|already exists/i.test(message)) {
     return `Known to this RPC node already — it may have been broadcast before: ${message}`;
@@ -82,8 +49,6 @@ export function classifyBroadcastRejection(message: string): string {
   }
   return message;
 }
-
-// --- Styles (Sql console editor family for the mono input area) ---
 
 const rawInputArea = css`
   display: block;
@@ -121,9 +86,6 @@ const failureLead = css`
   margin: 0 0 var(--haze-space-1) 0;
 `;
 
-// The node's verbatim rejection: mono, wrapped anywhere (RPC messages
-// are long single-line strings), visually set apart from the human
-// sentence above it.
 const rpcMessageStyle = css`
   display: block;
   margin-top: var(--haze-space-2);
@@ -145,31 +107,19 @@ const warningsStack = css`
   margin-bottom: var(--haze-space-4);
 `;
 
-// --- Components ---
-
 type BroadcastState =
   { status: 'idle' } | { status: 'pending' } | { status: 'failed'; message: string };
 
 export default function BroadcastTransactionPage() {
-  const { params, router } = useMatched();
-
-  // Two-tier mainnet-default guard: the raw param travels on to the
-  // unsupported state when malformed.
-  const rawChainId = params.chainId;
-  const currentChainId = resolveMainnetDefaultChainId(rawChainId);
-  const chainInfo = getChainInfo(currentChainId);
-
-  const handleChainChange = (newChainId: number) =>
-    chainRedirect(router, newChainId, '/broadcast');
+  const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/broadcast');
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          <UnsupportedChainState chainId={currentChainId} rawChainId={rawChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage
+        chainId={currentChainId}
+        onChainChange={handleChainChange}
+        rawChainId={rawChainId}
+      />
     );
   }
 
@@ -179,7 +129,7 @@ export default function BroadcastTransactionPage() {
       <PageContainer>
         <PageHeader
           title="Broadcast Transaction"
-          chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+          chainInfo={chainPageInfo(currentChainId)}
         />
 
         <BroadcastBody chainId={currentChainId} />
@@ -188,24 +138,14 @@ export default function BroadcastTransactionPage() {
   );
 }
 
-/**
- * Form + preview body, split out so the unsupported-chain early return
- * above keeps hook order stable (Pending/Charts view pattern).
- */
 function BroadcastBody({ chainId }: { chainId: number }) {
   const { router } = useMatched();
   const [rawInput, setRawInput] = useState('');
   const [decode, setDecode] = useState<RawTransactionDecodeResult | null>(null);
   const [broadcast, setBroadcast] = useState<BroadcastState>({ status: 'idle' });
 
-  // Debounce the paste: decoding on every keystroke would re-render the
-  // preview mid-edit; only settled input is ever decoded.
   const debouncedRaw = useDebouncedValue(rawInput, 300);
 
-  // Async local decode (sender recovery is async in viem). Last write
-  // wins: a stale resolve after a newer edit is discarded, so the
-  // preview always reflects the CURRENT pasted bytes — the one thing a
-  // user must be able to trust before broadcasting.
   useEffect(() => {
     const trimmed = debouncedRaw.trim();
     if (trimmed === '') {
@@ -218,8 +158,6 @@ function BroadcastBody({ chainId }: { chainId: number }) {
         if (!cancelled) setDecode(result);
       })
       .catch(() => {
-        // The decoder's contract is never-throw; this guard only keeps
-        // an unexpected runtime failure from taking the page down.
         if (!cancelled) {
           setDecode({ ok: false, error: 'The local decoder failed unexpectedly.' });
         }
@@ -231,35 +169,20 @@ function BroadcastBody({ chainId }: { chainId: number }) {
 
   const currentTrimmedRaw = rawInput.trim();
 
-  // The debounced copy drives the PREVIEW and the wrong-chain verdict; the
-  // bytes on the wire must be the ones the user can SEE in the textarea.
-  // Sending the debounced value meant a paste-then-immediate-click (or a
-  // click on a not-yet-re-decoded payload) broadcast the PREVIOUS signed
-  // transaction verbatim, with the chain check applied to different bytes
-  // than the ones that went to the node.
   const settled = currentTrimmedRaw === debouncedRaw.trim();
   const tx = settled && decode?.ok ? decode.tx : null;
 
-  // The one hard block: a signature for another chain. Names come from
-  // the chain config (getChainName falls back to "Chain <id>" for ids
-  // the explorer does not know — the raw id always survives).
   const mismatchInfo =
     tx !== null && tx.chainId !== null && tx.chainId !== chainId
       ? { txChainId: tx.chainId, txChainName: getChainName(tx.chainId) }
       : null;
   const currentChainName = getChainName(chainId);
 
-  // Value units follow the chain the transaction is SIGNED for; a
-  // pre-EIP-155 transaction names no chain, so the viewed chain's unit
-  // is used and the row's title discloses the assumption.
   const valueChain = getChainInfo(tx?.chainId ?? chainId);
   const valueDecimals = valueChain?.nativeCurrency.decimals ?? 18;
   const valueSymbol = valueChain?.nativeCurrency.symbol ?? 'ETH';
 
   const busy = broadcast.status === 'pending';
-  // An unsettled textarea (a paste still inside the 300ms debounce) leaves
-  // no preview to broadcast: the button is disabled until the bytes the
-  // user sees are the bytes that will be sent.
   const unsettled = !settled;
   const broadcastDisabled = tx === null || mismatchInfo !== null || busy;
   const disabledTitle = busy
@@ -321,8 +244,6 @@ function BroadcastBody({ chainId }: { chainId: number }) {
             >
               {busy ? 'Broadcasting…' : 'Broadcast Transaction'}
             </Button>
-            {/* Resets the failure state only — the pasted bytes are never
-                auto-cleared; they are the only copy of the transaction. */}
             {broadcast.status === 'failed' && (
               <Button variant="secondary" onClick={() => setBroadcast({ status: 'idle' })}>
                 Clear failure
@@ -471,7 +392,6 @@ function BroadcastBody({ chainId }: { chainId: number }) {
               )}
               {tx.blobVersionedHashes !== undefined && tx.blobVersionedHashes.length > 0 && (
                 <InfoItem label="Blob Versioned Hashes">
-                  {/* Full hashes stay one hover away behind the count. */}
                   <span title={tx.blobVersionedHashes.join('\n')}>
                     {tx.blobVersionedHashes.length}
                     {tx.blobVersionedHashes.length === 1 ? ' blob' : ' blobs'}

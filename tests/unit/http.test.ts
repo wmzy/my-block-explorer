@@ -5,10 +5,6 @@ import { getApiBase, onApiBaseChange, setApiBase } from '@/util/apiBase';
 import { ApiError } from '@/util/apiError';
 import { api, del, get, isBackendUnreachable, post, put, withSignal } from '@/util/http';
 
-// fetch-fun's JSON reader reads the body via res.text(); HTTPError reads
-// status/statusText/url and fetchData checks res.type. The stand-in only
-// implements the members actually consumed, narrowed to Response when
-// attached to the fetch mock.
 function mockResponse(body: unknown, ok = true, status = ok ? 200 : 500): Response {
   return {
     ok,
@@ -21,11 +17,6 @@ function mockResponse(body: unknown, ok = true, status = ok ? 200 : 500): Respon
   } as unknown as Response;
 }
 
-// Fetch stand-in that pends until the signal aborts, mimicking native
-// fetch: an already-aborted signal rejects immediately, otherwise it
-// listens for the abort event; without a signal it never settles.
-// signal.reason is a DOMException at runtime (an Error subclass), narrowed
-// here to satisfy prefer-promise-reject-errors.
 function hangingFetch() {
   return vi.fn(
     (_input: RequestInfo | URL, init?: RequestInit) =>
@@ -40,20 +31,14 @@ function hangingFetch() {
   );
 }
 
-// Header assertions read from the captured RequestInit.
 function sentHeaders(mock: ReturnType<typeof vi.fn>): Headers {
   const init = mock.mock.calls[0][1] as RequestInit;
   return new Headers(init.headers);
 }
 
 describe('http utilities', () => {
-  // vi.fn() without a generic infers an implementation returning
-  // undefined; instantiate explicitly with the fetch signature.
   let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 
-  // Default connected base: with no base set the helpers fail fast
-  // (degraded mode — see the dedicated test below), so every ordinary
-  // chain test runs against this base.
   const DEFAULT_BASE = 'http://unit.test:1';
 
   beforeEach(() => {
@@ -66,7 +51,6 @@ describe('http utilities', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
-    // apiBase is module-level state: reset to same-origin between cases.
     setApiBase('');
   });
 
@@ -105,8 +89,6 @@ describe('http utilities', () => {
     it('forces the GET method: the helper has the last word on the derived chain', async () => {
       fetchMock.mockResolvedValue(mockResponse({}));
 
-      // The client argument may carry any options, but the exported
-      // helper overrides the method afterwards — the request stays a GET.
       await get('/api/health', undefined, api.pipe(ff.method, 'post'));
 
       expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('get');
@@ -118,8 +100,6 @@ describe('http utilities', () => {
 
       await get('/api/health', undefined, withSignal(api, controller.signal));
 
-      // Timeout and abort compose into one signal: aborting the
-      // controller aborts the signal fetch received.
       const init = fetchMock.mock.calls[0][1]!;
       expect(init.signal).toBeInstanceOf(AbortSignal);
       controller.abort();
@@ -175,12 +155,7 @@ describe('http utilities', () => {
       expect(error).toBeInstanceOf(ApiError);
       expect(error.message).toBe('Backend not connected — indexed data unavailable');
       expect(error.status).toBe(0);
-      // No request left the page: a relative same-origin call would hit an
-      // unintended target (the vite dev bridge in dev, SPA HTML in prod).
       expect(fetchMock).not.toHaveBeenCalled();
-      // Rejected-promise form: a .catch() chained directly on the helper's
-      // return value observes the failure (recovers the ApiError, proving
-      // the rejection happened on the promise, not as a sync throw).
       await expect(syncCatch).resolves.toBeInstanceOf(ApiError);
     });
 
@@ -276,8 +251,6 @@ describe('http utilities', () => {
     });
 
     it('falls back to the body.error field when no message is present', async () => {
-      // Quick-range 400s (e.g. catchup without history) carry the reason in
-      // `error` only; it must surface verbatim instead of a bare 'HTTP 400'.
       fetchMock.mockResolvedValue(
         mockResponse({ error: 'No previous range found. Cannot catch up.' }, false, 400),
       );
@@ -292,8 +265,6 @@ describe('http utilities', () => {
     });
 
     it('prefers body.message over body.error when both are present', async () => {
-      // Route wrappers pair a generic `error` with a specific `message`; the
-      // specific one wins (e.g. First Blocks under unknown creation).
       fetchMock.mockResolvedValue(
         mockResponse(
           {
@@ -313,8 +284,6 @@ describe('http utilities', () => {
     });
 
     it('falls back to HTTP <status> for an unparseable error body', async () => {
-      // e.g. an HTML error page from a proxy: the JSON reader degrades to
-      // undefined instead of masking the status error.
       const response = mockResponse('ignored', false, 502);
       response.text = vi.fn().mockResolvedValue('<html>oops</html>');
       fetchMock.mockResolvedValue(response);
@@ -337,10 +306,6 @@ describe('http utilities', () => {
     });
 
     it('maps the per-attempt timeout to ApiError 408 "Request timeout"', async () => {
-      // AbortSignal.timeout uses internal timers fake timers cannot
-      // intercept: swap it for a controlled controller so the budget can
-      // elapse on demand. The library discriminates timeout aborts by the
-      // DOMException name 'TimeoutError'.
       const attempt = new AbortController();
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => attempt.signal);
       fetchMock.mockImplementation(hangingFetch());

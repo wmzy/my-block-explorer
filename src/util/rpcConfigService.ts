@@ -3,7 +3,6 @@ import { errorMessage } from './errorHandler';
 import { del, get, post } from '@/util/http';
 import { parseHexQuantity } from './strictInteger';
 
-// RPC configuration management service
 export type RpcConfig = {
   id: string;
   chainId: number;
@@ -23,13 +22,11 @@ export type RpcTestResult = {
   maxEventRange?: number;
 };
 
-// Get all RPC configurations
 export async function getRpcConfigs(): Promise<RpcConfig[]> {
   const data = await get<{ configs?: RpcConfig[] }>('/api/rpc-configs');
   return data.configs ?? [];
 }
 
-// Save an RPC configuration
 export async function saveRpcConfig(config: {
   chainId: number;
   name: string;
@@ -37,23 +34,17 @@ export async function saveRpcConfig(config: {
   supportsHistory?: boolean;
   maxEventRange?: number;
 }): Promise<void> {
-  // Error text note: handler failures answer {error} not {message} and
-  // surface as ApiError('HTTP <status>'), but a 403 from the admin-token
-  // gate carries {message} explaining how to enable admin operations —
-  // consumers surface that message on 403.
   await post('/api/rpc-configs', config);
 
   invalidateRpcClients();
 }
 
-// Delete an RPC configuration
 export async function deleteRpcConfig(chainId: number): Promise<void> {
   await del(`/api/rpc-configs/${chainId}`);
 
   invalidateRpcClients();
 }
 
-// Test an RPC connection
 export async function testRpcConnection(
   url: string,
   expectedChainId: number,
@@ -61,7 +52,6 @@ export async function testRpcConnection(
   const startTime = Date.now();
 
   try {
-    // 1. Test basic connectivity
     const chainIdResponse = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -88,11 +78,6 @@ export async function testRpcConnection(
       };
     }
 
-    // Strict hex QUANTITY parse: parseInt(result, 16) accepted a valid
-    // prefix and ignored the rest, so a node answering '0x1zz' probed
-    // as chain 1 and the modal reported a match for a chain the user
-    // never configured. Same shape as routes/chains.ts and the wallet
-    // facade: shape-check, BigInt for uint64, then a safe-integer gate.
     const detectedChainId = parseHexQuantity(chainIdData.result);
     if (detectedChainId === null) {
       return {
@@ -112,7 +97,6 @@ export async function testRpcConnection(
       };
     }
 
-    // 2. Test historical data support
     const blockNumberResponse = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -131,10 +115,7 @@ export async function testRpcConnection(
       const blockNumberData = await blockNumberResponse.json();
       if (!blockNumberData.error) {
         const currentBlock = parseHexQuantity(blockNumberData.result);
-        // A non-hex head disables the historical/event-range probes
-        // rather than continuing with a fabricated block number.
         if (currentBlock !== null) {
-        // Test a historical block query
           const testBlock = Math.max(1, currentBlock - 1000);
           const historicalResponse = await fetch(url, {
             method: 'POST',
@@ -152,14 +133,6 @@ export async function testRpcConnection(
             supportsHistory = !historicalData.error && historicalData.result;
           }
 
-          // Test event query ranges. The reported number must be the window
-          // the node actually SERVED, not the ladder step it was derived
-          // from: `fromBlock` is clamped at 1, so on a chain shorter than
-          // the step the probe is narrower than the step (head 5000 with the
-          // 10000 step probes only 5000 blocks) and the inclusive window is
-          // `range + 1`. Reporting the step stored a capability larger than
-          // the one that answered — the RPC modal persists it as the chain's
-          // maxEventRange and renders it as "Recommended event range".
           if (supportsHistory) {
             const testRanges = [10000, 5000, 2000, 1000, 500];
             for (const range of testRanges) {
@@ -177,7 +150,7 @@ export async function testRpcConnection(
                         toBlock: `0x${currentBlock.toString(16)}`,
                         topics: [
                           '0x0000000000000000000000000000000000000000000000000000000000000000',
-                        ], // nonexistent topic
+                        ],
                       },
                     ],
                     id: 4,
@@ -187,9 +160,6 @@ export async function testRpcConnection(
                 if (logsResponse.ok) {
                   const logsData = await logsResponse.json();
                   if (!logsData.error) {
-                  // fromBlock is INCLUSIVE and so is toBlock, so the
-                  // width is `to - from + 1` — exactly the window the node
-                  // just served, whether the clamp narrowed it or not.
                     maxEventRange = currentBlock - fromBlock + 1;
                     break;
                   }

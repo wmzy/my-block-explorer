@@ -1,9 +1,3 @@
-// Transfers route contract for the ?mode= scan-filter parameter: default
-// participant, exact-match validation (an unknown mode is a 400
-// invalid_mode, never a silent fallback — it would answer a different
-// question than the client asked), and the additive `mode` echo on the
-// response. The service is mocked — these tests pin the route wiring,
-// not scan semantics (mirroring signaturesRoutes.test.ts).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getAddress } from 'viem';
 
@@ -15,8 +9,6 @@ vi.mock('@/services/TokenTransferService', () => ({
   tokenTransferService: { getTokenTransfers: mocks.getTokenTransfers },
 }));
 
-// The per-IP token bucket (10/min, burst 3) is not under test here — a
-// pass-through keeps the fourth request of the file from 429ing.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => {
     await next();
@@ -25,9 +17,6 @@ vi.mock('@/middleware/rate-limit', () => ({
 
 import app from '@/routes/transfers';
 
-// All-lowercase on purpose: it passes shape validation without carrying
-// checksum information, and the route forwards the CHECKSUMMED form to
-// the service — the assertion uses viem's getAddress mirror of that.
 const ADDRESS = '0xaabbccddeeff00112233445566778899aabbccdd';
 const CHECKSUMMED = getAddress(ADDRESS);
 

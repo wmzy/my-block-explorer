@@ -1,11 +1,3 @@
-// In-page Sourcify verification panel for unverified contracts: pick the
-// build artifacts (metadata.json plus the .sol sources it references),
-// submit them through the explorer backend — which proxies the POST, since
-// the browser cannot cross-origin POST sourcify.dev — and reflect the
-// outcome honestly: success refreshes the page's contract source, Sourcify
-// refusals render their own words, and infrastructure failures say who
-// was unreachable. The external widget deep link in the info card remains
-// the alternative path.
 import { useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { post } from '@/util/http';
@@ -20,17 +12,11 @@ import {
   verifySubmitLayout,
 } from './styles';
 
-// Mirrors the backend's bundle caps (ContractVerifyService) so the page
-// refuses locally instead of round-tripping a doomed 400.
 const MAX_FILES = 50;
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
 
 type PickedFile = { name: string; content: string; bytes: number };
 
-// The endpoint's response union (see routes/verify.ts): success carries
-// the sourcify match status; domain refusals carry kind + sourcify's
-// message. Fields stay optional — the http layer answers unknown shapes
-// with undefined, never with fabricated data.
 type VerifyResponse = {
   verified?: boolean;
   status?: string;
@@ -57,8 +43,6 @@ const fileRowStyles = css`
 
 const fileInputStyles = css`
   font-size: 13px;
-  /* Native file inputs have an intrinsic width; cap it so the picker never
-     stretches past the card on a phone. */
   max-width: 100%;
 `;
 
@@ -148,8 +132,6 @@ export function SourcifyVerifyPanel({
     setResult(null);
     setReading(true);
     try {
-      // Later picks of the same name replace the earlier entry — the
-      // bundle is keyed by file name, so the newest content wins.
       const picked = new Map<string, PickedFile>();
       for (const file of Array.from(fileList)) {
         picked.set(file.name, {
@@ -199,9 +181,6 @@ export function SourcifyVerifyPanel({
         });
       }
     } catch (error) {
-      // Infra failures get plain-word attribution via the shared
-      // taxonomy (verifyShared): 502 bodies already say the Sourcify
-      // round trip failed.
       setResult({
         kind: 'error',
         text: describeSubmitError(error, {
@@ -232,8 +211,6 @@ export function SourcifyVerifyPanel({
           aria-label="Verification files"
           onChange={e => {
             void handleFilesPicked(e.target.files);
-            // Allow re-picking the same file (e.g. after an edit) — the
-            // change event only fires when the selection differs.
             e.target.value = '';
           }}
         />

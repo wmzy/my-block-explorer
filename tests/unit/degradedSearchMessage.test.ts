@@ -1,7 +1,3 @@
-// Degraded-search copy: a degraded response (not-found AND an upstream
-// lookup errored) must name which lookups did not answer, keep the
-// "not final" framing, and degrade unknown reason codes to human words
-// instead of hiding them.
 import { describe, it, expect } from 'vitest';
 import { degradedSearchMessage } from '@/views/Search/degradedReasons';
 

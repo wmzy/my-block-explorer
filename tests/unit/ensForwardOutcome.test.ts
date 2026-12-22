@@ -1,8 +1,3 @@
-// resolveEnsAddress outcome split: an Ethereum RPC that never answers
-// settles as 'failed' (retryable), while a client-construction failure —
-// this explorer has no usable Ethereum RPC endpoint — settles as the
-// distinct 'no-rpc'. Collapsing the two would put a Retry button on a
-// failure no retry can cure; the UI branches on exactly this distinction.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PublicClient } from 'viem';
 
@@ -48,8 +43,6 @@ describe('resolveEnsAddress outcome split', () => {
 
     await resolveEnsAddress('vitalik.eth');
 
-    // One construction attempt, and nothing else — a broken client must
-    // not be dereferenced for the lookup.
     expect(mockedCreateRpcClient).toHaveBeenCalledTimes(1);
     expect(mockedCreateRpcClient).toHaveBeenCalledWith(1);
   });

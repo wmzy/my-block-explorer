@@ -22,14 +22,6 @@ import {
 const LABEL_MAX_CHARS = 64;
 const NOTE_MAX_CHARS = 500;
 
-// The Label row's value cell. Read state: chip + note tooltip + ✎ edit
-// (or the subtle "+ add label" affordance when nothing is saved). Editor
-// state: label input + optional note + Save/Cancel (+ Remove over an
-// existing label). Honesty rules: a 403 keeps the editor open with the
-// admin-token hint (the fix is one settings panel away), a network failure
-// keeps it open with the error shown, and the saved chip only renders for
-// a result that matches THIS (chainId, address) — the query store keeps
-// the previous settle across args switches.
 export function AddressLabelRow({ chainId, address }: { chainId: number; address: string }) {
   const labelQuery = useAddressLabel(chainId, address);
   const saved = labelMatchesTarget(labelQuery.data, chainId, address) ? labelQuery.data : undefined;
@@ -38,16 +30,8 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
   const [labelDraft, setLabelDraft] = useState('');
   const [noteDraft, setNoteDraft] = useState('');
   const [saving, setSaving] = useState(false);
-  // null = no complaint; 'admin-token' = 403 guidance; otherwise the
-  // honest error message from the failed request.
   const [editorHint, setEditorHint] = useState<string | null>(null);
 
-  // The Address route reuses this component instance across address and
-  // chain changes (native-router composes matched elements without a key),
-  // so per-address editor state must be rebuilt when the identity changes.
-  // Without it an editor opened for address A stays open under address B,
-  // and its Save writes to B's label key with A's draft. Render-phase sync
-  // (no effect) so no draft can survive a single frame across identities.
   const labelIdentity = `${chainId}:${address}`;
   const labelIdentityRef = useRef(labelIdentity);
   if (labelIdentityRef.current !== labelIdentity) {
@@ -61,8 +45,6 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
 
   const trimmedLabel = labelDraft.trim();
   const trimmedNote = noteDraft.trim();
-  // One annotation record: a note-only row is valid, so emptiness is
-  // "neither field", never "no label".
   const hasContent = trimmedLabel.length > 0 || trimmedNote.length > 0;
   const labelValid = trimmedLabel.length <= LABEL_MAX_CHARS;
   const noteValid = trimmedNote.length <= NOTE_MAX_CHARS;
@@ -113,7 +95,6 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
       await labelQuery.refetch();
       setEditing(false);
     } catch (error) {
-      // A 404 on remove means the label is already gone — the goal state.
       if (error instanceof ApiError && error.status === 404) {
         await labelQuery.refetch();
         setEditing(false);
@@ -196,9 +177,6 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
     );
   }
 
-  // Read state. A label-channel failure renders a muted inline note — the
-  // rest of the Overview keeps working (the same scoping as the indexed
-  // fields' offline notice).
   if (labelQuery.error !== undefined) {
     return (
       <span className={labelHint} title={labelQuery.error.message} data-testid="label-unavailable">
@@ -208,13 +186,7 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
   }
 
   if (saved === undefined) {
-    // Still loading (or genuinely absent): while the first fetch is in
-    // flight the affordance waits — an absent label and an unsettled one
-    // must not flash between states.
     if (labelQuery.loading) return <span className={labelHint}>…</span>;
-    // Legacy browser-only note (the pre-merge store): offer an explicit,
-    // user-triggered move into this same annotation row. Never a silent
-    // write, and the local copy is cleared only after the PUT succeeds.
     const legacyNote = readPrivateNote(chainId, address);
     return (
       <>

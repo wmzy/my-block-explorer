@@ -1,6 +1,3 @@
-// The one consecutive-slice chunking primitive (util/chunk) behind the
-// signatures request cap, the DefiLlama id batches and the event insert
-// batches. Order preservation and the size guard are the whole contract.
 import { describe, it, expect } from 'vitest';
 import { chunk } from '@/util/chunk';
 
@@ -18,7 +15,6 @@ describe('chunk — consecutive slicing', () => {
     const chunks = chunk(items, 25);
 
     expect(chunks.map(part => part.length)).toEqual([25, 1]);
-    // Order is preserved across the split.
     expect(chunks.flat()).toEqual(items);
   });
 

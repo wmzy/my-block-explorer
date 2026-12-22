@@ -1,19 +1,8 @@
-/**
- * X-Chain-Name is set by every chain-scoped route. Node accepts only
- * Latin-1 in a header value, so a custom chain registered under a CJK or
- * emoji name used to throw ERR_INVALID_CHAR while writing the response —
- * a 500 on every chain-scoped endpoint of that chain. The helper
- * percent-encodes (UTF-8) what Latin-1 cannot carry; these tests pin the
- * encoder and prove one route per family answers 200 with a valid header
- * for a name that used to be fatal.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { chainNameHeaderValue } from '@/routes/chain-name-header';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
 
-// CJK + emoji: 4-byte UTF-8 beyond Latin-1, and a surrogate pair.
 const UNICODE_NAME = '本地测试链🚀';
 const ENCODED = '%E6%9C%AC%E5%9C%B0%E6%B5%8B%E8%AF%95%E9%93%BE%F0%9F%9A%80';
 
@@ -51,8 +40,6 @@ vi.mock('@/services/ContractSourceService', async importOriginal => {
     },
   };
 });
-// Same shape as eventsRoutesErrorBodies.test.ts: the route wiring is under
-// test, service semantics are not.
 vi.mock('@/services/EventIndexingService', () => ({
   addIndexingRange: vi.fn(),
   updateIndexingRange: vi.fn(),
@@ -130,7 +117,6 @@ describe('chainNameHeaderValue', () => {
   it('percent-encodes UTF-8 above Latin-1 and escapes % so the encoding is lossless', () => {
     expect(chainNameHeaderValue(UNICODE_NAME)).toBe(ENCODED);
     expect(chainNameHeaderValue('100% 本地')).toBe('100%25 %E6%9C%AC%E5%9C%B0');
-    // Round-trips through the documented decoder.
     expect(decodeURIComponent(chainNameHeaderValue(UNICODE_NAME))).toBe(UNICODE_NAME);
   });
 
@@ -140,7 +126,6 @@ describe('chainNameHeaderValue', () => {
 
   it('never throws on a lone surrogate (JSON can carry one)', () => {
     expect(() => chainNameHeaderValue('a\ud800b')).not.toThrow();
-    // Encoded as U+FFFD's UTF-8 bytes, exactly like TextEncoder's replacer.
     expect(chainNameHeaderValue('a\ud800b')).toBe('a%EF%BF%BDb');
   });
 });
@@ -160,7 +145,6 @@ describe('every chain-scoped route family answers with a valid X-Chain-Name', ()
 
       expect(res.status).toBe(200);
       expect(res.headers.get('X-Chain-Name')).toBe(ENCODED);
-      // The header must be a legal header value: no code point above 0xFF.
       expect(
         [...(res.headers.get('X-Chain-Name') ?? '')].every(ch => ch.charCodeAt(0) <= 0xff),
       ).toBe(true);

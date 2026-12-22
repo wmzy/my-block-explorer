@@ -1,32 +1,6 @@
-// Pending-transactions view (/chain/:chainId/pending): the node's own
-// transaction pool via txpool_content, fetched live in the browser over
-// the shared viem client (pool contents are ephemeral node data — no
-// backend caching, per the project's data-separation rule).
-//
-// Honesty rules this page encodes:
-// - The pool is THIS node's view of its mempool: other nodes may hold
-//   different entries, and listing does not guarantee inclusion. The note
-//   under the table says so instead of implying a global truth, and the
-//   analysis strip repeats it — every derived number on the page comes
-//   from the same single-node snapshot.
-// - Pool entries carry NO timestamps: there is no age column, and no
-//   fabricated time. (Mined-tx pages have an Age column; this one cannot.)
-// - txpool_* is a Geth-namespace extra most public RPCs disable: the
-//   unsupported outcome renders an explicit card naming that fact, never
-//   a spinning skeleton or a fake-empty pool.
-// - to === null is a contract creation in flight — rendered as such, never
-//   linked to a meaningless zero-address page.
-// - The capped list says "showing first 200 of N" with the full counts;
-//   the truncation is visible, never silent. The analysis strip derives
-//   from the entries actually shown and says so when the cap bit.
-// - Conflict analysis (util/mempoolAnalysis): same-(from, nonce)
-//   replacements are flagged Replaceable per row — including the current
-//   likely winner, which the badge title names. The "winner" is the
-//   highest effective gas cap, a heuristic the node is free to overrule;
-//   tip statistics cover EIP-1559 entries only and the strip says so.
 import { Fragment, useMemo } from 'react';
 import { css, cx } from '@linaria/core';
-import { TypedLink, useMatched, useSearch, useSetSearch } from '@native-router/react';
+import { TypedLink, useSearch, useSetSearch } from '@native-router/react';
 import { z } from 'zod';
 
 import TopNavigation from '@/components/TopNavigation';
@@ -40,7 +14,7 @@ import { EmptyState, ErrorState } from '@/components/ui/ErrorState';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { noticeBarStyle } from '@/components/ui/noticeBar';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
-import { getChainInfo, getChainName } from '@/config/chains';
+import { getChainInfo } from '@/config/chains';
 import { usePendingTransactions, type PoolEntry } from '@/services/txpool';
 import { formatGwei, weiToGwei } from '@/services/gasHistory';
 import {
@@ -51,28 +25,14 @@ import {
 } from '@/util/mempoolAnalysis';
 import { cellText, formatHash, formatNativeDisplay, formatNumber } from '@/util/format';
 import { ownResult } from '@/util/useQuery';
-import { resolveMainnetDefaultChainId } from '@/util/chainParam';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { PageCoverageBadge } from '@/views/PageCoverageBadge';
-import { chainRedirect } from '@/views/chainNav';
+import { chainPageInfo, useChainPage } from '@/views/chainNav';
 
-// Search params: ?group=1 switches the listing to conflict-grouped
-// rendering (winner first), so a grouped view is a shareable URL. The
-// ?tab= discipline: optional().catch(undefined), never a `.catch(...)`
-// default — an EXPLICIT ?group=1 must stay distinguishable from absence
-// so the toggle can switch the mode OFF by removing the key instead of
-// dead-ending on a default. Any other value ('0', 'true', '2', garbage)
-// degrades to the flat default, so a malformed hand-edited link still
-// renders instead of throwing during render.
 export const pendingSearchSchema = z.object({
   group: z.enum(['1']).optional().catch(undefined),
 });
 
-// Counts strip above the table (the shared notice-bar strip): pending
-// and queued counts, the truncation note when the cap bit, the grouped-
-// view toggle, and the on-demand Refresh (the 5s poll owns the cadence
-// otherwise). Deltas from the base strip: a roomier gap and wrapping, so
-// the controls never crush the counts on narrow screens.
 const countsRow = cx(
   noticeBarStyle,
   css`
@@ -85,20 +45,11 @@ const truncatedNote = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Quiet discoverability link under the page header (see the JSX below):
-// sits inside the header's own bottom margin so it reads as a footnote
-// to the title, not a section of the page.
 const broadcastLinkNote = css`
   margin: calc(-1 * var(--haze-space-4)) 0 var(--haze-space-5);
   font-size: var(--haze-text-sm);
 `;
 
-// Analysis strip under the counts: the derived summary line plus the
-// mandatory derivation caveat (the shared notice-bar strip, stacked).
-// Deltas from the base strip: column layout, and align-items back to
-// stretch (the initial value — the original strip never declared
-// align-items) so each line keeps the bar's full width instead of
-// center-shrinking as the base strip's rows do.
 const analysisStrip = cx(
   noticeBarStyle,
   css`
@@ -111,27 +62,21 @@ const analysisDerivation = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Standing mempool caveats (no timestamps, single-node view) — muted, kept
-// under whatever the body rendered (table or empty state).
 const mempoolNote = css`
   margin-top: var(--haze-space-3);
   font-size: var(--haze-text-sm);
   color: var(--haze-color-text-muted);
 `;
 
-// The verbatim unsupported message is the card's lead line; the supporting
-// paragraph explains what that means for the page.
 const unsupportedLead = css`
   margin: 0 0 var(--haze-space-2) 0;
   font-weight: 600;
 `;
 
-// A contract creation in flight has no to-address to link.
 const contractCreationNote = css`
   color: var(--haze-color-text-muted);
 `;
 
-// Tx-hash cell: the link plus the Replaceable badge for conflict members.
 const hashCell = css`
   display: inline-flex;
   align-items: center;
@@ -139,7 +84,6 @@ const hashCell = css`
   flex-wrap: wrap;
 `;
 
-// Conflict-group header row: from + nonce + size, spanning the table.
 const groupHeaderRow = css`
   td {
     background: var(--haze-color-primary-subtle);
@@ -148,42 +92,17 @@ const groupHeaderRow = css`
   }
 `;
 
-/**
- * Pool value for display: the shared native display formatter at the
- * chain's own decimals — exact minimal fraction (trailing zeros cut) with
- * the same sub-floor cutoff the mined-tx lists use ("0.0001 units in
- * integer wei").
- */
 export const formatPoolValue = (wei: bigint, decimals: number, symbol: string): string =>
   formatNativeDisplay(wei, decimals, { symbol });
 
-// wei → display gwei: gasHistory's exact wei→double conversion under its
-// display digit policy (2 decimals above 1 gwei, 4 below, trailing
-// zeros cut). The shared core of the cell label below and the analysis
-// strip's cap/tip readouts.
 const formatGweiWei = (wei: bigint): string => formatGwei(weiToGwei(wei));
 
-/**
- * Gas price cell: EIP-1559 entries show their fee cap ("≤" — the actual
- * base+tip paid is only known at inclusion), legacy entries their flat
- * gasPrice, entries without either an honest em dash. Never a fabricated
- * zero.
- */
 export const gasPriceCellLabel = (entry: PoolEntry): string => {
   if (entry.maxFeePerGas !== undefined) return `≤ ${formatGweiWei(entry.maxFeePerGas)} gwei`;
   if (entry.gasPrice !== undefined) return `${formatGweiWei(entry.gasPrice)} gwei`;
   return '—';
 };
 
-/**
- * The analysis strip's summary line. Numbers derive from the entries the
- * snapshot actually listed (the service's display cap may have trimmed
- * the tail — the derivation line below the summary discloses that); the
- * percentile values are BigInt-picked, only the final render passes
- * through the shared gwei formatter. Empty pools say so instead of
- * rendering a wall of zeros and dashes. Pure so the wording contract is
- * testable. Nouns pluralize honestly (1 account, 2 accounts).
- */
 export const analysisSummaryText = (analysis: MempoolAnalysis): string => {
   if (analysis.total === 0) return 'Pool snapshot empty';
   const accountWord = analysis.distinctAccounts === 1 ? 'account' : 'accounts';
@@ -206,11 +125,6 @@ export const analysisSummaryText = (analysis: MempoolAnalysis): string => {
   return `${formatNumber(analysis.total)} pending · ${formatNumber(analysis.distinctAccounts)} ${accountWord} · ${formatNumber(analysis.conflictGroupCount)} ${conflictWord} · ${capsText} · ${tipsText}`;
 };
 
-/**
- * Replaceable badge tooltip: the conflict size and which entry currently
- * wins — the two facts a reader needs before trusting any member of the
- * group. Empty string for unopposed entries (no badge is rendered).
- */
 export const conflictBadgeTitle = (entry: AnalyzedPoolEntry): string => {
   const conflict = entry.conflict;
   if (conflict === null) return '';
@@ -218,25 +132,15 @@ export const conflictBadgeTitle = (entry: AnalyzedPoolEntry): string => {
 };
 
 export default function PendingTransactionsPage() {
-  const { params, router } = useMatched();
-
-  // Two-tier mainnet-default guard: the raw param travels on to the
-  // unsupported state.
-  const rawChainId = params.chainId;
-  const currentChainId = resolveMainnetDefaultChainId(rawChainId);
-  const chainInfo = getChainInfo(currentChainId);
-
-  const handleChainChange = (newChainId: number) =>
-    chainRedirect(router, newChainId, '/pending');
+  const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/pending');
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          <UnsupportedChainState chainId={currentChainId} rawChainId={rawChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage
+        chainId={currentChainId}
+        onChainChange={handleChainChange}
+        rawChainId={rawChainId}
+      />
     );
   }
 
@@ -246,12 +150,9 @@ export default function PendingTransactionsPage() {
       <PageContainer>
         <PageHeader
           title="Pending Transactions"
-          chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+          chainInfo={chainPageInfo(currentChainId)}
         />
 
-        {/* Discoverability for the broadcast tool: one quiet link pulled
-            into the header's bottom margin (muted note family — it must
-            not compete with the table below). */}
         <p className={broadcastLinkNote}>
           <TypedLink to={`/chain/${currentChainId}/broadcast`} className={linkStyle}>
             Broadcast a signed transaction →
@@ -266,27 +167,13 @@ export default function PendingTransactionsPage() {
   );
 }
 
-/**
- * Feed-driven body, split out so the unsupported-chain early return above
- * keeps hook order stable regardless of the chain guard outcome (Charts
- * view pattern).
- */
 function PendingBody({ chainId }: { chainId: number }) {
   const feed = usePendingTransactions(chainId);
   const setSearch = useSetSearch(pendingSearchSchema);
   const { group: groupParam } = useSearch(pendingSearchSchema);
 
-  // Cross-chain guard (gasHistory/chartStats pattern): the query layer's
-  // result store keeps the last settle across a chain switch, so another
-  // chain's result is treated as absent — no cross-chain flash.
   const own = ownResult(feed.data, { chainId });
 
-  // Conflict analysis over the entries the snapshot listed. All hooks sit
-  // above the early returns below (rules of hooks); a non-ok result keeps
-  // an empty universe so the memo stays cheap and the states below stay
-  // exactly as they were — analysis never masks unsupported/failed.
-  // Memoized so the empty fallback is referentially stable: a fresh [] per
-  // render would invalidate every memo downstream on each render.
   const pendingEntries = useMemo(() => (own?.status === 'ok' ? own.pending : []), [own]);
   const analysis = useMemo(() => analyzeMempool(pendingEntries), [pendingEntries]);
 
@@ -303,16 +190,11 @@ function PendingBody({ chainId }: { chainId: number }) {
   const decimals = native?.decimals ?? 18;
   const symbol = native?.symbol ?? 'ETH';
 
-  // First-load skeleton only: later polls (own already set) keep the table
-  // on screen while refetching.
   if (own === undefined && feed.loading) {
     return <TableSkeleton rows={10} cols={6} />;
   }
 
   if (own === undefined) {
-    // Defensive escape hatch: the fetch layer never throws, so an absent
-    // result with loading done means a hook-level error — the generic
-    // failure wording with Retry (never an unsupported claim).
     return (
       <div data-testid="pending-failed">
         <ErrorState
@@ -400,9 +282,6 @@ function PendingBody({ chainId }: { chainId: number }) {
       </div>
 
       {own.pending.length === 0 ? (
-        // An empty pool is a normal business outcome, not a failure (info
-        // EmptyState; the red ErrorState above stays reserved for fetch
-        // failures).
         <EmptyState message="No pending transactions — this node’s pool is empty right now" />
       ) : (
         <DataTable>
@@ -455,7 +334,6 @@ function PendingBody({ chainId }: { chainId: number }) {
   );
 }
 
-/** One pending row; conflict members additionally carry the badge. */
 function PendingRow({
   entry,
   chainId,

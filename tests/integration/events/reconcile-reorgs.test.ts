@@ -1,18 +1,3 @@
-/**
- * Reorg reconciliation (real in-memory DuckDB + stubbed RPC client):
- * - unfinalized rows at or below the finalized head are receipt-verified:
- *   vanished logs (missing receipt, or receipt without that logIndex) are
- *   deleted, verified rows promoted, transient fetch failures left for a
- *   later pass — RPC noise must never delete good rows;
- * - verification is capped per pass, oldest first;
- * - the post-listen startup hook (api-app startStartupReorgSweep →
- *   reconcileAllReorgedEvents) sweeps every contract with unfinalized rows;
- *   the pre-listen reconcileInterruptedRanges must not (serial RPC work
- *   would hold the listener hostage at boot);
- * - range completion stores a distinct COUNT as totalEventsIndexed instead of
- *   tallying insert attempts (overlap re-walks would double-count).
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ getClient: vi.fn() }));
@@ -50,10 +35,8 @@ const OTHER_ADDRESS = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 const txHashOf = (n: number): `0x${string}` => `0x${n.toString(16).padStart(64, '0')}`;
 
-// Finalized head served for the 'finalized' block tag.
 let finalizedHead = 500n;
 
-// Per-tx receipt behavior: log indexes present in the receipt, or a failure.
 const receipts = new Map<`0x${string}`, number[] | 'missing' | 'transport-error'>();
 
 type GetLogsArgs = { address: `0x${string}`; fromBlock: bigint; toBlock: bigint };
@@ -139,7 +122,6 @@ describe('reconcileReorgedEvents', () => {
     const alreadyFinal = txHashOf(6);
     receipts.set(present, [0]);
     receipts.set(gone, 'missing');
-    // Receipt exists but no longer carries logIndex 5: the log was reorged out.
     receipts.set(logMoved, [1, 2]);
     receipts.set(flaky, 'transport-error');
 
@@ -161,19 +143,14 @@ describe('reconcileReorgedEvents', () => {
     expect((await fetchRow(present, 0))?.isFinalized).toBe(true);
     expect(await fetchRow(gone, 0)).toBeNull();
     expect(await fetchRow(logMoved, 5)).toBeNull();
-    // Inconclusive receipt fetch: row survives untouched (NULL stays NULL —
-    // the adapter maps omitted defaults to NULL), retried on a later pass.
     expect((await fetchRow(flaky, 0))?.isFinalized).toBeNull();
-    // Above the finalized head: not this pass's business.
     expect((await fetchRow(aboveHead, 0))?.isFinalized).toBeNull();
-    // Already finalized: untouched.
     expect((await fetchRow(alreadyFinal, 0))?.isFinalized).toBe(true);
   });
 
   it('caps verification per pass, oldest first; later passes drain the rest', async () => {
     finalizedHead = 1_000n;
     const total = REORG_RECONCILE_ROW_CAP + 100;
-    // One tx carrying every log index: every inspected row verifies.
     const tx = txHashOf(1);
     receipts.set(
       tx,
@@ -198,7 +175,6 @@ describe('reconcileReorgedEvents', () => {
         ),
       );
     expect(unfinalized).toHaveLength(100);
-    // The promoted rows were the oldest ones.
     expect(unfinalized.every(r => r.blockNumber > BigInt(REORG_RECONCILE_ROW_CAP))).toBe(true);
 
     const second = await reconcileReorgedEvents(CHAIN_ID, ADDRESS);
@@ -233,14 +209,10 @@ describe('reconcileAllReorgedEvents', () => {
 
     await reconcileInterruptedRanges();
 
-    // The pre-listen half did its one job: the stranded range flipped...
     const ranges = await db.select().from(indexingRanges);
     expect(ranges[0].status).toBe('error');
-    // ...and did NOT start the receipt sweep (one serial RPC round trip per
-    // pending row): the unfinalized row is still unfinalized.
     expect((await fetchRow(ok, 0))?.isFinalized).not.toBe(true);
 
-    // The post-listen half (startStartupReorgSweep) is what runs the sweep.
     await reconcileAllReorgedEvents();
     expect((await fetchRow(ok, 0))?.isFinalized).toBe(true);
   });
@@ -274,10 +246,6 @@ describe('startIndexingRange completion', () => {
       data: `0x${'64'.repeat(32)}`,
     });
 
-    // The chain already holds 3 events in 100..200 from an earlier run. The
-    // range resumes from a stale checkpoint at block 100 with that run's
-    // total still persisted, so the re-walk re-attempts all 3 (conflicts)
-    // plus one new event at block 200.
     await insertEvent({ transactionHash: txHashOf(11), blockNumber: 120n });
     await insertEvent({ transactionHash: txHashOf(12), blockNumber: 150n });
     await insertEvent({ transactionHash: txHashOf(13), blockNumber: 180n });
@@ -305,14 +273,11 @@ describe('startIndexingRange completion', () => {
 
     const ranges = await db.select().from(indexingRanges);
     expect(ranges[0].status).toBe('completed');
-    // 4 distinct stored events in 100..200 — not 3 persisted + 4 attempted.
     expect(ranges[0].totalEventsIndexed).toBe(4);
     expect(
       await db.select().from(contractEvents).where(eq(contractEvents.chainId, CHAIN_ID)),
     ).toHaveLength(4);
 
-    // The post-completion reconciliation pass ran against the same contract:
-    // the pre-seeded unfinalized rows below the head were promoted.
     expect((await fetchRow(txHashOf(11), 0))?.isFinalized).toBe(true);
   });
 });

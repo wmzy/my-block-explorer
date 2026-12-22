@@ -1,18 +1,3 @@
-// Tools hub (/tools): every tool the explorer ships on one page — the
-// discoverability answer for features that live behind no topbar entry
-// (SQL console, Ops, Signatures, Coverage legend, Broadcast) plus the
-// chain-scoped pages, each with an honest one-line description of what it
-// actually does. NOT chain-scoped itself: chain tools link through the
-// remembered chain (the same readRememberedChainId the landing redirect
-// uses — no second storage key), and say so with a "(remembered chain)"
-// sub-label naming the chain. When nothing valid is remembered, the
-// chain-scoped cards stay visible but render an honest "no chain
-// remembered yet" note instead of a link — never a dead or guessed
-// destination (the honesty contract applies to navigation too).
-//
-// This page is also the palette's touch fallback: the command palette is
-// hidden below 768px, so the header points keyboard users at Ctrl/Cmd+K
-// and everyone else at the cards below.
 import { css } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 
@@ -24,41 +9,19 @@ import { getChainName } from '@/config/chains';
 import { readRememberedChainId } from '@/views/Home/Landing';
 import { useChainlessNav } from '@/views/chainNav';
 
-// --- Pure card model (exported for the unit tests) ---
-
 export type ToolCard = {
   id: string;
   title: string;
   description: string;
-  /**
-   * Destination, or null for cards that honestly have none: chain tools
-   * with nothing remembered, and informational pointers (Backup & restore
-   * lives in the settings modal — there is no page to link).
-   */
   href: string | null;
-  /** Renders the muted 'admin' chip (SQL console, Ops). */
   admin: boolean;
-  /**
-   * Sub-label naming the chain a chain-scoped card would open, e.g.
-   * "Ethereum · remembered chain". Absent on global tools.
-   */
   scopeNote?: string;
-  /**
-   * Honest copy shown instead of a link when href is null for a
-   * chain-scoped reason (nothing remembered). Informational cards use
-   * their description directly.
-   */
   unavailableNote?: string;
 };
 
 export const NO_CHAIN_REMEMBERED_NOTE =
   'No chain remembered yet — open any chain page first, then this card links there.';
 
-/**
- * The hub's full card list. Pure: the remembered chain id and its display
- * name are resolved by the caller, so tests pin behavior without
- * touching localStorage or the chain config.
- */
 export function buildToolCards(
   rememberedChainId: number | undefined,
   chainName: string | undefined,
@@ -69,8 +32,6 @@ export function buildToolCards(
       ? undefined
       : `${chainName ?? `Chain ${rememberedChainId}`} · remembered chain`;
 
-  // Chain-scoped card helper: with a remembered chain it links; without
-  // one it keeps title + description and explains itself honestly.
   const chainCard = (id: string, suffix: string, title: string, description: string): ToolCard => ({
     id,
     title,
@@ -119,8 +80,6 @@ export function buildToolCards(
       'Charts',
       'Daily charts sampled client-side from RPC — the page labels its own sampling basis.',
     ),
-    // The watchlist is a Home-page section (not its own route): the card
-    // points at the chain home and says where to find it.
     chainCard(
       'watchlist',
       '',
@@ -151,9 +110,6 @@ export function buildToolCards(
       admin: false,
     },
     {
-      // The help section index now carries troubleshooting as one topic
-      // among the rest, so the hub points at the section rather than at
-      // the single topic page it grew out of.
       id: 'help',
       title: 'Help',
       description:
@@ -178,9 +134,6 @@ export function buildToolCards(
       admin: true,
     },
     {
-      // Informational by design, not a degraded link: backup & restore is
-      // a tab inside the settings modal — a card that linked nowhere would
-      // overstate; this says exactly where it lives.
       id: 'backup',
       title: 'Backup & restore',
       description:
@@ -190,8 +143,6 @@ export function buildToolCards(
     },
   ];
 }
-
-// --- Styles ---
 
 const grid = css`
   display: grid;
@@ -248,12 +199,7 @@ const paletteHint = css`
   color: var(--haze-color-text-muted);
 `;
 
-// --- View ---
-
 export default function Tools() {
-  // Chain-less page: the topbar follows the remembered chain (hook home:
-  // views/chainNav.ts useChainlessNav, shared with the SQL console, Ops,
-  // Signatures and Help).
   const remembered = readRememberedChainId();
   const { navChainId, handleNavChainChange } = useChainlessNav();
 

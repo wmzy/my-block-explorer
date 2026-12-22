@@ -1,8 +1,3 @@
-// useCopyFeedback: the one copy-feedback state machine behind every
-// label-swap copy button. copyText is mocked so the tests pin the hook's
-// own contract — honest ok/fail settlement, resetMs window (default
-// 2000), timer discipline (cleared on unmount, restarted on a new copy),
-// keyed multi-button reads, and reset cancelling pending work.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -88,8 +83,6 @@ describe('useCopyFeedback', () => {
     });
     expect(result.current.state).toBe('ok');
 
-    // The second copy's window must not be cut short by the first copy's
-    // still-pending reset timer.
     vi.mocked(copyText).mockResolvedValueOnce(false);
     await act(async () => {
       await result.current.copy('second');
@@ -108,8 +101,6 @@ describe('useCopyFeedback', () => {
   });
 
   it('lets only the latest-invoked copy settle when writes resolve out of order', async () => {
-    // First click's write resolves AFTER the second's — the second (the
-    // user's latest action) must own the feedback.
     let resolveFirst: (ok: boolean) => void = () => {};
     vi.mocked(copyText).mockImplementationOnce(
       () => new Promise<boolean>(resolve => (resolveFirst = resolve)),
@@ -148,7 +139,6 @@ describe('useCopyFeedback', () => {
     await act(async () => {
       await result.current.copy('viem script', 'viem');
     });
-    // The new copy replaces the previous outcome outright.
     expect(result.current.stateFor('cast')).toBe('idle');
     expect(result.current.stateFor('viem')).toBe('fail');
   });
@@ -157,7 +147,6 @@ describe('useCopyFeedback', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useCopyFeedback());
 
-    // A settled outcome: reset drops it and clears the pending reset timer.
     await act(async () => {
       await result.current.copy('first');
     });
@@ -175,7 +164,6 @@ describe('useCopyFeedback', () => {
     });
     expect(result.current.state).toBe('idle');
 
-    // A copy still in flight when reset ran must not resurrect feedback.
     let resolvePending: (ok: boolean) => void = () => {};
     vi.mocked(copyText).mockImplementationOnce(
       () => new Promise<boolean>(resolve => (resolvePending = resolve)),
@@ -208,7 +196,6 @@ describe('useCopyFeedback', () => {
     });
     expect(vi.getTimerCount()).toBe(0);
 
-    // No state update may fire after the unmount cleared the timer.
     act(() => {
       vi.advanceTimersByTime(5000);
     });
@@ -220,7 +207,6 @@ describe('useCopyLabel', () => {
     expect(useCopyLabel('ok', 'Copy')).toBe('Copied ✓');
     expect(useCopyLabel('fail', 'Copy')).toBe('Copy failed');
     expect(useCopyLabel('idle', 'Copy')).toBe('Copy');
-    // The idle label is whatever the site shows at rest — the NFT tile's id.
     expect(useCopyLabel('idle', '#7')).toBe('#7');
   });
 });

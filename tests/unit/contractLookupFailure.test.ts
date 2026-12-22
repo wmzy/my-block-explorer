@@ -1,35 +1,8 @@
-// A contract lookup that FAILED was answered as a factual verdict.
-//
-// Since the 2026-09-20 fix, `getContractSource()` returning null means
-// exactly one thing: the address has no deployed code, and the routes
-// turn that into 404 `not_a_contract` so the frontend can render "This
-// address is not a contract" (routes/contracts.ts documents that contract
-// in three places). But the service's own outer catch ALSO returned null
-// for every internal failure — a DuckDB read error, a serialization
-// throw, a failed cache write — so an outage in those steps was reported
-// to the user as an EOA verdict on a real contract, with the true cause
-// visible only in the log. The method is careful everywhere else (it even
-// keeps the unverified fallback when the on-chain code check itself fails,
-// precisely so a flaky node never hard-404s a real contract) — the outer
-// catch is the one place that rule was broken.
-//
-// The two siblings are the same defect on the other two surfaces: an
-// unreadable contract's parsed function list came back as an empty list
-// ("this contract has no functions") and an unreadable contract directory
-// came back as all-zero stats ("0 contracts on this chain"). Empty and
-// zero are the values those endpoints report for a contract that really
-// has none, so the two are indistinguishable.
-//
-// Driven through the real service against a mocked db/rpc, so the
-// assertions read the values the API would then serialize.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetClient = vi.hoisted(() => vi.fn());
 vi.mock('@/services/RpcManager', () => ({ rpcManager: { getClient: mockGetClient } }));
 
-// Partial mock: the real schema exports stay intact so drizzle operators
-// receive real columns; only the db client is faked (the convention from
-// tests/unit/contractSourceService.test.ts).
 const mockDb = vi.hoisted(() => ({
   query: vi.fn(),
   select: vi.fn(),
@@ -50,10 +23,8 @@ const CONTRACT = '0xabc0000000000000000000000000000000000001' as Address;
 
 const service = new ContractSourceService();
 
-/** DuckDB failure — the shape a locked/broken store or a bad migration throws. */
 const dbFailure = () => new Error('Failed query: Catalog Error: Table with address does not exist');
 
-/** An unverified record as the DB would hand it back. */
 const unverifiedRow = (): Record<string, unknown> => ({
   chainId: CHAIN_ID,
   address: CONTRACT,
@@ -98,8 +69,6 @@ describe('getContractSource — a failed lookup is not an EOA verdict', () => {
     selectRows([]);
     mockGetClient.mockResolvedValue({ getCode: vi.fn(async () => '0x'), getStorageAt: vi.fn() });
 
-    // The documented meaning of null: routes turn it into 404
-    // not_a_contract so the frontend can render the EOA card.
     await expect(service.getContractSource(CHAIN_ID, CONTRACT)).resolves.toBeNull();
   });
 
@@ -108,9 +77,6 @@ describe('getContractSource — a failed lookup is not an EOA verdict', () => {
       throw dbFailure();
     });
 
-    // The bug: this used to resolve to null, i.e. the API answered
-    // 404 not_a_contract for a contract whose source row simply could not
-    // be read.
     await expect(service.getContractSource(CHAIN_ID, CONTRACT)).rejects.toThrow();
   });
 
@@ -120,13 +86,6 @@ describe('getContractSource — a failed lookup is not an EOA verdict', () => {
       throw dbFailure();
     });
 
-    // The cache write is an OPTIMIZATION: it may not turn an answer the
-    // request already holds into a failure, and above all not into `null`
-    // (the routes' 404 not_a_contract). This used to expect a rejection —
-    // the exact 500 "Failed to get contract source" the write caused; the
-    // read path now logs and serves (see cacheWriteIsNotLookupFailure).
-    // The fetch stubs here make this contract a REAL contract, so the
-    // answer is the unverified verdict, never null.
     const result = await service.getContractSource(CHAIN_ID, CONTRACT);
 
     expect(result).not.toBeNull();
@@ -142,9 +101,6 @@ describe('getContractFunctions — an unreadable ABI is not an empty contract', 
 
     const result = await service.getContractFunctions(CHAIN_ID, CONTRACT);
 
-    // An unverified record has an empty ABI, so the honest answer for this
-    // fixture is an empty list — which is exactly why the failure path
-    // below must be distinguishable from it.
     expect(result.functions).toEqual([]);
   });
 
@@ -157,10 +113,6 @@ describe('getContractFunctions — an unreadable ABI is not an empty contract', 
   });
 
   it('reports unparseable stored ABI JSON instead of answering "no functions"', async () => {
-    // The unparseable value is on the object getContractFunctions
-    // JSON.parses, so the read succeeds and only the parse fails. Serving
-    // it through the verified fast path keeps the fixture independent of
-    // the EOA branch (which purges an unverified record).
     const broken = {
       ...unverifiedRow(),
       verificationStatus: 'verified',

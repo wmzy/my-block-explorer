@@ -2,21 +2,12 @@ import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-// Per-component submodule import instead of the 'haze-ui' barrel, mirroring
-// Badge.tsx: barrel imports with aliases break vite-plugin-haze-ui's CSS
-// scan, while non-barrel specifiers are outside its collection — the
-// explicit CSS side-effect import below substitutes for the injection.
 import { Tag as HazeTag } from 'haze-ui/components/Tag';
 import 'haze-ui/css/tag.css';
 
-// Coverage vocabulary for the page-level honesty badge. A level describes
-// HOW one data source is (or is not) covered — the aggregate badge takes
-// the worst level across sources so a page never looks better than its
-// weakest source.
 export type CoverageLevel =
   'live' | 'cached-immutable' | 'discovered' | 'sampled' | 'partial' | 'unavailable';
 
-// Human word for each level, used to compose the aggregate chip label.
 export const COVERAGE_WORDS: Record<CoverageLevel, string> = {
   'live': 'live',
   'cached-immutable': 'cached',
@@ -26,9 +17,6 @@ export const COVERAGE_WORDS: Record<CoverageLevel, string> = {
   'unavailable': 'unavailable',
 };
 
-// Severity order for aggregation (ascending): unavailable is the worst —
-// data a reader would expect is missing or failed — while live RPC reads
-// are the gold standard. Exported indirectly through worstCoverage.
 const COVERAGE_SEVERITY: Record<CoverageLevel, number> = {
   'live': 0,
   'cached-immutable': 1,
@@ -38,30 +26,21 @@ const COVERAGE_SEVERITY: Record<CoverageLevel, number> = {
   'unavailable': 5,
 };
 
-// Pure reducer: the more severe of two levels (ties resolve to `a`). Use
-// as an Array.reduce callback to fold any number of source levels.
 export function worstCoverage(a: CoverageLevel, b: CoverageLevel): CoverageLevel {
   return COVERAGE_SEVERITY[a] >= COVERAGE_SEVERITY[b] ? a : b;
 }
 
-// One source's contribution to the aggregate: the level plus the sentence
-// the badge's expandable detail lists for it.
 export type CoverageSource = {
   readonly level: CoverageLevel;
   readonly detail: string;
 };
 
-// The rendered badge props produced by aggregation (label pre-composed so
-// views spread the summary straight onto <CoverageBadge />).
 export type CoverageSummary = {
   readonly level: CoverageLevel;
   readonly label: string;
   readonly detail: readonly string[];
 };
 
-// Fold sources into one badge summary: the worst level wins, the detail
-// keeps every source's line in the caller's order. An empty source list
-// promises nothing, so it can only honestly read as unavailable.
 const coverageLabel = (level: CoverageLevel): string => `Data coverage: ${COVERAGE_WORDS[level]}`;
 
 export function aggregateCoverage(sources: readonly CoverageSource[]): CoverageSummary {
@@ -79,9 +58,6 @@ export function aggregateCoverage(sources: readonly CoverageSource[]): CoverageS
   };
 }
 
-// Tag variant per level. Levels must stay distinguishable WITHOUT color:
-// the icon shape (below) and the always-present label word carry the
-// distinction; the palette only reinforces it.
 const LEVEL_TAG_VARIANT: Record<
   CoverageLevel,
   'default' | 'primary' | 'success' | 'warning' | 'danger'
@@ -94,12 +70,6 @@ const LEVEL_TAG_VARIANT: Record<
   'unavailable': 'danger',
 };
 
-// One distinct 10x10 glyph per level (color-independent):
-// live ● filled circle · cached-immutable ■ filled square ·
-// discovered ◍ ring · sampled ▲ triangle · partial ◐ half-filled circle ·
-// unavailable ✕ cross. Exported as the single source of the glyph shapes:
-// the /about/coverage legend renders these same svgs beside each level's
-// definition, so the legend and the chips cannot drift apart.
 export const COVERAGE_GLYPHS: Record<CoverageLevel, ReactNode> = {
   'live': (
     <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -163,8 +133,6 @@ const iconStyle = css`
   flex-shrink: 0;
 `;
 
-// Quiet ⓘ affordance beside the chip (the same pattern as the Address
-// page's nonce hint): opens the per-source detail list below the chip.
 const infoButtonStyle = css`
   border: none;
   background: transparent;
@@ -191,14 +159,9 @@ const detailListStyle = css`
   display: flex;
   flex-direction: column;
   gap: var(--haze-space-1);
-  /* Long honesty sentences wrap at a readable measure instead of
-     stretching the page grid. */
   max-width: 72ch;
 `;
 
-// Quiet link under the expanded detail list: the full level definitions
-// live on their own page, so the chip itself stays compact. Rendered only
-// inside the expanded detail — the collapsed chip DOM is byte-identical.
 const detailLinkStyle = css`
   margin: var(--haze-space-1) 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
@@ -211,19 +174,13 @@ const detailLinkStyle = css`
   }
 `;
 
-export type CoverageBadgeProps = {
+type CoverageBadgeProps = {
   level: CoverageLevel;
-  /** Chip text, normally the aggregated summary label. */
   label: string;
-  /** One line per data source; omit or empty renders no info affordance. */
   detail?: readonly string[];
   className?: string;
 };
 
-// Page-level coverage indicator: one small chip summarizing the worst
-// source's coverage, with an expandable list explaining what each source's
-// coverage IS. Pure aggregation helpers (worstCoverage/aggregateCoverage)
-// live above so views derive their summary outside React and unit-test it.
 export function CoverageBadge({ level, label, detail, className }: CoverageBadgeProps) {
   const [open, setOpen] = useState(false);
   const detailId = useId();

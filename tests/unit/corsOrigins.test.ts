@@ -1,12 +1,3 @@
-// isLoopbackRemoteAddress (middleware/cors-origins): the socket-address
-// trust predicate behind two fail-closed gates — the Vite dev bridge's
-// Origin synthesis (only loopback peers get a synthesized loopback Origin;
-// Host alone is client-controlled) and the same policy the API's
-// Origin-less URL-redaction path applies. Every address shape Node's
-// socket parser can report must land on the right side: the loopback
-// family (127.0.0.0/8, ::1, and the ::ffff:-mapped IPv4 form dual-stack
-// listeners produce) is trusted; everything else — LAN peers, adjacent
-// ranges, unspecified addresses, and unparsable input — fails closed.
 import { describe, it, expect } from 'vitest';
 
 import { isLoopbackRemoteAddress } from '@/middleware/cors-origins';
@@ -44,12 +35,9 @@ describe('isLoopbackRemoteAddress (non-loopback, fails closed)', () => {
   });
 
   it('does not trust absent socket info or non-address strings', () => {
-    // Socket info missing / unset — the fail-closed default.
     expect(isLoopbackRemoteAddress(undefined)).toBe(false);
     expect(isLoopbackRemoteAddress(null)).toBe(false);
     expect(isLoopbackRemoteAddress('')).toBe(false);
-    // Hostnames and short forms are not socket addresses; Node's parser
-    // never reports them, so they get no loopback trust.
     expect(isLoopbackRemoteAddress('localhost')).toBe(false);
     expect(isLoopbackRemoteAddress('127.1')).toBe(false);
   });

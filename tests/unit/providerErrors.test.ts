@@ -1,11 +1,3 @@
-/**
- * Shared shrinkable-provider-error classification (util/providerErrors):
- * the single definition EventIndexingService and AddressScanService both
- * import (formerly a conscious copy in each — the exact drift trap this
- * module exists to close). Pins the match surface both services rely on
- * and, just as importantly, the errors that must NOT classify as
- * shrinkable (archive/permanent class — shrinking cannot help there).
- */
 import { describe, it, expect } from 'vitest';
 import { isShrinkableProviderError } from '@/util/providerErrors';
 
@@ -34,8 +26,6 @@ describe('isShrinkableProviderError', () => {
       'historical state not available',
       'missing trie node',
       'invalid address checksum',
-      // 'limit' as part of an unrelated word must not match on its own —
-      // and these shapes are the provider's definitive refusals.
       'the method eth_getLogs does not exist/is not available',
     ];
     for (const message of notShrinkable) {

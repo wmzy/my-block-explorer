@@ -1,9 +1,3 @@
-// Pure-logic tests for the block detail's fee/blob/withdrawal formatters:
-// burnt fees are baseFeePerGas × gasUsed with unparseable RPC values
-// collapsing to undefined (the row is skipped, never fabricated); the ETH
-// formatters are lossless on the gwei/wei integers viem's formatUnits is
-// given; and the blob utilization percentage is exact basis-point math
-// against the EIP-4844 per-block blob gas capacity.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -68,8 +62,6 @@ describe('blobCountFromGas', () => {
     expect(blobCountFromGas('786432')).toBe(6);
     expect(blobCountFromGas('393216')).toBe(3);
     expect(blobCountFromGas('0')).toBe(0);
-    // Post-Prague blocks exceed the launch-era 6-blob schedule — the count
-    // stays honest where the old fixed-cap percentage rendered >100%.
     expect(blobCountFromGas('1441792')).toBe(11);
   });
 

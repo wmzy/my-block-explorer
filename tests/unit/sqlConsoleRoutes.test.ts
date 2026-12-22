@@ -1,31 +1,14 @@
-// SQL console route contract: the STRICT admin gate (fails closed with no
-// ADMIN_TOKEN, 403 on a wrong token), the read-only guard wired into
-// 400 'invalid_query' bodies, the 500-row cap with an honest `truncated`
-// flag, cell normalization for JSON (bigint → string, Date → ISO UTC,
-// binary → 0x-hex), deduplicated column names reaching the response, the
-// information_schema sidebar feed, and the 6/min-burst-3 rate limiter.
-// The DuckDB layer is faked at the db.$client boundary (the single shared
-// instance contract): the fake connection models runAndReadUntil's
-// "stop at target rows" semantics so the cap tests measure real slicing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
 
 const duckdbState = vi.hoisted(() => ({
-  // What runAndReadUntil serves for the next query: raw (un-normalized)
-  // column names + JS cell values.
   queryResult: { columns: [] as string[], rows: [] as unknown[][] },
-  // What runAndReadAll serves for GET /sql/tables.
   tableRows: [] as Array<Record<string, unknown>>,
-  // When set, the next query execution rejects with this message — the
-  // DuckDB failure path (parser errors, missing tables, …).
   executeError: null as string | null,
-  // When true, runAndReadUntil hangs until interrupt() is called — the
-  // statement-timeout path (the route's own timer calls interrupt()).
   hang: false,
   interruptCalls: 0,
   pendingReject: null as ((error: Error) => void) | null,
-  // Every statement the fake session ran, in order (asserts session TZ pin).
   statements: [] as string[],
 }));
 
@@ -38,8 +21,6 @@ vi.mock('@/database/init', () => ({
             duckdbState.statements.push(sqlText);
             return Promise.resolve(undefined);
           },
-          // Models the real semantics: reads stop once `target` rows are
-          // available (chunks may overshoot, but never the whole set).
           runAndReadUntil: (sqlText: string, target: number) => {
             duckdbState.statements.push(sqlText);
             if (duckdbState.executeError !== null) {
@@ -55,8 +36,6 @@ vi.mock('@/database/init', () => ({
               getRowsJS: () => duckdbState.queryResult.rows.slice(0, target),
             });
           },
-          // DuckDBConnection.interrupt(): aborts the running statement and
-          // settles its pending promise with the driver's own error.
           interrupt: () => {
             duckdbState.interruptCalls += 1;
             duckdbState.pendingReject?.(new Error('INTERRUPT Error: Interrupted!'));
@@ -243,8 +222,6 @@ describe('POST /api/sql/query — result shaping', () => {
   });
 
   it('returns deduplicated column names (duplicate outputs survive)', async () => {
-    // DuckDB's reader deduplicates `a`, `a` → `a`, `a:1`; the route must
-    // serve those names, not object-key rows that would collapse the pair.
     duckdbState.queryResult = { columns: ['a', 'a:1'], rows: [[1, 2]] };
     const body = await (await postQuery('SELECT 1 AS a, 2 AS a', 'test-token')).json();
     expect(body.columns).toEqual(['a', 'a:1']);
@@ -267,8 +244,6 @@ describe('POST /api/sql/query — result shaping', () => {
     expect(body.error).toBe('statement_timeout');
     expect(body.message).toContain('20 ms');
     expect(body.message).toContain('SQL_CONSOLE_STATEMENT_TIMEOUT_MS');
-    // The driver's own interrupt was what ended the statement — not a
-    // timeout-text match on some unrelated failure.
     expect(duckdbState.interruptCalls).toBe(1);
     expect(duckdbState.statements.at(-1)).toBe('SELECT n FROM huge_table');
   });
@@ -276,7 +251,7 @@ describe('POST /api/sql/query — result shaping', () => {
   it('ignores an invalid SQL_CONSOLE_STATEMENT_TIMEOUT_MS and uses the 30s default', async () => {
     process.env.SQL_CONSOLE_STATEMENT_TIMEOUT_MS = 'soon';
     const res = await postQuery('SELECT 1', 'test-token');
-    expect(res.status).toBe(200); // the 30s timer never fires on a fast query
+    expect(res.status).toBe(200);
     expect(duckdbState.interruptCalls).toBe(0);
   });
 
@@ -292,11 +267,8 @@ describe('POST /api/sql/query — result shaping', () => {
       const body = await res.json();
       expect(body.error, sql).toBe('invalid_query');
       expect(body.message, sql).toMatch(/read-only/);
-      // Keep the per-IP bucket out of the way: the assertion above is
-      // about the guard, not the limiter.
       resetRateLimiterState();
     }
-    // Never reached the driver — the rejection is pre-execution.
     expect(duckdbState.statements).toEqual([]);
   });
 
@@ -343,8 +315,6 @@ describe('rate limiting — 6/min, burst 3', () => {
 
   it('does not let ungated requests consume the budget', async () => {
     delete process.env.ADMIN_TOKEN;
-    // 403s from the gate run before the limiter — none of these consume
-    // tokens, so a later authorized burst still has its full allowance.
     for (let i = 0; i < 5; i++) await postQuery('SELECT 1');
     process.env.ADMIN_TOKEN = 'test-token';
     const responses = await Promise.all(

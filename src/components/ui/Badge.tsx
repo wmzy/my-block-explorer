@@ -1,11 +1,4 @@
 import { css, cx } from '@linaria/core';
-// Per-component submodule imports instead of the 'haze-ui' barrel: the local
-// wrappers share the component names, so barrel imports would need `as`
-// aliases — which vite-plugin-haze-ui (1.0.1) cannot map to CSS when the
-// braces keep Prettier's inner spaces. Non-barrel specifiers are outside the
-// plugin's collection; the explicit CSS side-effect imports below mirror what
-// the plugin injects for barrel imports (css-manifest.json families:
-// Badge -> badge, Tag -> tag).
 import { Badge as HazeBadge } from 'haze-ui/components/Badge';
 import { Tag as HazeTag } from 'haze-ui/components/Tag';
 import 'haze-ui/css/badge.css';
@@ -77,7 +70,7 @@ const statusTagVariant = {
   unknown: 'default',
 } as const;
 
-export type StatusBadgeProps = {
+type StatusBadgeProps = {
   status: keyof typeof statusColors;
   children: ReactNode;
   className?: string;

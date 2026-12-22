@@ -1,8 +1,3 @@
-// AbiListPanel wiring tests: the categorized list renders from a raw ABI
-// fixture (counts, hidden empty categories), multi-select spans categories
-// through the chips, the copy action merges the selection with EVERY error
-// definition via copyText, the raw toggle renders the exact rawJson string,
-// and the provenance chip only appears when provided.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -20,8 +15,6 @@ vi.mock('@/components/SourceCodeViewer', async () => {
   };
 });
 
-// One entry per category: read (with outputs), write, event, two errors,
-// constructor.
 const FIXTURE = [
   {
     type: 'function',
@@ -69,8 +62,6 @@ describe('AbiListPanel list view', () => {
     expect(screen.getByRole('button', { name: 'Errors (2)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Other (1)' })).toBeInTheDocument();
 
-    // Every row renders as a checkbox named by its formatted signature,
-    // with the mutability/type badge beside it.
     expect(screen.getByRole('checkbox', { name: 'name() returns (string)' })).toBeInTheDocument();
     expect(
       screen.getByRole('checkbox', { name: 'transfer(address, uint256)' }),
@@ -90,7 +81,6 @@ describe('AbiListPanel list view', () => {
     expect(screen.queryByRole('button', { name: /^Events \(/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Errors \(/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
-    // No errors in the ABI: no standing error note either.
     expect(screen.queryByText(/Always includes/)).not.toBeInTheDocument();
   });
 
@@ -139,8 +129,6 @@ describe('AbiListPanel list view', () => {
     await user.click(copyButton());
 
     expect(copyText).toHaveBeenCalledTimes(1);
-    // Selection in original ABI order, then the two (unselected) errors
-    // merged in; the event and constructor stay out.
     expect(JSON.parse(vi.mocked(copyText).mock.calls[0][0])).toEqual([
       FIXTURE[0],
       FIXTURE[1],
@@ -163,11 +151,9 @@ describe('AbiListPanel list view', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    // Per-section select-all (Read is the first rendered section).
     await user.click(screen.getAllByRole('checkbox', { name: 'Select all' })[0]);
     expect(screen.getByRole('button', { name: 'Copy selected (1)' })).toBeEnabled();
 
-    // Global Select all covers every visible row.
     await user.click(screen.getByRole('button', { name: 'Select all' }));
     expect(screen.getByRole('button', { name: 'Copy selected (6)' })).toBeEnabled();
 
@@ -214,7 +200,6 @@ describe('AbiListPanel raw view and provenance', () => {
 
     const viewer = screen.getByTestId('source-viewer');
     expect(viewer.textContent).toBe(RAW_JSON);
-    // List surface is unmounted while the raw view is active.
     expect(
       screen.queryByRole('checkbox', { name: 'name() returns (string)' }),
     ).not.toBeInTheDocument();
@@ -254,7 +239,6 @@ describe('AbiListPanel raw view and provenance', () => {
   });
 });
 
-// Keeps the afterEach chain explicit for the fake-timers test above.
 afterEach(() => {
   vi.useRealTimers();
 });

@@ -14,17 +14,15 @@ import { getStorageAt } from 'viem/actions';
 import { createRpcClient } from '@/util/realTimeData';
 import { errorMessage } from '@/util/errorHandler';
 
-export type SlotValueState = {
+type SlotValueState = {
   status: 'idle' | 'loading' | 'ok' | 'error';
   value: Hex | null;
   error: string | null;
 };
 
-// Injectable slot read; a resolved null is a VALID read (empty word),
-// never an error.
 export type SlotReader = (slot: Hex) => Promise<Hex | null>;
 
-export type StorageValueStore = {
+type StorageValueStore = {
   getState(slot: Hex): SlotValueState;
   subscribe(slot: Hex, listener: () => void): () => void;
   request(slots: Hex[]): void;
@@ -32,8 +30,6 @@ export type StorageValueStore = {
   readMany(slots: Hex[]): Promise<Array<Hex | null>>;
   setEnabled(enabled: boolean): void;
   pendingCount(): number;
-  // Additive (not in the pinned minimal surface): useStorageValuesPending
-  // needs a notification channel for the pending count.
   subscribePending(listener: () => void): () => void;
   dispose(): void;
 };
@@ -42,9 +38,6 @@ const IDLE: SlotValueState = { status: 'idle', value: null, error: null };
 
 const DEFAULT_CONCURRENCY = 6;
 
-// Canonical dedupe key for a slot: minimal-form hex ('0x03' and '0x3'
-// address the same storage word, keccak-derived slots differ only in
-// case). Falls back to plain lowercasing for shapes BigInt cannot parse.
 const normalizeSlotKey = (slot: Hex): string => {
   try {
     return toHex(BigInt(slot));
@@ -53,13 +46,10 @@ const normalizeSlotKey = (slot: Hex): string => {
   }
 };
 
-// eth_getStorageAt is ephemeral chain state: read browser-side through the
-// cached viem PublicClient, never through the backend HTTP API.
 const createDefaultReader = (chainId: number, address: string): SlotReader => {
   const target = address as Address;
   return async slot => {
     const client = await createRpcClient(chainId);
-    // viem resolves absent words to undefined; null is our "empty word".
     return (await getStorageAt(client, { address: target, slot })) ?? null;
   };
 };
@@ -69,8 +59,6 @@ type SlotEntry = {
   listeners: Set<() => void>;
 };
 
-// A queued unit of work. `cancel` settles readMany waiters that would
-// otherwise hang forever when dispose() drops the queue.
 type QueueItem = { run: () => Promise<void>; cancel: () => void };
 
 export function createStorageValueStore(opts: {
@@ -104,9 +92,6 @@ export function createStorageValueStore(opts: {
     return count;
   };
 
-  // Replace a slot's state object ONLY on a real status/value/error
-  // transition. Snapshot identity must be stable between notifications or
-  // useSyncExternalStore consumers re-render forever.
   const applyState = (key: string, next: SlotValueState): void => {
     const entry = entries.get(key);
     if (!entry) return;
@@ -161,7 +146,6 @@ export function createStorageValueStore(opts: {
     for (const slot of slots) {
       const key = normalizeSlotKey(slot);
       const entry = entries.get(key) ?? createEntry(key);
-      // Already satisfied or in flight: share the pending read.
       if (entry.state.status === 'ok' || entry.state.status === 'loading') continue;
       enqueueRead(key);
     }
@@ -173,8 +157,6 @@ export function createStorageValueStore(opts: {
     for (const key of keys) {
       const entry = entries.get(key) ?? (slots ? createEntry(key) : null);
       if (!entry) continue;
-      // Force re-read (wakes 'ok' and 'error' alike), but never stack a
-      // second read behind one already pending for the same slot.
       if (entry.state.status === 'loading') continue;
       enqueueRead(key);
     }
@@ -195,7 +177,6 @@ export function createStorageValueStore(opts: {
                 const value = await reader(normalizeSlotKey(slot) as Hex);
                 resolve(disposed ? null : value);
               } catch {
-                // readMany never rejects: a failed slot reads as null.
                 resolve(null);
               }
             },
@@ -260,16 +241,11 @@ export function StorageValuesProvider(props: {
   children: ReactNode;
 }): React.ReactElement {
   const { chainId, address, enabled = true, reader, children } = props;
-  // One store per (chainId, address, reader); the dispose effect below
-  // tears the previous store down whenever this memo produces a new one.
   const store = useMemo(
     () => createStorageValueStore({ chainId, address, reader }),
     [chainId, address, reader],
   );
 
-  // Layout effect on purpose: child passive effects (auto request()) run
-  // before a parent's useEffect, so the enabled gate must be applied
-  // earlier than that.
   useLayoutEffect(() => {
     store.setEnabled(enabled);
   }, [store, enabled]);
@@ -293,9 +269,6 @@ export function useSlotValue(slot: Hex): SlotValueState {
   const getSnapshot = useCallback(() => (store ? store.getState(slot) : IDLE), [store, slot]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  // Auto-request on mount and whenever the store or slot changes or the
-  // enabled flag flips true; request() itself dedupes against in-flight
-  // and already-ok reads.
   useEffect(() => {
     if (!store || !enabled) return;
     store.request([slot]);

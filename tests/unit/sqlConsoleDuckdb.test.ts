@@ -1,16 +1,3 @@
-// SQL console against a REAL DuckDB (temp file, throwaway): the guards are
-// string/state machines, so the only honest way to pin the engine backstop
-// and the statement timeout is to run the actual driver.
-// - `enable_external_access=false` on the console connection must block a
-//   filesystem reader the denylist cannot name (read_csv_auto) WITHOUT
-//   leaking the file's content; the denylist itself answers first for the
-//   named readers (read_text/glob/…).
-// - A runaway statement is interrupted by the console's own timer and
-//   answered as 400 statement_timeout; the connection/instance stays
-//   usable for the next query.
-// DATABASE_URL MUST carry the duckdb:// scheme (a bare path silently lands
-// on the single-writer data/blockchain.db); the temp file keeps this fork
-// isolated. ADMIN_TOKEN is configured so the STRICT admin tier passes.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +19,6 @@ const { db } = await import('@/database/init');
 const app = new Hono();
 app.route('/api', sqlRoutes);
 
-/** One POST per attempt with a fresh limiter bucket (6/min·burst 3). */
 const query = async (sql: string) => {
   resetRateLimiterState();
   const res = await app.request('/api/sql/query', {
@@ -44,8 +30,6 @@ const query = async (sql: string) => {
 };
 
 beforeAll(() => {
-  // Force the adapter's lazy connect + migration chain BEFORE the first
-  // console query so the timeout test does not race a 1s migration.
   return db.execute('SELECT 1');
 }, 60_000);
 
@@ -103,7 +87,6 @@ describe('POST /api/sql/query (real DuckDB)', () => {
       expect(body.error).toBe('statement_timeout');
       expect(String(body.message)).toContain('200 ms');
       expect(String(body.message)).toContain('SQL_CONSOLE_STATEMENT_TIMEOUT_MS');
-      // Interrupt latency is milliseconds, not the full statement.
       expect(Date.now() - started).toBeLessThan(20_000);
 
       const next = await query('SELECT 7 AS ok');

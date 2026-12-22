@@ -1,22 +1,3 @@
-// "Internal Transactions (traced)" card on the Block Detail page
-// (PM-review P2, Blockscout parity): an on-demand callTracer sweep over
-// the block's transactions, flattened to the calls nested inside each
-// tx's top-level frame and grouped per parent tx. Honesty rules (the
-// address tab's and Call Trace card's convention — no second tracing
-// convention):
-// - lazy: nothing is fetched until the first expand; later toggles reuse
-//   the settled sweep and Retry refetches explicitly.
-// - traces are ephemeral node data, so every RPC call runs in the browser
-//   against the chain's RPC (data-separation rule) — never proxied
-//   through the backend.
-// - the sweep is a bounded sample (first MAX_BLOCK_TRACED_TXS
-//   transactions, a small parallel pool, per-tx walk bounds) and the
-//   scope line says so — completeness is never implied, this is not
-//   indexer data.
-// - an endpoint without debug_traceTransaction is an INFO state ("not
-//   supported by this RPC"), never an error card.
-// - a block with zero transactions renders the empty state WITHOUT any
-//   tracing (the detail page already knows the count).
 import { useCallback, useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
@@ -39,10 +20,10 @@ import {
   depthCell,
   FailedTracesCollapsible,
   muted,
-  RetryRow,
   summaryLine,
   traceOneTxOutcome,
   TRUNCATED_LIST_NOTE,
+  TraceUnsupportedNotice,
 } from '@/components/internalTxnsShared';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
 import { useLazyExpand } from '@/util/useLazyExpand';
@@ -61,21 +42,12 @@ import {
   type BlockTraceTxOutcome,
 } from './internalTxns';
 
-// Standing scope line: renders in every expanded phase so the data's
-// provenance — on-demand traces from this node's debug API, not an
-// indexer — is never hidden behind a loading state.
 const scopeNote = css`
   margin: 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// The summary, muted, failed-trace, retry and depth-cell styles this
-// card shares with the address page's Internal Txns tab live in
-// components/internalTxnsShared.
-
-// Value cell: the shared mono cell, kept on one line (block rows are
-// dense — a wrapping figure would tear the row rhythm).
 const valueCell = cx(
   monoStyle,
   css`
@@ -83,8 +55,6 @@ const valueCell = cx(
   `,
 );
 
-// A failed internal call's error text under its type badge: danger ink,
-// kept inside the row so a deep revert reads immediately.
 const rowErrorStyle = cx(
   monoStyle,
   css`
@@ -95,7 +65,6 @@ const rowErrorStyle = cx(
   `,
 );
 
-// One parent-tx table under its linked header.
 const txGroup = css`
   margin: 0 0 var(--haze-space-4);
 `;
@@ -116,13 +85,6 @@ const txGroupMeta = css`
   color: var(--haze-color-text-muted);
 `;
 
-// The block's transaction list: eth_getBlockByHash against the shared
-// browser RPC client (util/callTraceRpc's untyped-request seam) — the
-// block detail's own data holds only the count, and full tx objects are
-// ephemeral node data (data-separation rule). By HASH (not number) so
-// the sweep always covers the block the page rendered, even across a
-// reorg: the page hands the hash in as a plain string, and the payload
-// is validated by the pure extractor either way.
 const fetchBlockTxHashes = async (chainId: number, blockHash: string): Promise<string[]> => {
   const block = await rpcRequest(chainId, {
     method: 'eth_getBlockByHash',
@@ -135,19 +97,12 @@ const fetchBlockTxHashes = async (chainId: number, blockHash: string): Promise<s
   return hashes;
 };
 
-// Trace one of the block's transactions through the shared skeleton
-// (components/internalTxnsShared: the family fetch, the honest
-// no-calls-recorded short-circuit, and the unsupported/failed catch
-// shaping — the address tab runs the same shaping); the sweep injects
-// its every-frame-below-the-top-level flatten step.
 const traceOneTx = (chainId: number, hash: string): Promise<BlockTraceTxOutcome> =>
   traceOneTxOutcome(chainId, hash, root => flattenBlockInternalFrames(hash, root));
 
 type SweepResult = {
   aggregate: BlockInternalTxnsAggregate;
-  /** How many transactions the sweep traced (the cap applied). */
   scopedCount: number;
-  /** How many transactions the block holds (the fetched list's length). */
   totalCount: number;
 };
 
@@ -159,30 +114,19 @@ type SweepState =
   | { phase: 'unsupported' }
   | { phase: 'error' };
 
-export type InternalTxnsSectionProps = {
+type InternalTxnsSectionProps = {
   chainId: number;
-  /** Hash of the rendered block — the sweep's tx list is fetched by hash so it always covers THIS block. */
   blockHash: string;
-  /** The block's transaction count as the detail page already knows it: zero renders the empty state without any tracing. */
   transactionCount: number;
 };
 
-export function InternalTxnsSection({
+function InternalTxnsSection({
   chainId,
   blockHash,
   transactionCount,
 }: InternalTxnsSectionProps) {
   const [state, setState] = useState<SweepState>({ phase: 'idle' });
 
-  // Lazy-expand machine (util/useLazyExpand): the sweep fires on the
-  // first expand only, and the block-detail route's param change (the
-  // section is reused without a remount) resets everything — expanded
-  // flag, sweep-once latch, the phase state below, and any in-flight
-  // settle — so the next block never renders the previous block's
-  // internal transactions. Zero-tx blocks leave the latch armed (the
-  // veto): the count the page already holds says there is nothing to
-  // trace, so expanding only reads the empty state, and a count that
-  // arrives later still sweeps.
   const {
     expanded,
     toggle: handleToggle,
@@ -210,8 +154,6 @@ export function InternalTxnsSection({
         tx => tx.hash,
       );
       if (hashes.length === 0) {
-        // The fetched list came back empty (a reorg race against the
-        // page's count, or a node disagreeing with itself): honest empty.
         setState({
           phase: 'settled',
           result: {
@@ -245,14 +187,10 @@ export function InternalTxnsSection({
       });
     } catch {
       if (!isCurrent(seq)) return;
-      // The tx-list fetch is a plain eth_* call: any failure here is a
-      // retryable request failure, not a debug-capability verdict.
       setState({ phase: 'error' });
     }
   }, [chainId, blockHash, claim, isCurrent]);
 
-  // Retry re-runs the whole sweep (on-demand data — the address tab's
-  // Retry semantics: a re-probe genuinely re-asks the node).
   const retry = () => {
     if (transactionCount === 0) return;
     void runSweep();
@@ -260,8 +198,6 @@ export function InternalTxnsSection({
 
   const symbol = getChainSymbol(chainId);
   const nativeDecimals = getNativeDecimals(chainId);
-  // Settled summary in the header (frame count across traced txs) so the
-  // collapsed card still tells the reader what the sweep holds.
   const headerMeta =
     state.phase === 'settled' ? blockInternalTxnsSummary(state.result.aggregate) : null;
 
@@ -426,13 +362,7 @@ export function InternalTxnsSection({
             />
           )}
           {transactionCount > 0 && state.phase === 'unsupported' && (
-            <div data-testid="block-internal-txns-unsupported">
-              <Alert variant="info">
-                Internal transaction tracing is not supported by this RPC — the endpoint does not
-                implement <code>debug_traceTransaction</code>. Nothing was traced.
-              </Alert>
-              <RetryRow onRetry={retry} />
-            </div>
+            <TraceUnsupportedNotice testId="block-internal-txns-unsupported" onRetry={retry} />
           )}
           {transactionCount > 0 && state.phase === 'settled' && renderSettled(state.result)}
         </CardContent>

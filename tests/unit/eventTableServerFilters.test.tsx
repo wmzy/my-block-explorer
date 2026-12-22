@@ -1,9 +1,3 @@
-/**
- * Focused component tests: EventTable sends ABI arg filters to the server
- * (argFilters query param) instead of filtering the loaded page client-side,
- * and the Export CSV link appears only when the server reports results.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import type { AbiEvent } from 'viem';
@@ -15,8 +9,6 @@ vi.mock('@/util/http', () => ({
   get: vi.fn(),
 }));
 
-// The export href and the degraded-mode disable both key off the runtime
-// API base; pin a connected one so the link renders with a full URL.
 const EXPORT_BASE = 'http://unit.test:1';
 
 const transferEvent = {
@@ -29,8 +21,6 @@ const ADDRESS = '0x1234567890123456789012345678901234567890';
 
 const mockGet = (total: number) => {
   vi.mocked(get).mockResolvedValue({
-    // A zero total means an empty result set — the fixture mirrors that so
-    // the empty state is stable, not just a first-paint transient.
     events:
       total === 0
         ? []
@@ -80,8 +70,6 @@ describe('EventTable server-side filtering and export', () => {
     mockGet(0);
     renderTable();
 
-    // No filters applied: the empty state says nothing is indexed yet,
-    // not that filters excluded everything.
     await waitFor(() => {
       expect(screen.getByText('No events found')).toBeInTheDocument();
     });
@@ -108,8 +96,6 @@ describe('EventTable server-side filtering and export', () => {
     mockGet(150_000);
     renderTable();
 
-    // Rendered as a disabled control: no href means nothing to navigate to,
-    // and the notice names the actual query total plus a path forward.
     const control = await screen.findByText('Export CSV');
     expect(control).not.toHaveAttribute('href');
     expect(control).toHaveAttribute('aria-disabled', 'true');
@@ -146,8 +132,6 @@ describe('EventTable server-side filtering and export', () => {
       expect(url).toContain(`argFilters=${encodeURIComponent('{"owner":"0xabc"}')}`);
     });
 
-    // The export link carries the same filters; the browser filename comes
-    // from the backend Content-Disposition header.
     const link = screen.getByRole('link', { name: 'Export CSV' });
     expect(link.getAttribute('href')).toBe(
       `${EXPORT_BASE}/api/chains/1/contracts/${ADDRESS}/events/export?eventName=Transfer&argFilters=${encodeURIComponent('{"owner":"0xabc"}')}`,
@@ -159,10 +143,6 @@ describe('EventTable server-side filtering and export', () => {
     renderTable();
     await screen.findByRole('link', { name: 'Export CSV' });
 
-    // Order matters: the ABI filter is typed, then the event type changes
-    // again (clear + re-select). The event-change emit used to drop the ABI
-    // filters from the table's mirror, and Apply then fetched with that
-    // stale set — the visible filter was silently not applied.
     fireEvent.change(screen.getByLabelText('Event Type'), { target: { value: 'Transfer' } });
     const ownerInput = await screen.findByLabelText(/owner/);
     fireEvent.change(ownerInput, { target: { value: '0xabc' } });
@@ -210,7 +190,6 @@ describe('EventTable server-side filtering and export', () => {
     });
     renderTable();
 
-    // Exactly one badge: on the unfinalized row, not the finalized one.
     const badges = await screen.findAllByText('unfinalized');
     expect(badges).toHaveLength(1);
   });

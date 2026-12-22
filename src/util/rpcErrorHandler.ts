@@ -1,8 +1,6 @@
-// RPC error handling and user feedback utilities
-
 import { isTransientRpcMessage } from './errorHandler';
 
-export type RpcErrorDetails = {
+type RpcErrorDetails = {
   error: string;
   blockNumber?: number;
   contractAddress?: string;
@@ -26,18 +24,10 @@ export function analyzeRpcError(
   const errorMessage = (error as { message?: string }).message ?? String(error);
   const { blockNumber, contractAddress, rpcUrl, chainId } = context;
 
-  // One cast command for every block-scoped diagnosis below (five
-  // branches used to hand-roll this same ternary).
   const castCodeCommand = blockNumber
     ? `cast code ${contractAddress} --block ${blockNumber} --rpc-url ${rpcUrl}`
     : `cast code ${contractAddress} --rpc-url ${rpcUrl}`;
 
-  // Transient branches (503/429/timeout) derive `retryable` from the
-  // SAME shared predicate the retry loop uses (errorHandler), so the
-  // analysis and createRetryableRpcCall can never disagree on a
-  // rate-limited or timed-out request again.
-
-  // Classify known RPC error types
   if (errorMessage.includes('no backends available for method')) {
     return {
       error: 'RPC node does not support this method or historical data queries',
@@ -157,7 +147,6 @@ export function analyzeRpcError(
     };
   }
 
-  // Generic error handling
   return {
     error: errorMessage,
     blockNumber,

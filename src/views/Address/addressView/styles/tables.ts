@@ -1,5 +1,3 @@
-// Recent-activity card styles: the card itself, the tx tab's notices,
-// banners and export affordance, and the transaction table cells.
 import { css } from '@linaria/core';
 
 export const bannerLinks = css`
@@ -15,26 +13,17 @@ export const valueCell = css`
   font-size: var(--haze-text-xs);
 `;
 
-// Persistent indexing-scope notice under the tx card header: token
-// transfers and internal txs are outside the heuristic's reach at every
-// coverage level, so it renders unconditionally.
 export const tokenNotice = css`
   margin: 0 0 var(--haze-space-3);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Beyond-data page row (total > 0 but this page slid past the data —
-// e.g. a widened search shrank the discovered set).
 export const emptyPageCell = css`
   color: var(--haze-color-text-muted);
   text-align: center;
 `;
 
-// Export CSV affordance in the tx tab toolbar: an ANCHOR (the backend's
-// Content-Disposition drives the file save), visually a sibling of the
-// Refresh button. Disabled keeps it visible with a title reason — the
-// export always mirrors what the list shows, never a mystery download.
 export const exportCsvLink = css`
   display: inline-flex;
   align-items: center;

@@ -8,23 +8,10 @@ import { readdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Test isolation for the DuckDB default path: any suite that (transitively)
-// imports the database graph WITHOUT mocking '@/database/drizzle' or
-// '@/database/init' used to instantiate the real adapter on
-// data/blockchain.db — the dev database. With --maxWorkers>1, two such
-// suites in different workers are concurrent writers, and concurrent
-// migration/journal writes trash drizzle.__drizzle_migrations (non-
-// contiguous ids; every later read fails cause-less). Setup files run
-// before test-file imports, so defaulting DATABASE_URL here (only when
-// unset — explicit stubs and CI-provided values win) redirects those
-// suites to a per-worker temp file. Suites that mock the adapter are
-// unaffected; per-file isolation is unchanged.
-// The per-worker file is removed when the worker exits (it used to stay in
-// the system tmp dir: one database pair per worker, per run).
+// Per-worker temp DuckDB: suites that import the DB graph without a mock would otherwise
+// open the dev database concurrently (single-writer; concurrent writers trash the journal).
 const workerDbPath = join(tmpdir(), `be-vitest-${process.pid}.db`);
 process.env.DATABASE_URL ??= `duckdb://${workerDbPath}`;
-// Sweep databases of EARLIER runs whose worker died without running its exit
-// handler (a killed worker leaves its pair behind; each run starts clean).
 const isAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -64,12 +51,8 @@ const mockComponent = (tag: string, props: MockProps, extraProps?: Record<string
   return React.createElement(tag, { ...rest, ...extraProps }, children);
 };
 
-// Shared callable-with-sugar toast mock: the module-level toast() export
-// AND useToast()'s return value (haze-ui's real contract — its docs say
-// the toast() options are "the same call shape useToast() takes"). The
-// previous useToast stub returned a non-callable {addToast}, so any view
-// under test that fired a toast crashed inside its handler — surfacing
-// as state that never commits, not as a toast error.
+// haze-ui's useControl props treat a plain value as INITIAL only; the mocks model that
+// (a Dialog opens only when given a live Control) so tests cannot pass on a broken prop.
 const sharedToastMock = vi.hoisted(() =>
   Object.assign(vi.fn(), {
     info: vi.fn(),
@@ -83,31 +66,14 @@ const sharedToastMock = vi.hoisted(() =>
   }),
 );
 
-// Mock haze-ui to avoid babel-runtime-jsx-plus/classnames import error
 vi.mock('haze-ui', () => ({
   __esModule: true,
   lightTheme: {},
   spacing: {},
   typography: {},
   ToastContainer: () => null,
-  // Module-level toast(): observable in tests without a mounted
-  // ToastContainer — the same instance components import (the factory's
-  // result is cached per test file). Sugar methods cover every variant
-  // the app calls (info/success/danger; pwa.ts uses info).
   toast: sharedToastMock,
   Input: (props: MockProps) => {
-    // Faithful to the real Input (useControl(value, '') + InputCore): a
-    // plain `value` prop is the INITIAL value only — useControl seeds a
-    // useState from it once, later prop changes are ignored — while a
-    // Control prop carries the live state (control.state = [value,
-    // setter]). The old mock spread `value` straight onto the native
-    // <input> (fully controlled), so value-driven Inputs passed every
-    // test while the real UI ignored programmatic updates (a Search
-    // example click ran with an empty box; the Watchlist form never
-    // cleared). Same incident class as the Dialog mock below. Detection
-    // uses the library's own brand predicate; event order mirrors
-    // InputCore (state setter first, then the consumer's onChange — the
-    // real component's `onNativeChange`).
     const { value, onChange, ...rest } = props;
     const controlState = isControl(value)
       ? (value as unknown as { state?: [unknown, (next: unknown) => void] }).state
@@ -129,15 +95,6 @@ vi.mock('haze-ui', () => ({
       'data-testid': 'search-button',
       ...props,
     }),
-  // Control-aware Dialog mock: the REAL haze-ui Dialog drives its open
-  // state through react-use-control's useControl(open, false), which
-  // treats a plain VALUE prop as the initial value only (later flips are
-  // ignored) and a Control prop as live state (control.state = [value,
-  // setter]). Reading the current value either way keeps this mock's
-  // open/close contract faithful to the real component — a plain
-  // `props.open` truthiness check rendered Control-driven dialogs as
-  // always-open (a Control object is always truthy) and masked the exact
-  // value-prop bug the AddressQr regression test pins.
   Dialog: (props: MockProps) => {
     const openProp = props.open as { state?: [unknown, unknown] } | boolean | undefined;
     const isOpen =
@@ -246,12 +203,10 @@ vi.mock('haze-ui', () => ({
   useToast: () => sharedToastMock,
 }));
 
-// Cleanup after each test
 afterEach(() => {
   cleanup();
 });
 
-// Mock window.matchMedia for responsive design tests
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: vi.fn().mockImplementation((query: string) => ({
@@ -266,9 +221,6 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// Mock ResizeObserver. Constructible on purpose: components instantiate it
-// with `new ResizeObserver(cb)`, which an arrow-function mockImplementation
-// cannot serve ("is not a constructor").
 class MockResizeObserver {
   observe = vi.fn();
   unobserve = vi.fn();
@@ -276,28 +228,20 @@ class MockResizeObserver {
 }
 global.ResizeObserver = MockResizeObserver;
 
-// Mock IntersectionObserver
 global.IntersectionObserver = vi.fn().mockImplementation(() => ({
   observe: vi.fn(),
   unobserve: vi.fn(),
   disconnect: vi.fn(),
 }));
 
-// Mock scrollTo
 window.scrollTo = vi.fn();
 
-// The http layer fail-fasts while no API base is set (degraded RPC-only
-// mode); unit tests exercise the request chain, so give every file a
-// connected base. Tests that verify degraded behavior manage the base
-// themselves (see tests/unit/http.test.ts).
 beforeAll(() => {
   setApiBase('http://localhost:8201');
 });
 
-// Mock fetch for API tests
 global.fetch = vi.fn();
 
-// Mock console methods to reduce test noise
 const originalConsole = { ...console };
 beforeEach(() => {
   console.warn = vi.fn();

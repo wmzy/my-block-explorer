@@ -1,12 +1,3 @@
-// Contract tests for the backup orchestration service
-// (services/backupRestore.ts): the honesty rules of export (an
-// unreachable backend still exports the browser-local parts with the
-// "server data skipped" attribution; a redacted RPC URL is never written
-// into a backup; the admin gate skips labels with a note) and the
-// per-item reporting of restore (a 403 collapses to adminDenied while
-// the remaining writes proceed; localStorage writes actually land).
-// Transport and the two write services are stubbed at their module
-// boundaries; the localStorage-visible behavior is real.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiError } from '@/util/apiError';
 import type { RestorePlan } from '@/util/localBackup';
@@ -25,8 +16,6 @@ vi.mock('@/util/http', async importOriginal => {
   return {
     ...actual,
     get: mockGet,
-    // The service only branches on ApiError identity/status; the real
-    // helper's logic is exactly that.
     isBackendUnreachable: (e: unknown): boolean => e instanceof ApiError && e.status === 0,
   };
 });
@@ -70,7 +59,6 @@ describe('collectBackupParts — honest degradation', () => {
     expect(parts.labels).toEqual([]);
     expect(parts.customChains).toEqual([]);
     expect(parts.rpcConfigs).toEqual([]);
-    // v3: the two legacy browser stores are attributed, never exported.
     expect(parts.notes).toEqual([
       'server data skipped — backend unreachable',
       '1 legacy browser watchlist entry not exported — watching is server-backed now; re-add them in the Watchlist panel',
@@ -252,7 +240,6 @@ describe('executeRestore — per-item reporting', () => {
       '[]',
     );
     expect(report.storage).toEqual({ written: 2, failures: [] });
-    // The 403 collapses to the single admin line — no stacked failures.
     expect(report.labels).toEqual({
       attempted: 2,
       restored: 1,

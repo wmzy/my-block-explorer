@@ -1,9 +1,3 @@
-// CoverageBadge unit tests: the pure aggregation contract (worstCoverage
-// severity ordering, aggregateCoverage label/detail composition) and the
-// chip's rendering contract — one visually distinct rendering per level
-// (icon + label, never color alone), the ⓘ disclosure toggling the
-// per-source detail list, and the legend link that lives ONLY inside the
-// expanded detail (the collapsed chip DOM stays byte-identical).
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
@@ -25,10 +19,6 @@ const ALL_LEVELS: CoverageLevel[] = [
   'unavailable',
 ];
 
-// The expanded detail renders a TypedLink to the coverage legend, which
-// needs router context (useRouter throws bare) — badge tests that expand
-// the detail mount through this harness. The stub route keeps the link's
-// target resolvable.
 const LegendStub = () => <span data-testid="legend-stub" />;
 
 const renderWithRouter = (ui: ReactElement) =>
@@ -46,8 +36,7 @@ describe('worstCoverage', () => {
   });
 
   it('returns the more severe operand for every ordered pair', () => {
-    // unavailable > partial > sampled > discovered > cached-immutable > live
-    const ordered = [...ALL_LEVELS].reverse(); // [unavailable, partial, sampled, discovered, cached-immutable, live]
+    const ordered = [...ALL_LEVELS].reverse();
     for (let i = 0; i < ordered.length; i++) {
       for (let j = i + 1; j < ordered.length; j++) {
         const severe = ordered[i];
@@ -113,11 +102,8 @@ describe('CoverageBadge rendering', () => {
     for (const level of ALL_LEVELS) {
       const { unmount } = render(<CoverageBadge level={level} label={`Data coverage: ${level}`} />);
       const badge = screen.getByTestId('coverage-badge');
-      // The level rides on the DOM so styling/tests can branch on it.
       expect(badge).toHaveAttribute('data-level', level);
-      // Never color alone: the label word is always rendered as text.
       expect(screen.getByText(`Data coverage: ${level}`)).toBeInTheDocument();
-      // Every level carries its distinguishing icon (an inline svg).
       expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
       unmount();
     }
@@ -172,7 +158,6 @@ describe('CoverageBadge rendering', () => {
       <CoverageBadge level="live" label="Data coverage: live" detail={['Balance: live']} />,
     );
 
-    // Collapsed: no link anywhere in the chip.
     expect(screen.queryByText('What do these levels mean?')).not.toBeInTheDocument();
 
     const toggle = screen.getByTestId('coverage-badge-toggle');
@@ -180,7 +165,6 @@ describe('CoverageBadge rendering', () => {
     const link = screen.getByRole('link', { name: 'What do these levels mean?' });
     expect(link).toHaveAttribute('href', '/about/coverage');
 
-    // Collapsing again removes the link with the detail list.
     fireEvent.click(toggle);
     expect(
       screen.queryByRole('link', { name: 'What do these levels mean?' }),
@@ -188,14 +172,6 @@ describe('CoverageBadge rendering', () => {
   });
 
   it('keeps the collapsed chip DOM byte-identical (no legend affordance leaks in)', () => {
-    // The collapsed chip is pinned wholesale: any structural change to the
-    // collapsed rendering — including the legend link creeping in — fails
-    // here instead of silently growing the page chrome. Bare render is
-    // enough: the detail (and with it the router-dependent link) stays
-    // unmounted while collapsed. One exception: aria-controls carries a
-    // useId value, which React seeds per root — it shifts with how many
-    // roots rendered earlier in the file, so exactly that attribute value
-    // is normalized; every other byte is pinned.
     render(<CoverageBadge level="partial" label="Data coverage: partial" detail={['One line']} />);
     const collapsed = screen.getByTestId('coverage-badge').outerHTML;
     expect(collapsed).toMatch(/aria-controls="[^"]+"/);

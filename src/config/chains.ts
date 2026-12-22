@@ -1,17 +1,3 @@
-// Chain configuration definitions.
-//
-// TWO-STAGE REGISTRY. `import * as chains from 'viem/chains'` used to drag
-// viem's ~737-export barrel into every chunk importing this module — the
-// app shell included. The barrel now loads lazily:
-// 1. A curated, statically imported subset (below) serves from module
-//    load: every popular chain, the common dev/testnets, anvil, and the
-//    major L2s users actually open.
-// 2. ensureBuiltInChainsLoaded() dynamically imports the full barrel,
-//    rebuilds every precomputed index from Object.values(module) and
-//    bumps a module version (subscribers fire).
-// getSupportedChainIds/isChainSupported/searchChains/getSortedChains (and
-// every getChainInfo/getChainType-family lookup) therefore serve the
-// subset before that load and the full viem registry after it.
 import type { Chain } from 'viem';
 import {
   anvil,
@@ -43,23 +29,7 @@ import {
 import { getCustomChain, toViemChain } from './customChains';
 import { parseStrictInteger } from '../util/strictInteger';
 
-// The curated subset. Every entry is justified by a concrete consumer:
-// - the ten POPULAR_CHAINS members (UI recovery grid, cross-chain probe
-//   head, curated token lists read celo 42220);
-// - dev/testnets (sepolia, holesky, base/arbitrum/polygon/optimism
-//   sepolia-flavored testnets, avalanche fuji, bsc testnet) — the chains
-//   local developers deep-link first;
-// - anvil 31337: viem's local-dev placeholder must resolve statically —
-//   the custom-chain flow's default answer (getChainInfo before any
-//   registration) is exercised against it at boot and in tests;
-// - major L2/mainnets users actually open in a fresh tab: scroll, linea,
-//   mantle (RpcManager.getChainName serves it in tests), zksync, unichain,
-//   berachain.
-// Everything else (rare mainnets, exotic testnets) arrives with the lazy
-// barrel; rare-chain deep links re-check after it loads
-// (views/Home/UnsupportedChainState).
 const STATIC_BUILT_IN_CHAINS: readonly Chain[] = [
-  // POPULAR_CHAINS members
   mainnet,
   polygon,
   bsc,
@@ -70,7 +40,6 @@ const STATIC_BUILT_IN_CHAINS: readonly Chain[] = [
   fantom,
   celo,
   gnosis,
-  // Common dev/testnets
   sepolia,
   holesky,
   baseSepolia,
@@ -80,7 +49,6 @@ const STATIC_BUILT_IN_CHAINS: readonly Chain[] = [
   avalancheFuji,
   bscTestnet,
   anvil,
-  // Major L2 / mainnets
   scroll,
   linea,
   mantle,
@@ -89,13 +57,8 @@ const STATIC_BUILT_IN_CHAINS: readonly Chain[] = [
   berachain,
 ];
 
-// All chains supported by viem as currently loaded: the curated subset at
-// module load, the full barrel once ensureBuiltInChainsLoaded() settles.
-// Mutated in place by buildRegistryFrom so existing references observe
-// the rebuild.
 export const SUPPORTED_CHAINS: Chain[] = [];
 
-// Popular chains (prioritized in the UI)
 export const POPULAR_CHAINS: Chain[] = [
   mainnet,
   polygon,
@@ -109,19 +72,10 @@ export const POPULAR_CHAINS: Chain[] = [
   gnosis,
 ];
 
-// Static viem-registry lookup with NO custom-chain fallback. Callers that
-// must distinguish "shipped with viem" from "user-registered" — the custom
-// -chain route's 409 conflict check is the one — need the two layers
-// separated; everything else goes through getChainInfo below.
 export function getBuiltInChainInfo(chainId: number): Chain | null {
   return SUPPORTED_CHAINS.find(chain => chain.id === chainId) ?? null;
 }
 
-// viem's local-dev placeholders (anvil, hardhat and foundry all share id
-// 31337 with loopback default RPCs) are node templates, not networks: the
-// custom-chain flow exists precisely to point the explorer at a local
-// node, so registering over them is the advertised path. Every default
-// RPC being loopback marks a placeholder — real chains never ship that.
 function isLoopbackHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -142,77 +96,51 @@ function isPlaceholderChain(chain: Chain): boolean {
   return httpUrls.length > 0 && httpUrls.every(isLoopbackHttpUrl);
 }
 
-// True when a custom registration for this id must conflict (409): viem
-// ships the id as a REAL network whose metadata a registration would
-// shadow. Placeholder dev chains stay registrable; ids viem does not
-// ship at all trivially do not conflict either. Correct only against the
-// FULL registry — the backend awaits ensureBuiltInChainsLoaded() at
-// startup (api-app reconcileStartupState) before serving registrations.
 export function isBuiltInChainProtected(chainId: number): boolean {
   const candidates = chainsById.get(chainId) ?? [];
   return candidates.some(chain => !isPlaceholderChain(chain));
 }
 
-// Resolve chain info by chainId: user-registered custom chains (the runtime
-// registry in config/customChains.ts) take priority, with the static viem
-// registry as fallback. The registry must win: a registration may only
-// override ids viem does not recognize, or viem's local dev placeholder
-// chains (the 31337 family — the router 409s real chains); a placeholder's default loopback URL is rarely the user's node, so honoring registrations is what makes the registered RPC actually serve that chain.
 export function getChainInfo(chainId: number): Chain | null {
   const custom = getCustomChain(chainId);
   if (custom) return toViemChain(custom);
   return getBuiltInChainInfo(chainId);
 }
 
-// Get the chain name
 export function getChainName(chainId: number): string {
   const chain = getChainInfo(chainId);
   return chain?.name ?? `Chain ${chainId}`;
 }
 
-// Get the chain's native token symbol
 export function getChainSymbol(chainId: number): string {
   const chain = getChainInfo(chainId);
   return chain?.nativeCurrency.symbol ?? 'ETH';
 }
 
-// Native-currency display decimals of a chain, 18 when unknown.
-// formatEther would hardcode 18 and silently misrender balances on
-// chains whose native unit uses other decimals (e.g. Nautilus ZBC's 9).
-// The one home for the chainId → decimals lookup idiom; a site already
-// holding the Chain object for other purposes may keep the inline
-// `?.nativeCurrency.decimals ?? 18` fallback.
 export function getNativeDecimals(chainId: number): number {
   return getChainInfo(chainId)?.nativeCurrency.decimals ?? 18;
 }
 
-// Get the default RPC URL
 export function getDefaultRpcUrl(chainId: number): string {
   const chain = getChainInfo(chainId);
   return chain?.rpcUrls.default.http[0] ?? '';
 }
 
-// Get all supported chain IDs
 export function getSupportedChainIds(): number[] {
   return SUPPORTED_CHAINS.map(chain => chain.id);
 }
 
-// Check whether a chain is supported
 export function isChainSupported(chainId: number): boolean {
-  // Custom registrations sit on top of the viem id list; the O(1) registry
-  // check short-circuits before the linear scan.
   return getCustomChain(chainId) !== undefined || getSupportedChainIds().includes(chainId);
 }
 
-// User RPC configuration type
 export type UserRpcConfig = {
   chainId: number;
-  customRpcUrl?: string; // User-defined RPC
-  timeout?: number; // Timeout setting
-  retryCount?: number; // Retry count
+  customRpcUrl?: string;
+  timeout?: number;
+  retryCount?: number;
 };
 
-// Get the effective RPC URL (custom first, otherwise the viem default)
 export function getEffectiveRpcUrl(chainId: number, userConfig?: UserRpcConfig): string {
   if (userConfig?.customRpcUrl) {
     return userConfig.customRpcUrl;
@@ -221,59 +149,41 @@ export function getEffectiveRpcUrl(chainId: number, userConfig?: UserRpcConfig):
   return getDefaultRpcUrl(chainId);
 }
 
-// Precomputed popular-chain id set: O(1) membership checks. isPopularChain
-// used to do a linear scan per call and sits inside sort comparators.
-// The popular list is static (a curated UI ordering) and never rebuilt.
 const POPULAR_CHAIN_IDS: Set<number> = new Set(POPULAR_CHAINS.map(chain => chain.id));
 
-// viem's barrel export contains multiple exports sharing one chain id
-// (aliases and testnet twins); classification must consider every export
-// with that id, so group them once per registry build.
 const chainsById = new Map<number, Chain[]>();
 
-// Classify one chain id from its full candidate group. Logic extracted
-// verbatim from the original per-call implementation — behavior is unchanged.
 function classifyChainType(
   chainId: number,
   candidates: readonly Chain[],
 ): 'mainnet' | 'testnet' | 'unknown' {
   if (candidates.length === 0) return 'unknown';
 
-  // viem marks testnets explicitly (chain.testnet === true). Trust the flag
-  // before the legacy heuristics below: it already covers every current
-  // testnet (Holesky 17000, Sepolia 11155111, ...) without this function's
-  // ID/name lists drifting out of date.
   if (candidates.some(chain => chain.testnet === true)) {
     return 'testnet';
   }
 
-  // Legacy heuristic fallback for chains viem does not flag. The dead
-  // pre-merge Ethereum testnet ids (3/4/5/42) are deliberately NOT listed:
-  // newer viem builds either removed them (3/4 → 'unknown' above) or, for
-  // 42, re-assigned the id to LUKSO mainnet — the stale Kovan entry
-  // misclassified a live mainnet as a testnet.
   const testnetIds = [
-    80001, // Polygon Mumbai
-    97, // BSC Testnet
+    80001,
+    97,
     421611,
     421613,
-    421614, // Arbitrum testnets
+    421614,
     84531,
-    84532, // Base testnets
+    84532,
     420,
-    69, // Optimism testnets
-    43113, // Avalanche Fuji
-    4002, // Fantom Testnet
+    69,
+    43113,
+    4002,
     44787,
-    62320, // Celo testnets
-    10200, // Gnosis Chiado
+    62320,
+    10200,
   ];
 
   if (testnetIds.includes(chainId)) {
     return 'testnet';
   }
 
-  // Check whether the chain name contains a testnet marker
   const name = candidates[0].name.toLowerCase();
   if (
     name.includes('test') ||
@@ -290,24 +200,16 @@ function classifyChainType(
   return 'mainnet';
 }
 
-// Precomputed chainId → type map: getChainType is O(1) instead of re-scanning
-// all ~700 chains per call. It used to run inside sort comparators, making
-// every search keystroke O(n² log n).
 const chainIdToType = new Map<number, 'mainnet' | 'testnet' | 'unknown'>();
 
-// Check whether a chain is popular
 export function isPopularChain(chainId: number): boolean {
   return POPULAR_CHAIN_IDS.has(chainId);
 }
 
-// Get the chain type (mainnet/testnet)
 export function getChainType(chainId: number): 'mainnet' | 'testnet' | 'unknown' {
   return chainIdToType.get(chainId) ?? 'unknown';
 }
 
-// Shared relevance tail of the sort order: popular chains first, then
-// mainnets before testnets, then name. Lookups hit the precomputed
-// set/map, so each comparison is O(1).
 function compareByPopularityThenTypeThenName(a: Chain, b: Chain): number {
   const aIsPopular = POPULAR_CHAIN_IDS.has(a.id);
   const bIsPopular = POPULAR_CHAIN_IDS.has(b.id);
@@ -322,9 +224,6 @@ function compareByPopularityThenTypeThenName(a: Chain, b: Chain): number {
   return a.name.localeCompare(b.name);
 }
 
-// Precomputed search index: one entry per exported chain (id duplicates
-// included — searchChains has always matched every export) with the
-// lowercased name variants computed once instead of per keystroke.
 type ChainIndexEntry = {
   chain: Chain;
   lowerName: string;
@@ -333,14 +232,8 @@ type ChainIndexEntry = {
 
 const CHAIN_INDEX: ChainIndexEntry[] = [];
 
-// Base search order (popular → type → name), the filtered-and-sorted
-// SEARCH_ORDER recomputed per registry build. searchChains only filters
-// it and re-ranks the query-dependent tiers.
 const SEARCH_ORDER: ChainIndexEntry[] = [];
 
-// Precomputed sorted chain list. Object.values(chains) contains multiple
-// exports sharing one chain id (aliases and testnet twins); dedupe by id
-// (first export wins) or selector cards repeat.
 const SORTED_CHAINS: Chain[] = [];
 
 function computeSortedChains(entries: readonly ChainIndexEntry[]): Chain[] {
@@ -354,60 +247,41 @@ function computeSortedChains(entries: readonly ChainIndexEntry[]): Chain[] {
   return unique.sort(compareByPopularityThenTypeThenName);
 }
 
-// Sort chains by type and popularity
 export function getSortedChains(): Chain[] {
-  // Copy per call: callers own the result and may mutate it without
-  // poisoning the cached order.
   return SORTED_CHAINS.slice();
 }
 
-// Search chains (by name or chain ID)
 export function searchChains(query: string): Chain[] {
   if (!query.trim()) return getSortedChains();
 
   const lowerQuery = query.toLowerCase();
   const compactQuery = lowerQuery.replace(/\s+/g, '');
-  // The EXACT-id tier is strict (parseStrictInteger, the same rule the
-  // route params use): '1e5' is not the chain id 100000 and '0x89' is not
-  // 137. The partial-id tier below deliberately stays substring-based —
-  // typing '13' to find 1337 is the feature, and it is driven by the raw
-  // string, never by a parsed number.
   const numericQuery = parseStrictInteger(query);
   const hasNumericQuery = numericQuery !== null;
 
   const matches = SEARCH_ORDER.filter(entry => {
     const { chain, lowerName, compactLowerName } = entry;
 
-    // Exact chain ID match
     if (hasNumericQuery && chain.id === numericQuery) return true;
 
-    // Name match
     if (lowerName.includes(lowerQuery)) return true;
 
-    // Partial chain ID match
     if (chain.id.toString().includes(query)) return true;
 
-    // Token symbol match
     if (chain.nativeCurrency.symbol.toLowerCase().includes(lowerQuery)) return true;
 
-    // Alias match (when present)
     if (compactLowerName.includes(compactQuery)) return true;
 
     return false;
   });
 
-  // Only the query-dependent tiers are sorted per call (exact chain id,
-  // then name prefix); the popular → type → name order is inherited from
-  // SEARCH_ORDER because Array#sort is stable.
   return matches
     .sort((a, b) => {
-      // 1. Exact chain ID matches rank first
       if (hasNumericQuery) {
         if (a.chain.id === numericQuery && b.chain.id !== numericQuery) return -1;
         if (a.chain.id !== numericQuery && b.chain.id === numericQuery) return 1;
       }
 
-      // 2. Name-prefix matches come next
       const aStartsWith = a.lowerName.startsWith(lowerQuery);
       const bStartsWith = b.lowerName.startsWith(lowerQuery);
       if (aStartsWith && !bStartsWith) return -1;
@@ -418,21 +292,14 @@ export function searchChains(query: string): Chain[] {
     .map(entry => entry.chain);
 }
 
-// Lazy full registry: state + loader. The barrel import is cached; a
-// second call returns the same promise (one import, one rebuild).
 let builtInChainsVersion = 0;
 const builtInChainsListeners = new Set<() => void>();
 let builtInChainsLoad: Promise<void> | null = null;
 
-// Monotonic registry version: 0 while only the curated subset is loaded,
-// bumped once when the full viem barrel lands. Consumers re-reading
-// lookups after a change notification can use it to detect staleness.
 export function getBuiltInChainsVersion(): number {
   return builtInChainsVersion;
 }
 
-// Subscribe to registry rebuilds (fires once, when the lazy barrel
-// lands). Returns an unsubscribe function.
 export function subscribeBuiltInChains(listener: () => void): () => void {
   builtInChainsListeners.add(listener);
   return () => {
@@ -440,35 +307,17 @@ export function subscribeBuiltInChains(listener: () => void): () => void {
   };
 }
 
-// Import viem's full chains barrel as a DISTINCT module instance for the
-// production browser bundle. The plain 'viem/chains' specifier is ALSO
-// this module's static import for the curated subset — and one module
-// lives in exactly one chunk, so a shared instance would keep the whole
-// ~737-export barrel in the eager graph no matter how few names the
-// static side uses. Under a production Vite build the '?full' query makes
-// the bundler treat the async load as a separate module: the eager copy
-// tree-shakes down to the curated re-exports while the ?full copy keeps
-// every export for Object.values. Node (tsx backend), vitest and the dev
-// server take the plain specifier — no bundling there, same file.
 async function importFullViemChains(): Promise<typeof import('viem/chains')> {
   if (import.meta.env?.PROD === true) {
     // @ts-expect-error query-suffixed specifier: resolved by Vite's
-    // bundler (distinct module id), not by TypeScript's module resolver.
     return import('viem/chains?full') as Promise<typeof import('viem/chains')>;
   }
   return import('viem/chains');
 }
 
-// Load viem's full chain barrel and swap it in. Never rejects: a failed
-// import warns once and the curated subset keeps serving (honest degrade
-// — boot callers fire-and-forget this).
 export function ensureBuiltInChainsLoaded(): Promise<void> {
   builtInChainsLoad ??= importFullViemChains().then(
     module => {
-      // REBUILD from scratch, never append-merge: Array#sort is stable,
-      // so the byte-identical order the tests pin depends on the
-      // post-load source array being exactly Object.values(barrel) —
-      // the same array the old `import * as chains` built.
       buildRegistryFrom(Object.values(module));
       builtInChainsVersion += 1;
       for (const listener of [...builtInChainsListeners]) {
@@ -485,16 +334,11 @@ export function ensureBuiltInChainsLoaded(): Promise<void> {
   return builtInChainsLoad;
 }
 
-// Replace a live array's contents in place so references held elsewhere
-// (including the exported consts above) observe the rebuilt registry.
 function replaceInPlace<T>(target: T[], source: readonly T[]): void {
   target.length = 0;
   target.push(...source);
 }
 
-// Rebuild EVERY precomputed index from one source array. Called at module
-// load with the curated subset and again (via ensureBuiltInChainsLoaded)
-// with Object.values of the full viem barrel.
 function buildRegistryFrom(source: readonly Chain[]): void {
   replaceInPlace(SUPPORTED_CHAINS, source);
 

@@ -1,13 +1,3 @@
-// CrossChainStrip rendering tests: the probe service's network fan-out
-// and the DefiLlama spot fetch are mocked (the service layer has its own
-// focused file); the pure ordering/selection logic stays REAL through a
-// partial mock, and the custom 9-decimals chain is registered into the
-// REAL runtime registry so chip formatting exercises genuine per-chain
-// metadata. Pinned: the height contract (one quiet line while probing,
-// collapsed one-line summary after settling, chips only behind intent),
-// chip link hrefs, per-chain decimals/symbol, visible failure chips with
-// the reason, USD only where a price resolved, and the absence of any
-// fabricated cross-chain total.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
@@ -24,9 +14,6 @@ const mocks = vi.hoisted(() => ({
   fetchUsdPrices: vi.fn(),
 }));
 
-// Partial mocks: only the network edges are replaced; the pure helpers
-// (orderProbeResults, selectProbeChains, nativePriceId,
-// tokenAmountToUsd) run for real.
 vi.mock('@/services/crossChainProbe', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/crossChainProbe')>();
   return { ...actual, probeAddressAcrossChains: mocks.probeAddressAcrossChains };
@@ -45,8 +32,6 @@ const routes = createRoutes([
   { path: '/chain/:chainId/address/:address', component: () => Promise.resolve(Blank) },
 ]);
 
-// Stable router wrapper so rerenders reconcile instead of remounting
-// (the skeleton test re-probes by switching the chainId PROP).
 const Harness = ({ chainId }: { chainId: number }) => (
   <MemoryRouter routes={routes} initialEntries={[`/chain/1/address/${ADDRESS}`]}>
     <CrossChainStrip chainId={chainId} address={ADDRESS} />
@@ -77,7 +62,6 @@ describe('CrossChainStrip', () => {
       decimals: 9,
       rpcUrl: 'http://127.0.0.1:8545',
     });
-    // Default: no spot price resolves anywhere.
     mocks.fetchUsdPrices.mockResolvedValue(new Map());
   });
 
@@ -143,9 +127,7 @@ describe('CrossChainStrip', () => {
     fireEvent.click(await screen.findByTestId('cross-chain-summary'));
 
     const links = screen.getAllByRole('link');
-    // 18-decimal popular chain...
     expect(links[0]).toHaveTextContent(`1.5000 ${getChainSymbol(137)}`);
-    // ...and the 9-decimal custom chain: same human amount, different units.
     expect(links[1]).toHaveTextContent('1.5000 TEST');
   });
 
@@ -167,13 +149,10 @@ describe('CrossChainStrip', () => {
     render(<Harness chainId={1} />);
     fireEvent.click(await screen.findByTestId('cross-chain-summary'));
 
-    // Priced chain: 1.5 × $0.42 = $0.63 beside the native figure.
     const links = screen.getAllByRole('link');
     expect(links[0]).toHaveTextContent('$0.63');
-    // Unpriced chains (mapped-but-unanswered AND unmapped): no figure.
     expect(links[1]).not.toHaveTextContent(/\$/);
     expect(links[2]).not.toHaveTextContent(/\$/);
-    // Exactly one USD figure in the whole strip — no summed total.
     expect(screen.getAllByText(/\$\d/)).toHaveLength(1);
     expect(screen.queryByText(/total/i)).not.toBeInTheDocument();
   });
@@ -189,10 +168,7 @@ describe('CrossChainStrip', () => {
 
     const failedChip = screen.getByTitle('timed out after 4s');
     expect(failedChip).toHaveTextContent('unavailable');
-    // A failure is not a link: there is nothing on that chain to navigate
-    // to from this probe.
     expect(failedChip.closest('a')).toBeNull();
-    // And never a zero balance for the failed chain.
     expect(failedChip).not.toHaveTextContent(/0\.0000/);
   });
 
@@ -221,8 +197,6 @@ describe('CrossChainStrip', () => {
     render(<Harness chainId={1} />);
     fireEvent.click(await screen.findByTestId('cross-chain-summary'));
 
-    // BNB ($1,920) > Polygon ($0.63); then unpriced custom chain and the
-    // failed probe by chainId (31337 < 42161).
     const chips = screen.getAllByRole('listitem');
     expect(chips.map(chip => chip.textContent)).toEqual([
       expect.stringContaining('BNB'),
@@ -258,7 +232,6 @@ describe('CrossChainStrip', () => {
     const { container } = render(<Harness chainId={1} />);
 
     await screen.findByTestId('cross-chain-loading');
-    // Settling on zero candidates is a clean absence.
     await waitForAbsence();
     expect(container).toBeEmptyDOMElement();
   });
@@ -269,9 +242,6 @@ describe('CrossChainStrip', () => {
     const view = render(<Harness chainId={1} />);
     fireEvent.click(await screen.findByTestId('cross-chain-summary'));
 
-    // Switching the viewed chain re-probes; the expanded state persists,
-    // so the loading state renders skeleton chips — one per popular
-    // slot, staggered — instead of collapsing away.
     mocks.probeAddressAcrossChains.mockReturnValue(new Promise(() => undefined));
     view.rerender(<Harness chainId={137} />);
 
@@ -283,8 +253,6 @@ describe('CrossChainStrip', () => {
   });
 });
 
-// The empty-candidates case settles asynchronously (a microtask between
-// the loading line and the clean absence) — one rAF-ish drain.
 function waitForAbsence(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0));
 }

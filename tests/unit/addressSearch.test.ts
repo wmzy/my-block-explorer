@@ -1,8 +1,3 @@
-// URL-driven state of the address page: the shared schema's parse
-// semantics (deep-link survival and degradation for ?page=/?window=/
-// ?ttPage=/?ttWindow=/?itDepth=/?tab=) plus the pure derivations the
-// view and the transfers/internal tabs consume (effective activity tab,
-// beyond-data convergence, effective internal-tx trace depth).
 import { describe, it, expect } from 'vitest';
 import {
   addressSearchSchema,
@@ -17,8 +12,6 @@ import {
   MIN_INTERNAL_TX_DEPTH,
 } from '@/util/internalTxScan';
 
-// Same input shape the router feeds the schema (parseSearchInput): a
-// plain object of string values from the query string.
 const parse = (search: string) =>
   addressSearchSchema.parse(Object.fromEntries(new URLSearchParams(search)));
 
@@ -49,8 +42,6 @@ describe('addressSearchSchema', () => {
 
   describe('?ttWindow=', () => {
     it('degrades malformed and out-of-range values to the backend default', () => {
-      // Same survival guarantees as ?window=: a bad deep link degrades
-      // instead of throwing during render.
       expect(parse('ttWindow=abc').ttWindow).toBeUndefined();
       expect(parse('ttWindow=0').ttWindow).toBeUndefined();
       expect(parse('ttWindow=-5').ttWindow).toBeUndefined();
@@ -94,9 +85,6 @@ describe('addressSearchSchema', () => {
     });
 
     it('degrades junk values to undefined (absence = all standards)', () => {
-      // No 'all' member exists to dead-end on: absence IS the all-state,
-      // so a malformed deep link degrades to "no filter" rather than a
-      // serialized default (the ?tab= explicit-vs-absent discipline).
       expect(parse('ttStandard=bogus').ttStandard).toBeUndefined();
       expect(parse('ttStandard=').ttStandard).toBeUndefined();
       expect(parse('ttStandard=ERC20').ttStandard).toBeUndefined();
@@ -112,9 +100,6 @@ describe('addressSearchSchema', () => {
 
   describe('?itDepth=', () => {
     it('keeps any positive integer — out-of-range values clamp downstream, not here', () => {
-      // Unlike ?ttWindow= (out-of-range → undefined → default), an
-      // explicit-but-extreme depth is still an intent to widen/narrow:
-      // the schema lets it through and the effective derivation clamps.
       expect(parse('itDepth=25').itDepth).toBe(25);
       expect(parse('itDepth=42').itDepth).toBe(42);
       expect(parse('itDepth=9').itDepth).toBe(9);
@@ -149,8 +134,6 @@ describe('effectiveInternalTxDepth', () => {
   });
 
   it('silently clamps out-of-range depths into the supported range', () => {
-    // The ?ttWindow= clamp precedent: an extreme shared link still
-    // widens/narrows the sweep instead of snapping back to the default.
     expect(effectiveInternalTxDepth(9)).toBe(MIN_INTERNAL_TX_DEPTH);
     expect(effectiveInternalTxDepth(1)).toBe(MIN_INTERNAL_TX_DEPTH);
     expect(effectiveInternalTxDepth(201)).toBe(MAX_INTERNAL_TX_DEPTH);
@@ -174,9 +157,6 @@ describe('effectiveActivityTab', () => {
   });
 });
 
-// clampPage: the ONE shared 1+ integer guard of the page's ?page=/
-// ?ttPage= read-side clamps and writer pushes (it replaced the identical
-// per-caller Math.max(1, Math.floor(...)) copies).
 describe('clampPage', () => {
   it('floors fractional pages', () => {
     expect(clampPage(3)).toBe(3);

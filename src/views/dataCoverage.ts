@@ -1,35 +1,18 @@
-// Data-surface coverage declarations — one entry per route in
-// `src/views/index.tsx`.
-//
-// ADR-0002 requires every data surface to declare HOW its data is sourced
-// (live | cached-immutable | discovered | sampled | partial | unavailable)
-// and forbids presenting partial data as complete. This manifest makes the
-// declaration a checked contract instead of prose: the structural test
-// `tests/unit/dataCoverageManifest.test.ts` pairs it with the route table
-// and fails when a route appears without a declaration, when a declaration
-// goes stale, or when a non-live data page claims a page-level badge it
-// does not render. Pages with `badge: true` render `<CoverageBadge>` with
-// the summary below; `live` pages (and inline-caveat tools) keep their
-// provenance in copy, where a chip would repeat the obvious.
 import {
   aggregateCoverage,
   type CoverageLevel,
   type CoverageSummary,
 } from '@/components/ui/CoverageBadge';
 
-export type RouteCoverageDeclaration =
+type RouteCoverageDeclaration =
   | { readonly kind: 'static' }
   | {
     readonly kind: 'data';
     readonly level: CoverageLevel;
-    /** One sentence: what this level IS for this surface. */
     readonly detail: string;
-    /** True when the page renders a page-level <CoverageBadge>. */
     readonly badge: boolean;
   };
 
-// Static = no data claim at all (pure copy, a redirect, or a form/tool whose
-// reads are live and unpersisted and whose copy already names the source).
 export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> = {
   '/': { kind: 'static' },
 
@@ -76,9 +59,6 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
   },
   '/chain/:chainId/tokens': {
     kind: 'data',
-    // The directory itself is discovered; the page also renders DefiLlama
-    // spot prices, which are sampled by definition — the page-level badge
-    // takes the worst source, so sampled is the honest declaration.
     level: 'sampled',
     detail:
       'A curated list plus tokens opened in this browser; not a complete on-chain registry, and prices are sampled.',
@@ -121,9 +101,6 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
   },
   '/chain/:chainId/contract/:address': {
     kind: 'data',
-    // Rendered badge = aggregateCoverage(source, events, storage); the
-    // events channel is always 'discovered' (range-limited local index),
-    // so the page never reads better than discovered even on the Source tab.
     level: 'discovered',
     detail:
       'Verified source is cached immutably when found; interactive reads, simulations and traces run live.',
@@ -172,12 +149,6 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
   '/about/coverage': { kind: 'static' },
 };
 
-/**
- * Badge props for a data route. Throws on a static/undeclared path: callers
- * are data pages, so a static path here is a wiring bug the manifest test
- * also catches. Pages hoist the call to module scope — the declaration is
- * static, so the summary is computed once per chunk.
- */
 export function dataCoverageProps(routePath: string): CoverageSummary {
   const declaration = ROUTE_COVERAGE[routePath];
   if (declaration === undefined) {

@@ -1,6 +1,3 @@
-// The address-transactions wire contract: coverage/reason are closed
-// vocabularies shared by the backend and the UI; the envelope is validated
-// before the page is rendered.
 import { describe, it, expect } from 'vitest';
 
 import {

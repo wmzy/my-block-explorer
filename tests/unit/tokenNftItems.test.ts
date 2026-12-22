@@ -1,10 +1,3 @@
-// Unit tests for the Token page's pure NFT-item derivation: which scan
-// rows prove an NFT item (4-topic ERC-721 shapes vs ERC-20/ambiguous
-// shared-signature rows, ERC-1155 single/batch families), the
-// BigInt-exact mint/burn netting with the floor-at-zero burned marker,
-// first-seen ordering with the 24-item cap, and the malformed-row and
-// foreign-token honesty guards. Amount fixtures use values past 2^53 so
-// a Number-float implementation would fail.
 import { describe, it, expect } from 'vitest';
 
 import type { TokenTransfer } from '@/services/tokenTransfers';
@@ -16,8 +9,6 @@ const ALICE = '0x1111111111111111111111111111111111111111';
 const BOB = '0x2222222222222222222222222222222222222222';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-// Token-mode row shape: the viewed contract emitted the log (token ===
-// TOKEN, direction 'none') — exactly what the scan hands the page.
 function row(fields: Partial<TokenTransfer>): TokenTransfer {
   return {
     txHash: `0x${'f'.repeat(64)}`,
@@ -61,7 +52,7 @@ describe('deriveNftItems erc721 rows', () => {
       [
         row({ logStandard: 'erc721', value: '9' }),
         row({ logStandard: 'erc721', value: '3' }),
-        row({ logStandard: 'erc721', value: '9' }), // repeat: deduped
+        row({ logStandard: 'erc721', value: '9' }),
         row({ logStandard: 'erc721', value: '5' }),
       ],
       TOKEN,
@@ -87,8 +78,8 @@ describe('deriveNftItems erc721 rows', () => {
       deriveNftItems(
         [
           row({ logStandard: 'erc20', value: '100' }),
-          row({ value: '7' }), // no topic evidence: never a guessed item
-          row({ logStandard: 'erc721', value: '0x1f' }), // non-decimal id
+          row({ value: '7' }),
+          row({ logStandard: 'erc721', value: '0x1f' }),
           row({ logStandard: 'erc721', value: '' }),
         ],
         TOKEN,
@@ -105,7 +96,7 @@ describe('deriveNftItems erc721 rows', () => {
 
 describe('deriveNftItems erc1155 netting', () => {
   it('aggregates single mints BigInt-exactly, deduping repeat ids', () => {
-    const big = '9007199254740993'; // 2^53 + 1
+    const big = '9007199254740993';
     const items = deriveNftItems([single('5', big), single('5', '2')], TOKEN);
     expect(items).toEqual([
       { standard: 'erc1155', tokenId: '5', amount: BigInt(big) + 2n, burned: false },
@@ -149,7 +140,7 @@ describe('deriveNftItems erc1155 netting', () => {
           from: ZERO,
         }),
         batch(['6', '7'], ['not-a-number', '2']),
-        row({ standard: 'erc1155-single', logStandard: 'erc1155', value: '3' }), // no ids
+        row({ standard: 'erc1155-single', logStandard: 'erc1155', value: '3' }),
       ],
       TOKEN,
     );
@@ -186,9 +177,8 @@ describe('deriveNftItems mixed shapes and the cap', () => {
     for (let id = 1; id <= 25; id += 1) {
       rows.push(row({ logStandard: 'erc721', value: String(id), blockNumber: 18_000_100 - id }));
     }
-    // Post-cap rows: a NEW id stays dropped, an already-capped id nets on.
     rows.push(row({ logStandard: 'erc721', value: '26', blockNumber: 1 }));
-    rows.push(single('1', '40', ZERO, BOB)); // nets +40 onto id '1'
+    rows.push(single('1', '40', ZERO, BOB));
     const items = deriveNftItems(rows, TOKEN);
     expect(items).toHaveLength(24);
     expect(items.map(item => item.tokenId)).toEqual(

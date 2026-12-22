@@ -1,11 +1,3 @@
-// Storage tab unit tests: StoragePanel must fetch a layout for unverified
-// contracts too (the backend falls back to evmole bytecode inference and
-// reports it via the response envelope's `source`), show the honest
-// unavailable card on true failures, and keep slot VALUES pinned to the
-// proxy address regardless of the proxy/impl toggle. Since the column
-// explorer cutover, the value-address contract surfaces through the
-// "Values read from" footnote — the same valueAddress prop drives the
-// StorageValuesProvider store that issues every eth_getStorageAt read.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
@@ -49,7 +41,6 @@ const proxySource: ContractSource = {
   implementationAddress: IMPL,
 };
 
-// The hook result shape shared by every mockReturnValue below.
 const mockHookResult = (data: unknown, error?: unknown) =>
   ({ data, loading: false, error, refetch: vi.fn() }) as unknown as never;
 
@@ -123,11 +114,7 @@ describe('StoragePanel', () => {
 
     renderPanel(proxySource, 'impl');
 
-    // The layout itself is fetched at the implementation address...
     expect(vi.mocked(useStorageLayout)).toHaveBeenCalledWith(1, IMPL);
-    // ...but slot values stay pinned to the proxy address in both toggle
-    // positions: the valueAddress prop feeds both this footnote and the
-    // StorageValuesProvider store that issues every eth_getStorageAt.
     expect(screen.getByText(new RegExp(`Values read from ${PROXY}`))).toBeInTheDocument();
   });
 });

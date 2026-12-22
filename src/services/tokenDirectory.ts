@@ -1,21 +1,3 @@
-// Token directory service for /chain/:chainId/tokens: the honest union of
-// (1) the curated per-chain knownTokens list (config/knownTokens — display
-// hints only, exactly like the address page's Known Tokens section) and
-// (2) tokens OPENED in this browser (localStorage, the be:searchHistory
-// precedent — a server-side list would leak every visitor's browsing to
-// everyone). Never a complete registry: the view carries that caveat in
-// every state.
-//
-// Layering follows the established service shapes: storage is best-effort
-// per-browser (searchHistory/watchlist precedent — reads degrade to [],
-// writes are swallowed in private mode), row enrichment is ONE Multicall3
-// batch of name()/symbol()/decimals()/totalSupply() (the shared
-// util/multicall helpers; a transport-level failure REJECTS so the query hook
-// surfaces a retryable error — knownTokenBalances' convention), and prices
-// resolve in the view through the existing prices.ts spot batch. The
-// "ERC-20" claim reuses classifyTokenOverview's rule verbatim: decimals()
-// AND totalSupply() must both have responded.
-
 import { parseAbi, getAddress, type Address, type ContractFunctionParameters } from 'viem';
 
 import { knownTokensForChain, type KnownToken } from '@/config/knownTokens';
@@ -27,32 +9,17 @@ import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 import { VIEWED_TOKENS_STORAGE_PREFIX } from '@/util/storageKeys';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
 
-// Canonical literal lives in the manifest (util/storageKeys.ts);
-// re-exported so existing consumers keep this import point.
-export { VIEWED_TOKENS_STORAGE_PREFIX };
-
-// ---------------------------------------------------------------------------
-// Viewed-token storage (per browser, per chain)
-// ---------------------------------------------------------------------------
-
 export const VIEWED_TOKENS_MAX_ENTRIES = 50;
 
-/** One token opened in this browser; hints are display-only, chain is truth. */
 export type ViewedTokenEntry = {
-  /** EIP-55 checksummed contract address. */
   address: string;
-  /** Symbol as last seen on the token page, when it resolved. */
   symbol?: string;
-  /** Name as last seen on the token page, when it resolved. */
   name?: string;
-  /** ISO timestamp of the FIRST open in this browser (re-visits keep it). */
   firstSeen: string;
 };
 
-/** Metadata the token page hands the recorder; null = not resolved. */
-export type ViewedTokenMeta = { symbol?: string | null; name?: string | null };
+type ViewedTokenMeta = { symbol?: string | null; name?: string | null };
 
-/** Storage seam for tests: the members the guarded helpers need. */
 export type ViewedTokenStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const viewedTokensStorageKey = (chainId: number): string =>
@@ -64,8 +31,6 @@ const nonEmpty = (value: unknown): string | undefined => {
   return trimmed === '' ? undefined : trimmed;
 };
 
-// Narrows one stored payload element to an entry. Storage is user-editable;
-// a hand-corrupted row degrades to null (dropped on read), never crashes.
 const toEntry = (value: unknown): ViewedTokenEntry | null => {
   if (typeof value !== 'object' || value === null) return null;
   const record = value as {
@@ -91,7 +56,6 @@ const toEntry = (value: unknown): ViewedTokenEntry | null => {
   };
 };
 
-/** Pure JSON-parse shape of the stored payload: valid entries, capped, corrupt rows dropped. */
 export function parseViewedTokens(raw: string | null): ViewedTokenEntry[] {
   if (raw === null) return [];
   let parsed: unknown;
@@ -107,7 +71,6 @@ export function parseViewedTokens(raw: string | null): ViewedTokenEntry[] {
     .slice(0, VIEWED_TOKENS_MAX_ENTRIES);
 }
 
-/** Viewed tokens of one chain, newest-first, never past the cap. Best-effort: storage failures read as []. */
 export function readViewedTokens(
   chainId: number,
   storage?: ViewedTokenStorage,
@@ -115,8 +78,6 @@ export function readViewedTokens(
   return parseViewedTokens(readStorageItem(viewedTokensStorageKey(chainId), null, storage));
 }
 
-// Best-effort persist (searchHistory precedent): a full/private-mode
-// storage swallows the write while the returned list still reflects it.
 const writeViewedTokens = (
   chainId: number,
   entries: readonly ViewedTokenEntry[],
@@ -126,13 +87,6 @@ const writeViewedTokens = (
   return [...entries];
 };
 
-/**
- * Pure insert/refresh: the entry moves to the front (newest-first), an
- * existing record of the same address is replaced — keeping its original
- * firstSeen and any hints the new visit could not resolve — and the list
- * stays capped. Dedupe is case-insensitive (the writer stores checksummed,
- * but hand-edited storage may not be).
- */
 export function mergeViewedEntries(
   existing: readonly ViewedTokenEntry[],
   next: ViewedTokenEntry,
@@ -151,13 +105,6 @@ export function mergeViewedEntries(
   return [merged, ...existing.filter(entry => entry.address.toLowerCase() !== lower)].slice(0, cap);
 }
 
-/**
- * Record that this browser opened a token (called by the token page's
- * effect). The address is normalized to its EIP-55 checksummed form —
- * viem's getAddress silently corrects any hex-shaped input, exactly the
- * watchlist store's convention — while a malformed input performs no
- * write. Re-visits dedupe by address.
- */
 export function recordViewedToken(
   chainId: number,
   address: string,
@@ -168,7 +115,6 @@ export function recordViewedToken(
   try {
     checksummed = getAddress(address);
   } catch {
-    // Malformed hex/length: not an address — no write.
     return readViewedTokens(chainId, storage);
   }
   const symbol = nonEmpty(meta.symbol);
@@ -186,32 +132,15 @@ export function recordViewedToken(
   );
 }
 
-// ---------------------------------------------------------------------------
-// Directory merge + filter (pure, testable without storage or RPC)
-// ---------------------------------------------------------------------------
-
-/** Where a directory row came from — the view renders it as a source chip. */
 export type TokenProvenance = 'curated' | 'viewed';
 
-/** One directory row before runtime enrichment; symbol/name are hints only. */
 export type TokenDirectoryRow = {
-  /** EIP-55 checksummed contract address. */
   address: string;
-  /** Display hint (curated list or last visit); chain truth resolves at runtime. */
   symbol: string | null;
-  /** Display hint from a prior visit, when one learned a name. */
   name: string | null;
   provenance: TokenProvenance;
 };
 
-/**
- * Merge the curated list with this browser's viewed tokens: curated rows
- * first (config order, provenance 'curated' — a curated address always
- * outranks the viewed copy), then viewed rows not already curated (storage
- * order = newest-first, provenance 'viewed'). A curated token that was
- * also opened here keeps its curated symbol but adopts the visited name
- * as its name hint — hints only either way.
- */
 export function mergeDirectory(
   known: readonly KnownToken[],
   viewed: readonly ViewedTokenEntry[],
@@ -236,12 +165,6 @@ export function mergeDirectory(
   return rows;
 }
 
-/**
- * Case-insensitive substring filter over symbol, name and address. An
- * empty/whitespace query returns the rows unchanged (a copy). Generic in
- * the row shape so the view can filter already-enriched rows (runtime
- * values first, hints as fallback) while tests filter plain objects.
- */
 export function filterByQuery<
   Row extends { address: string; symbol: string | null; name: string | null },
 >(rows: readonly Row[], q: string | undefined): Row[] {
@@ -255,21 +178,15 @@ export function filterByQuery<
   );
 }
 
-/** The merged directory of one chain: curated ∪ viewed (pure over the storage read). */
 export function directoryRowsForChain(chainId: number): TokenDirectoryRow[] {
   return mergeDirectory(knownTokensForChain(chainId), readViewedTokens(chainId));
 }
-
-// ---------------------------------------------------------------------------
-// Row enrichment (ONE Multicall3 batch — util/multicall helpers)
-// ---------------------------------------------------------------------------
 
 const nameAbi = parseAbi(['function name() view returns (string)']);
 const symbolAbi = parseAbi(['function symbol() view returns (string)']);
 const decimalsAbi = parseAbi(['function decimals() view returns (uint8)']);
 const totalSupplyAbi = parseAbi(['function totalSupply() view returns (uint256)']);
 
-/** Runtime token reads for one directory row; null = that call reverted. */
 export type TokenDirectoryReads = {
   name: string | null;
   symbol: string | null;
@@ -277,34 +194,16 @@ export type TokenDirectoryReads = {
   totalSupply: bigint | null;
 };
 
-/** Settled enrichment payload; the echoes drive the view's settle guard. */
-export type TokenDirectoryPage = {
+type TokenDirectoryPage = {
   chainId: number;
-  /** Content digest of the enriched address set (tokenDirectoryAddressesKey). */
   addressesKey: string;
-  /** Reads keyed by lowercase address. */
   reads: Map<string, TokenDirectoryReads>;
 };
 
-/**
- * Content digest of an address set: deduped lowercase addresses, sorted,
- * comma-joined (prices.ts' digest convention). The enrichment query is
- * keyed by it, and the settled payload echoes it so the view can refuse a
- * settle that raced an argument switch (Contracts/List settle guard).
- */
 export function tokenDirectoryAddressesKey(addresses: readonly string[]): string {
   return [...new Set(addresses.map(address => address.toLowerCase()))].sort().join(',');
 }
 
-/**
- * Read name()/symbol()/decimals()/totalSupply() for every directory token
- * in ONE Multicall3 batch. Per-call reverts decode to honest nulls (the
- * contract answered — it just lacks that interface); a transport-level
- * failure (client creation or the multicall request throwing) REJECTS so
- * the query hook surfaces a retryable error (knownTokenBalances'
- * convention). A disabled request (chainId <= 0 or no addresses) settles
- * an empty page with zero network access.
- */
 export async function fetchTokenDirectoryReads(
   chainId: number,
   addressesKey: string,
@@ -352,8 +251,6 @@ export async function fetchTokenDirectoryReads(
   return { chainId, addressesKey, reads };
 }
 
-// Directory reads are effectively immutable (a token's interface and
-// supply change, if ever, on the scale of the 5min default cache window).
 export const tokenDirectoryReadsCache = createQueryCache<TokenDirectoryPage, [number, string]>(
   'token-directory-reads',
 );
@@ -364,21 +261,10 @@ const useTokenDirectoryReadsQuery = createQueryHook({
   queryFn: queryTokenDirectoryReads,
 });
 
-/**
- * Enrichment hook over fetchTokenDirectoryReads. Args are keyed by the
- * address-set digest, so a directory that grew (a token page recorded a
- * new visit) re-keys honestly instead of serving the previous set's reads.
- */
 export function useTokenDirectoryReads(chainId: number, addresses: readonly string[]) {
   return useTokenDirectoryReadsQuery([chainId, tokenDirectoryAddressesKey(addresses)]);
 }
 
-/**
- * The directory's Standard column: 'ERC-20' exactly when decimals() AND
- * totalSupply() both responded — the identical claim classifyTokenOverview
- * makes for the address page's overview card. No reads yet, a reverted
- * probe or a transport failure all render no claim (the view shows '—').
- */
 export function directoryStandardLabel(reads: TokenDirectoryReads | undefined): 'ERC-20' | null {
   return classifyTokenOverview(reads)?.isErc20 === true ? 'ERC-20' : null;
 }

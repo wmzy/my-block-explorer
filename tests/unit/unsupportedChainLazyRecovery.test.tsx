@@ -1,10 +1,3 @@
-// Rare-chain deep-link recovery in UnsupportedChainState: while the lazy
-// viem barrel is still loading the state must not dead-end — it awaits
-// the full registry (plus the custom-chain registry) once, re-checks, and
-// only then commits the unsupported verdict. A REAL viem chain outside
-// the curated startup subset (Zora) resolves post-load and redirects
-// into itself instead. Uses the REAL @/config/chains (fresh module graph:
-// the barrel is not loaded when the first test renders).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -18,19 +11,13 @@ vi.mock('@/views/Home/Landing', () => ({
   redirectReplace: vi.fn(() => Promise.resolve()),
 }));
 
-// The custom-chain fetch is stubbed: these cases pin the viem-barrel
-// half of the recovery, not the backend round-trip (customChainsService
-// tests own that half).
 vi.mock('@/services/customChains', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/customChains')>();
   return { ...actual, ensureCustomChainsLoaded: vi.fn(() => Promise.resolve()) };
 });
 
-const ZORA_ID = 7777777; // real viem chain, outside the curated subset
+const ZORA_ID = 7777777;
 
-// native-router's route `component` is a resolver returning the component
-// (see homePage.test.tsx's `() => Home`); the state takes props, so wrap
-// it per case.
 const stateView = (chainId: number, rawChainId?: string) =>
   function StateView() {
     return <UnsupportedChainState chainId={chainId} rawChainId={rawChainId} />;
@@ -56,14 +43,9 @@ describe('UnsupportedChainState lazy-registry recovery', () => {
   it('recovers a real viem chain once the lazy registry loads', async () => {
     renderState(ZORA_ID);
 
-    // Interim: no verdict while the barrel resolves (the state mounts
-    // once the router resolves the route; the barrel import is still
-    // in flight at that point).
     expect(await screen.findByText(`Resolving chain ID ${ZORA_ID}…`)).toBeInTheDocument();
     expect(screen.queryByText(/Chain not supported/)).not.toBeInTheDocument();
 
-    // Post-load: the chain resolves and the state redirects into it —
-    // the unsupported verdict never renders for it.
     await vi.waitFor(() => {
       expect(redirectReplace).toHaveBeenCalledWith(expect.anything(), `/chain/${ZORA_ID}`);
     });
@@ -72,8 +54,6 @@ describe('UnsupportedChainState lazy-registry recovery', () => {
   });
 
   it('keeps the honest unsupported verdict for ids viem does not ship', async () => {
-    // 2**40: far outside any real chain id (same convention as
-    // rpcConfigRoutes.test.ts's unsupported-id guard).
     renderState(2 ** 40);
 
     expect(await screen.findByText(/Chain not supported/)).toBeInTheDocument();

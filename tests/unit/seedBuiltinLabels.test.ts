@@ -1,11 +1,3 @@
-// Built-in label seeding: first-startup gating (empty table seeds,
-// non-empty table is untouched so user deletions stick), the SQL-layer
-// never-overwrite guarantee (onConflictDoNothing on the PK target),
-// failure swallowing (select or insert throwing never propagates), and
-// dataset hygiene (lowercase well-formed addresses, unique keys, label
-// length caps matching the varchar(64) column). The db is injected as a
-// tiny structural fake — the seeder deliberately has no runtime db
-// dependency, so no module mocks are needed.
 import { describe, it, expect } from 'vitest';
 import { seedBuiltinLabels, type LabelSeedDb } from '@/database/seedBuiltinLabels';
 import { BUILTIN_LABELS } from '@/config/builtinLabels';
@@ -16,8 +8,6 @@ type InsertCall = {
   conflict: { target: unknown } | null;
 };
 
-// Builder-style fake mirroring the drizzle query chain shape the seeder
-// uses: select().from().limit() and insert().values().onConflictDoNothing().
 const makeFakeDb = (opts: { existingRows: number; failSelect?: boolean; failInsert?: boolean }) => {
   const inserts: InsertCall[] = [];
   const db = {
@@ -48,8 +38,6 @@ const makeFakeDb = (opts: { existingRows: number; failSelect?: boolean; failInse
       return chain;
     },
   };
-  // The fake mirrors only the call shape the seeder uses; one structural
-  // cast bridges the hand-rolled chain to the drizzle-derived param type.
   return { db: db as unknown as LabelSeedDb, inserts };
 };
 
@@ -65,8 +53,6 @@ describe('seedBuiltinLabels', () => {
       expect(row.address).toMatch(/^0x[0-9a-f]{40}$/);
       expect(typeof row.label).toBe('string');
     }
-    // Never-overwrite guarantee rides on the same PK the route upserts
-    // against: (chainId, address).
     expect(inserts[0]?.conflict?.target).toEqual([addressLabels.chainId, addressLabels.address]);
   });
 

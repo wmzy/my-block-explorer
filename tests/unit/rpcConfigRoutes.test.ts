@@ -1,20 +1,9 @@
-/**
- * Route-level behavior of POST /rpc-configs: chainId must be a positive
- * integer naming a supported chain and url an absolute http(s) URL —
- * violations answer 400 with a machine-readable `code` and a human-readable
- * reason. Successful upserts report whether the row was created or replaced
- * (additive `action` field) and hot-reload the RPC manager. The DB and RPC
- * manager are mocked; these tests pin the validation contract, not the
- * storage semantics.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { isChainSupported } from '@/config/chains';
 
 const mocks = vi.hoisted(() => ({
   gate: vi.fn(),
   reloadConfigs: vi.fn(),
-  // Rows the upsert's existence select resolves with.
   rows: [] as Array<Record<string, unknown>>,
   insertValues: vi.fn(),
   updateWhere: vi.fn(),
@@ -28,10 +17,6 @@ vi.mock('@/services/RpcManager', () => ({
   rpcManager: { reloadConfigs: mocks.reloadConfigs },
 }));
 
-// The POST carries the rpc-config-write rate bucket in production; these
-// tests pin the validation contract (the compileVerifyRoutes pattern —
-// the limiter is pass-through here so 12 rapid posts all reach the
-// handler).
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -65,8 +50,6 @@ const post = (body: unknown) =>
 
 const VALID = { chainId: 1, name: 'Mainnet custom', url: 'https://eth.llamarpc.xyz' };
 
-// Far outside any real chain id; asserted so the test fails loudly if viem
-// ever grows a chain with this id.
 const UNSUPPORTED_CHAIN_ID = 2 ** 40;
 
 beforeEach(() => {
@@ -119,8 +102,6 @@ describe('POST /rpc-configs field validation', () => {
   });
 
   it('rejects a non-positive chainId with 400 invalid_chain_id', async () => {
-    // Note: chainId 0 is falsy and classifies as missing_fields; -1 is
-    // truthy and reaches the integer/positivity check.
     const res = await post({ ...VALID, chainId: -1 });
 
     expect(res.status).toBe(400);

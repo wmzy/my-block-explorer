@@ -1,11 +1,3 @@
-// Ops "Copy diagnostics" contract: buildOpsDiagnostics is the pure payload
-// builder for bug reports — the summary's meta (appVersion/backend), every
-// section verbatim (degraded sections travel as their honest
-// {error:'unavailable'} shape, nothing silently dropped) plus a per-section
-// `sections` verdict map; the button wires it through the async clipboard
-// API with the codebase's CopyableHash toast contract (success and failure
-// both say so). The service layer is stubbed so the view's own wiring is
-// what is under test.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -14,18 +6,11 @@ import type { ReactNode } from 'react';
 import Ops, { buildOpsDiagnostics } from '@/views/Ops';
 import type { OpsSummary } from '@/services/opsSummary';
 
-// The view's toast comes from haze-ui's useToast, which returns a CALLABLE.
-// The global setup mock's {addToast} shape is not callable — calling it
-// would turn every copy into an unhandled rejection — so this file pins
-// the callable shape and spies on it.
 const { toastFn, mockUseOpsSummary } = vi.hoisted(() => ({
   toastFn: vi.fn(),
   mockUseOpsSummary: vi.fn(),
 }));
 
-// The page now recovers from backend-offline failures through the
-// discovery layer's reconnect (util/useReconnectRefetch); stub the context
-// hook like the contract-page family does.
 const { mockReconnect } = vi.hoisted(() => ({ mockReconnect: vi.fn() }));
 
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
@@ -36,12 +21,7 @@ vi.mock('haze-ui', async () => {
   return {
     Alert: (props: { children?: ReactNode }) =>
       React.createElement('div', { 'data-testid': 'alert' }, props.children),
-    // Ops also renders the (always-closed here) uninstall Dialog — it
-    // must exist as a component or the whole page crashes at import.
     Dialog: () => null,
-    // util/clipboard's toastCopy imports the module-level toast() — the
-    // copy-diagnostics path goes through it (same instance as useToast's
-    // return here, matching the global setup mock's shared-toast contract).
     toast: toastFn,
     useToast: () => toastFn,
   };
@@ -55,8 +35,6 @@ vi.mock('@/services/opsSummary', () => ({
   useOpsSummary: (...args: unknown[]) => mockUseOpsSummary(...args),
 }));
 
-// The view only reads the remembered chain for topbar context; pinning it
-// keeps the test independent of localStorage state.
 vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => 1,
 }));
@@ -95,8 +73,6 @@ const FULL_SUMMARY: OpsSummary = {
   deepScan: { total: 2, byStatus: { complete: 1, error: 1 } },
 };
 
-// jsdom ships no navigator.clipboard; the copy tests stub the async API
-// directly (rawJson.test.tsx pattern) and reset afterwards.
 const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
   Object.defineProperty(navigator, 'clipboard', {
     value: writeText ? { writeText } : undefined,
@@ -147,7 +123,6 @@ describe('buildOpsDiagnostics', () => {
       rateLimit: 'ok',
       deepScan: 'ok',
     });
-    // Every section payload travels verbatim — storage sizes included.
     expect(diag.storage).toEqual(FULL_SUMMARY.storage);
     expect(diag.indexing).toEqual(FULL_SUMMARY.indexing);
     expect(diag.watch).toEqual(FULL_SUMMARY.watch);
@@ -170,7 +145,6 @@ describe('buildOpsDiagnostics', () => {
       rateLimit: 'unavailable',
       deepScan: 'ok',
     });
-    // The degraded sections are still present, honestly, not dropped.
     expect(diag.watch).toEqual({ error: 'unavailable' });
     expect(diag.rateLimit).toEqual({ error: 'unavailable' });
   });
@@ -193,7 +167,6 @@ describe('Copy diagnostics button', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy diagnostics' }));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    // What lands on the clipboard is the builder's JSON, parseable whole.
     const payload = JSON.parse(writeText.mock.calls[0][0]);
     expect(payload.appVersion).toBe('1.2.3');
     expect(payload.sections).toEqual({

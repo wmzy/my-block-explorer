@@ -1,11 +1,3 @@
-// The lean multi-key sorter behind EventTable's client-side sort
-// (src/util/sorting-optimization.ts). The chunk/heap machinery and the
-// TTL result cache the module used to carry are gone; what these tests
-// pin is the contract that survived: type-aware comparator semantics,
-// multi-key precedence, direction, stability, and honest per-sort
-// metrics. (Wei-scale exact numeric ordering has its own suite:
-// tests/unit/exactNumericSort.test.ts.)
-
 import { describe, it, expect } from 'vitest';
 import { multiKeySort, type SortConfig } from '@/util/sorting-optimization';
 
@@ -28,8 +20,6 @@ describe('multiKeySort', () => {
       'Charlie',
     ]);
 
-    // The same string values under a NUMERIC config compare as numbers,
-    // not lexicographically: 10 sorts after 2.
     const nums = [{ name: '10' }, { name: '2' }];
     const byNumeric: SortConfig[] = [{ key: 'name', direction: 'asc', type: 'numeric' }];
     expect(multiKeySort(nums, byNumeric).rows.map(r => r.name)).toEqual(['2', '10']);
@@ -63,8 +53,6 @@ describe('multiKeySort', () => {
       { group: 0, seq: 5 },
       { group: 0, seq: 2 },
     ];
-    // Declared seq-first, but group carries the lower priority number, so
-    // group is the primary key and seq only breaks its ties.
     const configs: SortConfig[] = [
       { key: 'seq', direction: 'asc', type: 'numeric', priority: 1 },
       { key: 'group', direction: 'asc', type: 'numeric', priority: 0 },
@@ -88,7 +76,6 @@ describe('multiKeySort', () => {
 
     const { rows } = multiKeySort(data, byK);
 
-    // The two k=1 rows keep their input order (a before c).
     expect(rows.map(r => r.id)).toEqual(['b', 'a', 'c']);
     expect(data).toEqual(input);
   });
@@ -134,8 +121,6 @@ describe('multiKeySort', () => {
       '2023-01-03T00:00:00Z',
     ]);
 
-    // The first two addresses lower-case to the same string, so the
-    // stable sort keeps their input order after the smaller address.
     const addrs = [
       { a: '0xABCDEF1234567890' },
       { a: '0xabcdef1234567890' },
@@ -158,7 +143,6 @@ describe('multiKeySort', () => {
     const { metrics } = multiKeySort([{ group: 0, seq: 1 }], configs);
 
     expect(metrics.rowCount).toBe(1);
-    // Priority order, not declaration order.
     expect(metrics.sortKeys).toEqual(['group', 'seq']);
     expect(metrics.durationMs).toBeGreaterThanOrEqual(0);
     expect(Number.isFinite(metrics.durationMs)).toBe(true);

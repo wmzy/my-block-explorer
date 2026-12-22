@@ -1,6 +1,3 @@
-// OpenAPI path items — signatures, labels, custom chains, RPC configs, watchlist.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
 import type { PathItemObject } from '../builder';
 import { AUTH_OPEN, AUTH_OPT_IN, addressParam, arr, bool, chainIdParam, chainProps, error, fields, int, jsonBody, noContent, ok, q, str } from '../builder';
 

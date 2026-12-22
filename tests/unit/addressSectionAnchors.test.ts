@@ -1,9 +1,3 @@
-// Section-anchor derivation for the Address view: the sticky chip row's
-// content contract. The derivation is the single source of the href="#…"
-// ids, the per-tab activity label, the page-order chip sequence, the
-// exclusion of sections absent from the DOM, and the hide-when-useless
-// (≤1 entry) rule — all pinned here so the view wiring can drift nowhere
-// silently.
 import { describe, it, expect } from 'vitest';
 import {
   deriveAddressSectionAnchors,
@@ -53,8 +47,6 @@ describe('deriveAddressSectionAnchors', () => {
     (tab: AddressActivityTab, expectedLabel: string) => {
       const anchors = deriveAddressSectionAnchors(tab, ALL_PRESENT);
       expect(anchors).toHaveLength(6);
-      // Exactly ONE activity entry — the other tabs' content is not in
-      // the DOM, so they are never linked.
       const activityChips = anchors.filter(a => a.id === ACTIVITY_ANCHOR_ID);
       expect(activityChips).toEqual([{ id: ACTIVITY_ANCHOR_ID, label: expectedLabel }]);
     },
@@ -81,14 +73,12 @@ describe('deriveAddressSectionAnchors', () => {
   });
 
   it('keeps the row for two entries (one jump exists) but hides at one', () => {
-    // Boundary: exactly two chips is the smallest useful row.
     const two = deriveAddressSectionAnchors('internal', {
       ...NONE_PRESENT,
       overview: true,
     });
     expect(two.map(a => a.label)).toEqual(['Overview', 'Internal Txns']);
 
-    // Only the (always-rendering) activity card would be listed → [].
     expect(deriveAddressSectionAnchors('transactions', NONE_PRESENT)).toEqual([]);
     expect(deriveAddressSectionAnchors('transfers', NONE_PRESENT)).toEqual([]);
     expect(deriveAddressSectionAnchors('internal', NONE_PRESENT)).toEqual([]);

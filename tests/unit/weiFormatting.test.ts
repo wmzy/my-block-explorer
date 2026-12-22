@@ -1,22 +1,3 @@
-// On-chain amounts were formatted by round-tripping viem's EXACT decimal
-// string through parseFloat().toFixed() — which destroys the exactness the
-// BigInt math had, in three concrete ways:
-//
-//   1. distinct 256-bit amounts collapse — 10,000,000,000,000,001 and
-//      10,000,000,000,000,000 base units both rendered
-//      "10000000000000000.0000";
-//   2. at >= 1e21 units toFixed switches to exponential notation, so a
-//      table cell read the literal "1e+21";
-//   3. any nonzero amount below the display floor (e.g. an event's
-//      400,000,000 wei) rendered as an exact "0.000000 ETH" —
-//      indistinguishable from a real zero, which the repo's own dust
-//      floors ("<0.0001") exist to prevent.
-//
-// The exact formatter is integer-only (divide + half-up rounding), so the
-// gwei/wei paths' documented "never touch Number arithmetic" rule holds for
-// the native/token paths too. It also covers decimals < fractionDigits
-// (a 0-decimal token, where the in-repo formatFixed's `10n ** negative`
-// would throw).
 import { describe, it, expect } from 'vitest';
 import {
   cellText,
@@ -52,8 +33,6 @@ describe('exact wei/token formatting', () => {
   });
 
   it('renders a nonzero dust amount as the floor, not an exact zero', () => {
-    // 400,000,000 wei = 0.0000004 ETH: nonzero, but below 6 displayed
-    // decimals. `0.000000 ETH` claims an exact zero that never happened.
     const shown = formatTokenAmount(400000000n, 18, 6);
 
     expect(shown).not.toBe('0.000000');
@@ -65,7 +44,6 @@ describe('exact wei/token formatting', () => {
   });
 
   it('keeps ordinary amounts byte-identical to the old float path', () => {
-    // Regression guard: the common cases must not move.
     expect(formatTokenAmount(1234500000000000000n, 18)).toBe('1.2345');
     expect(formatValue(2n * ONE_ETH, 'ETH')).toBe('2.0000 ETH');
     expect(formatValue(0n, 'ETH')).toBe('0 ETH');
@@ -73,34 +51,25 @@ describe('exact wei/token formatting', () => {
   });
 
   it('rounds half up at the last displayed digit', () => {
-    // 0.00005 native units (500n at 7 decimals) → 0.0001 at 4 digits.
     expect(formatTokenAmount(500n, 7)).toBe('0.0001');
-    // Just below the midpoint rounds down — and states the floor.
     expect(formatTokenAmount(499n, 7)).toBe('<0.0001');
   });
 
   it('handles decimals below the displayed precision without throwing', () => {
-    // A 0-decimal token with 2 displayed digits: the exact value is simply
-    // padded (10n ** negative would throw).
     expect(formatTokenAmount(7n, 0, 2)).toBe('7.00');
   });
 
   it('native unit rows keep exactness and the dust floor', () => {
     const chain = { decimals: 18, symbol: 'ETH' };
 
-    // 1e16 whole ETH: past 2^53 in unit terms, where parseFloat collapses
-    // neighbouring values onto the same figure.
     const big = 10n ** 34n;
     const shown = formatValueByUnit(big, chain, 'native').text;
     const shownPlus = formatValueByUnit(big + 1n, chain, 'native').text;
     expect(shown).not.toContain('e+');
     expect(shown).toBe('10000000000000000.0000 ETH');
-    // 1 wei more at that magnitude is invisible at 4 displayed decimals —
-    // the point is that it is a bounded, non-exponential rendering.
     expect(shownPlus).toBe(shown);
     expect(formatValueByUnit(10000n, chain, 'native').text).toBe('<0.0001 ETH');
     expect(formatValueByUnit(2n * ONE_ETH, chain, 'native').text).toBe('2.0000 ETH');
-    // gwei/wei readouts are untouched by this change.
     expect(formatValueByUnit(12345678901n, chain, 'gwei').text).toBe('12 gwei');
     expect(formatValueByUnit(12345678901n, chain, 'wei').text).toBe('12,345,678,901 wei');
   });
@@ -125,9 +94,7 @@ describe('truncateMiddle — the one truncation primitive', () => {
   });
 
   it('returns short input unchanged — an ellipsis must shorten, not pad', () => {
-    // Shorter than lead+tail: slicing would duplicate characters.
     expect(truncateMiddle('0x1234', 8, 6)).toBe('0x1234');
-    // Exactly lead+tail: truncation would keep every character.
     expect(truncateMiddle('0x12345678', 8, 6)).toBe('0x12345678');
   });
 
@@ -139,7 +106,6 @@ describe('truncateMiddle — the one truncation primitive', () => {
   });
 
   it('backs formatAddress/formatHash with their own stronger guards', () => {
-    // formatAddress's head includes 0x (length counts body hex chars).
     expect(formatAddress(ADDR)).toBe(truncateMiddle(ADDR, 8, 6));
     expect(formatHash(`0x${'ab'.repeat(32)}`)).toBe('0xabababab...abababab');
   });
@@ -153,8 +119,8 @@ describe('formatBigInt — exact grouping without Number coercion', () => {
   });
 
   it('stays exact past 2^53, where Number(x) rounds', () => {
-    const n = 2n ** 60n + 1n; // Number() of this renders ...976, not ...977
-    expect(String(Number(n))).toBe(String(Number(2n ** 60n))); // the coercion really is lossy
+    const n = 2n ** 60n + 1n;
+    expect(String(Number(n))).toBe(String(Number(2n ** 60n)));
     expect(formatBigInt(n)).toBe('1,152,921,504,606,846,977');
     expect(formatBigInt(10n ** 21n + 1n)).toBe('1,000,000,000,000,000,000,001');
   });
@@ -176,7 +142,6 @@ describe('formatNativeDisplay — decimals-generic native amounts', () => {
     expect(formatNativeDisplay(10n ** 14n, 18, { symbol: 'ETH' })).toBe('0.0001 ETH');
     expect(formatNativeDisplay(10n ** 14n - 1n, 18, { symbol: 'ETH' })).toBe('<0.0001 ETH');
     expect(formatNativeDisplay(1n, 6, { symbol: 'XTC' })).toBe('<0.0001 XTC');
-    // floor: false keeps the exact chart-label value.
     expect(formatNativeDisplay(1n, 18, { floor: false })).toBe('0.000000000000000001');
   });
 
@@ -187,7 +152,6 @@ describe('formatNativeDisplay — decimals-generic native amounts', () => {
 
   it('keeps the summary-total contract (\'fixed4\' + grouped, truncating)', () => {
     expect(formatNativeDisplay(15n * 10n ** 17n, 18, { symbol: 'ETH', fraction: 'fixed4', grouped: true })).toBe('1.5000 ETH');
-    // 1234.56789012… truncated (not rounded) at the 4th digit.
     expect(
       formatNativeDisplay(1_234_567_890_123_456_789_000n, 18, {
         symbol: 'ETH',
@@ -201,7 +165,6 @@ describe('formatNativeDisplay — decimals-generic native amounts', () => {
   });
 
   it('keeps the tx-surface contract (\'round4\', half-up like formatValue)', () => {
-    // 0.00015 ETH half-up at 4 digits is 0.0002; truncation would say 0.0001.
     expect(formatNativeDisplay(15n * 10n ** 13n, 18, { symbol: 'ETH', fraction: 'round4' })).toBe(
       '0.0002 ETH',
     );
@@ -213,7 +176,6 @@ describe('formatNativeDisplay — decimals-generic native amounts', () => {
 
 describe('cellText — the shared 8/6 cell truncation with fallback', () => {
   it('truncates like the old per-view addressCell one-liners', () => {
-    // head 8 (incl. 0x), tail 6 — the shape every list view used to hand-roll
     expect(cellText('0x1234567890abcdef1234567890abcdef12345678')).toBe('0x123456...345678');
   });
 
@@ -229,8 +191,6 @@ describe('formatRawUnits — raw base units to a human amount', () => {
   it('formats under the token own decimals (bigint and decimal-string wire form)', () => {
     expect(formatRawUnits(1_500_000n, 6)).toBe('1.5');
     expect(formatRawUnits('1500000', 6)).toBe('1.5');
-    // Full precision, never display-truncated — the amount cells that
-    // show fewer digits do their own rounding on top.
     expect(formatRawUnits(10n ** 24n + 1n, 18)).toBe('1000000.000000000000000001');
   });
 
@@ -244,9 +204,6 @@ describe('formatRawUnits — raw base units to a human amount', () => {
     expect(formatRawUnits(1_500_000n, 6, 'USDT')).toBe('1.5 USDT');
     expect(formatRawUnits(1_500_000n, 6, null)).toBe('1.5');
     expect(formatRawUnits(1_500_000n, 6, undefined)).toBe('1.5');
-    // The symbol rides along independently of decimals (the holdings
-    // rows' shape): unknown decimals + known symbol shows the raw base
-    // units WITH the symbol.
     expect(formatRawUnits(1_500_000n, null, 'USDT')).toBe('1500000 USDT');
   });
 });

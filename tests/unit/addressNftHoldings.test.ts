@@ -1,7 +1,3 @@
-// Unit tests for the pure NFT-holdings aggregation: 721 per-id set math,
-// 1155 BigInt amount deltas (incl. the negative-net clamp + flag),
-// shared-signature classification handling, party matching by from/to,
-// and the documented deterministic ordering.
 import { describe, it, expect } from 'vitest';
 
 import { aggregateNftHoldings, type NftContractHolding } from '@/views/Address/nftHoldings';
@@ -12,8 +8,6 @@ const TOKEN_A = `0x${'a'.repeat(40)}`;
 const TOKEN_B = `0x${'b'.repeat(40)}`;
 const TOKEN_C = `0x${'c'.repeat(40)}`;
 const HOLDER = '0x1234567890abcdef1234567890abcdef12345678';
-// Checksummed spelling of HOLDER (same bytes) — party matching and
-// grouping must be case-insensitive.
 const HOLDER_CHECKSUMMED = '0x1234567890AbCdEf1234567890aBcDeF12345678';
 const OTHER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
@@ -32,13 +26,11 @@ function row(fields: Partial<TokenTransfer>): TokenTransfer {
   };
 }
 
-// Injected classification stub: unknown unless the token maps otherwise.
 const classify =
   (entries: Record<string, SharedTokenClass>) =>
     (token: string): SharedTokenClass =>
       entries[token.toLowerCase()] ?? 'unknown';
 
-// Discriminated-union narrowing helpers (fail loudly if the shape drifts).
 const asErc721 = (holding: NftContractHolding | undefined) => {
   if (holding?.standard !== 'erc721') {
     throw new Error(`expected an erc721 holding, got ${JSON.stringify(holding)}`);
@@ -79,8 +71,6 @@ describe('aggregateNftHoldings erc721 set math', () => {
       HOLDER,
       classify({ [TOKEN_A]: 'erc721' }),
     );
-    // The contract keeps its (zero-held) entry: the scanned activity is
-    // real even when nothing is currently held.
     expect(result.holdings).toEqual([
       {
         standard: 'erc721',
@@ -114,8 +104,6 @@ describe('aggregateNftHoldings erc721 set math', () => {
   });
 
   it('derives in/out from from/to, case-insensitively, ignoring the direction tag', () => {
-    // direction tags deliberately contradict from/to: the pure function
-    // must trust the parties, not the tag.
     const result = aggregateNftHoldings(
       [
         row({ value: '1', to: HOLDER_CHECKSUMMED, direction: 'out' }),
@@ -125,7 +113,6 @@ describe('aggregateNftHoldings erc721 set math', () => {
       HOLDER,
       classify({ [TOKEN_A]: 'erc721' }),
     );
-    // ids 1 and 3 received; id 2 sent — never received.
     expect(asErc721(result.holdings[0]).heldIds).toEqual(['1', '3']);
   });
 
@@ -211,12 +198,12 @@ describe('aggregateNftHoldings erc1155 amount deltas', () => {
   });
 
   it('keeps values beyond 2^53 exact (BigInt, never floats)', () => {
-    const huge = '340282366920938463463374607431768211456'; // 2^128
+    const huge = '340282366920938463463374607431768211456';
     const result = aggregateNftHoldings(
       [
         single({ tokenIds: ['1'], amounts: [huge] }),
         single({ tokenIds: ['1'], amounts: ['1'], from: HOLDER, to: OTHER }),
-        single({ tokenIds: ['2'], amounts: ['9007199254740993'] }), // 2^53 + 1
+        single({ tokenIds: ['2'], amounts: ['9007199254740993'] }),
       ],
       HOLDER,
       classify({}),
@@ -231,10 +218,8 @@ describe('aggregateNftHoldings erc1155 amount deltas', () => {
   it('clamps negative nets to not-held and flags dataInconsistent', () => {
     const result = aggregateNftHoldings(
       [
-        // id 4: sent 10, received 2 → net -8 (pre-window acquisition).
         single({ tokenIds: ['4'], amounts: ['10'], from: HOLDER, to: OTHER }),
         single({ tokenIds: ['4'], amounts: ['2'] }),
-        // id 6: cleanly held.
         single({ tokenIds: ['6'], amounts: ['1'] }),
       ],
       HOLDER,
@@ -253,7 +238,6 @@ describe('aggregateNftHoldings erc1155 amount deltas', () => {
       HOLDER,
       classify({}),
     );
-    // The clamp must stay VISIBLE — a vanished contract would hide it.
     expect(result.holdings).toHaveLength(1);
     expect(asErc1155(result.holdings[0]).heldCount).toBe(0);
     expect(asErc1155(result.holdings[0]).totalUnits).toBe(0n);
@@ -327,8 +311,6 @@ describe('aggregateNftHoldings classification and party filter', () => {
 
 describe('aggregateNftHoldings ordering', () => {
   it('sorts by heldCount desc, then contract address asc — regardless of row order', () => {
-    // TOKEN_B appears first and holds MORE ids; TOKEN_A holds fewer;
-    // TOKEN_C ties with TOKEN_A and sorts after it by address.
     const result = aggregateNftHoldings(
       [
         row({ token: TOKEN_B, value: '1' }),

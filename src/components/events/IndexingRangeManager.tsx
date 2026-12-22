@@ -9,7 +9,7 @@ import { formatNumber } from '@/util/format';
 import { parseStrictInteger } from '@/util/validation';
 import { useEventRanges } from '@/services/eventsRanges';
 import { useGenerationGuard } from '@/util/useGenerationGuard';
-import { describeMutationError } from './indexingRangeManager/mutationError';
+import { describeApiError } from '@/util/adminGate';
 import {
   CATCHUP_ACTION_LOADING,
   quickCreateToast,
@@ -48,20 +48,15 @@ import {
 import type {
   AddRangeForm,
   IndexingRange,
-  Overlap,
   OverlapGate,
   QuickCreateForm,
   QuickMode,
-  RangeDirection,
-  RangeStatus,
 } from './indexingRangeManager/types';
+import type { RangeDirection, RangeOverlap, RangeStatus } from '@/types/indexingRange';
 
-// The module's public helper surface (re-exported so existing importers keep
-// the single IndexingRangeManager path).
-export { ADMIN_TOKEN_GUIDANCE, describeMutationError } from './indexingRangeManager/mutationError';
 export { furthestIndexedBlock } from './indexingRangeManager/rangeModel';
 export { estimateRangeEta, formatEtaDuration, recordEtaSample } from './indexingRangeManager/eta';
-export type { EtaRangeShape, EtaSample, EtaTracker } from './indexingRangeManager/eta';
+export type { EtaSample, EtaTracker } from './indexingRangeManager/eta';
 
 type Props = {
   chainId: number;
@@ -82,7 +77,7 @@ const defaultQuickFormState: QuickCreateForm = {
   blockCount: '1000',
 };
 
-export const IndexingRangeManager: React.FC<Props> = ({
+const IndexingRangeManager: React.FC<Props> = ({
   chainId,
   contractAddress,
   creationBlock,
@@ -92,40 +87,19 @@ export const IndexingRangeManager: React.FC<Props> = ({
   const [showAddForm, setShowAddForm] = useState(false);
   const [formState, setFormState] = useState<AddRangeForm>(defaultFormState);
   const [quickFormState, setQuickFormState] = useState<QuickCreateForm>(defaultQuickFormState);
-  const [overlaps, setOverlaps] = useState<Overlap[]>([]);
+  const [overlaps, setOverlaps] = useState<RangeOverlap[]>([]);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [headBlock, setHeadBlock] = useState(0);
-  // Ranges whose pause was requested but whose polled status has not
-  // flipped away from 'indexing' yet (the backend pauses between batches).
   const [pausingRangeIds, setPausingRangeIds] = useState<ReadonlySet<number>>(() => new Set());
-  // Client-side overlap precheck: while set, the matching form's submit is
-  // gated behind an explicit 'Create anyway' second click.
   const [overlapGate, setOverlapGate] = useState<OverlapGate | null>(null);
-  // Full-history gate (quick mode 'all' only): armed when the would-be
-  // span exceeds ~1M blocks — either computed locally from the known head,
-  // or mirrored from the backend's 'full-history-unconfirmed' 400 when the
-  // local head is unknown (cold start with no ranges never fetches
-  // indexing-status). While armed and unchecked, 'all' submits are blocked.
   const [fullHistoryGate, setFullHistoryGate] = useState<{ spanBlocks: number } | null>(null);
   const [fullHistoryConfirmed, setFullHistoryConfirmed] = useState(false);
-  // Head of the last manual add whose numeric toBlock the backend clamped.
   const [truncatedNotice, setTruncatedNotice] = useState<number | null>(null);
 
-  // creationBlock may be null/undefined/0 when the backend could not
-  // determine it — that must render as "unknown", never as block #0.
   const creationBlockNumber = creationBlock ?? 0;
   const hasKnownCreationBlock = creationBlockNumber > 0;
   const quickUrl = `/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/quick`;
 
-  // Ranges data: the shared query-cache service (services/eventsRanges.ts)
-  // — one cache entry and ONE 3s poll loop shared with EventStatistics
-  // (the service module owns the single-flight coordinator; this
-  // component's own gate — poll while any range is indexing — is exactly
-  // what the hook derives from its data, so no extra input is needed).
-  // Race safety is native to the query layer: every run claims a monotonic
-  // sequence and a settle older than an already-applied claim (contract
-  // switch, superseded tick, mutation refetch) is discarded — the guard
-  // this component used to hand-roll.
   const rangesQuery = useEventRanges(chainId, contractAddress);
   const { refetch: refetchRanges } = rangesQuery;
   const ranges = useMemo(
@@ -133,18 +107,9 @@ export const IndexingRangeManager: React.FC<Props> = ({
     [rangesQuery.data],
   );
   const maxRangeToBlock = ranges.length > 0 ? Math.max(...ranges.map(r => Number(r.toBlock))) : 0;
-  // Initial-load gate: true until a payload has landed for THESE args (a
-  // cold mount renders "Loading..." and a landed payload renders).
   const loading = rangesQuery.data === undefined && rangesQuery.error === undefined;
-  // A settled error with no payload is a FAILED read (invariant 9): it
-  // renders an error state with retry — never the "nothing configured"
-  // empty state, which is a verdict the failed read cannot support.
   const loadFailed = rangesQuery.error !== undefined && rangesQuery.data === undefined;
 
-  // Fold the transient 'Pausing…' set against every fresh ranges payload
-  // (mount fetch, shared 3s tick, and mutation refetches all land here):
-  // drop an id once its range is no longer 'indexing' (paused, errored, or
-  // the range is gone).
   useEffect(() => {
     setPausingRangeIds(prev => {
       if (prev.size === 0) return prev;
@@ -157,13 +122,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
     });
   }, [ranges]);
 
-  // Chain head for the staleness banner and Catch up to head: refreshed
-  // alongside every fresh ranges payload, the same cadence the old chained
-  // fetch had. When the head is unknown (RPC unavailable) the banner
-  // simply stays hidden — a failure keeps the last known head. The shared
-  // generation guard kills a head fetch whose payload was superseded
-  // (contract switch mid-flight), so a stale head cannot land on the new
-  // contract.
   const headGuard = useGenerationGuard();
   useEffect(() => {
     if (ranges.length === 0) return;
@@ -182,15 +140,7 @@ export const IndexingRangeManager: React.FC<Props> = ({
     };
   }, [ranges, chainId, contractAddress, headGuard]);
 
-  // ETA speedometer state: per-rangeId sample windows harvested from the
-  // shared ranges poll (every fresh payload — mount, tick, refetch — lands
-  // in `ranges`). A ref, not state — the samples are derived input for the
-  // next render, and re-rendering on every observation would buy nothing.
   const etaTrackersRef = useRef<Map<number, EtaTracker>>(new Map());
-  // One observation per range per poll commit. The ETA rendered by this
-  // commit uses the window as of the PREVIOUS tick (the ref updates after
-  // render); a one-tick lag on the rate is immaterial next to its 3s poll
-  // granularity.
   useEffect(() => {
     const now = Date.now();
     for (const range of ranges) {
@@ -199,25 +149,15 @@ export const IndexingRangeManager: React.FC<Props> = ({
         recordEtaSample(etaTrackersRef.current.get(range.rangeId), range, now),
       );
     }
-    // Trackers of deleted ranges must not leak into a later range that
-    // happens to reuse the id.
     for (const id of [...etaTrackersRef.current.keys()]) {
       if (!ranges.some(range => range.rangeId === id)) etaTrackersRef.current.delete(id);
     }
   }, [ranges]);
-  // ETA suffix for a range's progress line. Only actively indexing ranges
-  // get one — a paused range keeps its Progress line but has no live rate,
-  // and a stale pre-pause rate would be a lie.
   const rangeEtaText = (range: IndexingRange): string | null => {
     if (range.status !== 'indexing') return null;
     const eta = estimateRangeEta(etaTrackersRef.current.get(range.rangeId)?.samples ?? [], range);
     return eta === null ? null : `~${formatEtaDuration(eta.remainingMs)} remaining (est.)`;
   };
-  // Data-staleness banner: how far the furthest indexed block trails the
-  // chain head. The gap line is hidden when the head is unknown (RPC
-  // unavailable); an all-pending list (ranges exist, nothing indexed yet)
-  // renders its own honest banner below instead of a fabricated
-  // 'Indexed through block 0'.
   const maxCurrentBlock = furthestIndexedBlock(ranges);
   const stalenessGap =
     headBlock > 0 && maxCurrentBlock !== null ? Math.max(0, headBlock - maxCurrentBlock) : null;
@@ -230,11 +170,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
       const isFromTag = validBlockTags.includes(fromBlockValue);
       const isToTag = validBlockTags.includes(toBlockValue);
 
-      // Strict decimal parse, matching the query-param discipline
-      // (parseStrictInteger): parseInt accepted a valid prefix and
-      // ignored the rest, so '4e4' became block 40000 and '200abc'
-      // became block 200 — a range created at boundaries the user never
-      // typed. Junk is rejected exactly like a bad block tag.
       const fromBlock = isFromTag ? fromBlockValue : parseStrictInteger(formState.fromBlock);
       const toBlock = isToTag ? toBlockValue : parseStrictInteger(formState.toBlock);
 
@@ -254,12 +189,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
         toast.danger(`From block cannot be before contract creation block (${creationBlockNumber})`);
         return;
       }
-      // Client-side overlap precheck against the already-loaded list: the
-      // first submit only reveals the warning and relabels the submit button
-      // to 'Create anyway'; the second click (confirmOverlap) runs the POST.
-      // Tagged bounds ('latest', …) cannot be resolved to a stable integer
-      // client-side, so they skip the gate and rely on the server-side
-      // post-hoc overlap warning.
       if (!isFromTag && !isToTag && !confirmOverlap) {
         const overlapping = findFirstOverlap(ranges, fromBlock as number, toBlock as number);
         if (overlapping) {
@@ -270,7 +199,7 @@ export const IndexingRangeManager: React.FC<Props> = ({
       setActionLoading(-1);
       try {
         const data = await post<{
-          overlaps?: Overlap[];
+          overlaps?: RangeOverlap[];
           message?: string;
           error?: string;
           truncatedToBlock?: number;
@@ -281,8 +210,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
         });
         setFormState(defaultFormState);
         setShowAddForm(false);
-        // Surface a clamped toBlock as an inline notice (cleared when the
-        // next add resolves — with null when that one was not truncated).
         setTruncatedNotice(
           typeof data.truncatedToBlock === 'number' ? data.truncatedToBlock : null,
         );
@@ -293,11 +220,9 @@ export const IndexingRangeManager: React.FC<Props> = ({
         onRefresh?.();
       } catch (error) {
         console.error('Failed to add range:', error);
-        toast.danger(describeMutationError(error, 'Failed to add range'));
+        toast.danger(describeApiError(error, 'Failed to add range'));
       } finally {
         setActionLoading(null);
-        // The submit resolved — drop any armed confirmation so the form
-        // returns to its one-click baseline.
         setOverlapGate(null);
       }
     },
@@ -312,21 +237,8 @@ export const IndexingRangeManager: React.FC<Props> = ({
       onRefresh,
     ],
   );
-  // Shared runner for every quick-create entry point (the quick form's
-  // Create button, Catch up to head, and the empty-state one-clicks): POST
-  // /ranges/quick — the backend creates the range AND auto-starts it in
-  // the background, so the 3s polling shows live progress with no second
-  // click. Returns whether the request succeeded so callers can reset
-  // their form state selectively.
   const runQuickCreate = useCallback(
     async (mode: QuickMode, blockCount: number | undefined, loadingSentinel: number) => {
-      // Full-history gate (mode 'all' only): indexing from genesis (or an
-      // early creation block) to a distant head is an hours-to-days
-      // commitment. Block the submit until the warning's checkbox is
-      // ticked — armed either locally (known head, span > 1M blocks) or by
-      // the backend's 'full-history-unconfirmed' 400 (unknown local head:
-      // a cold start with no ranges never fetches indexing-status, so the
-      // first POST doubles as the probe).
       if (mode === 'all' && !fullHistoryConfirmed) {
         if (fullHistoryGate !== null) {
           return false;
@@ -347,16 +259,11 @@ export const IndexingRangeManager: React.FC<Props> = ({
         });
         await refetchRanges();
         quickCreateToast(data);
-        // A successful create disarms the gate — the next 'all' submit
-        // starts from a clean baseline.
         setFullHistoryGate(null);
         setFullHistoryConfirmed(false);
         onRefresh?.();
         return true;
       } catch (error) {
-        // Backend-armed full-history gate: mirror the span facts from the
-        // error's details channel and block without a toast — the inline
-        // warning IS the message.
         if (
           mode === 'all' &&
           error instanceof ApiError &&
@@ -366,18 +273,14 @@ export const IndexingRangeManager: React.FC<Props> = ({
           setFullHistoryGate({ spanBlocks: details?.spanBlocks ?? 0 });
           return false;
         }
-        // 403 admin-token errors and contract 400s like 'No previous range
-        // found. Cannot catch up.' surface verbatim via ApiError.
         console.error('Failed to create range:', error);
-        toast.danger(describeMutationError(error, 'Failed to create range'));
+        toast.danger(describeApiError(error, 'Failed to create range'));
         return false;
       } finally {
         setActionLoading(null);
       }
     },
     [
-      // quickUrl already derives from chainId + contractAddress, so the
-      // callback re-creates on either change through it.
       abi,
       quickUrl,
       refetchRanges,
@@ -392,22 +295,14 @@ export const IndexingRangeManager: React.FC<Props> = ({
     async (confirmOverlap = false) => {
       const { mode, blockCount } = quickFormState;
       const needsBlockCount = ['recent', 'first', 'continue'].includes(mode);
-      // Strict parse: '1e3' is not the block count 1000, and '10k' is not
-      // 10 — parseInt's prefix acceptance turned junk into a real scan
-      // span behind a green submit.
       const blockCountNum = needsBlockCount ? parseStrictInteger(blockCount) : 0;
 
       if (needsBlockCount && (blockCountNum === null || blockCountNum <= 0)) {
         toast.danger('Please enter a valid block count');
         return;
       }
-      // Narrowed to a real span for every downstream use (the guard above
-      // returned on every null path).
       const effectiveBlockCount = needsBlockCount ? (blockCountNum as number) : undefined;
 
-      // Same client-side overlap precheck as the manual form, mirroring the
-      // backend's quick-mode bounds (see quickModeBounds). Exempt or
-      // non-computable modes return null and POST directly.
       if (!confirmOverlap) {
         const bounds = quickModeBounds(
           mode,
@@ -423,8 +318,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
       }
 
       const created = await runQuickCreate(mode, effectiveBlockCount, -2);
-      // runQuickCreate never throws (it catches internally), so the gate
-      // always clears once the submit resolves.
       setOverlapGate(null);
       if (created) {
         setQuickFormState(defaultQuickFormState);
@@ -432,9 +325,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
     },
     [quickFormState, ranges, creationBlockNumber, headBlock, runQuickCreate],
   );
-  // One-click catch-up: the backend quick mode 'catchup' creates a range
-  // from the furthest existing toBlock (inclusive) to the current head and
-  // auto-starts it like every quick mode.
   const handleCatchupToHead = useCallback(async () => {
     await runQuickCreate('catchup', undefined, CATCHUP_ACTION_LOADING);
   }, [runQuickCreate]);
@@ -442,8 +332,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
     async (rangeId: number) => {
       setActionLoading(rangeId);
       try {
-        // The backend acknowledges with 202 and indexes in the background;
-        // the 3s polling below picks up progress.
         await post(
           `/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/${rangeId}/start`,
           { abi },
@@ -452,7 +340,7 @@ export const IndexingRangeManager: React.FC<Props> = ({
         await refetchRanges();
       } catch (error) {
         console.error('Failed to start indexing:', error);
-        toast.danger(describeMutationError(error, 'Failed to start indexing'));
+        toast.danger(describeApiError(error, 'Failed to start indexing'));
       } finally {
         setActionLoading(null);
       }
@@ -461,9 +349,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
   );
   const handlePauseIndexing = useCallback(
     async (rangeId: number) => {
-      // The pause route returns immediately; the job finishes its current
-      // batch first. Keep a transient 'Pausing…' state until the polled
-      // range status actually flips away from 'indexing'.
       setPausingRangeIds(prev => new Set(prev).add(rangeId));
       setActionLoading(rangeId);
       try {
@@ -473,8 +358,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
         );
         await refetchRanges();
       } catch (error) {
-        // Pause did not take effect — clear the transient state so the
-        // button does not stay stuck on 'Pausing…'.
         setPausingRangeIds(prev => {
           if (!prev.has(rangeId)) return prev;
           const next = new Set(prev);
@@ -482,7 +365,7 @@ export const IndexingRangeManager: React.FC<Props> = ({
           return next;
         });
         console.error('Failed to pause indexing:', error);
-        toast.danger(describeMutationError(error, 'Failed to pause indexing'));
+        toast.danger(describeApiError(error, 'Failed to pause indexing'));
       } finally {
         setActionLoading(null);
       }
@@ -493,8 +376,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
     async (rangeId: number) => {
       setActionLoading(rangeId);
       try {
-        // The backend acknowledges with 202 and indexes in the background;
-        // the 3s polling below picks up progress.
         await post(
           `/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/${rangeId}/resume`,
           { abi },
@@ -503,7 +384,7 @@ export const IndexingRangeManager: React.FC<Props> = ({
         await refetchRanges();
       } catch (error) {
         console.error('Failed to resume indexing:', error);
-        toast.danger(describeMutationError(error, 'Failed to resume indexing'));
+        toast.danger(describeApiError(error, 'Failed to resume indexing'));
       } finally {
         setActionLoading(null);
       }
@@ -521,27 +402,20 @@ export const IndexingRangeManager: React.FC<Props> = ({
         onRefresh?.();
       } catch (error) {
         console.error('Failed to delete range:', error);
-        toast.danger(describeMutationError(error, 'Failed to delete range'));
+        toast.danger(describeApiError(error, 'Failed to delete range'));
       } finally {
         setActionLoading(null);
       }
     },
     [chainId, contractAddress, refetchRanges, onRefresh],
   );
-  // Editing the gated form (or switching quick mode) invalidates the armed
-  // confirmation: the next submit re-runs the precheck.
   const resetOverlapGate = useCallback((source: OverlapGate['source']) => {
     setOverlapGate(prev => (prev?.source === source ? null : prev));
   }, []);
-  // Switching quick modes (or a successful create) drops the full-history
-  // gate: the span facts belong to the 'all' submit that armed them.
   const resetFullHistoryGate = useCallback(() => {
     setFullHistoryGate(null);
     setFullHistoryConfirmed(false);
   }, []);
-  // Submit-button labels: while the overlap gate is armed for a form, its
-  // submit button relabels to 'Create anyway' (the second click runs the
-  // original submit).
   const manualSubmitLabel = (): string => {
     if (actionLoading === -1) return 'Adding...';
     if (overlapGate?.source === 'manual') return 'Create anyway';
@@ -552,30 +426,13 @@ export const IndexingRangeManager: React.FC<Props> = ({
     if (overlapGate?.source === 'quick') return 'Create anyway';
     return 'Create';
   };
-  // How many blocks of `range` are actually indexed, from the walked
-  // checkpoint. InCLUSIVE, clipped into the range bounds and saturated at
-  // the full span — the two corrections the old arithmetic lacked, and the
-  // exact semantics computeIndexingCoverage (EventStatistics) already
-  // uses for its coverage union:
-  //
-  //  - the walk checkpoints the LAST COVERED block, so a completed range
-  //    reads +1 (a 0-block range is 1 covered block; the backend's
-  //    `currentBlock - fromBlock` claimed 0);
-  //  - the walk steps by BATCH_SIZE, so the final checkpoint can sit past
-  //    the end bound (last full batch below 100, then a clamped one) —
-  //    unbounded, that rendered e.g. 199% for a completed range.
   const coveredBlocksOf = (range: IndexingRange): number => {
-    // Presence, not truthiness: `currentBlock` is `bigint | null`, and 0n
-    // is a real walked position (a backward range that reached genesis),
-    // not "progress unknown".
     if (range.currentBlock === null || range.currentBlock === undefined) return 0;
     const from = Number(range.fromBlock);
     const to = Number(range.toBlock);
     const spanBlocks = to - from + 1;
     if (spanBlocks <= 0) return 0;
     const current = Math.min(Math.max(Number(range.currentBlock), from), to);
-    // A forward walk covers fromBlock..current; a backward one covers
-    // current..toBlock.
     const covered =
       range.direction === 'backward' ? to - current + 1 : current - from + 1;
     return Math.min(spanBlocks, covered);
@@ -598,11 +455,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
   const renderRangeActions = (range: IndexingRange) => {
     const isLoading = actionLoading === range.rangeId;
     const isPausing = pausingRangeIds.has(range.rangeId);
-    // One primary action per state. Error ranges keep their checkpoint —
-    // both the start and resume endpoints continue from currentBlock — so
-    // a single Resume (with an explicit continuation label) replaces the
-    // old ambiguous Start + Resume pair. There is no restart-from-scratch
-    // backend endpoint, so none is offered.
     const canStart = range.status === 'pending';
     const canPause = range.status === 'indexing';
     const canResume = range.status === 'paused' || range.status === 'error';
@@ -655,15 +507,11 @@ export const IndexingRangeManager: React.FC<Props> = ({
         <div className={headerStyles}>
           <h3>Event Indexing Ranges</h3>
         </div>
-        {/* Shared panel loading primitive (the StoragePanel round-8
-            precedent) — the bare-text hand-roll carried no rationale. */}
         <LoadingState />
       </div>
     );
   }
   if (loadFailed) {
-    // Same frame as the loading state, so a failed read never shares the
-    // panel with "Nothing indexed yet" or the add-range controls.
     return (
       <div className={containerStyles}>
         <div className={headerStyles}>
@@ -702,8 +550,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
             className={actionButtonStyles}
             onClick={() => {
               setShowAddForm(!showAddForm);
-              // Closing (or reopening) the form drops any armed
-              // confirmation — the reopened form starts from its baseline.
               setOverlapGate(null);
             }}
           >
@@ -773,9 +619,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
         </div>
       )}
       {fullHistoryGate !== null && (
-        // Shared by both 'all' entry points (the empty-state Index
-        // everything button and the quick form's Index All mode): while
-        // armed and unchecked, runQuickCreate blocks the submit.
         <div className={warningStyles} role="alert">
           Full history spans about {Math.round(fullHistoryGate.spanBlocks / 1_000_000)}M blocks (
           {formatNumber(fullHistoryGate.spanBlocks)}) — indexing may take hours to days.
@@ -800,9 +643,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
       {ranges.length === 0 ? (
         <div className={emptyStateStyles}>
           <p>No indexing ranges configured. Add a range to start indexing events.</p>
-          {/* Cold-start one-clicks: the quick form below '+ Add Range' is
-              the manual path; these run the backend's quick modes (which
-              create AND auto-start) without opening it. */}
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '12px' }}>
             <button
               className={`${actionButtonStyles} primary`}
@@ -849,13 +689,6 @@ export const IndexingRangeManager: React.FC<Props> = ({
                     </span>
                   </div>
                   <div className="range-progress">
-                    {/* Walked progress shows for every checkpointed status —
-                        indexing, paused, and errored ranges all keep their
-                        currentBlock, those blocks are indexed and queryable,
-                        and EventStatistics counts them as covered. The ETA
-                        suffix is indexing-only (live rate) and only once the
-                        sampled window supports one; nothing renders while
-                        the estimate is still forming. */}
                     {CHECKPOINTED_RANGE_STATUSES.has(range.status) &&
                       range.currentBlock !== null &&
                       range.currentBlock !== undefined && (

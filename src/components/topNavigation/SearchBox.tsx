@@ -39,10 +39,6 @@ import {
   historyType,
 } from './styles/search';
 
-// Destination actions for a resolved ENS name in the inline notice:
-// Ethereum (where the name resolved) is the primary; the chain the search
-// ran on is the secondary, shown only when it differs. The click is what
-// history records — the chain actually opened, never a default.
 function EnsDestinationActions({
   destinations,
   onOpen,
@@ -75,26 +71,15 @@ export function SearchBox({
   searchPlaceholder?: string;
 }) {
   const router = useRouter();
-  // A Control (not a plain value): history-item picks and the header's
-  // URL-driven searches set the box programmatically, and haze-ui's Input
-  // only follows those through a Control — a plain value prop is initial.
   const [searchQuery, setSearchQuery, searchQueryControl] = useControl('');
   const [loading, setLoading] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  // Recent searches live in this browser only (localStorage), never on the
-  // server — the old global history endpoint leaked every visitor's
-  // queries to everyone.
   const [history, setHistory] = useState<SearchHistoryEntry[]>(() => readSearchHistory());
-  // Inline hint under the search box, cleared as soon as the input changes
-  // (see SearchNotice in services/searchDispatch for the kinds).
   const [searchNotice, setSearchNotice] = useState<SearchNotice | null>(null);
   const searchContainerRef = React.useRef<HTMLDivElement>(null);
 
   const chainInfo = getChainInfo(currentChainId);
 
-  // Query dispatcher for the search box and history items: the shared
-  // pipeline in services/searchDispatch, with this island's own router,
-  // inline notices and history state wired in as the side-effect ports.
   const dispatchQuery = (rawQuery: string, chainId: number = currentChainId) =>
     runSearchDispatch(rawQuery, chainId, {
       navigate: to => goTo(router, to),
@@ -128,14 +113,9 @@ export function SearchBox({
   const selectHistoryItem = (entry: SearchHistoryEntry) => {
     setSearchQuery(entry.query);
     setShowHistory(false);
-    // Legacy entries predate per-chain recording: they re-run on the
-    // currently selected chain instead of one they never carried.
     void dispatchQuery(entry.query, entry.chainId ?? currentChainId);
   };
 
-  // Opens a resolved ENS address on the chain the user chose — the moment
-  // history records the entry, with the destination actually opened (not
-  // the chain the search happened to run on).
   const openEnsAddress = (query: string, address: string, targetChainId: number) => {
     setHistory(
       openEnsSearchDestination({ name: query, address }, targetChainId, to => goTo(router, to)),
@@ -150,13 +130,6 @@ export function SearchBox({
     setSearchNotice(null);
     try {
       if (onSearch) {
-        // The parent handles dispatch; history is recorded here only for
-        // queries whose destination is known up front (address deep-links
-        // immediately, block/hash are facts of one chain) — at click time,
-        // with the landing chain, through the shared core. ENS is skipped
-        // — its destination only exists after resolution — and free text
-        // ('unknown') is skipped too: its outcome is unknown until the
-        // Search view lands somewhere, and that landing is what records.
         const recorded = recordSearchAtClick(searchQuery, currentChainId);
         if (recorded !== null) setHistory(recorded);
         await onSearch(searchQuery.trim());
@@ -164,10 +137,6 @@ export function SearchBox({
         await dispatchQuery(searchQuery);
       }
     } catch (error) {
-      // A failed dispatch must be visible, not just logged: name what
-      // broke. No HTTP response at all (backend offline / not connected)
-      // is 'unreachable' with a retry; any other request failure is the
-      // data-source wording — neither is ever worded as "no results".
       const query = sanitizeInput(searchQuery.trim());
       setSearchNotice(
         isBackendUnreachable(error) ? { kind: 'unreachable', query } : { kind: 'failed', query },
@@ -231,11 +200,6 @@ export function SearchBox({
                 type="button"
                 className={searchNoticeLink}
                 onClick={() =>
-                  // No ?chain= on purpose: the query's chain is
-                  // unknown (it just missed here), so the Search view
-                  // must ask which network to search next instead of
-                  // re-running it on this one — the link opens the
-                  // network picker.
                   goTo(router, `/search?q=${encodeURIComponent(searchNotice.query)}`)}
               >
                 Choose a network →
@@ -298,9 +262,6 @@ export function SearchBox({
                 >
                   {entry.query}
                 </span>
-                {/* Legacy entries carry no chain: the badge shows
-                    where a click would run them now (the currently
-                    selected chain), which is exactly what happens. */}
                 <span className={historyType}>
                   {getChainName(entry.chainId ?? currentChainId)}
                 </span>

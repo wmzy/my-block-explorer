@@ -1,12 +1,3 @@
-// Single-writer invariant: a second OPENER (another process) must FAIL
-// without touching the live process's WAL. recoverWal used to unlink the
-// WAL on ANY open error, which turned the documented "two servers on one
-// file" mistake into silent data loss (un-checkpointed writes gone on the
-// next crash).
-//
-// DuckDB allows a second instance on the same file WITHIN one process, so
-// the lock holder must be a real child process — that is also exactly the
-// failure mode this guards (pnpm dev + dev:server).
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -73,15 +64,11 @@ describe('single-writer lock safety', () => {
     });
     await waitForReady(holder);
 
-    // A WAL next to a live database: recovery must never unlink it. (The
-    // throwaway DB may already have one; a synthetic file guarantees the
-    // regression path is exercised either way.)
     if (!existsSync(walPath)) await writeFile(walPath, 'lock-safety-probe');
 
     const sql = createDuckDBAdapter(`duckdb://${dbPath}`);
     await expect(sql('SELECT 1')).rejects.toThrow(/lock/i);
 
-    // The regression: the old catch unlinked this file as "corrupted".
     expect(existsSync(walPath)).toBe(true);
   });
 });

@@ -12,19 +12,11 @@ import { errorMessage } from '../util/errorHandler';
 
 const logger = createLogger('rpc-manager');
 
-// Default transport tuning shared by every config row the manager loads
-// and by client creation: 10s request timeout, 3 retries. The load paths
-// always plant the full set; client creation honors a user config's
-// timeout/retryCount overrides when present.
 const DEFAULT_RPC_OPTIONS = {
   timeout: 10_000,
   retryCount: 3,
 } as const;
 
-// Log-safe RPC endpoint identity: provider URLs routinely embed API keys
-// in the path or query (Alchemy/Infura style), so logs carry the HOST
-// only — never the full URL (same convention as WatchService's
-// webhookHostForLog). '<invalid-url>' marks an unparseable value.
 const rpcHostForLog = (url: string): string => {
   try {
     return new URL(url).host;
@@ -36,21 +28,10 @@ import { db, userRpcConfigs, customChains } from '../database/init';
 import { seedBuiltinLabels } from '../database/seedBuiltinLabels';
 import { createRetryableDbCall, RpcError, logError } from '../util/errorHandler';
 
-/**
- * RPC client manager
- * Creates and manages RPC clients for different chains
- */
 export class RpcManager {
   private clients = new Map<number, PublicClient>();
-  // In-flight client creations, one per chain: concurrent first-touch
-  // getClient calls join the same promise instead of racing to build
-  // (and silently discarding) duplicate clients.
   private creatingClients = new Map<number, Promise<PublicClient>>();
   private userConfigs = new Map<number, UserRpcConfig>();
-  // Lazily started: constructing the singleton (which happens at module
-  // import through the route graph) must not open DuckDB. The first read
-  // starts the load; tests that import api-app without a mock stay
-  // side-effect-free, matching services/AGENTS.md.
   private configsReady: Promise<void> | null = null;
 
   private ensureConfigs(): Promise<void> {
@@ -58,13 +39,6 @@ export class RpcManager {
     return this.configsReady;
   }
 
-  // Reload RPC configurations. The swap is atomic with the load: the old
-  // configs keep serving readers while the new ones are still loading
-  // (loadUserConfigs populates a fresh map and assigns it at the end),
-  // and cached clients are dropped only once the new URLs are live.
-  // In-flight requests that already hold an old client are unaffected —
-  // viem clients own no exclusive resources, so stranded references are
-  // benign.
   async reloadConfigs(): Promise<void> {
     const reload = this.loadUserConfigs();
     this.configsReady = reload;
@@ -73,11 +47,7 @@ export class RpcManager {
     this.creatingClients.clear();
   }
 
-  // Load user RPC configurations
   private async loadUserConfigs(): Promise<void> {
-    // Fresh map per load: fully populated here and swapped into place
-    // only at the end, so a concurrent reader never sees a half-cleared
-    // config view mid-reload.
     const configs = new Map<number, UserRpcConfig>();
 
     const loadConfigs = createRetryableDbCall(async () => {
@@ -92,16 +62,6 @@ export class RpcManager {
       }
     });
 
-    // Custom chains (user-registered, outside viem's registry): each row
-    // feeds BOTH the runtime chain registry — so every getChainInfo
-    // consumer resolves the id process-wide — and this manager's per-chain
-    // RPC fallback, exactly the way userRpcConfigs rows do. This one load
-    // path serves both the startup bootstrap (the singleton constructor)
-    // and post-write reloads; failures are logged, never fatal, so a
-    // half-open database degrades to "no custom chains" instead of
-    // crashing the server. The registry is reconciled against the table:
-    // ids whose rows disappeared (DELETE /api/chains/custom/:id) drop out
-    // here too.
     const loadCustomChains = createRetryableDbCall(async () => {
       const rows = await db.select().from(customChains);
 
@@ -115,8 +75,6 @@ export class RpcManager {
           decimals: row.decimals ?? 18,
           rpcUrl: row.rpcUrl,
         });
-        // A user RPC override (user_rpc_configs) loaded above wins over
-        // the chain's own registration URL — keep it when one exists.
         if (!configs.has(row.chainId)) {
           configs.set(row.chainId, {
             chainId: row.chainId,
@@ -142,22 +100,11 @@ export class RpcManager {
       logError(error, 'RpcManager.loadCustomChains');
     }
 
-    // Built-in label seeds: plant the curated dataset (config/
-    // builtinLabels.ts) into address_labels on first startup. This lives
-    // here because loadUserConfigs is the one bootstrap every server
-    // lifecycle shares (CLI, Vite-proxied dev, tests), so a fresh local
-    // instance gets the bundled names regardless of how it was
-    // The seeder is first-startup-only, never overwrites
-    // existing rows, and swallows its own failures.
     await seedBuiltinLabels(db);
 
     this.userConfigs = configs;
   }
 
-  // Get an RPC client. Concurrent first-touch callers share ONE creation
-  // through the per-chain in-flight promise; without it, racing callers
-  // each build their own client and the losers' clients are silently
-  // discarded while their requests still hold them.
   async getClient(chainId: number): Promise<PublicClient> {
     await this.ensureConfigs();
 
@@ -174,11 +121,6 @@ export class RpcManager {
     return creating;
   }
 
-  // One shared creation: caches the client on success and converts any
-  // failure into the public RpcError, so every awaiter of the in-flight
-  // promise sees the same outcome. The in-flight entry is dropped on
-  // settle (getClient's finally), so a failed creation is retried on the
-  // next call instead of poisoning the chain.
   private async createAndCacheClient(chainId: number): Promise<PublicClient> {
     try {
       logger.info({ chainId }, 'Creating new RPC client for chain');
@@ -186,7 +128,6 @@ export class RpcManager {
       logger.info(
         {
           configFound: !!config,
-          // Host + discriminator only — the URL itself may embed a key.
           rpcSource: config?.customRpcUrl !== undefined ? 'user-config' : 'viem-default',
           ...(config?.customRpcUrl !== undefined
             ? { rpcHost: rpcHostForLog(config.customRpcUrl) }
@@ -209,17 +150,12 @@ export class RpcManager {
     }
   }
 
-  // Create an RPC client
   private async createClient(chainId: number): Promise<PublicClient> {
-    // Get the chain definition straight from viem
     const viemChain = getChainInfo(chainId);
     if (!viemChain) {
       throw new Error(`Unsupported chain: ${chainId}`);
     }
 
-    // ONE precedence rule (config/rpcTransport): user config > registered
-    // custom chain > the chain's default + keyless failovers. An explicit
-    // endpoint is never mixed with failovers.
     const userConfig = this.userConfigs.get(chainId);
     const plan = planRpcTransport({
       chainId,
@@ -228,11 +164,8 @@ export class RpcManager {
     });
     const rpcUrl = plan.primaryUrl;
 
-    // Host + discriminator only: user URLs embed provider API keys and
-    // even defaults are unnecessary detail — chainId identifies the client.
     logger.info(
       {
-        // Keep the established log vocabulary ('viem-default').
         rpcSource: plan.source === 'default' ? 'viem-default' : plan.source,
         rpcHost: rpcHostForLog(rpcUrl),
       },
@@ -243,9 +176,6 @@ export class RpcManager {
       timeout: userConfig?.timeout ?? DEFAULT_RPC_OPTIONS.timeout,
       retryCount: userConfig?.retryCount ?? DEFAULT_RPC_OPTIONS.retryCount,
     };
-    // The plan already decided: explicit endpoint alone, or the default
-    // with the keyless failover list behind it. Same rule as the browser
-    // client and the MCP gateway.
     const primary = http(rpcUrl, transportOptions);
     return createPublicClient({
       chain: viemChain,
@@ -259,18 +189,15 @@ export class RpcManager {
     });
   }
 
-  // Get the chain name
   getChainName(chainId: number): string {
     const chain = getChainInfo(chainId);
     return chain?.name ?? `Chain ${chainId}`;
   }
 
-  // Get a user RPC configuration
   getUserRpcConfig(chainId: number): UserRpcConfig | undefined {
     return this.userConfigs.get(chainId);
   }
 
-  // Test an RPC connection
   async testRpcConnection(
     chainId: number,
     rpcUrl?: string,
@@ -278,7 +205,6 @@ export class RpcManager {
     try {
       const startTime = Date.now();
 
-      // Create a temporary client for the test
       const viemChain = getChainInfo(chainId);
       if (!viemChain) {
         return { success: false, error: 'Unsupported chain' };
@@ -290,7 +216,6 @@ export class RpcManager {
         transport: http(testUrl, { timeout: 5000 }),
       });
 
-      // Simple RPC call test
       await testClient.getBlockNumber();
 
       const latency = Date.now() - startTime;
@@ -303,7 +228,6 @@ export class RpcManager {
     }
   }
 
-  // Tear down all client connections
   cleanup(): void {
     this.clients.clear();
     this.creatingClients.clear();
@@ -311,5 +235,4 @@ export class RpcManager {
   }
 }
 
-// Global RPC manager instance
 export const rpcManager = new RpcManager();

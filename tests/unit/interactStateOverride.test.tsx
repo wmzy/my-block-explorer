@@ -1,27 +1,17 @@
-// Interact state-override wiring tests, end to end along the real seam:
-// the FunctionCallForm disclosure (write forms only) parses the textarea on
-// submit, an absent/empty override keeps the 6th onCall argument undefined,
-// a valid one arrives as the converted viem structure, and invalid input
-// renders the field-path sentences inline while blocking the simulate. One
-// level deeper, the simulate request composer (simulateContract) omits the
-// stateOverride key entirely when none is given (byte-identical wire) and
-// forwards it verbatim when it is. The wallet broadcast path never sees
-// the override — its transaction carries from/to/data only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, createRoutes } from '@native-router/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { CONTRACT } from './pages/helpers/token/interactFixtures';
+import { renderRoutedCallForm } from './pages/helpers/token/callFormHarness';
+import { makeWallet } from './pages/helpers/token/walletStub';
 
-import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
 import { simulateContract } from '@/util/contractInteraction';
 import { createRpcClient } from '@/util/realTimeData';
 import { parseStateOverrideInput, toViemStateOverride } from '@/views/Contract/stateOverrideInput';
-import type { EIP1193Provider } from '@/util/wallet';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractAbi';
+import type { ContractFunctionInput } from '@/types/contractInteraction';
 
 const ADDR = '0x1111111111111111111111111111111111111111';
 const SENDER = '0x3333333333333333333333333333333333333333';
-const CONTRACT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-const TX_HASH = '0xabcd00000000000000000000000000000000000000000000000000000000beef';
 const SLOT = '0x0000000000000000000000000000000000000000000000000000000000000001';
 const VALUE = '0x0000000000000000000000000000000000000000000000000000000000000042';
 
@@ -35,9 +25,6 @@ const VALID_OVERRIDE_VIEM = [
   },
 ];
 
-// The Interact panel talks to the chain through viem clients from
-// createRpcClient; swap just that factory so the request composition
-// stays real while the transport is a spy.
 vi.mock('@/util/realTimeData', async importOriginal => {
   const actual = await importOriginal<typeof import('@/util/realTimeData')>();
   return { ...actual, createRpcClient: vi.fn() };
@@ -68,55 +55,13 @@ const makeReadFunc = (
   source: 'impl',
 });
 
-type RequestArgs = { method: string; params?: unknown[] | Record<string, unknown> };
-
-// EIP-1193 stub on the wallet boundary (contractWalletSend test pattern):
-// chain matches, one account, a successful send — every request recorded.
-const makeWallet = () => {
-  const calls: RequestArgs[] = [];
-  const request = async (args: RequestArgs): Promise<unknown> => {
-    calls.push(args);
-    switch (args.method) {
-      case 'eth_chainId':
-        return '0x1';
-      case 'eth_requestAccounts':
-        return [SENDER];
-      case 'eth_sendTransaction':
-        return TX_HASH;
-      default:
-        return null;
-    }
-  };
-  const provider: EIP1193Provider = { request, on: vi.fn(), removeListener: vi.fn() };
-  return { provider, calls };
-};
-
-const NullView = () => null;
-const routes = createRoutes([{ path: '/chain/:chainId/tx/:txHash', component: () => NullView }]);
-
-// The wallet-sent success card renders a TypedLink, so the form mounts
-// inside a MemoryRouter (callTraceCard test pattern); the form itself has
-// no other routing dependency.
 function renderForm(func: TestFunction, withWallet = false) {
   const onCall = vi.fn();
-  const wallet = makeWallet();
-  render(
-    <MemoryRouter routes={routes} initialEntries={['/chain/1/contract/0xtest']}>
-      <FunctionCallForm
-        func={func}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        walletProvider={withWallet ? wallet.provider : null}
-      />
-    </MemoryRouter>,
-  );
-  // Function forms render collapsed; expand like a real user would.
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(func.name) }));
+  const wallet = makeWallet({ accounts: [SENDER] });
+  renderRoutedCallForm('/chain/1/contract/0xtest', func, onCall, {
+    contractAddress: CONTRACT,
+    walletProvider: withWallet ? wallet.provider : null,
+  });
   return { onCall, wallet };
 }
 
@@ -210,7 +155,6 @@ describe('FunctionCallForm state-override disclosure', () => {
     ).toBeInTheDocument();
     expect(onCall).not.toHaveBeenCalled();
 
-    // Correcting the map clears the error and releases the submit.
     typeOverride(`{"${ADDR}":{"balance":"0x1"}}`);
     clickSimulate();
     expect(
@@ -234,12 +178,10 @@ describe('FunctionCallForm state-override disclosure', () => {
     );
     const send = wallet.calls.find(call => call.method === 'eth_sendTransaction');
     if (send === undefined) throw new Error('eth_sendTransaction was never issued');
-    // eth_sendTransaction shape only: from/to/data — no override surface.
     const tx = (send.params as Array<Record<string, unknown>>)[0];
     expect(Object.keys(tx).sort()).toEqual(['data', 'from', 'to']);
     expect(tx.from).toBe(SENDER);
     expect(tx.to).toBe(CONTRACT);
-    // The simulate path (which owns overrides) never fired.
     expect(onCall).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,3 @@
-// Contract for util/useQuery's ownResult settle guard: the query store
-// keeps the last settle across an args switch, so only a payload whose own
-// echo matches EVERY passed key serves — anything else is absent.
 import { describe, expect, it } from 'vitest';
 
 import { ownResult } from '@/util/useQuery';
@@ -34,7 +31,6 @@ describe('ownResult', () => {
   });
 
   it('does not require keys the caller did not pass', () => {
-    // value is never compared here — partial args stay partial.
     expect(ownResult(payload, { chainId: 1 })).toBe(payload);
   });
 });

@@ -1,13 +1,3 @@
-/**
- * EventStatistics coverage metric: progress is the union of covered range
- * intervals over the [min fromBlock, max toBlock] span — overlaps must not
- * double-count (sweep-merge), completed ranges count fully, and every
- * checkpointed range (indexing, paused, errored) counts its walked blocks.
- * These tests pin the sweep directly plus render-level checks that the bar
- * consumes the same endpoint as IndexingRangeManager, scopes the metric to
- * the configured ranges, and polls at the manager's 3s cadence.
- */
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import EventStatistics, { computeIndexingCoverage } from '@/components/events/EventStatistics';
@@ -37,7 +27,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('does not double-count overlapping completed ranges', () => {
-    // [0,100] and [50,150] overlap on [50,100]: union is 151 blocks, span 151.
     const result = computeIndexingCoverage([
       range(0, 100, 'completed'),
       range(50, 150, 'completed'),
@@ -48,8 +37,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('counts only the covered share when ranges do not span the full distance', () => {
-    // Completed [0,100] (101 blocks) + pending [1000,2000] contributes nothing;
-    // span is [0,2000] = 2001 blocks.
     const result = computeIndexingCoverage([
       range(0, 100, 'completed'),
       range(1000, 2000, 'pending'),
@@ -65,7 +52,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('counts the walked suffix of a backward-indexing range, not the prefix', () => {
-    // Backward indexing walks down from toBlock: only [750,1000] is done.
     const result = computeIndexingCoverage([
       range(0, 1000, 'indexing', { currentBlock: 750, direction: 'backward' }),
     ]);
@@ -73,7 +59,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('counts the walked blocks of a paused range (~90% of its span)', () => {
-    // Paused forward range [0,100] checkpointed at 90: [0,90] = 91 of 101.
     const result = computeIndexingCoverage([range(0, 100, 'paused', { currentBlock: 90 })]);
     expect(result.coveredBlocks).toBe(91);
     expect(result.spanBlocks).toBe(101);
@@ -81,8 +66,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('counts the walked blocks of an errored backward range, not the untouched prefix', () => {
-    // Errored backward range [0,1000] checkpointed at 750: only [750,1000]
-    // was walked before the failure.
     const result = computeIndexingCoverage([
       range(0, 1000, 'error', { currentBlock: 750, direction: 'backward' }),
     ]);
@@ -90,8 +73,6 @@ describe('computeIndexingCoverage', () => {
   });
 
   it('merges a paused range into an overlapping completed range without double-counting', () => {
-    // Completed [0,100] plus paused [50,150] checkpointed at 100 (walked
-    // [50,100], already covered) — union stays 101 of the 151-block span.
     const result = computeIndexingCoverage([
       range(0, 100, 'completed'),
       range(50, 150, 'paused', { currentBlock: 100 }),
@@ -121,8 +102,6 @@ describe('computeIndexingCoverage', () => {
       range('18000000', '18001000', 'completed'),
       range('18000500', '18002000', 'indexing', { currentBlock: '18001000' }),
     ]);
-    // Union: [18000000,18001000] completed (1001) + [18000500,18001000] walked
-    // (501, fully contained in the completed part) = 1001; span 2001.
     expect(result.coveredBlocks).toBe(1001);
     expect(result.spanBlocks).toBe(2001);
   });
@@ -148,9 +127,6 @@ describe('EventStatistics coverage metric', () => {
   };
 
   beforeEach(() => {
-    // The shared ranges cache outlives a component tree; each test mounts
-    // against a cold cache so fixtures from a previous test cannot
-    // stale-serve into this one.
     clearAllCaches();
     vi.clearAllMocks();
   });
@@ -160,23 +136,17 @@ describe('EventStatistics coverage metric', () => {
   });
 
   it('renders union coverage from the ranges endpoint, replacing the linear Blocks metric', async () => {
-    // Completed [0,99] (100 blocks) + forward indexing [100,299] walked to
-    // 199 (100 blocks) over a [0,299] span = 200/300 = 66.7%.
     mockEndpoints([range(0, 99, 'completed'), range(100, 299, 'indexing', { currentBlock: 199 })]);
 
     render(<EventStatistics chainId={1} contractAddress={ADDRESS as `0x${string}`} />);
 
     expect(await screen.findByText(/Indexing coverage/)).toBeInTheDocument();
     expect(screen.getByText(/66\.7%/)).toBeInTheDocument();
-    // The denominator hint keeps 100% from reading as "complete contract
-    // history" — it is scoped to the configured ranges.
     expect(screen.getByText(/of your configured block ranges/)).toBeInTheDocument();
     expect(screen.queryByText(/Blocks:/)).toBeNull();
   });
 
   it('renders walked paused/error coverage alongside completed ranges', async () => {
-    // Completed [0,99] (100) + paused [100,299] walked to 199 (100) over a
-    // [0,299] span = 66.7% — a paused range contributes its walked blocks.
     mockEndpoints([range(0, 99, 'completed'), range(100, 299, 'paused', { currentBlock: 199 })]);
 
     render(<EventStatistics chainId={1} contractAddress={ADDRESS as `0x${string}`} />);
@@ -190,8 +160,6 @@ describe('EventStatistics coverage metric', () => {
 
     render(<EventStatistics chainId={1} contractAddress={ADDRESS as `0x${string}`} />);
 
-    // Settle the initial fetch under fake timers, then watch one tick land
-    // exactly at 3s (the old 5s cadence would still be silent).
     await act(async () => {});
     expect(screen.getByText(/Indexing coverage/)).toBeInTheDocument();
     vi.mocked(get).mockClear();
@@ -204,7 +172,7 @@ describe('EventStatistics coverage metric', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(vi.mocked(get)).toHaveBeenCalledTimes(2); // status + ranges
+    expect(vi.mocked(get)).toHaveBeenCalledTimes(2);
   });
 
   it('polls at 3s when a range is indexing even if the aggregate status lags at idle', async () => {

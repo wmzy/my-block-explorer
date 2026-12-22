@@ -1,6 +1,3 @@
-// Unit tests for the symbolic slot expressions and the copyable
-// read snippets. Snippet assertions check the exact runnable shape —
-// imports must cover every viem identifier the expression references.
 import { describe, expect, it } from 'vitest';
 import { getDefaultRpcUrl } from '@/config/chains';
 import {
@@ -62,7 +59,6 @@ const value = await client.getStorageAt({
 console.log(value);
 `,
     );
-    // No helper import that the expression does not use.
     expect(snippet).not.toContain('keccak256');
     expect(snippet).not.toContain('pad(');
     expect(snippet).not.toContain('concat');
@@ -98,9 +94,6 @@ console.log(value);
   });
 
   it('falls back to mainnet with a TODO for zksync 324 — outside the curated set', () => {
-    // The private table this module once carried mapped 324 → zksync; the
-    // shared VIEM_CHAIN_EXPORTS table is exactly POPULAR_CHAINS (which
-    // keeps fantom 250 instead), so 324 now takes the honest fallback.
     const snippet = buildViemReadSnippet({ chainId: 324, address: ADDR, slotExpr: '0n' });
     expect(snippet).toContain('import { mainnet } from \'viem/chains\';');
     expect(snippet).toContain('chain: mainnet, // TODO: chainId 324');
@@ -130,7 +123,6 @@ describe('buildCastStorageCommand', () => {
   });
 
   it('uses an explicit <RPC_URL> placeholder when no default is known', () => {
-    // 482918233 is not a known chain — no default RPC exists for it.
     expect(buildCastStorageCommand({ address: ADDR, slot: asHex('0x0'), chainId: 482918233 })).toBe(
       `cast storage ${ADDR} 0x0 --rpc-url <RPC_URL>`,
     );

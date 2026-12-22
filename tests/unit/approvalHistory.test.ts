@@ -1,13 +1,3 @@
-// Approval-history retention: the SAME owner-pinned sweep that reduces
-// logs to distinct pairs also retains the raw events as a bounded,
-// newest-first timeline (cap 200 + historyTruncated flag). These pin the
-// event projection — kind mapping straight from the topic vectors, the
-// desc (block, logIndex) ordering across the two interleaved queries,
-// the cap/truncate honesty, and null values for the NFT kinds — plus the
-// revocation rule: an ApprovalForAll(false) log is a REVOCATION and is
-// excluded (the wire shape cannot say "unapproved"), while an ERC-20
-// value of '0' stays visible. Pair semantics stay pinned by
-// approvalScanService.test.ts / approvalScanKinds.test.ts.
 import { describe, it, expect } from 'vitest';
 import { encodeEventTopics, type Address } from 'viem';
 import {
@@ -30,15 +20,10 @@ const OPERATOR_B = '0x3333333333333333333333333333333333333333' as Address;
 const TOKEN_NFT = '0xAaBbCcDdEeFf00112233445566778899aAbBcCdD' as Address;
 const TOKEN_20 = '0xB0B0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0' as Address;
 
-// --- harness (approvalScanKinds.test.ts shape) ------------------------------
-
 type HarnessOptions = {
   logs?: ScanLog[];
 };
 
-// Mirrors the two owner-pinned eth_getLogs queries; the current-state
-// multicall is irrelevant to history (it never feeds it) and reads
-// permissive defaults so the pair side stays quiet.
 const makeHarness = (options: HarnessOptions = {}) => {
   const client: ApprovalScanClient = {
     getBlockNumber: async () => 10_000n,
@@ -78,14 +63,11 @@ describe('ApprovalScanService - history events', () => {
     const result = await service.getApprovals(1, OWNER);
 
     expect(result.history).toHaveLength(3);
-    // Kind and approvalEvent follow straight from the topic vectors: the
-    // shared Approval topic0 by topic count, ApprovalForAll by its own.
     expect(result.history.map(event => [event.kind, event.approvalEvent])).toEqual([
       ['erc20', 'Approval'],
       ['erc721', 'Approval'],
       ['erc1155', 'ApprovalForAll'],
     ]);
-    // Wire contract: lowercase parties, raw token address, block and tx.
     expect(result.history[0]).toEqual({
       kind: 'erc20',
       approvalEvent: 'Approval',
@@ -94,7 +76,6 @@ describe('ApprovalScanService - history events', () => {
       spender: SPENDER_A.toLowerCase(),
       blockNumber: 30,
       txHash: txHashOf(30),
-      // BigInt-exact decimal string from the log's data word.
       value: '1500000000000000000',
     });
     expect(result.history[1]?.token).toBe(TOKEN_NFT.toLowerCase());
@@ -102,18 +83,12 @@ describe('ApprovalScanService - history events', () => {
   });
 
   it('orders newest-first by (block, logIndex) — across the two interleaved queries', async () => {
-    // Same block, both families: the higher logIndex leads regardless of
-    // which query returned it; delivery order in the array is ascending
-    // junk that must not survive.
     const { service } = makeHarness({
       logs: [
         erc1155Log(TOKEN_NFT, OWNER, OPERATOR_B, true, 40, 0),
         erc20Log(TOKEN_20, OWNER, SPENDER_A, 5n, 40, 3),
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 9n, 40, 1),
         erc20Log(TOKEN_20, OWNER, SPENDER_A, 6n, 5, 0),
-        // Block 6_500 lands in a NEWER chunk than 40 (chunks walk
-        // newest-first over disjoint ranges): the chunk boundary must
-        // not reorder events.
         erc20Log(TOKEN_20, OWNER, SPENDER_A, 7n, 6_500, 0),
       ],
     });
@@ -130,9 +105,6 @@ describe('ApprovalScanService - history events', () => {
   });
 
   it('caps the timeline at 200 newest events and flags the truncation honestly', async () => {
-    // 230 same-pair grants: ONE distinct pair (the snapshot dedupes) but
-    // 230 raw events (the timeline does not) — the cap keeps the newest
-    // MAX_APPROVAL_HISTORY_EVENTS and says the rest were dropped.
     expect(MAX_APPROVAL_HISTORY_EVENTS).toBe(200);
     const logs: ScanLog[] = [];
     for (let i = 0; i < 230; i += 1) {
@@ -145,12 +117,9 @@ describe('ApprovalScanService - history events', () => {
     expect(result.pairCount).toBe(1);
     expect(result.history).toHaveLength(200);
     expect(result.historyTruncated).toBe(true);
-    // Newest-first retention: the newest block leads and the oldest
-    // events (blocks 1..30) are the dropped ones.
     expect(result.history[0]?.blockNumber).toBe(230);
     expect(result.history[0]?.value).toBe('230');
     expect(result.history.at(-1)?.blockNumber).toBe(31);
-    // Under the cap: no flag, everything retained.
     const small = await makeHarness({ logs: logs.slice(0, 12) }).service.getApprovals(1, OWNER);
     expect(small.history).toHaveLength(12);
     expect(small.historyTruncated).toBe(false);
@@ -162,8 +131,6 @@ describe('ApprovalScanService - history events', () => {
         erc20Log(TOKEN_20, OWNER, SPENDER_A, 0n, 30, 0),
         erc721Log(TOKEN_NFT, OWNER, SPENDER_A, 7n, 20, 0),
         erc1155Log(TOKEN_NFT, OWNER, OPERATOR_B, true, 10, 0),
-        // Malformed ERC-20 data word: no honest amount exists → no event
-        // (shape-level failure, not a guessed '0').
         {
           ...erc20Log(TOKEN_20, OWNER, OPERATOR_B, 1n, 5, 0),
           data: '0xdeadbeef',
@@ -174,7 +141,6 @@ describe('ApprovalScanService - history events', () => {
     const result = await service.getApprovals(1, OWNER);
 
     expect(result.history.map(event => [event.kind, event.value])).toEqual([
-      // An ERC-20 revocation stays visible — value '0' IS the event.
       ['erc20', '0'],
       ['erc721', null],
       ['erc1155', null],
@@ -185,9 +151,6 @@ describe('ApprovalScanService - history events', () => {
     const { service } = makeHarness({
       logs: [
         erc1155Log(TOKEN_NFT, OWNER, OPERATOR_B, true, 30, 0),
-        // approved=false: the pair is still DISCOVERED (the current-state
-        // read sorts it out), but the timeline cannot represent a
-        // revocation in its field set — excluded.
         erc1155Log(TOKEN_NFT, OWNER, SPENDER_A, false, 20, 0),
       ],
     });

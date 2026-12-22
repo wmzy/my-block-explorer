@@ -1,11 +1,5 @@
-/**
- * Unit tests for the pure CSV row formatter in EventExportService.
- */
-
 import { describe, it, expect, vi } from 'vitest';
 
-// buildEventsCsv never touches the db; stub it so importing the module does
-// not pull RpcManager's import-time config query against a real database.
 vi.mock('@/database/drizzle', () => ({
   db: {
     select: () => ({ from: () => Promise.resolve([]) }),
@@ -36,7 +30,6 @@ describe('buildEventsCsv', () => {
   it('renders plain fields unquoted', () => {
     const csv = buildEventsCsv([row()]);
     const dataLine = csv.split('\r\n')[1];
-    // decodedArgs contains quotes, so RFC 4180 requires quoting + doubling.
     expect(dataLine).toBe(
       '100,2023-11-14T22:13:20.000Z,0xabc,3,Transfer,"{""owner"":""0xabc""}",0xdef,true',
     );
@@ -50,7 +43,6 @@ describe('buildEventsCsv', () => {
     expect(dataLine).toBe(
       '100,2023-11-14T22:13:20.000Z,0xabc,3,"A,B","{""q"":""say """"hi"""""",""nl"":""l1\nl2""}",0xdef,true',
     );
-    // Round-trip through a naive RFC 4180 consumer keeps the original values.
     const quoted = dataLine.match(/"([^"]*(?:""[^"]*)*)"/g) ?? [];
     expect(quoted).toContain('"A,B"');
   });

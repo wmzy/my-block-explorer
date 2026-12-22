@@ -7,27 +7,46 @@ export function isAddress(value: unknown): boolean {
   return typeof value === 'string' && isAddressShape(value);
 }
 
+// address, address[] or a fixed-size address[N] (N >= 1, no leading zero).
 export function isAddressType(type: string): boolean {
-  if (type === 'address') {
-    return true;
-  }
-  if (type === 'address[]') {
-    return true;
-  }
-  if (/^address\[([1-9]\d*)\]$/.test(type)) {
-    return true;
-  }
-  return false;
+  return type === 'address' || type === 'address[]' || /^address\[[1-9]\d*\]$/.test(type);
 }
 
 type FormatOptions = {
   chainId: number;
-  outputs: Array<{ name: string; type: string }>;
+  outputs: ReadonlyArray<{ name: string; type: string }>;
   truncateLength?: number;
 };
 
 function getAddressHref(chainId: number, address: string): string {
   return `/chain/${chainId}/address/${address}`;
+}
+
+function renderAddressList(
+  chainId: number,
+  values: readonly unknown[],
+  truncateLength: number,
+): React.ReactNode {
+  return (
+    <span>
+      [
+      {values.map((item, idx) => {
+        const value = typeof item === 'bigint' ? item.toString() : String(item);
+        const truncated = truncateMiddle(value, truncateLength, truncateLength);
+        return (
+          <span key={idx}>
+            {idx > 0 && ', '}
+            <CopyableHash
+              value={value}
+              truncated={truncated}
+              href={getAddressHref(chainId, value)}
+            />
+          </span>
+        );
+      })}
+      ]
+    </span>
+  );
 }
 
 export function formatResultWithLinks(result: unknown, options: FormatOptions): React.ReactNode {
@@ -49,23 +68,7 @@ export function formatResultWithLinks(result: unknown, options: FormatOptions): 
 
   if (Array.isArray(result)) {
     if (result.length > 0 && typeof result[0] === 'string' && isAddress(result[0])) {
-      return (
-        <span>
-          [
-          {result.map((item, idx) => {
-            const value = typeof item === 'bigint' ? item.toString() : String(item);
-            const truncated = truncateMiddle(value, truncateLength, truncateLength);
-            const href = getAddressHref(chainId, value);
-            return (
-              <span key={idx}>
-                {idx > 0 && ', '}
-                <CopyableHash value={value} truncated={truncated} href={href} />
-              </span>
-            );
-          })}
-          ]
-        </span>
-      );
+      return renderAddressList(chainId, result, truncateLength);
     }
     return String(result);
   }
@@ -94,19 +97,7 @@ export function formatResultWithLinks(result: unknown, options: FormatOptions): 
       } else if (outputDef && isAddressType(outputDef.type) && Array.isArray(value)) {
         formattedFields.push(
           <span key={key}>
-            {key}: [
-            {value.map((v, i) => {
-              const strVal = typeof v === 'bigint' ? v.toString() : String(v);
-              const truncated = truncateMiddle(strVal, truncateLength, truncateLength);
-              const href = getAddressHref(chainId, strVal);
-              return (
-                <span key={i}>
-                  {i > 0 && ', '}
-                  <CopyableHash value={strVal} truncated={truncated} href={href} />
-                </span>
-              );
-            })}
-            ]
+            {key}: {renderAddressList(chainId, value, truncateLength)}
           </span>,
         );
       } else {

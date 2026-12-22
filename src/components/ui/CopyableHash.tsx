@@ -6,8 +6,6 @@ import { toastCopy } from '@/util/clipboard';
 
 const copyable = css`
   cursor: pointer;
-  /* Click-to-copy affordance: the hover dim glides in (the title tooltip
-     carries the full value; the cursor signals the action). */
   transition: opacity var(--haze-duration-fast, 0.12s) var(--haze-ease, ease);
 
   &:hover {
@@ -26,7 +24,6 @@ export function CopyableHash({ value, truncated, href, className }: CopyableHash
   const handleCopy = async (e: React.MouseEvent) => {
     if (href) return;
     e.preventDefault();
-    // Shared copy+toast tail: the default wording this cell always shipped.
     await toastCopy(value);
   };
 

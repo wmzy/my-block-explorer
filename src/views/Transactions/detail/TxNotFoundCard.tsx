@@ -9,13 +9,6 @@ import { POPULAR_CHAINS, getChainName } from '@/config/chains';
 
 import { notFoundActionButtonStyle, notFoundListStyle } from './styles';
 
-// The tx-not-found card. A valid-looking hash with no match has exactly
-// three realistic causes, each with its own recovery path. The previous
-// single "may exist on another network or be pending" sentence folded the
-// reorg case in and sent orphaned-transaction owners hunting through
-// chains that never had the hash. The hash itself stays visible and
-// copyable — without a found transaction this card is the only place it
-// appears on the page.
 export function TxNotFoundCard({
   txHash,
   chainId,
@@ -27,9 +20,6 @@ export function TxNotFoundCard({
   onChainChange: (newChainId: number) => void;
   onRetry: () => void;
 }) {
-  // Same-hash quick jumps for the wrong-network cause: the tx hash is
-  // chain-agnostic, so switching re-resolves this exact hash on the target
-  // chain instead of kicking the user to the chain home page.
   const otherPopularChains = POPULAR_CHAINS.filter(chain => chain.id !== chainId).slice(0, 4);
   return (
     <Card>

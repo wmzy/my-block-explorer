@@ -43,8 +43,6 @@ const proxyToggleStyles = css`
   }
 `;
 
-// Shape of the custom-ABI badge; colors come from the shared badgeWarn
-// family (composed at the JSX site).
 const customAbiBadgeStyles = css`
   display: inline-flex;
   align-items: center;

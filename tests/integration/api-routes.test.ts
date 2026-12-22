@@ -2,16 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import app, { API_ENDPOINT_DIRECTORY } from '@/api-app';
 
-// The version reported by /api and /api/health is the package.json field
-// (src/version.ts) — pin the contract, not the literal, so releases don't
-// break this test.
 const packageVersion: string = createRequire(import.meta.url)('../../package.json').version;
 
-// The rpc-configs GET is the only db-backed route this file exercises.
-// DuckDB files are single-writer and other suite files may legitimately
-// hold data/blockchain.db while this file runs in a parallel fork, so the
-// db client is mocked (schema table exports stay real) to keep these
-// tests deterministic and isolated from on-disk state.
 vi.mock('@/database/init', async importOriginal => {
   const actual = await importOriginal<typeof import('@/database/init')>();
   return {
@@ -40,13 +32,6 @@ describe('API routes', () => {
     });
 
     it('advertises only real mounted routes', async () => {
-      // The index once carried its own hand-maintained list, which drifted
-      // to advertise /api/blocks, /api/transactions and /api/addresses —
-      // paths that have never existed (the chain-scoped surface lives
-      // under /api/chains/{chainId}). It now embeds the shared directory,
-      // and every directory template is proven against the routes Hono
-      // actually registered (curl-free: query strings stripped, {param}
-      // placeholders rewritten to hono's :param form).
       const response = await app.request('/api', { method: 'GET' });
       expect(response.status).toBe(200);
 
@@ -97,18 +82,11 @@ describe('API routes', () => {
       expect(data).toHaveProperty('message');
       expect(data).toHaveProperty('statusCode', 404);
       expect(data).toHaveProperty('timestamp');
-      // The hint quotes the same single directory the /api index serves.
       expect(data.details).toEqual({ availableEndpoints: [...API_ENDPOINT_DIRECTORY] });
     });
   });
 
   describe('thrown validation errors use the unified JSON envelope', () => {
-    // Routes that let server/validation.ts's HTTPExceptions escape (blocks,
-    // transactions, addresses, …) used to surface Hono's plain-text
-    // exception page. The app-level onError now maps them onto the same
-    // createApiError envelope as every other error path, because the
-    // frontend (util/http.ts toApiError) only reads JSON bodies — a
-    // plain-text 400 degraded to a bare "HTTP 400" with the reason lost.
     it('wraps an unsupported-chain throw (addresses route)', async () => {
       const response = await app.request(
         '/api/chains/999999/addresses/0x1111111111111111111111111111111111111111',
@@ -136,8 +114,6 @@ describe('API routes', () => {
     });
 
     it('keeps the checksum-failure tier distinguishable via message', async () => {
-      // Mixed-case with a wrong EIP-55 checksum: the frontend branches its
-      // input guidance on this tier, so the message must survive verbatim.
       const response = await app.request(
         '/api/chains/1/addresses/0xAaBbccDDeeFF00112233445566778899aabbccdd',
       );
@@ -148,12 +124,6 @@ describe('API routes', () => {
   });
 
   describe('admin gating (no env vars)', () => {
-    // Gating model: rpc-config READS are open (endpoint URLs, no secrets).
-    // rpc-config WRITES use the opt-in gate (requireAdminTokenIfConfigured):
-    // without ADMIN_TOKEN a local zero-config session can save; with one
-    // configured they reject. The performance subtree stays strictly
-    // fail-closed, and the debug routes stay unmounted when
-    // ENABLE_DEBUG_API is not opted in.
     beforeEach(() => {
       vi.stubEnv('ADMIN_TOKEN', '');
     });
@@ -244,9 +214,6 @@ describe('API routes', () => {
     it('lets a matching x-admin-token through', async () => {
       vi.stubEnv('ADMIN_TOKEN', 'test-admin-token');
 
-      // sql/query with an empty body reaches the handler's validation and
-      // dies there with 400 (no DB touch), so it is a safe probe for the
-      // authorized pass-through path — a 403 would mean the gate held.
       const response = await app.request('/api/sql/query', {
         method: 'POST',
         headers: { 'x-admin-token': 'test-admin-token' },

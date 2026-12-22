@@ -1,12 +1,3 @@
-// ChainResetBanner render contract: it stays invisible without a
-// detection, shows the pinned honest copy when the chain's head went
-// backwards, keys dismissal by the regressed-from head (a NEW regression
-// re-arms the banner), and wires the clear button to the API client —
-// success toasts the honest counts and re-baselines detection, a 403
-// surfaces the admin-token guidance, other failures surface verbatim.
-// The detection hook and the clear client are stubbed at the module
-// boundary; the REAL head-keyed dismissal storage runs against jsdom
-// localStorage (which is the durable half of the dismiss logic).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -69,8 +60,6 @@ describe('visibility', () => {
     expect(screen.getByTestId('chain-reset-lead')).toHaveTextContent(
       'This chain looks like it was reset — cached contract data may be stale.',
     );
-    // The detail names both heads and the honest scope (cached-immutable
-    // entries only; event data kept).
     expect(screen.getByTestId('chain-reset-body')).toHaveTextContent('1,200');
     expect(screen.getByTestId('chain-reset-body')).toHaveTextContent('refetched on demand');
     expect(screen.getByTestId('chain-reset-body')).toHaveTextContent('event data is kept');
@@ -91,8 +80,6 @@ describe('dismissal is keyed by the regressed-from head', () => {
     detect(suspectedAt(1_200));
     renderBanner();
 
-    // Visible before the click (guards the later absence assertion from
-    // being vacuously true).
     expect(screen.getByTestId('chain-reset-lead')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('chain-reset-dismiss'));
@@ -102,7 +89,6 @@ describe('dismissal is keyed by the regressed-from head', () => {
   });
 
   it('re-arms for a NEW regression (a different high-water head)', () => {
-    // The old regression's dismissal must not silence a later one.
     localStorage.setItem('be:chainResetDismissed:31337:1200', '1');
     detect(suspectedAt(2_500));
 
@@ -149,8 +135,6 @@ describe('Clear cached data', () => {
     fireEvent.click(screen.getByTestId('chain-reset-clear'));
     await waitFor(() => expect(mocks.clearChainCachedData).toHaveBeenCalled());
 
-    // acknowledgeChainReset is the REAL function from the partial mock:
-    // the stored high-water head must now read as the current head.
     await waitFor(() => {
       const raw = localStorage.getItem('be:lastHead:31337');
       expect(raw).not.toBeNull();
@@ -167,10 +151,9 @@ describe('Clear cached data', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('chain-reset-error')).toHaveTextContent(
-        'Requires admin token — set it via ⚙ RPC → Admin token.',
+        'Requires admin token — set it via ⚙️ RPC → Admin token.',
       ),
     );
-    // The banner stays: the failure is recoverable by entering a token.
     expect(screen.getByTestId('chain-reset-lead')).toBeInTheDocument();
   });
 
@@ -184,7 +167,6 @@ describe('Clear cached data', () => {
       expect(screen.getByTestId('chain-reset-error')).toHaveTextContent('duckdb hiccup'),
     );
 
-    // A non-API failure (e.g. no backend at all) gets the honest fallback.
     mocks.clearChainCachedData.mockRejectedValueOnce(new Error('network gone'));
     fireEvent.click(screen.getByTestId('chain-reset-clear'));
     await waitFor(() =>

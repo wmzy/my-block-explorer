@@ -1,11 +1,3 @@
-// SQL console: an admin-only, read-only window onto this explorer's own
-// DuckDB — "query your own indexer". Deliberately NOT chain-scoped: every
-// other page narrows to /chain/:chainId because it renders one network's
-// RPC/indexed view, but the console queries the single main database where
-// all chains' indexed rows live — the copy says so, and no chain param is
-// read. Guarded server-side by the STRICT admin tier (fails closed without
-// ADMIN_TOKEN); the honest states below cover exactly the ways that gate
-// and the local power-user workflow can present themselves.
 import { useState, type KeyboardEvent } from 'react';
 import { css } from '@linaria/core';
 import { useChainlessNav } from '@/views/chainNav';
@@ -30,19 +22,12 @@ import { SQL_CONSOLE_STORAGE_KEY } from '@/util/storageKeys';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 
-// --- Query history (localStorage, max 10, click to refill the editor) ---
-
-// Canonical literal lives in the manifest (util/storageKeys.ts);
-// re-exported under this module's historical name so existing
-// consumers keep this import point.
 export { SQL_CONSOLE_STORAGE_KEY as SQL_HISTORY_KEY };
 export const SQL_HISTORY_MAX = 10;
 
 export function readSqlHistory(): string[] {
   const raw = readStorageItem(SQL_CONSOLE_STORAGE_KEY);
   if (raw === null) return [];
-  // The JSON parse keeps its own guard: unreadable or hand-corrupted
-  // storage degrades to "no history".
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -55,8 +40,6 @@ export function readSqlHistory(): string[] {
     .slice(0, SQL_HISTORY_MAX);
 }
 
-// Pure history step: a re-run query moves to the front instead of
-// duplicating, and the list never exceeds the cap.
 export function pushSqlHistory(history: string[], query: string): string[] {
   const trimmed = query.trim();
   if (trimmed === '') return history;
@@ -64,31 +47,17 @@ export function pushSqlHistory(history: string[], query: string): string[] {
 }
 
 function persistSqlHistory(history: string[]): void {
-  // Storage unavailable (private mode): history lives for this session only.
   writeStorageItem(SQL_CONSOLE_STORAGE_KEY, JSON.stringify(history));
 }
 
-// --- Error classification (shared leaf: util/adminGate.ts) ---
-
-// The STRICT admin gate's two distinct 403 faces: 'unconfigured' = the
-// server has no ADMIN_TOKEN at all (fail-closed by design — the backend
-// literally cannot authorize anyone); 'unauthorized' = the server has one
-// but this browser's stored token is missing or wrong. The recovery copy
-// differs (restart with a token vs. store the token here), so the
-// distinction must survive to the UI.
 export type SqlAdminGate = 'unconfigured' | 'unauthorized';
 
-// One cell as display text: NULL reads as SQL NULL (not the empty string —
-// '' is a real value a query can return), nested lists/structs render as
-// their JSON form.
 export function formatSqlCell(cell: SqlCellValue): string {
   if (cell === null) return 'NULL';
   if (typeof cell === 'string') return cell;
   if (typeof cell === 'number' || typeof cell === 'boolean') return String(cell);
   return JSON.stringify(cell) ?? String(cell);
 }
-
-// --- Styles ---
 
 const consoleLayout = css`
   display: grid;
@@ -255,13 +224,6 @@ const cellStyle = css`
   text-overflow: ellipsis;
 `;
 
-// --- Components ---
-
-// The STRICT gate's setup card. Both faces point at the same browser-side
-// fix (the ⚙ RPC dialog's admin-token field), but say honestly which side
-// is missing: a server without ADMIN_TOKEN cannot be authorized around —
-// the operator must set one and restart; a wrong browser token is fixed in
-// place.
 function SqlGateCard({ gate }: { gate: SqlAdminGate }) {
   return (
     <AdminGateCard title="SQL console is locked — admin token required.">
@@ -327,8 +289,6 @@ function SqlResults({ result }: { result: SqlQueryResult }) {
 }
 
 export default function SqlConsole() {
-  // Chain-less page: the topbar follows the remembered chain (hook home:
-  // views/chainNav.ts useChainlessNav, shared with Ops, Tools and Search).
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   const tables = useSqlTables();
@@ -338,18 +298,11 @@ export default function SqlConsole() {
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<string[]>(readSqlHistory);
 
-  // Backend-offline recovery: both retry paths re-run service discovery
-  // before refetching — a plain retry fast-fails while the API base is
-  // unset (util/useReconnectRefetch owns the idiom). One instance per
-  // recovery target: the schema sidebar refetches tables, the run-error
-  // notice re-runs the operator's last query.
   const {
     handleRetryConnection: retryTablesConnection,
     retryingConnection: retryingTablesConnection,
   } = useReconnectRefetch(() => void tables.refetch());
 
-  // Whichever endpoint reported the gate first speaks for the whole page:
-  // the browser token and the server configuration are page-global facts.
   const gate = adminGateFromError(runError) ?? adminGateFromError(tables.error);
 
   const runQuery = async () => {
@@ -357,8 +310,6 @@ export default function SqlConsole() {
     if (query === '' || running) return;
     setRunning(true);
     setRunError(null);
-    // Recorded on execute (not on success): a query that errored is still
-    // the one the operator wants one keystroke away while iterating.
     setHistory(current => {
       const next = pushSqlHistory(current, query);
       persistSqlHistory(next);

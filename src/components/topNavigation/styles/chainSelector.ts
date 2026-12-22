@@ -1,12 +1,8 @@
 import { css } from '@linaria/core';
 
-// Chain selector styles
 export const selectorWrapper = css`
   position: relative;
 
-  /* Narrow screens: un-position the wrapper so the dropdown's containing
-     block becomes the sticky nav (full viewport width) instead of the
-     wrapper — the picker can then span the screen, not the wrapped row. */
   @media (max-width: 768px) {
     position: static;
   }
@@ -74,9 +70,6 @@ export const dropdown = css`
   max-height: 400px;
   overflow: hidden;
 
-  /* Narrow screens: anchored to the full-width nav (selectorWrapper goes
-     static), the picker spans nearly the whole viewport below the wrapped
-     bar — no off-screen clipping to the left of the right-anchored rule. */
   @media (max-width: 768px) {
     left: var(--haze-space-4);
     right: var(--haze-space-4);
@@ -131,8 +124,6 @@ export const chainItemActive = css`
   background: var(--haze-color-primary-subtle);
 `;
 
-// Ring on the keyboard-highlighted option — same family as the native
-// :focus outline, so hover, highlight, and focus read as one interaction.
 export const chainItemHighlight = css`
   outline: 2px solid var(--haze-color-primary);
   outline-offset: -2px;
@@ -164,9 +155,6 @@ export const chainItemMeta = css`
   color: var(--haze-color-text-muted);
 `;
 
-// Dropdown footer holding the custom-chain entry point: a quiet action
-// row separated from the chain list, expanding into the shared
-// AddCustomChainForm in place.
 export const dropdownFooter = css`
   border-top: 1px solid var(--haze-color-border);
   padding: var(--haze-space-3);
@@ -174,8 +162,6 @@ export const dropdownFooter = css`
   display: flex;
   flex-direction: column;
   gap: var(--haze-space-2);
-  /* The expanded form + its feedback must fit inside the capped dropdown;
-     overflow scrolls instead of clipping silently. */
   max-height: 300px;
   overflow-y: auto;
 `;

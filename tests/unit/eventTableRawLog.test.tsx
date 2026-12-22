@@ -1,14 +1,3 @@
-/**
- * Focused component tests: EventTable's per-row raw-log disclosure —
- * lazy mount only while expanded, the verbatim indexed log fields
- * (topics as topic0..topicN rows, data hex in a scrollable mono pre,
- * block/tx links, log index, emitting address with a copy button),
- * topic0's resolved-name chip vs the /signatures lookup link for
- * undecoded rows, keyboard operability of the toggle, and the honest
- * "Raw log not stored" degrade for rows that predate raw-log storage.
- * The indexed rows arrive through the same mocked '@/util/http' channel
- * the table always uses — no network, no DB.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -24,8 +13,6 @@ vi.mock('@/util/http', () => ({
 
 const ADDRESS = '0x1234567890123456789012345678901234567890';
 
-// keccak256("Transfer(address,address,uint256)") — a real topic0 so the
-// fixture mirrors production rows.
 const TRANSFER_TOPIC0 = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const TOPIC_A1 = `0x${'11'.repeat(32)}`;
 const TOPIC_A2 = `0x${'22'.repeat(32)}`;
@@ -35,8 +22,6 @@ const TOPIC_B0 = `0x${'cd'.repeat(32)}`;
 const TX_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const TX_C = '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
 
-// jsdom ships no navigator.clipboard; copy tests stub the async API
-// directly (RawJson test pattern) and reset afterwards.
 const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
   Object.defineProperty(navigator, 'clipboard', {
     value: writeText ? { writeText } : undefined,
@@ -48,12 +33,8 @@ const mockRows = (rows: Array<Record<string, unknown>>) => {
   vi.mocked(get).mockResolvedValue({ events: rows, total: rows.length, page: 1, totalPages: 1 });
 };
 
-// TypedLink needs router context (useRouter throws bare); the stub routes
-// keep every disclosure link target resolvable.
 const RouteStub = () => <span data-testid="route-stub" />;
 const stubRoutes = createRoutes([
-  // component is a resolver returning the view component (same shape as
-  // the real route table's `component: () => import(...)`).
   { path: '/chain/:chainId/block/:blockNumber', component: () => RouteStub },
   { path: '/chain/:chainId/tx/:txHash', component: () => RouteStub },
   { path: '/signatures', component: () => RouteStub },
@@ -99,7 +80,6 @@ describe('EventTable raw-log disclosure', () => {
       name: 'Raw log for block 123, log index 4',
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    // Lazy: the collapsed row carries no disclosure content in the DOM.
     expect(screen.queryByTestId('raw-log-disclosure')).toBeNull();
 
     fireEvent.click(toggle);
@@ -136,24 +116,18 @@ describe('EventTable raw-log disclosure', () => {
     fireEvent.click(toggle);
     const disclosure = await screen.findByTestId('raw-log-disclosure');
 
-    // Identity links point at the block and tx pages.
     expect(within(disclosure).getByRole('link', { name: '123' }).getAttribute('href')).toBe(
       '/chain/1/block/123',
     );
     const txLink = within(disclosure).getByTitle(TX_A);
     expect(txLink.getAttribute('href')).toBe(`/chain/1/tx/${TX_A}`);
-    // Log index rides the meta row verbatim.
     expect(within(disclosure).getByText('4')).toBeInTheDocument();
 
-    // Topics render as topic0..topicN rows with their raw values; topic3
-    // (null in the fixture row) stays absent.
     expect(within(disclosure).getByText(TRANSFER_TOPIC0)).toBeInTheDocument();
     expect(within(disclosure).getByText(TOPIC_A1)).toBeInTheDocument();
     expect(within(disclosure).getByText(TOPIC_A2)).toBeInTheDocument();
     expect(within(disclosure).queryByText('topic3')).toBeNull();
 
-    // topic0 carries the resolved event-name chip; the data hex lands in
-    // the mono pre next to its copy button.
     expect(within(disclosure).getByText('Transfer')).toBeInTheDocument();
     expect(within(disclosure).getByTestId('raw-log-data').textContent).toBe(DATA_A);
     expect(within(disclosure).getByRole('button', { name: 'Copy data' })).toBeInTheDocument();
@@ -207,7 +181,6 @@ describe('EventTable raw-log disclosure', () => {
     });
     fireEvent.click(toggle);
 
-    // Stated absence, never an error — and no topic/data sections at all.
     await screen.findByText('Raw log not stored for this row');
     expect(screen.queryByTestId('raw-log-disclosure')).toBeNull();
     expect(screen.queryByTestId('raw-log-data')).toBeNull();

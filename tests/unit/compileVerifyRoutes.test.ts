@@ -1,8 +1,3 @@
-// Compile verify route contract: admin gating + the shared verify limiter
-// on the POST, the open compilers read, the response mapping for every
-// service outcome (match tiers persist through the same save/clear/read
-// sequence the manual verify uses), and the typed 400/502/500 errors.
-// The services are mocked; the heavy modules never load.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -17,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   createRateLimiter: vi.fn(),
 }));
 
-// Both services pull in DuckDB; only the calls the routes make are needed.
 vi.mock('@/services/ContractSourceService', () => ({
   contractSourceService: {
     clearCache: mocks.clearCache,
@@ -39,8 +33,6 @@ vi.mock('@/services/CompileVerifyService', async importOriginal => {
   };
 });
 
-// The limiter has dedicated coverage (rateLimit.test.ts); a spy records
-// the wiring while passing every request through so tests fire freely.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: (...args: unknown[]) => {
     mocks.createRateLimiter(...args);
@@ -54,8 +46,6 @@ import { CompileVerifyHttpError } from '@/services/CompileVerifyService';
 const app = new Hono();
 app.route('/', verifyRoutes);
 
-// All-digit address: checksum-neutral, so the service receives exactly
-// the string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 const COMPILE_PATH = `/chains/1/contracts/${ROUTE_ADDRESS}/verify/compile`;
 const COMPILERS_PATH = `/chains/1/contracts/${ROUTE_ADDRESS}/verify/compilers`;
@@ -115,9 +105,6 @@ afterEach(() => {
 describe('POST .../verify/compile — gating', () => {
   it('shares the contract-verify limiter family with the sibling verify routes', async () => {
     mocks.verifyByCompilation.mockResolvedValue(successOutcome('exact'));
-    // The limiter module is mocked to a passthrough; its real config and
-    // behavior are pinned in verifyRateLimit.test.ts. Import-time wiring
-    // was already asserted by the first test that ran the module.
     const res = await postJson(COMPILE_PATH, {
       compilerVersion: '0.8.37',
       standardJsonInput,
@@ -162,7 +149,6 @@ describe('POST .../verify/compile — body plumbing', () => {
       standardJsonInput,
       contractName: 'Storage.sol:Storage',
     });
-    // A malformed address never reaches the service.
     const bad = await postJson('/chains/1/contracts/0x123/verify/compile', {
       compilerVersion: '0.8.37',
       standardJsonInput,
@@ -187,8 +173,6 @@ describe('POST .../verify/compile — outcome mapping', () => {
     expect(body.contractName).toBe('Storage.sol:Storage');
     expect(body.compilerVersion).toBe('0.8.37+commit.f401782d');
     expect(body.contractSource.verificationStatus).toBe('verified');
-    // Same sequence as the Sourcify success flow: drop the stale row,
-    // write the verified source, read it back.
     expect(mocks.clearCache).toHaveBeenCalledWith(1, ROUTE_ADDRESS);
     expect(mocks.saveLocalCompileVerification).toHaveBeenCalledWith(
       1,

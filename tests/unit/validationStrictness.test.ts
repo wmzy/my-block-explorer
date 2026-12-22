@@ -1,11 +1,3 @@
-// Strictness of the shared numeric validators (src/util/validation.ts) and
-// the server layer built on them (src/server/validation.ts).
-//
-// The failure mode pinned here: parseInt accepts a valid prefix and
-// ignores the rest, so "12abc", "0x1a", "1e5" and " 7 " all validated as
-// 12/26/100000/7. Junk input reached the RPC layer and silently
-// addressed the WRONG block/chain instead of being rejected.
-
 import { describe, it, expect } from 'vitest';
 import { getAddress } from 'viem';
 import { HTTPException } from 'hono/http-exception';
@@ -39,8 +31,6 @@ describe('isValidBlockNumber', () => {
 });
 
 describe('parsePaginationParams — the shared route pagination contract', () => {
-  // The blocks/transactions list flavor: strict decimal or null, negative
-  // offsets clamp to 0, over-cap values clamp at the caps, defaults 0/20.
   const LIST_OPTIONS = { maxOffset: 100_000, maxLimit: 100 } as const;
 
   it('keeps the 0/20 defaults for absent and empty params', () => {
@@ -123,7 +113,6 @@ describe('parsePaginationParams — the shared route pagination contract', () =>
     expect(parsePaginationParams(undefined, undefined, options)).toEqual({ offset: 0, limit: 50 });
     expect(parsePaginationParams(undefined, '101', options).limit).toBeNull();
     expect(parsePaginationParams(undefined, '100', options).limit).toBe(100);
-    // Offset edges stay the transactions-family ones.
     expect(parsePaginationParams('-5', undefined, options).offset).toBe(0);
     expect(parsePaginationParams('999999999', undefined, options).offset).toBe(100_000);
     expect(parsePaginationParams('abc', undefined, options).offset).toBeNull();
@@ -145,8 +134,6 @@ describe('parsePaginationParams — the shared route pagination contract', () =>
   });
 
   it('events flavor: page/pageSize slots, numeric below-one pageSize clamps into [1, 1000]', () => {
-    // routes/events.ts migrates its hand-rolled page/pageSize parse onto
-    // these options; the wire contract must stay byte-identical.
     const options = {
       defaultOffset: 1,
       minOffset: 1,
@@ -156,16 +143,11 @@ describe('parsePaginationParams — the shared route pagination contract', () =>
       limitBelowOne: 'clamp',
     } as const;
 
-    // Defaults 1/50 for absent and empty params.
     expect(parsePaginationParams(undefined, undefined, options)).toEqual({ offset: 1, limit: 50 });
     expect(parsePaginationParams('', '', options)).toEqual({ offset: 1, limit: 50 });
-    // Non-numeric (and '-'-spelled) input nulls for the route's 400s.
     expect(parsePaginationParams('abc', undefined, options).offset).toBeNull();
     expect(parsePaginationParams('-5', undefined, options).offset).toBeNull();
     expect(parsePaginationParams(undefined, 'abc', options).limit).toBeNull();
-    // Numeric input clamps: page floors at 1, pageSize stays inside
-    // [1, 1000] — including a numeric 0, which lifts to 1 rather than
-    // erroring (the one divergence from the default below-one policy).
     expect(parsePaginationParams('0', undefined, options).offset).toBe(1);
     expect(parsePaginationParams(undefined, '0', options).limit).toBe(1);
     expect(parsePaginationParams(undefined, '5000', options).limit).toBe(1000);
@@ -199,7 +181,6 @@ describe('parseChainAndAddressParams — the neutral chain+address validator', (
       address: VALID_ADDRESS,
     });
 
-    // Checksummed input still stores lowercase (C-3).
     const checksummed = getAddress(VALID_ADDRESS);
     expect(parseChainAndAddressParams('137', checksummed)).toEqual({
       chainId: 137,
@@ -219,7 +200,6 @@ describe('parseChainAndAddressParams — the neutral chain+address validator', (
       error: 'invalid_chain_id',
       message: 'Invalid chain ID',
     });
-    // Outside viem's entire registry — the reliable "unsupported" case.
     expect(parseChainAndAddressParams('424242424242424', VALID_ADDRESS)).toEqual({
       error: 'unsupported_chain',
       message: 'Unsupported chain',
@@ -234,9 +214,6 @@ describe('parseChainAndAddressParams — the neutral chain+address validator', (
   });
 
   it('rejects a checksum-mismatched mixed-case address', () => {
-    // Build the mismatch from the canonical form: flipping one body
-    // letter's case keeps the string mixed-case (so the checksum tier,
-    // not the shape tier, fires) but guarantees the EIP-55 mismatch.
     const checksummed = getAddress('0xd8da6bf26964af9d7eed9e03e53415d37aa96045');
     const flipIndex = [...checksummed].findIndex((ch, i) => i >= 2 && /[a-f]/.test(ch));
     expect(flipIndex).toBeGreaterThanOrEqual(0);

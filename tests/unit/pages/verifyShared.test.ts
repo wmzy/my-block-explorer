@@ -1,8 +1,3 @@
-// The verify panels' shared module: ONE result union and ONE infra
-// failure taxonomy. The unreachable-backend and admin-token sentences are
-// pinned verbatim — they used to be duplicated across all three panels —
-// and the panel-specific status branches (Sourcify 502, compile 504,
-// manual 404-on-remove) stay the panels' own.
 import { describe, it, expect } from 'vitest';
 import { ApiError } from '@/util/apiError';
 import { describeSubmitError } from '@/views/Contract/verifyShared';
@@ -53,7 +48,6 @@ describe('describeSubmitError (shared verify taxonomy)', () => {
     expect(describeSubmitError(new ApiError('gone', 404), manualRemoveOptions)).toBe(
       'No manual mark was found — the contract may have been re-verified or the mark already removed.',
     );
-    // A 404 with no matching branch falls through to the message.
     expect(describeSubmitError(new ApiError('gone', 404), sourcifyOptions)).toBe('gone');
   });
 
@@ -61,9 +55,6 @@ describe('describeSubmitError (shared verify taxonomy)', () => {
     expect(describeSubmitError(new Error('socket hung up'), sourcifyOptions)).toBe(
       'socket hung up',
     );
-    // A thrown non-Error keeps its own string form (errorMessage's
-    // contract: real information always beats the fallback) — only a
-    // falsy or empty-message failure reaches the action-noun fallback.
     expect(describeSubmitError('not an error', sourcifyOptions)).toBe('not an error');
     expect(describeSubmitError('', manualRemoveOptions)).toBe('Request failed.');
   });

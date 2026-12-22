@@ -1,6 +1,3 @@
-// OpenAPI path items — health/search/stream.
-// Hand-maintained like the rest of the document (see src/routes/openapi.ts);
-// assembled there in document order.
 import type { PathItemObject } from '../builder';
 import { AUTH_OPEN, arr, bool, chainIdParam, error, fields, int, ok, q, str } from '../builder';
 

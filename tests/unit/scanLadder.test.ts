@@ -1,8 +1,3 @@
-// scanLadder contract tests: the single-sourced window/chunk ladder the
-// transfers and approvals scans both consume, and the provider-ceiling
-// memory whose anti-oscillation rule (growth stays below the highest
-// REJECTED size) the two adaptive sweeps pin in their own tests — this
-// pins the primitive itself.
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_MAX_SCAN_CALLS,
@@ -20,9 +15,6 @@ import {
 
 describe('scan ladder constants', () => {
   it('exports the shared scan ladder values both services consume', () => {
-    // The documented ladder: 100k default window clamped to 50M, 5k
-    // initial chunk halving to a 10-block floor doubling to a 10k cap,
-    // 40 actual getLogs calls / 25s honesty budgets + 5s race grace.
     expect(DEFAULT_WINDOW_BLOCKS).toBe(100_000);
     expect(MAX_WINDOW_BLOCKS).toBe(50_000_000);
     expect(MIN_WINDOW_BLOCKS).toBe(1);
@@ -39,11 +31,7 @@ describe('createProviderCeilingMemory', () => {
   it('keeps growth below the highest rejected size (no oscillation)', () => {
     const ladder = createProviderCeilingMemory();
 
-    // The initial 5k chunk is rejected (provider range cap).
     ladder.noteRejected(5_000);
-    // After the halved 2.5k chunk succeeds, growth doubles but stays
-    // under the learned ceiling (4_999) — without the memory the scan
-    // would climb back to the rejected size and burn the call budget.
     expect(ladder.grow(2_500)).toBe(4_999);
     expect(ladder.grow(4_999)).toBe(4_999);
   });
@@ -64,7 +52,7 @@ describe('createProviderCeilingMemory', () => {
   it('lowers the ceiling on every later, smaller rejection', () => {
     const ladder = createProviderCeilingMemory();
     ladder.noteRejected(5_000);
-    ladder.noteRejected(156); // a tighter provider cap discovered later
+    ladder.noteRejected(156);
     expect(ladder.grow(156)).toBe(155);
   });
 });
@@ -113,7 +101,6 @@ describe('walkNewestFirstChunks success hook', () => {
       size => successes.push(size),
     );
 
-    // The failed 100-block chunk never counts; the halved retry does.
     expect(successes[0]).toBe(50);
   });
 });

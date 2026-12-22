@@ -1,14 +1,3 @@
-// Uninstall route contract (the /ops danger zone): preview enumerates
-// exactly what the shared src/uninstall.ts enumeration resolves (with
-// sizes and an exists flag — reads only), execute demands the verbatim
-// confirmation phrase, arms the self-destruct EXACTLY once (409 inside
-// the grace window) and answers 202 with the grace window. Both sit
-// behind the STRICT admin gate (requireAdminToken — fails closed with
-// no ADMIN_TOKEN, 403 with a set token and a missing/wrong header;
-// only the matching x-admin-token passes) and share the 4/min·burst-3
-// bucket. The self-destruct and the fs-touching uninstall helpers are
-// faked at the module boundary — nothing here deletes files or exits
-// the process.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { getRateLimitStats, resetRateLimiterState } from '@/middleware/rate-limit';
@@ -43,8 +32,6 @@ vi.mock('@/services/selfDestruct', () => ({
   UNINSTALL_CONFIRM_PHRASE: 'uninstall',
 }));
 
-// The summary half of the sub-app is not under test here, but the module
-// imports its collectors — stub them so mounting stays side-effect free.
 vi.mock('@/services/OpsService', () => ({
   collectStorageSummary: vi.fn(),
   collectIndexingSummary: vi.fn(),
@@ -74,8 +61,6 @@ const postExecute = (body: unknown, token?: string) => postJson('/ops/uninstall'
 beforeEach(() => {
   vi.clearAllMocks();
   resetRateLimiterState();
-  // The strict tier needs a configured token for every functional test
-  // below; the fail-closed case deletes it explicitly.
   process.env.ADMIN_TOKEN = 'test-token';
   uninstall.resolveServerUninstallTargets.mockReturnValue([uninstall.dataDir, uninstall.scratch]);
   uninstall.collectTargetStats.mockResolvedValue([
@@ -141,10 +126,6 @@ describe('POST /api/ops/uninstall/preview — enumeration only', () => {
       existingFiles: 3,
       confirmPhrase: 'uninstall',
     });
-    // ONE shared resolution with the execute path (selfDestruct): no
-    // arguments handed in — it resolves this process's cwd + DATABASE_URL
-    // itself, so the preview can never enumerate the default layout while
-    // the server opened a custom database file.
     expect(uninstall.resolveServerUninstallTargets).toHaveBeenCalledWith();
     expect(uninstall.collectTargetStats).toHaveBeenCalledWith([uninstall.dataDir, uninstall.scratch]);
     expect(uninstall.scheduleSelfDestruct).not.toHaveBeenCalled();
@@ -161,8 +142,6 @@ describe('POST /api/ops/uninstall — the self-destruct arm', () => {
   });
 
   it('rejects any confirmation other than the verbatim phrase', async () => {
-    // Three probes: the shared 4/min·burst-3 bucket admits exactly three
-    // in-window requests — more would trip the limiter, not the gate.
     for (const wrong of [undefined, true, 'Uninstall']) {
       const res = await postExecute(
         wrong === undefined ? {} : { confirm: wrong },

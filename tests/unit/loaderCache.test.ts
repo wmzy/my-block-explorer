@@ -1,11 +1,3 @@
-// withCache (the loader side of the dual-channel cache): fresh hit issues
-// zero requests, a stale hit serves the old value first and refreshes the
-// view through the set-event subscription, a miss goes through load
-// (concurrent callers share the in-flight request), and createDataLoader's
-// triplet shares the cache with the query channel plus its DEV identity
-// check. Adapted from painless's loaderCache.test.ts / dataLoader.test.tsx
-// to minimal local caches. `refresh` is partially mocked so assertions can
-// see it while MemoryRouter keeps the real @native-router/core.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { Component, createElement, type ComponentType, type ReactNode } from 'react';
@@ -31,8 +23,6 @@ function deferred<T>() {
 }
 
 const fakeRouter = { history: {} };
-// Route-shaped minimal ctx: addressing falls to params, refresh binding to
-// ctx.router.
 const ctx = { params: { slug: 'some-slug' }, router: fakeRouter };
 const args = ['some-slug'] as [string];
 
@@ -60,9 +50,6 @@ describe('withCache', () => {
   });
 
   it('stale hit: serves the old value first, then refreshes the view after the background revalidation settles', async () => {
-    // Fake only Date: staleness uses Date.now while waitFor keeps real
-    // timers (fake timer ticks would push the revalidated entry stale again
-    // before the second loader call).
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(1000);
     try {
@@ -70,26 +57,21 @@ describe('withCache', () => {
       const pending = deferred<{ v: string }>();
       const fn = vi.fn().mockReturnValue(pending.promise);
       const old = { v: 'old' };
-      entryCache.set(args, old); // cachedAt = 1000
+      entryCache.set(args, old);
       const loader = withCache(
         entryCache,
         ({ params }: { params: { slug?: string } }): [string] => [params.slug ?? ''],
         fn,
         { staleTime: 10 },
       );
-      vi.setSystemTime(2000); // past staleTime=10
+      vi.setSystemTime(2000);
 
-      // Old value first: the loader resolves while fn is still pending.
       await expect(loader(ctx)).resolves.toBe(old);
       expect(fn).toHaveBeenCalledTimes(1);
 
-      // Background revalidation settles → value reference changed → refresh
-      // re-renders the view with ctx.router.
       pending.resolve({ v: 'new' });
       await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
       expect(refreshMock).toHaveBeenCalledWith(fakeRouter);
-      // The new value is cached and fresh (cachedAt = settle time = 2000):
-      // the next loader call hits it without another request.
       await expect(loader(ctx)).resolves.toEqual({ v: 'new' });
       expect(fn).toHaveBeenCalledTimes(1);
     } finally {
@@ -147,23 +129,17 @@ describe('withCache', () => {
       fn,
     );
     entryCache.set(args, { v: 'v1' });
-    await loader(ctx); // establishes the binding and seeds seen = {key: v1}
+    await loader(ctx);
     expect(refreshMock).not.toHaveBeenCalled();
 
-    // refetch first half: entry delete — a delete event never refreshes.
     entryCache.delete(args);
     await new Promise(r => setTimeout(r, 0));
     expect(refreshMock).not.toHaveBeenCalled();
 
-    // refetch second half: settle writes a new value — an already-seen key
-    // changed its value → refresh fires.
     entryCache.set(args, { v: 'v2' });
     await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
     expect(refreshMock).toHaveBeenCalledWith(fakeRouter);
 
-    // Whole-entity clear resets the seen generation: a following set is
-    // treated as a brand-new key and does not refresh (a logout-and-navigate
-    // must not fire a refresh that supersedes the in-flight navigation).
     entryCache.clear();
     await new Promise(r => setTimeout(r, 0));
     entryCache.set(args, { v: 'v3' });
@@ -172,8 +148,6 @@ describe('withCache', () => {
   });
 });
 
-// Per-test triple factory: fresh caches each time (the registry reset in the
-// sibling useQuery tests is not used here, so nothing leaks between files).
 type Triple = {
   fetchFn: ReturnType<typeof vi.fn>;
   loader: ReturnType<typeof createDataLoader<{ v: string }, [string]>>[0];
@@ -195,12 +169,9 @@ describe('createDataLoader triplet', () => {
   it('loader and scenario hook share one cache: a loader-primed entry serves the hook fresh, no second fetch', async () => {
     const { fetchFn, loader, queryFn } = makeTriple('dual-channel');
 
-    // Loader channel primes the entity cache under ['a'].
     await loader({ params: { slug: 'a' }, router: fakeRouter });
     expect(fetchFn).toHaveBeenCalledTimes(1);
 
-    // Query channel consumes the same args: fresh hit within the shared
-    // staleTime, the underlying fetch does not run again.
     const useQ = createQueryHook({ queryFn });
     const { result } = renderHook(() => useQ(['a']));
     await waitFor(() => expect(result.current.data).toEqual({ v: 'a' }));
@@ -214,8 +185,6 @@ describe('createDataLoader triplet', () => {
     await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
     unmount();
 
-    // Fresh within the shared staleTime → the loader resolves from the cache
-    // without another fetch.
     await expect(loader({ params: { slug: 'b' }, router: fakeRouter })).resolves.toEqual({
       v: 'b',
     });
@@ -223,8 +192,6 @@ describe('createDataLoader triplet', () => {
   });
 });
 
-// DEV identity check throws during render: an error boundary is the only way
-// to surface it (React has no function-component boundary), kept test-local.
 class Catch extends Component<{ children: ReactNode }, { err: Error | null }> {
   state: { err: Error | null } = { err: null };
   static getDerivedStateFromError(err: Error) {

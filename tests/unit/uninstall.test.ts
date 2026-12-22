@@ -1,9 +1,3 @@
-// `my-block-explorer uninstall` contract: target enumeration (DATABASE_URL
-// layouts — the same parse as the adapter's), on-disk stats, removal with
-// per-target failure surfacing, the running-server probe, and the full
-// decision flow (never delete without an explicit yes; non-interactive
-// sessions keep data; a server on the discovery ports blocks deletion
-// unless --force). Filesystem paths are exercised against real temp dirs.
 import { afterEach, describe, it, expect } from 'vitest';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,10 +15,10 @@ import { formatFileSize } from '@/util/format';
 async function makeDataDir(root: string): Promise<void> {
   await mkdir(join(root, 'data', 'chains', 'mainnet'), { recursive: true });
   await mkdir(join(root, 'data', 'solc-cache'), { recursive: true });
-  await writeFile(join(root, 'data', 'blockchain.db'), 'main-db'); // 8 bytes
-  await writeFile(join(root, 'data', 'blockchain.db.wal'), 'wal'); // 3 bytes
-  await writeFile(join(root, 'data', 'chains', 'mainnet', 'ethereum-1.db'), 'events'); // 6 bytes... see totals below
-  await writeFile(join(root, 'data', 'solc-cache', 'soljson.cjs'), 'compiler'); // 8 bytes
+  await writeFile(join(root, 'data', 'blockchain.db'), 'main-db');
+  await writeFile(join(root, 'data', 'blockchain.db.wal'), 'wal');
+  await writeFile(join(root, 'data', 'chains', 'mainnet', 'ethereum-1.db'), 'events');
+  await writeFile(join(root, 'data', 'solc-cache', 'soljson.cjs'), 'compiler');
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -36,8 +30,6 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-// Every temp dir a case creates is removed after the case: these roots used
-// to pile up in the system tmp dir (about 15 per run).
 const createdDirs: string[] = [];
 
 async function tempDir(prefix: string): Promise<string> {
@@ -57,9 +49,8 @@ async function tempWorkspace(): Promise<string> {
 }
 
 const DATA_BYTES =
-  'main-db'.length + 'wal'.length + 'events'.length + 'compiler'.length; // 24
+  'main-db'.length + 'wal'.length + 'events'.length + 'compiler'.length;
 
-/** Always-refusing fetch stub — never touch real loopback ports in tests. */
 const offlineFetch = (async () => {
   throw new Error('offline');
 }) as typeof fetch;
@@ -104,7 +95,7 @@ describe('resolveUninstallTargets', () => {
     expect(targets[1].path).toBe('/srv/explorer/main.db.wal');
     expect(targets[2].path).toBe('/proj/data/chains');
     expect(targets[3].path).toBe('/proj/data/solc-cache');
-    expect(targets[0].label).toBe('/srv/explorer/main.db'); // outside cwd → absolute label
+    expect(targets[0].label).toBe('/srv/explorer/main.db');
   });
 
   it(':memory: main db has no file of its own — the data-dir target still covers chains/solc', () => {
@@ -143,7 +134,6 @@ describe('collectTargetStats + removeTargets (real fs)', () => {
     expect(results.every(result => result.removed)).toBe(true);
     expect(freedBytes).toBe(DATA_BYTES);
     expect(await pathExists(join(root, 'data'))).toBe(false);
-    // untouched: the workspace root itself
     expect(await pathExists(root)).toBe(true);
   });
 
@@ -165,8 +155,6 @@ describe('collectTargetStats + removeTargets (real fs)', () => {
   });
 
   it('removeTargets refuses a data dir without this tool’s markers (the ownership choke point)', async () => {
-    // The hazard: `uninstall --yes` from a cwd whose data/ belongs to some
-    // OTHER project (or a repo the CLI was pointed at) used to rm -rf it.
     const root = await tempDir('be-uninstall-foreign-');
     await mkdir(join(root, 'data'), { recursive: true });
     await writeFile(join(root, 'data', 'someone-elses.sqlite'), 'x');
@@ -315,11 +303,9 @@ describe('runUninstall decision flow', () => {
     expect(result.freedBytes).toBe(DATA_BYTES + 'contract {}'.length);
     expect(await pathExists(join(root, 'data'))).toBe(false);
     expect(await pathExists(join(tmpRoot, 'block-explorer-contracts'))).toBe(false);
-    // The size summary is shown BEFORE asking — the question is informed.
     expect(lines.findIndex(line => line.includes('Total:'))).toBeGreaterThanOrEqual(0);
     expect(questions).toHaveLength(1);
     expect(questions[0]).toContain('cannot be undone');
-    // stats carry the pre-removal inventory
     expect(result.stats.find(s => s.target.kind === 'data-dir')?.bytes).toBe(DATA_BYTES);
   });
 
@@ -370,7 +356,6 @@ describe('runUninstall decision flow', () => {
     const text = lines.join('\n');
     expect(text).toContain(`Refusing to remove ${join(root, 'data')}`);
     expect(text).toContain('Nothing was deleted');
-    // The listing shows the ABSOLUTE resolved path before any decision.
     expect(text).toContain(join(root, 'data'));
   });
 
@@ -408,7 +393,7 @@ describe('runUninstall decision flow', () => {
     });
     expect(blocked.outcome).toBe('aborted-server-running');
     expect(blocked.runningPorts).toEqual([8201, 8202, 8203, 8204, 8205]);
-    expect(asked).toBe(false); // refused before asking
+    expect(asked).toBe(false);
     expect(await pathExists(join(root, 'data'))).toBe(true);
     expect(lines.join('\n')).toContain('holds the database files open');
 
@@ -427,9 +412,6 @@ describe('runUninstall decision flow', () => {
 
 describe('uninstall byte formatting', () => {
   it('formats the CLI summary units via the shared formatFileSize', () => {
-    // The shared formatter (same one the in-app ops card and
-    // services/selfDestruct.ts show): 2-decimal units, "Bytes" spelled
-    // out, PB-extending, NaN/negative guarded.
     expect(formatFileSize(0)).toBe('0 Bytes');
     expect(formatFileSize(512)).toBe('512 Bytes');
     expect(formatFileSize(2048)).toBe('2 KB');

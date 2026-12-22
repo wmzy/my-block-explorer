@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { createLogger } from '../server/logger';
 import { contractSourceService } from '../services/ContractSourceService';
 
@@ -8,7 +9,7 @@ import { getChainName } from '../config/chains';
 import { setChainNameHeader } from './chain-name-header';
 import { getValidatedChainId, getValidatedAddress } from '../server/validation';
 import { parsePaginationParams } from '../util/validation';
-import { safeJsonResponse } from '../server/serialization';
+import { chainEnvelope } from '../server/serialization';
 import {
   createApiError,
   invalidOffsetResponse,
@@ -33,23 +34,6 @@ import {
 
 const app = new Hono();
 
-// --- Cached-contract directory (GET /chains/:chainId/contracts) ---
-//
-// Pagination follows the transactions list conventions (see
-// routes/transactions.ts): a missing/empty param keeps its default, junk
-// fails loudly with 400 instead of silently paging from 0, a negative
-// offset clamps to 0 and a runaway offset clamps at the scan cap. One
-// deliberate deviation: an over-cap limit 400s instead of clamping — the
-// directory page always asks for its fixed page size, so anything above
-// the cap is a client bug worth surfacing, not silently shrinking.
-// The bounds themselves come from SearchService (the query builder the
-// route feeds), the parsing from the shared parsePaginationParams.
-
-// Parses the optional eth_call-style stateOverride body field shared by
-// the simulate and estimate-gas endpoints (foundry parity). Absent →
-// undefined; present but invalid → the 400 body; an empty map {} is
-// accepted and treated exactly like absent so the RPC request stays
-// byte-identical to the pre-override behavior.
 const parseBodyStateOverride = (
   raw: unknown,
 ):
@@ -72,19 +56,9 @@ const parseBodyStateOverride = (
   return { value: hasEntries ? parsed.value : undefined };
 };
 
-// Parses the optional wei `value` body field shared by the simulate and
-// estimate-gas endpoints. Falsy keeps the legacy undefined passthrough
-// (no value attached); valid quantities (0x-hex or decimal integer,
-// string or integer number) convert to bigint exactly like the previous
-// inline BigInt() call; junk like '1.5' or 'abc' used to throw inside
-// the generic try and surface as an opaque 500 — now a 400 invalid_value.
 const parseBodyValue = (raw: unknown): { ok: true; value?: bigint } | { ok: false } => {
   if (!raw) return { ok: true };
   if (typeof raw === 'number') {
-    // A wei `value` sent as a JSON number past 2^53 was already rounded by
-    // JSON.parse, so it names a different amount than the caller wrote and
-    // isInteger cannot detect it. Reject with the same 400 the other junk
-    // shapes get; the caller can send the exact quantity as a string.
     return Number.isSafeInteger(raw) ? { ok: true, value: BigInt(raw) } : { ok: false };
   }
   if (typeof raw === 'string' && /^-?(0x[0-9a-fA-F]+|\d+)$/.test(raw)) {
@@ -93,13 +67,19 @@ const parseBodyValue = (raw: unknown): { ok: true; value?: bigint } | { ok: fals
   return { ok: false };
 };
 
-// Proxy-aware ABI resolution shared by the functions/read/simulate/
-// estimate-gas endpoints (resolveIndexingAbi in routes/events.ts is the
-// indexing-side precedent): fetch the cached source, and when it is a
-// proxy with a resolved implementation, the implementation's ABI string
-// wins. Undefined when neither side has one — the functions endpoint
-// passes that through (the service answers empty function lists), the
-// three interaction endpoints below reject it with the shared 400.
+const notAContextResponse = (c: Context, chainId: number, address: string) =>
+  c.json(
+    {
+      ...createApiError(
+        404,
+        'not_a_contract',
+        `Address ${address} is not a contract on chain ${chainId}`,
+      ),
+      code: 'not_a_contract',
+    },
+    404,
+  );
+
 const resolveTargetAbi = async (
   chainId: number,
   address: ReturnType<typeof getValidatedAddress>,
@@ -111,9 +91,6 @@ const resolveTargetAbi = async (
   return contractSource?.abi;
 };
 
-// The interaction endpoints' shared request-body shape. `value` and
-// `stateOverride` are read (and 400'd) by simulate/estimate-gas only —
-// /read ignores them entirely.
 type InteractionRequestBody = {
   functionName?: unknown;
   args?: unknown[];
@@ -122,11 +99,6 @@ type InteractionRequestBody = {
   stateOverride?: unknown;
 };
 
-// The interaction endpoints' shared body contract, in the historical
-// check order (functionName → args → value → stateOverride) so each
-// route's wire behavior stays byte-identical to the inline blocks this
-// replaces: every failure answers its specific 400 instead of escaping
-// the generic catch as an opaque 500.
 type ValidatedInteractionBody =
   | {
     ok: true;
@@ -184,10 +156,38 @@ const validateInteractionBody = (
   return { ok: true, functionName, args, value: parsedValue.value, stateOverride: override.value };
 };
 
-// Every contract_sources row this explorer has cached for the chain —
-// populated by opening (or force-refreshing) a contract page, never by
-// this endpoint. Read-only and open; X-Data-Source says 'database'
-// because this is the local cache, not an on-chain fact.
+type PreparedInteraction =
+  | { response: Response }
+  | {
+    chainId: number;
+    address: ReturnType<typeof getValidatedAddress>;
+    parsed: {
+      functionName: string;
+      args: unknown[];
+      value?: bigint;
+      stateOverride?: StateOverride;
+    };
+    targetABI: string;
+  };
+
+// Prologue shared by the call routes: validated params, body validation and the target
+// ABI (the implementation's, for proxies).
+const prepareInteraction = async (
+  c: Context,
+  body: InteractionRequestBody,
+  withValueAndStateOverride: boolean,
+): Promise<PreparedInteraction> => {
+  const chainId = getValidatedChainId(c.req.param('chainId')!);
+  const address = getValidatedAddress(c.req.param('address')!);
+  const parsed = validateInteractionBody(body, withValueAndStateOverride);
+  if (!parsed.ok) return { response: c.json(parsed.error, parsed.status) };
+  const targetABI = await resolveTargetAbi(chainId, address);
+  if (!targetABI) {
+    return { response: respondError(c, 400, 'abi_unavailable', 'Contract ABI not available') };
+  }
+  return { chainId, address, parsed, targetABI };
+};
+
 app.get('/chains/:chainId/contracts', async c => {
   const chainId = getValidatedChainId(c.req.param('chainId'));
 
@@ -221,14 +221,11 @@ app.get('/chains/:chainId/contracts', async c => {
     c.header('X-Data-Source', 'database');
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       contracts: page.contracts,
       total: page.total,
       q: page.q,
       offset: page.offset,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -247,11 +244,8 @@ app.get('/chains/:chainId/contracts/stats', async c => {
     c.header('X-Data-Source', 'database');
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       stats,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -269,33 +263,15 @@ app.get('/chains/:chainId/contracts/:address/source', async c => {
     const contractSource = await contractSourceService.getContractSource(chainId, address);
 
     if (!contractSource) {
-      // null means the address has no deployed code (C-1: the frontend
-      // detects err.code === 'not_a_contract' to show an EOA state).
-      // The extra `code` key is the discriminator util/http.ts's toApiError
-      // reads (it only maps body.code, not body.error, onto ApiError.code)
-      // — kept until that parser learns the canonical `error` field.
-      return c.json(
-        {
-          ...createApiError(
-            404,
-            'not_a_contract',
-            `Address ${address} is not a contract on chain ${chainId}`,
-          ),
-          code: 'not_a_contract',
-        },
-        404,
-      );
+      return notAContextResponse(c, chainId, address);
     }
 
     c.header('X-Data-Source', 'contract-verification');
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       address,
       contractSource,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -305,10 +281,6 @@ app.get('/chains/:chainId/contracts/:address/source', async c => {
   }
 });
 
-// Opt-in admin gate: clearing the source cache is non-destructive (the
-// immutable data is simply re-fetched on the next read), so a zero-config
-// self-hosted session keeps Force Refresh working. With ADMIN_TOKEN set,
-// the x-admin-token header is enforced as usual.
 app.post(
   '/chains/:chainId/contracts/:address/clear-cache',
   requireAdminTokenIfConfigured,
@@ -338,35 +310,19 @@ app.get('/chains/:chainId/contracts/:address/abi', async c => {
     ]);
 
     if (!contractSource) {
-      // Same C-1 contract as the source endpoint: null === no deployed code.
-      // The extra `code` key feeds util/http.ts's body.code-only mapper (see
-      // the source route above).
-      return c.json(
-        {
-          ...createApiError(
-            404,
-            'not_a_contract',
-            `Address ${address} is not a contract on chain ${chainId}`,
-          ),
-          code: 'not_a_contract',
-        },
-        404,
-      );
+      return notAContextResponse(c, chainId, address);
     }
 
     c.header('X-Data-Source', 'contract-verification');
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       address,
       abi: contractSource.abi,
       functions: contractFunctions.functions,
       events: contractFunctions.events,
       errors: contractFunctions.errors,
       verificationStatus: contractSource.verificationStatus,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -392,13 +348,10 @@ app.get('/chains/:chainId/contracts/:address/functions', async c => {
     setChainNameHeader(c, chainId);
     c.header('Cache-Control', 'public, max-age=300');
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       address,
       readFunctions,
       writeFunctions,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -408,31 +361,19 @@ app.get('/chains/:chainId/contracts/:address/functions', async c => {
   }
 });
 
-// Contract read/simulate proxy public RPC calls per request; each endpoint
-// gets its own generous bucket (independent quotas) so read polling cannot
-// starve simulate submissions and vice versa.
 const contractReadRateLimiter = createRateLimiter({
   name: 'contracts-read',
   requestsPerMinute: 60,
   burst: 20,
 });
 app.post('/chains/:chainId/contracts/:address/read', contractReadRateLimiter, async c => {
-  const chainId = getValidatedChainId(c.req.param('chainId'));
-  const address = getValidatedAddress(c.req.param('address'));
-
-  // A malformed JSON body must not reach the generic catch below, where it
-  // would surface as an opaque 500 'Failed to read contract'.
   const body = await readJsonBody<InteractionRequestBody>(c);
 
   try {
-    const parsed = validateInteractionBody(body, false);
-    if (!parsed.ok) return c.json(parsed.error, parsed.status);
+    const prep = await prepareInteraction(c, body, false);
+    if ('response' in prep) return prep.response;
+    const { chainId, address, parsed, targetABI } = prep;
     const { functionName, args } = parsed;
-
-    const targetABI = await resolveTargetAbi(chainId, address);
-    if (!targetABI) {
-      return respondError(c, 400, 'abi_unavailable', 'Contract ABI not available');
-    }
 
     const result = await contractInteractionService.readContractWithABI({
       chainId,
@@ -444,16 +385,13 @@ app.post('/chains/:chainId/contracts/:address/read', contractReadRateLimiter, as
 
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       contractAddress: address,
       functionName,
       args,
       result: result.result,
       success: result.success,
       error: result.error,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData, result.success ? 200 : 400);
@@ -469,22 +407,13 @@ const contractSimulateRateLimiter = createRateLimiter({
   burst: 20,
 });
 app.post('/chains/:chainId/contracts/:address/simulate', contractSimulateRateLimiter, async c => {
-  const chainId = getValidatedChainId(c.req.param('chainId'));
-  const address = getValidatedAddress(c.req.param('address'));
-
-  // A malformed JSON body must not reach the generic catch below, where it
-  // would surface as an opaque 500 'Failed to simulate contract'.
   const body = await readJsonBody<InteractionRequestBody>(c);
 
   try {
-    const parsed = validateInteractionBody(body, true);
-    if (!parsed.ok) return c.json(parsed.error, parsed.status);
+    const prep = await prepareInteraction(c, body, true);
+    if ('response' in prep) return prep.response;
+    const { chainId, address, parsed, targetABI } = prep;
     const { functionName, args } = parsed;
-
-    const targetABI = await resolveTargetAbi(chainId, address);
-    if (!targetABI) {
-      return respondError(c, 400, 'abi_unavailable', 'Contract ABI not available');
-    }
 
     const result = await contractInteractionService.simulateContractWithABI({
       chainId,
@@ -499,21 +428,16 @@ app.post('/chains/:chainId/contracts/:address/simulate', contractSimulateRateLim
 
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       contractAddress: address,
       functionName,
       args,
-      // The raw body value echoes back (not the parsed bigint), exactly
-      // like the inline code this replaced.
       value: body.value,
       from: body.from,
       result: result.result,
       success: result.success,
       error: result.error,
       gasUsed: result.gasUsed?.toString(),
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData, result.success ? 200 : 400);
@@ -523,10 +447,6 @@ app.post('/chains/:chainId/contracts/:address/simulate', contractSimulateRateLim
   }
 });
 
-// estimate-gas drives the same per-request RPC proxying as simulate, so
-// it gets the same dedicated bucket (independent quota — estimating
-// cannot starve simulate and vice versa); named for the ops dashboard's
-// per-bucket stats.
 const contractEstimateGasRateLimiter = createRateLimiter({
   name: 'contract-estimate-gas',
   requestsPerMinute: 60,
@@ -536,22 +456,13 @@ app.post(
   '/chains/:chainId/contracts/:address/estimate-gas',
   contractEstimateGasRateLimiter,
   async c => {
-    const chainId = getValidatedChainId(c.req.param('chainId'));
-    const address = getValidatedAddress(c.req.param('address'));
-
-    // Same contract as simulate: a malformed JSON body is a 400 invalid_json,
-    // not an opaque 500 'Failed to estimate gas'.
     const body = await readJsonBody<InteractionRequestBody>(c);
 
     try {
-      const parsed = validateInteractionBody(body, true);
-      if (!parsed.ok) return c.json(parsed.error, parsed.status);
+      const prep = await prepareInteraction(c, body, true);
+      if ('response' in prep) return prep.response;
+      const { chainId, address, parsed, targetABI } = prep;
       const { functionName, args } = parsed;
-
-      const targetABI = await resolveTargetAbi(chainId, address);
-      if (!targetABI) {
-        return respondError(c, 400, 'abi_unavailable', 'Contract ABI not available');
-      }
 
       const gasEstimate = await contractInteractionService.estimateContractGasWithABI({
         chainId,
@@ -570,21 +481,16 @@ app.post(
         return respondError(c, 400, 'gas_estimation_failed', 'Failed to estimate gas');
       }
 
-      const responseData = safeJsonResponse({
-        chainId,
-        chainName: getChainName(chainId),
+      const responseData = chainEnvelope(chainId, {
         contractAddress: address,
         functionName,
         args,
-        // The raw body value echoes back (not the parsed bigint), exactly
-        // like the inline code this replaced.
         value: body.value,
         from: body.from,
         gasLimit: gasEstimate.gasLimit.toString(),
         gasPrice: gasEstimate.gasPrice?.toString(),
         maxFeePerGas: gasEstimate.maxFeePerGas?.toString(),
         maxPriorityFeePerGas: gasEstimate.maxPriorityFeePerGas?.toString(),
-        timestamp: new Date().toISOString(),
       });
 
       return c.json(responseData);
@@ -616,9 +522,7 @@ app.get('/chains/:chainId/contracts/:address/creation', async c => {
       });
     }
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       contractAddress: address,
       found: true,
       creation: {
@@ -629,7 +533,6 @@ app.get('/chains/:chainId/contracts/:address/creation', async c => {
         gasUsed: creationInfo.gasUsed.toString(),
         gasPrice: creationInfo.gasPrice.toString(),
       },
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);
@@ -648,9 +551,6 @@ app.get('/chains/:chainId/contracts/:address/ides', async c => {
   });
 });
 
-// Writes contract sources to disk and spawns a local IDE process, so this
-// is strictly admin-gated when ADMIN_TOKEN is configured (the frontend http
-// layer injects the x-admin-token header automatically).
 app.post(
   '/chains/:chainId/contracts/:address/open-in-ide',
   requireAdminTokenIfConfigured,
@@ -658,8 +558,6 @@ app.post(
     const chainId = getValidatedChainId(c.req.param('chainId'));
     const address = getValidatedAddress(c.req.param('address'));
 
-    // A malformed JSON body must not reach the generic catch below, where it
-    // would surface as an opaque 500.
     const body = await readJsonBody<Record<string, unknown>>(c);
 
     try {

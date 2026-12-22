@@ -1,10 +1,6 @@
-// CustomAbiPanel unit tests: the paste-ABI panel is rendered directly with
-// stubbed parent callbacks (the parent owns persistence). Covers the
-// entry-count honesty of the Valid-ABI feedback (constructor/fallback/
-// receive entries are accepted but dropped when the ABI is parsed) and the
-// storage note that discloses cross-session persistence.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { stubClipboard } from './helpers/stubClipboard';
 
 import { CustomAbiPanel } from '@/views/Contract/CustomAbiPanel';
 
@@ -100,16 +96,6 @@ describe('CustomAbiPanel storage note', () => {
 
 describe('CustomAbiPanel copy', () => {
   const ORIGINAL_EXEC_COMMAND = document.execCommand;
-
-  // userEvent.setup() swaps in its own navigator.clipboard/execCommand
-  // stubs, so these tests stick to fireEvent and stub the platform
-  // APIs directly.
-  const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: writeText ? { writeText } : undefined,
-      configurable: true,
-    });
-  };
 
   afterEach(() => {
     stubClipboard(undefined);

@@ -3,10 +3,6 @@ import { Hono } from 'hono';
 
 import { requireAdminToken, requireAdminTokenIfConfigured } from '@/middleware/admin-token';
 
-// Minimal app wrapping the middleware with a probe route, mirroring how
-// routes/rpc-config.ts (per-route) and routes/sql.ts (subtree)
-// apply it. The middleware reads ADMIN_TOKEN per request, so vi.stubEnv
-// controls it per test.
 function testApp(middleware = requireAdminToken) {
   const app = new Hono();
   app.use('/admin/*', middleware);
@@ -37,7 +33,6 @@ describe('requireAdminToken middleware', () => {
     expect(body.message).toBe(
       'Admin operations are disabled. Set ADMIN_TOKEN on the server to enable them.',
     );
-    // Unified error body shape (createApiError).
     expect(body.statusCode).toBe(403);
     expect(typeof body.timestamp).toBe('string');
   });
@@ -62,7 +57,6 @@ describe('requireAdminToken middleware', () => {
   });
 
   it('rejects a wrong token of a different length without crashing', async () => {
-    // timingSafeEqual throws on length mismatch; the guard must absorb it.
     vi.stubEnv('ADMIN_TOKEN', 'secret');
 
     const response = await post(undefined, 'a-much-longer-guess');
@@ -82,7 +76,6 @@ describe('requireAdminToken middleware', () => {
 
 describe('requireAdminTokenIfConfigured middleware', () => {
   it('passes through when ADMIN_TOKEN is unset', async () => {
-    // stubEnv with undefined deletes the key entirely.
     vi.stubEnv('ADMIN_TOKEN', undefined);
 
     const response = await post(undefined, undefined, requireAdminTokenIfConfigured);
@@ -116,7 +109,6 @@ describe('requireAdminTokenIfConfigured middleware', () => {
 
     expect(response.status).toBe(403);
     const body = await response.json();
-    // Same body semantics as requireAdminToken.
     expect(body.error).toBe('Forbidden');
     expect(body.message).toBe('Invalid admin token.');
     expect(body.statusCode).toBe(403);

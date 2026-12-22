@@ -1,14 +1,3 @@
-// Block Detail "Internal Transactions (traced)" card: the on-demand
-// callTracer sweep over a block's transactions, end-to-end at the
-// component layer. The browser RPC client is mocked (traces and the tx
-// list are ephemeral node data the card fetches via eth_getBlockByHash +
-// debug_traceTransaction); pinned states: lazy sweep on first expand,
-// per-tx grouped rows with value/selector/error text, the standing scope
-// line, settled-result reuse on re-expand, the zero-transaction block
-// (empty state WITHOUT tracing), the honest not-supported-by-this-RPC
-// info state whose Retry genuinely re-probes, the tx-list fetch failure
-// with Retry, per-tx trace failures listed collapsed, the 50-tx sweep
-// cap's truncation line, and the bounded-concurrency pool.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, createRoutes } from '@native-router/react';
@@ -28,9 +17,6 @@ const SENDER = '0x1111111111111111111111111111111111111111';
 const TARGET = '0x2222222222222222222222222222222222222222';
 const READER = '0x4444444444444444444444444444444444444444';
 
-// Raw callTracer payloads (hex-string quantities) — the component's own
-// normalizeCallTrace turns them into the typed tree.
-// TX_A: a depth-1 value payout whose grandchild reverted.
 const traceWithPayoutAndRevert = () => ({
   type: 'CALL',
   from: SENDER,
@@ -44,7 +30,7 @@ const traceWithPayoutAndRevert = () => ({
       type: 'CALL',
       from: TARGET,
       to: READER,
-      value: '0x6f05b59d3b20000', // 0.5 ETH
+      value: '0x6f05b59d3b20000',
       gas: '0x5208',
       gasUsed: '0x5208',
       input: '0x',
@@ -64,8 +50,6 @@ const traceWithPayoutAndRevert = () => ({
   ],
 });
 
-// TX_B: a zero-value delegatecall with calldata — the row renders a '—'
-// value cell and its selector.
 const traceWithZeroValueDelegatecall = () => ({
   type: 'CALL',
   from: SENDER,
@@ -104,7 +88,6 @@ const routes = createRoutes([
 
 const requestMock = vi.fn<(args: { method: string; params: unknown[] }) => Promise<unknown>>();
 
-// The block's tx list, answerable for any length (the cap cases build on it).
 const blockWithTxs = (hashes: string[]) => ({
   number: '0x1',
   hash: BLOCK_HASH,
@@ -124,7 +107,6 @@ const renderSection = (props: { transactionCount?: number } = {}) =>
 
 const expand = () => fireEvent.click(screen.getByTestId('block-internal-txns-header'));
 
-// Wires the two-request fixture: the block payload plus per-tx traces.
 const mockHappySweep = () => {
   requestMock.mockImplementation(({ method, params }) => {
     if (method === 'eth_getBlockByHash') {
@@ -146,20 +128,17 @@ describe('InternalTxnsSection', () => {
     mockHappySweep();
     renderSection();
 
-    // Collapsed mount: no RPC traffic at all.
     expect(vi.mocked(createRpcClient)).not.toHaveBeenCalled();
     expect(requestMock).not.toHaveBeenCalled();
 
     expand();
 
-    // The tx list comes from the SAME block the page rendered (by hash).
     expect(await screen.findByTestId('block-internal-txns-summary')).toBeInTheDocument();
     expect(requestMock).toHaveBeenCalledWith({
       method: 'eth_getBlockByHash',
       params: [BLOCK_HASH, true],
     });
 
-    // One callTracer request per block tx, in the shipped shape.
     expect(requestMock).toHaveBeenCalledWith({
       method: 'debug_traceTransaction',
       params: [TX_A, { tracer: 'callTracer' }],
@@ -169,31 +148,24 @@ describe('InternalTxnsSection', () => {
       params: [TX_B, { tracer: 'callTracer' }],
     });
 
-    // Standing scope line: provenance is stated in every phase.
     expect(screen.getByTestId('block-internal-txns-scope')).toHaveTextContent(
       'traced on demand from this node\'s debug API — internal calls only, not indexer data',
     );
 
-    // Summary: every row counted, only txs actually traced named.
     expect(screen.getByTestId('block-internal-txns-summary')).toHaveTextContent(
       '3 internal calls across 2 traced transactions',
     );
-    // Within the cap: no truncation line rendered.
     expect(screen.queryByTestId('block-internal-txns-cap')).not.toBeInTheDocument();
 
-    // One group per tx that produced calls, header linking to the tx page.
     const groups = screen.getAllByTestId('block-internal-txns-group');
     expect(groups).toHaveLength(2);
     expect(
       screen.getByRole('link', { name: `0x${'a'.repeat(8)}...${'a'.repeat(8)}` }),
     ).toHaveAttribute('href', `/chain/1/tx/${TX_A}`);
 
-    // Row contents: exact value, the zero-value row's '—', selector,
-    // depth column, and the failed internal call's error text.
     expect(screen.getByText('0.5000 ETH')).toBeVisible();
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
     expect(screen.getByText('0xa9059cbb')).toBeVisible();
-    // One table per parent tx — each carries the full column set.
     expect(screen.getAllByRole('columnheader', { name: 'Depth' })).toHaveLength(2);
     expect(screen.getByText('error: execution reverted')).toBeVisible();
     expect(screen.getByText('revert: INSUFFICIENT_ALLOWANCE')).toBeVisible();
@@ -207,10 +179,10 @@ describe('InternalTxnsSection', () => {
     expect(await screen.findByTestId('block-internal-txns-summary')).toBeInTheDocument();
     const callsAfterSweep = requestMock.mock.calls.length;
 
-    expand(); // collapse — content unmounts, settled state survives
+    expand();
     expect(screen.queryByTestId('block-internal-txns-summary')).not.toBeInTheDocument();
 
-    expand(); // re-expand reuses the sweep: no new requests
+    expand();
     expect(await screen.findByTestId('block-internal-txns-summary')).toBeInTheDocument();
     expect(requestMock.mock.calls.length).toBe(callsAfterSweep);
   });
@@ -225,8 +197,6 @@ describe('InternalTxnsSection', () => {
       'This block contains no transactions',
     );
     expect(screen.getByTestId('block-internal-txns-scope')).toBeInTheDocument();
-    // The count the page already holds says there is nothing to trace:
-    // no RPC call of any kind.
     expect(vi.mocked(createRpcClient)).not.toHaveBeenCalled();
     expect(requestMock).not.toHaveBeenCalled();
   });
@@ -252,7 +222,6 @@ describe('InternalTxnsSection', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.queryByTestId('block-internal-txns-summary')).not.toBeInTheDocument();
 
-    // Retry genuinely re-probes the capability.
     mockHappySweep();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('block-internal-txns-summary')).toBeInTheDocument();
@@ -277,7 +246,6 @@ describe('InternalTxnsSection', () => {
     mockHappySweep();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('block-internal-txns-summary')).toBeInTheDocument();
-    // The retried sweep really traced (not just refetched the list).
     expect(requestMock).toHaveBeenCalledWith({
       method: 'debug_traceTransaction',
       params: [TX_A, { tracer: 'callTracer' }],
@@ -298,8 +266,6 @@ describe('InternalTxnsSection', () => {
     expect(summary).toHaveTextContent('2 internal calls across 1 traced transaction');
     expect(screen.getAllByTestId('block-internal-txns-group')).toHaveLength(1);
 
-    // The failure card is present, collapsed by default (jsdom cannot
-    // honor CSS display:none — collapse is pinned on aria-expanded).
     expect(screen.getByText('1 trace failure')).toBeInTheDocument();
     expect(screen.getByText(/Request failed: gateway timeout/)).toBeInTheDocument();
     const toggle = screen.getByRole('button', { name: /1 trace failure/ });
@@ -307,7 +273,6 @@ describe('InternalTxnsSection', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
-    // "Retry failed traces" re-runs the whole sweep.
     mockHappySweep();
     const callsBefore = requestMock.mock.calls.filter(
       call => call[0].method === 'debug_traceTransaction',
@@ -337,7 +302,6 @@ describe('InternalTxnsSection', () => {
     expect(debugCalls).toHaveLength(50);
     expect(summary).toHaveTextContent('100 internal calls across 50 traced transactions');
 
-    // The honest truncation line: first 50 of the block's 60.
     expect(screen.getByTestId('block-internal-txns-cap')).toHaveTextContent(
       'first 50 of 60 transactions traced',
     );
@@ -378,22 +342,18 @@ describe('InternalTxnsSection', () => {
       'true',
     );
 
-    // The flat block route reuses the SAME section instance when only
-    // :blockNumber changes — a rerender with new props is that reuse.
     rerender(
       <MemoryRouter routes={routes} initialEntries={['/chain/1/block/18000001']}>
         <InternalTxnsSection chainId={1} blockHash={BLOCK_B} transactionCount={2} />
       </MemoryRouter>,
     );
 
-    // The previous block's sweep must not linger under the new block.
     expect(screen.getByTestId('block-internal-txns-header')).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     expect(screen.queryByTestId('block-internal-txns-summary')).not.toBeInTheDocument();
 
-    // Expanding sweeps THIS block (by its own hash), not the latched one.
     requestMock.mockImplementation(({ method }) => {
       if (method === 'eth_getBlockByHash') return Promise.resolve(blockWithTxs([TX_A, TX_B]));
       return Promise.resolve(plainTransferTrace());

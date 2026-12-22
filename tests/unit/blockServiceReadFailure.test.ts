@@ -1,7 +1,3 @@
-// Invariant 9 on block reads: a FAILED lookup is not "block not found".
-// viem's BlockNotFoundError (provider answered null) is the only null;
-// every other failure rejects so callers report a degraded read instead of
-// answering "no such block" for a block that exists.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BlockNotFoundError } from 'viem';
 
@@ -11,7 +7,6 @@ vi.mock('@/services/RpcManager', () => ({
   rpcManager: { getClient: mockGetClient },
 }));
 
-// Best-effort cache prune must not hit the fake db's insert path.
 vi.mock('@/services/browseCache', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/browseCache')>();
   return { ...actual, maybePruneBrowseCache: vi.fn(async () => undefined) };
@@ -53,7 +48,6 @@ import searchRoutes from '@/routes/search';
 
 const CHAIN_ID = 1;
 const BLOCK_NUMBER = 42n;
-/** 0x + 32 repeated hex bytes, typed like viem's hashes (no cast — the lint rule flags it). */
 const hashOf = (byte: string): `0x${string}` => `0x${byte.repeat(32)}`;
 const BLOCK_HASH = hashOf('cd');
 
@@ -64,8 +58,6 @@ const makeService = (getBlock: (args: unknown) => Promise<unknown>): BlockServic
     blocks: mockedBlocks as never,
     rpcManager: { getClient: mockGetClient } as never,
     blockCache: { get: () => undefined, set: () => undefined } as never,
-    // Identity wrappers: the assertions are about this service's answer,
-    // not the retry policy (no retries → no 1s delays in the test).
     createRetryableRpcCall: ((fn: unknown) => fn) as never,
     createRetryableDbCall: ((fn: unknown) => fn) as never,
     logError: vi.fn(),
@@ -102,8 +94,6 @@ describe('BlockService read failures', () => {
     });
     expect(await notFoundByHash.getBlockByHash(CHAIN_ID, BLOCK_HASH)).toBeNull();
 
-    // Name-based fallback (duplicate viem copies): the message alone is
-    // enough, and it stays block-specific.
     const duplicateViemCopy = makeService(async () => {
       throw new Error('Block at number 42 could not be found.');
     });
@@ -111,8 +101,6 @@ describe('BlockService read failures', () => {
   });
 
   it('does not launder a provider-side "not found" error for a pruned node into a missing block', async () => {
-    // A pruned/unavailable node answers "header not found" for a block that
-    // exists on-chain: that is a failed read, not a missing block.
     const service = makeService(async () => {
       throw new Error('header not found');
     });
@@ -145,8 +133,6 @@ describe('search answer for a failed block read', () => {
   });
 
   it('the search route answers 200 with the degraded flags (no 503 surface exists)', async () => {
-    // The route consumes the singleton searchService, so the singleton
-    // blockService (real retry wrapper, mocked db + RPC client) must reject.
     mockGetClient.mockResolvedValue({
       getBlock: async () => {
         throw new Error('rpc down');

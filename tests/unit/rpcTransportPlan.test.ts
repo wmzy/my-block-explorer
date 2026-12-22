@@ -1,7 +1,3 @@
-// The ONE endpoint-precedence rule (config/rpcTransport) used by the
-// browser client, the backend RpcManager and the MCP gateway. Pins the
-// AGENTS invariant: user config > registered custom chain > default +
-// keyless failovers, and an explicit choice is never mixed with failovers.
 import { describe, it, expect } from 'vitest';
 import { planRpcTransport } from '@/config/rpcTransport';
 import { getDefaultRpcUrl } from '@/config/chains';
@@ -38,8 +34,6 @@ describe('planRpcTransport', () => {
   });
 
   it('gives a non-popular default chain no failovers (none are curated)', () => {
-    // 999999 is not in RPC_FALLBACKS; a custom registry entry would make
-    // it explicit, so no registration here.
     const plan = planRpcTransport({ chainId: 999_999 });
     expect(plan.source).toBe('default');
     expect(plan.fallbackUrls).toEqual([]);

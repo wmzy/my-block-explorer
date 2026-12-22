@@ -1,33 +1,3 @@
-// Approvals (discovered) — read-only token-approval viewer for the
-// Address page.
-//
-// Self-contained (BalanceHistory card pattern): fetches its own page from
-// GET /api/chains/:chainId/addresses/:address/approvals through the query
-// layer on mount, resolves token symbol/decimals through the shared
-// frontend metadata cache (services/tokenMetadata — RPC reads are
-// frontend territory by design; the backend deliberately returns raw
-// token addresses), and renders null only for gated keys (chainId <= 0 /
-// blank address). Loading, error, empty and degraded states all say what
-// they are.
-//
-// Rows span the three standards the backend discovers: ERC-20 allowances,
-// ERC-721 single-token approvals (tokenId column) and ERC-1155 operator
-// approvals ("operator" wording, all-token-ids scope).
-//
-// Below the current-allowance table, a collapsed-by-default "Approval
-// history" sub-section rides the SAME fetch: the raw approval events the
-// scan retained (newest first, server-capped at 200) — event-level
-// context for the snapshot above, never presented as complete history.
-//
-// Honesty contract: discovery is window-limited (the response's
-// windowBlocks/coverage carry the caveat) and current values were read
-// at the head block of the scan — the mandatory caveat renders with every
-// list. The only in-product action is each row's Revoke link, which lands
-// on the token contract's Interact tab with a ?revoke= intent that
-// pre-fills the standard revocation call on the existing wallet-send
-// flow (views/Contract/revokeIntent.ts) — this card never broadcasts
-// anything itself. revoke.cash stays as the secondary external escape
-// hatch.
 import { css, cx } from '@linaria/core';
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { TypedLink } from '@native-router/react';
@@ -43,16 +13,8 @@ import { cellText, formatDateTime, formatHash, formatNumber, formatRawUnits } fr
 import { useTokenMetadata, type TokenMetadata } from '@/services/tokenMetadata';
 import { encodeRevokeIntent } from '@/views/Contract/revokeIntent';
 
-/** Approval standards the backend discovers (absent kind = pre-kind payload = ERC-20). */
 export type ApprovalKind = 'erc20' | 'erc721' | 'erc1155';
 
-/**
- * One approval row — the backend contract (values BigInt-exact decimal
- * strings). `kind` is absent only on pre-kind payloads (= ERC-20).
- * `allowance`/`isMax` are kind-dependent scope values on the wire (see
- * the backend type): exact ERC-20 amounts, or '1'-sentinels for the NFT
- * kinds — the per-kind rendering below never surfaces the sentinels.
- */
 export type DiscoveredApproval = {
   token: string;
   spender: string;
@@ -62,13 +24,6 @@ export type DiscoveredApproval = {
   isMax: boolean;
 };
 
-/**
- * One raw approval event from the sweep (the backend's bounded history —
- * see its service doc): a DIFFERENT projection of the same discovery,
- * not deduped to distinct pairs. Revocations are represented honestly —
- * ERC-20 rows carry value '0', and ApprovalForAll revocations are
- * excluded server-side (the wire shape cannot say "unapproved").
- */
 export type ApprovalHistoryEvent = {
   kind: ApprovalKind;
   approvalEvent: 'Approval' | 'ApprovalForAll';
@@ -77,40 +32,24 @@ export type ApprovalHistoryEvent = {
   spender: string;
   blockNumber: number;
   txHash: string;
-  // ERC-20 amount (BigInt-exact decimal string; '0' = a revocation);
-  // null for the NFT kinds.
   value: string | null;
 };
 
-/** Response envelope of GET /api/chains/:chainId/addresses/:address/approvals. */
 export type ApprovalsPage = {
   chainId: number;
   address: string;
   approvals: DiscoveredApproval[];
-  // Raw events retained by the scan, newest-first, server-capped at 200.
-  // Absent when the scan saw none (the endpoint's additive contract).
   history?: ApprovalHistoryEvent[];
-  // True when more raw events existed than the server cap keeps.
   historyTruncated?: boolean;
-  // First-scan time of the server-side ~60s cache entry (a cache hit does
-  // not reset it); optional so pre-scannedAt payloads stay renderable.
   scannedAt?: string;
   windowBlocks: number;
   coverage: 'complete' | 'partial' | 'scan-failed';
-  // TOTAL distinct approvals discovered, pre-cap, across ALL kinds.
   pairCount: number;
   truncated: boolean;
-  // Present when pairs were discovered but the current-value reads
-  // failed — approvals is then empty, honestly.
   reason?: 'allowance-read-failed';
 };
 
-/**
- * Fetch the approvals page. Rides `longRunningApi` (the server scans
- * under its own budget) and resolves undefined without a request for
- * gated keys (chainId <= 0 / blank address).
- */
-export function fetchAddressApprovals(
+function fetchAddressApprovals(
   chainId: number,
   address: string,
   window?: number,
@@ -124,7 +63,7 @@ export function fetchAddressApprovals(
   );
 }
 
-export const approvalsCache = createQueryCache<
+const approvalsCache = createQueryCache<
   ApprovalsPage | undefined,
   [number, string, number | undefined]
 >('address-approvals');
@@ -133,12 +72,10 @@ const queryApprovals = bindQueryFn(fetchAddressApprovals, approvalsCache);
 
 const useApprovalsQuery = createQueryHook({ queryFn: queryApprovals });
 
-export type ApprovalSectionProps = {
+type ApprovalSectionProps = {
   chainId: number;
   address: string;
 };
-
-// --- styles ---
 
 const approvalsToolbar = css`
   display: flex;
@@ -205,8 +142,6 @@ const maxBadge = css`
   line-height: 1.6;
 `;
 
-// Kind chip: same quiet shape as the Max badge, neutral palette (the
-// standard a row belongs to is context, not an alert).
 const kindBadge = css`
   display: inline-block;
   padding: 0 var(--haze-space-2);
@@ -219,7 +154,6 @@ const kindBadge = css`
   white-space: nowrap;
 `;
 
-// In-product Revoke action (same link treatment as the external one).
 const revokeLink = css`
   color: var(--haze-color-primary);
   text-decoration: none;
@@ -255,8 +189,6 @@ const approvalsUnavailable = css`
   flex-wrap: wrap;
 `;
 
-// First-load placeholder: the shared gradient sweep (components/ui/
-// skeleton shimmerSweep) sized to one row of the table.
 const approvalsSkeleton = cx(
   shimmerSweep,
   css`
@@ -267,13 +199,9 @@ const approvalsSkeleton = cx(
   `,
 );
 
-// History sub-section: rides the SAME fetch below the current-allowance
-// table, as its own collapsed-by-default collapsible.
 const historySection = css`
   margin-top: var(--haze-space-4);
 `;
-
-// --- helpers ---
 
 const KIND_LABELS: Record<ApprovalKind, string> = {
   erc20: 'ERC-20',
@@ -281,12 +209,6 @@ const KIND_LABELS: Record<ApprovalKind, string> = {
   erc1155: 'ERC-1155',
 };
 
-/**
- * The in-product revoke target for one row, or null when there is nothing
- * to revoke: an ERC-20 allowance reading zero, or an ERC-721/1155 row
- * whose current-state read no longer says approved (the backend omits
- * those rows, so this is the client-side guard of the same rule).
- */
 const revokeHref = (approval: DiscoveredApproval): string | null => {
   const kind = approval.kind ?? 'erc20';
   if (kind === 'erc20' && approval.allowance === '0') return null;
@@ -299,13 +221,6 @@ const revokeHref = (approval: DiscoveredApproval): string | null => {
   });
 };
 
-/**
- * One table row: token (symbol or short address), kind chip, spender /
- * operator, ERC-721 token id, and the current grant — a formatted
- * allowance for ERC-20, an honest live-approval label for the NFT kinds
- * (their rows exist only while the current-state read says approved) —
- * plus the in-product Revoke action when there is something to revoke.
- */
 function ApprovalRow({
   approval,
   symbol,
@@ -319,15 +234,6 @@ function ApprovalRow({
 }) {
   const kind = approval.kind ?? 'erc20';
 
-  // Allowance / state cell. ERC-20: Max badge for effectively-unlimited
-  // grants; otherwise the decimals-formatted amount when the token's
-  // decimals resolved (BigInt-exact via the shared formatRawUnits), and
-  // the RAW decimal string when they did not — a guessed decimals amount
-  // is never shown.
-  // ERC-721: the row exists only while getApproved(tokenId) still names
-  // this spender. ERC-1155: isApprovedForAll covers every token id of the
-  // contract — the scope IS the grant. (The NFT kinds' wire sentinels are
-  // never surfaced.)
   let allowanceBody: ReactNode;
   if (kind === 'erc721') {
     allowanceBody = (
@@ -374,11 +280,6 @@ function ApprovalRow({
       <td className={allowanceCell}>{allowanceBody}</td>
       <td>
         {revoke !== null ? (
-          // Plain anchor (EventTable pattern): this section renders
-          // standalone outside any Router context, and the revoke target
-          // is a full deep link anyway — the encoded intent is lowercase
-          // dot-delimited hex/digits, so encodeURIComponent is a no-op
-          // guard, not a necessity.
           <a
             href={`/chain/${chainId}/contract/${approval.token}?tab=interact&revoke=${encodeURIComponent(revoke)}`}
             className={revokeLink}
@@ -393,19 +294,8 @@ function ApprovalRow({
   );
 }
 
-// --- approval history (raw events from the same sweep) ---
-
-// "Unlimited" threshold mirroring the backend's isMax rule: history
-// grants at or above 2^128 render as the Max badge, never an absurd
-// decimals-formatted number.
 const HISTORY_MAX_THRESHOLD = 2n ** 128n;
 
-/**
- * The granted-value cell for one history row: null (NFT kinds — the
- * grant is not a value) renders the honest em dash; a decoded ERC-20
- * amount renders Max / formatted / raw under the same rules as the
- * current-allowance table (a guessed decimals amount is never shown).
- */
 function historyValueBody(
   event: ApprovalHistoryEvent,
   symbol: string | null,
@@ -432,11 +322,6 @@ function historyValueBody(
   return <span title="Token decimals unknown — raw value">{event.value}</span>;
 }
 
-/**
- * One history row: block, the tx (TypedLink), the token (TypedLink to
- * its token page), kind chip, spender / operator and the granted value
- * — as written at the time, NOT the current allowance.
- */
 function ApprovalHistoryRow({
   event,
   symbol,
@@ -478,14 +363,6 @@ function ApprovalHistoryRow({
   );
 }
 
-/**
- * Collapsible "Approval history" sub-section riding the SAME fetch: the
- * raw approval events the scan retained (newest first, server-capped at
- * 200). Collapsed by default — the current-allowance snapshot above is
- * the primary surface; this is the event-level context under it. The
- * bounded-window caveat renders with every list (same honesty family
- * as the section copy above).
- */
 function ApprovalHistory({
   history,
   historyTruncated,
@@ -552,36 +429,13 @@ function ApprovalHistory({
   );
 }
 
-// --- component ---
-
-/**
- * Read-only "Approvals (discovered)" card for the Address page: distinct
- * approvals across ERC-20, ERC-721 and ERC-1155 discovered in the scanned
- * window, each with its CURRENT state read at the scan's head block.
- * Auto-fetches on mount (bounded by the endpoint's rate limit — a
- * degraded fetch says why). Renders null for gated keys only; loading,
- * error, empty and discovery-without-values states are all explicit.
- */
 export function ApprovalSection({ chainId, address }: ApprovalSectionProps): ReactNode {
-  // Cache identity is the lowercase address (topic filters and the API
-  // contract are lowercase); the page's own data guard below keeps a
-  // cross-args switch honest.
   const owner = useMemo(() => address.trim().toLowerCase(), [address]);
 
   const query = useApprovalsQuery([chainId, owner, undefined]);
 
-  // Cross-args guard (BalanceHistory pattern): the query layer's store
-  // keeps the last settle across an args switch, so another chain's
-  // payload is treated as absent.
   const data = ownResult(query.data, { chainId });
 
-  // Token metadata through the shared frontend cache: one aggregated
-  // Multicall3 batch for the page's distinct tokens (never re-fetched on
-  // remounts — module-level cache in services/tokenMetadata). Kind rides
-  // the request: decimals are only read for ERC-20s (721/1155 resolve
-  // symbol only, or honestly fall back to the short address). History
-  // events contribute their tokens too — a revoked approval keeps its
-  // row (and symbol) here even though it is gone from the snapshot.
   const tokens = useMemo(() => {
     const kindByToken = new Map<string, ApprovalKind>();
     const contribute = (token: string, kind: ApprovalKind): void => {
@@ -596,13 +450,8 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
   }, [data]);
   const metas = useTokenMetadata(chainId, tokens);
 
-  // The secondary escape hatch: revoke.cash manages approvals for the
-  // checksummed address outside this explorer. (The primary action is
-  // each row's in-product Revoke link above.)
   const revokeUrl = useCallback(() => `https://revoke.cash/address/${getAddress(owner)}`, [owner]);
 
-  // Gated keys (defensive — the mount passes a route-validated address):
-  // nothing useful to say, render nothing.
   if (chainId <= 0 || owner === '') return null;
 
   let body: ReactNode;
@@ -611,8 +460,6 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
     const scannedLabel = data.scannedAt !== undefined ? formatDateTime(data.scannedAt) : null;
 
     if (data.reason === 'allowance-read-failed' && rows.length === 0) {
-      // Discovery succeeded, current-value reads did not: the honest
-      // middle state — never render it as "no approvals".
       body = (
         <div className={approvalsNote} data-testid="approvals-degraded">
           Discovered {formatNumber(data.pairCount)} approval
@@ -740,10 +587,6 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
               : ''}
             .
           </span>
-          {/* The query layer caches a settled error until refetch or
-              remount — without this affordance a transient RPC/rate-limit
-              failure sticks for the whole visit. Same shape as the tab
-              retry buttons elsewhere on the Address page. */}
           <Button
             variant="secondary"
             size="sm"
@@ -759,9 +602,5 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
     );
   }
 
-  // Defensive: gated key (chainId <= 0) resolves undefined without an
-  // error — nothing to show, nothing to claim. Mirrors the guard above.
   return null;
 }
-
-export default ApprovalSection;

@@ -1,12 +1,3 @@
-// Wiring contracts of createServer() itself — the parts that only a real
-// listen can prove:
-//  - the rate-limit posture is decided by the BIND ADDRESS (never by
-//    ALLOWED_HOSTS or any request header), and an empty HOST must not
-//    quietly bind the wildcard interface;
-//  - the listener comes up only after reconcileStartupState() and the
-//    receipt sweep starts after it (a slow sweep can never delay boot);
-//  - a failed listen reports ONE actionable line, releases the DuckDB
-//    handle/tickers, and exits non-zero instead of looking healthy.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { request } from 'undici';
@@ -80,8 +71,6 @@ const portOf = (server: StartedServer['server']): number => {
 };
 
 beforeEach(() => {
-  // Keep a host-level proxy configuration from routing the real-socket
-  // requests below through it; posture/listen behavior is what is under test.
   vi.stubEnv('HTTP_PROXY', '');
   vi.stubEnv('HTTPS_PROXY', '');
   vi.stubEnv('ALL_PROXY', '');
@@ -129,8 +118,6 @@ describe('createServer — bind-address posture', () => {
     const booted = await createServer({ port: 0 });
     started.push(booted);
     await awaitListening(booted.server);
-    // listen('') would have meant "all interfaces" to Node while the
-    // classifier said loopback — a posture inversion.
     const address = booted.server.address() as AddressInfo;
     expect(address.address).toBe('127.0.0.1');
     expect(getRateLimitPosture()).toBe('local');
@@ -160,7 +147,6 @@ describe('createServer — boot ordering', () => {
 
     const booting = createServer({ port: 0 });
     await new Promise(resolve => setTimeout(resolve, 50));
-    // Still awaiting the zombie-walk UPDATE: no listener, no sweep yet.
     expect(mocks.reconcile).toHaveBeenCalledTimes(1);
     expect(mocks.sweep).not.toHaveBeenCalled();
 
@@ -211,10 +197,8 @@ describe('createServer — failed listen', () => {
       expect(line).toContain('already in use');
       expect(line).toContain(`lsof -i :${takenPort}`);
       expect(line).toContain('--port');
-      // One readable line, not the raw errno stack.
       expect(line).not.toContain('\n');
       expect(line).not.toContain('    at ');
-      // The database lock and tickers must not outlive the failed boot.
       expect(mocks.watchStop).toHaveBeenCalled();
       expect(mocks.dbEnd).toHaveBeenCalled();
     } finally {

@@ -1,8 +1,3 @@
-// Pure-logic tests for the transactions list's anchor notices: the
-// malformed-?block= detection (raw param present + schema-dropped parse),
-// and the notice resolver's priority contract — invalid-block outranks
-// future-anchor outranks none, with a future anchor verdict only when the
-// live head is known and strictly below the anchor.
 import { describe, it, expect } from 'vitest';
 
 import { isDroppedBlockParam, resolveAnchorNotice, searchSchema } from '@/views/Transactions/List';
@@ -35,7 +30,6 @@ describe('isDroppedBlockParam', () => {
 
   it('does not flag a param that parsed', () => {
     expect(isDroppedBlockParam('18000000', 18000000)).toBe(false);
-    // Empty string coerces to a valid genesis anchor (see schema tests).
     expect(isDroppedBlockParam('', 0)).toBe(false);
   });
 
@@ -52,7 +46,6 @@ describe('resolveAnchorNotice', () => {
   });
 
   it('returns no notice while the live head is unknown, whatever the anchor', () => {
-    // No verdict without a head to compare against — never a guess.
     expect(
       resolveAnchorNotice({ invalidBlockDropped: false, blockParam: 99_999_999, liveHead: null }),
     ).toBeNull();
@@ -86,9 +79,6 @@ describe('resolveAnchorNotice', () => {
   });
 
   it('prioritizes the dropped-malformed verdict over everything else', () => {
-    // The conditions are exclusive by construction (a dropped param never
-    // reaches the future-anchor branch), but the ordering is the
-    // resolver's contract: invalid wins whenever it is latched.
     expect(
       resolveAnchorNotice({ invalidBlockDropped: true, blockParam: undefined, liveHead: HEAD }),
     ).toEqual({ kind: 'invalid-block' });

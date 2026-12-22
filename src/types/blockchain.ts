@@ -1,39 +1,44 @@
-// Blockchain data type definitions
-// Builds on viem's built-in types with multi-chain support
-
 import type { Block as ViemBlock, Transaction as ViemTransaction, Address } from 'viem';
 
-// Base entity type - every record carries a chain ID
 export type BaseEntity = {
-  chainId: number; // chain ID as the data dimension
+  chainId: number;
 };
 
-// Extended block type
 export type Block = ViemBlock &
   BaseEntity & {
-    network: string; // network name
-    transactionCount: number; // transaction count
+    network: string;
+    transactionCount: number;
   };
 
-// Extended transaction type
 export type Transaction = ViemTransaction &
   BaseEntity & {
-    gasUsed?: bigint; // gas actually used (from the receipt)
-    status?: number; // transaction status (from the receipt)
-    timestamp: bigint; // timestamp
-    network: string; // network name
+    gasUsed?: bigint;
+    status?: number;
+    timestamp: bigint;
+    network: string;
   };
 
-// Payload the search endpoints return for an address hit. Intentionally
-// NOT named AddressInfo — services/AddressService.ts owns a different,
-// richer AddressInfo entity; the shared name was a drift trap.
+// Wire shape of a block on the SSE block stream and the browser's live-chain feed.
+export type LiveBlockPayload = {
+  number: string;
+  hash: string;
+  parentHash: string;
+  timestamp: string;
+  miner: string;
+  transactionCount: number;
+  gasUsed: string;
+  gasLimit: string;
+  baseFeePerGas?: string;
+  sizeBytes?: number;
+};
+
 export type SearchAddressResult = BaseEntity & {
-  address: Address; // viem's Address type
+  address: Address;
   balance: string;
   transactionCount: number;
   isContract: boolean;
-  network: string; // network name
-  label?: string; // user-defined label
+  network: string;
+  label?: string;
   firstSeenBlock?: number;
   lastSeenBlock?: number;
   totalReceived?: string;

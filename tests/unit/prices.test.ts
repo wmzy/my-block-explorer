@@ -1,8 +1,3 @@
-// Fiat price service tests: id-map gating (unmapped chain/address → no
-// fetch), TTL positive AND negative caching, in-flight dedupe, ≤30-id
-// chunking, and the failure contract (settled unavailable, ONE warn, one
-// attempt per TTL window). The only network edge — global fetch — is
-// stubbed; the service code under test is real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
@@ -19,8 +14,6 @@ import {
 } from '@/services/prices';
 
 const ETH = 'coingecko:ethereum';
-// Real USDT checksum: exercises viem checksumming without hardcoding a
-// made-up case pattern.
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -41,10 +34,8 @@ afterEach(() => {
 describe('id maps', () => {
   it('maps the popular chains to their verified DefiLlama ids', () => {
     expect(nativePriceId(1)).toBe('coingecko:ethereum');
-    // POL era id, not the legacy "matic-network".
     expect(nativePriceId(137)).toBe('coingecko:polygon-ecosystem-token');
     expect(nativePriceId(56)).toBe('coingecko:binancecoin');
-    // L2s are ETH franchises.
     expect(nativePriceId(42161)).toBe('coingecko:ethereum');
     expect(nativePriceId(8453)).toBe('coingecko:ethereum');
     expect(nativePriceId(10)).toBe('coingecko:ethereum');
@@ -63,7 +54,6 @@ describe('id maps', () => {
 
   it('builds checksummed slug:address token ids (gnosis=xdai, avalanche=avax)', () => {
     expect(tokenPriceId(1, USDT)).toBe(`ethereum:${USDT}`);
-    // Lowercase input normalizes to the same checksummed id.
     expect(tokenPriceId(1, USDT.toLowerCase())).toBe(`ethereum:${USDT}`);
     expect(tokenPriceId(100, '0xabc0000000000000000000000000000000000001')).toBe(
       'xdai:0xABC0000000000000000000000000000000000001',
@@ -190,7 +180,6 @@ describe('fetchUsdPrices', () => {
       expect(result.get(ETH)).toBeNull();
       expect(result.get('bsc:0xabc')).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
-      // No retry storm: the next call inside the window stays offline.
       await fetchUsdPrices([ETH]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -266,8 +255,6 @@ describe('useNativeUsdPrice', () => {
 });
 
 describe('useTokenUsdPrices', () => {
-  // Digits-only addresses: checksum-stable, so id expectations stay
-  // literal.
   const TOKEN_A = `0x${'1'.repeat(40)}`;
   const TOKEN_B = `0x${'2'.repeat(40)}`;
 
@@ -293,7 +280,6 @@ describe('useTokenUsdPrices', () => {
     fetchMock.mockResolvedValue(
       llamaResponse({
         [`ethereum:${TOKEN_A}`]: { price: 1.5 },
-        // TOKEN_B intentionally absent: unknown to the API.
       }),
     );
 
@@ -336,7 +322,6 @@ describe('amount arithmetic', () => {
   });
 
   it('gasTransferCostUsd prices a 21k-gas transfer at a gwei rate', () => {
-    // 21000 gas × 2 gwei = 0.000042 ETH → $0.105 at $2500.
     expect(gasTransferCostUsd(21_000, 2, price)).toBeCloseTo(0.105, 12);
   });
 });

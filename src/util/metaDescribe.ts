@@ -1,62 +1,33 @@
-// Document-title and share-card meta derivations, shared by the client
-// (DocumentTitle in src/views/index.tsx) and the server-side og-meta
-// middleware (src/middleware/og-meta.ts) so JS-less requests (crawlers,
-// link unfurlers) and hydrated clients see the SAME strings.
-//
-// This module MUST stay free of React/router/browser imports — it is
-// evaluated in Node by the standalone server. Its only dependency is the
-// chain registry (pure viem chain metadata). The functions were extracted
-// verbatim from src/views/index.tsx; the view file re-exports them so
-// existing import paths keep working.
-
 import { getChainName } from '../config/chains';
-// The help section's pure content model: React-free by construction, so
-// the Node-side og middleware can read a topic's own title/summary (the
-// /help/:topic derivations below) without pulling any view code.
 import { HELP_SECTION_DESCRIPTION, findHelpTopic } from '../views/Help/helpContent';
-// Strict decimal parse: Number.parseInt() accepted a valid prefix, so
-// `/chain/0x89/blocks` produced "Polygon Blocks" and `?chain=1abc`
-// produced an Ethereum share blurb for a link that names no chain. A
-// broken link now gets the generic title/blurb instead of a confidently
-// wrong one.
 import { parseChainIdParam } from './chainParam';
 
-export const FALLBACK_TITLE = 'My Block Explorer';
+const FALLBACK_TITLE = 'My Block Explorer';
 
-// 10 chars = the 0x prefix + 8 nibbles: enough to identify a hash in a tab
-// title while staying narrow.
 const shortHash = (value: string): string => `${value.slice(0, 10)}…`;
 
-// Tab title per route, derived from the bare location (no router context
-// needed — one pure function per URL shape, unit-testable without a
-// harness). Unknown shapes keep the static index.html title.
+// The ?chain= query as a known chain id, or null.
+const searchChainId = (search: string): number | null =>
+  parseChainIdParam(new URLSearchParams(search).get('chain') ?? undefined);
+
 export function deriveDocumentTitle(pathname: string, search: string): string {
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {
-    // The /search route carries its viewing chain in ?chain= (the context
-    // the header search forwards); without it the generic suffix stands.
-    const chainParam = new URLSearchParams(search).get('chain');
-    const chainId = parseChainIdParam(chainParam ?? undefined);
+    const chainId = searchChainId(search);
     return chainId !== null ? `Search · ${getChainName(chainId)}` : 'Search · Explorer';
   }
 
-  // Static coverage explainer: exact shape only — deeper /about/* paths are
-  // unknown shapes and keep the fallback.
   if (segments[0] === 'about' && segments[1] === 'coverage' && segments.length === 2) {
     return `Data Coverage — ${FALLBACK_TITLE}`;
   }
 
-  // Tools hub and troubleshooting guide: exact-shape static pages.
   if (segments[0] === 'tools' && segments.length === 1) {
     return `Tools — ${FALLBACK_TITLE}`;
   }
   if (segments[0] === 'help' && segments.length === 1) {
     return `Help — ${FALLBACK_TITLE}`;
   }
-  // /help/:topic — the topic's own title, so a shared link to one page of
-  // the help section unfurls as that page rather than as the section. An
-  // unknown topic keeps the app title (the page itself is a 404).
   if (segments[0] === 'help' && segments.length === 2) {
     const topic = findHelpTopic(segments[1]);
     return topic === undefined ? FALLBACK_TITLE : `${topic.title} — ${FALLBACK_TITLE}`;
@@ -90,29 +61,20 @@ export function deriveDocumentTitle(pathname: string, search: string): string {
     case 'token':
       return segments[3] ? `Token ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
     case 'contract':
-      // The /events subpath shares the plain contract title.
       return segments[3] ? `Contract ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
     default:
       return FALLBACK_TITLE;
   }
 }
 
-// Share blurb for routes the title cannot describe alone (og:description /
-// twitter card source). Same bare-location derivation as the title: each
-// route family names its entity and chain; unknown shapes fall back to the
-// generic explorer blurb. A malformed chainId still keeps the family's
-// blurb with "the chain" in the noun slot — the family (tx/address/…) is
-// recognizable from the path alone, so a shared link keeps a meaningful
-// description instead of the generic fallback.
-export const FALLBACK_DESCRIPTION =
+const FALLBACK_DESCRIPTION =
   'A modern blockchain explorer for Ethereum and compatible networks — blocks, transactions, addresses and contracts.';
 
 export function deriveMetaDescription(pathname: string, search: string): string {
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {
-    const chainParam = new URLSearchParams(search).get('chain');
-    const chainId = parseChainIdParam(chainParam ?? undefined);
+    const chainId = searchChainId(search);
     return chainId !== null
       ? `Search blocks, transactions, addresses and contracts on ${getChainName(chainId)}.`
       : 'Search blocks, transactions, addresses and contracts across chains.';
@@ -128,9 +90,6 @@ export function deriveMetaDescription(pathname: string, search: string): string 
   if (segments[0] === 'help' && segments.length === 1) {
     return HELP_SECTION_DESCRIPTION;
   }
-  // A topic page unfurls as that topic: its own summary is already written
-  // as the one-line answer, so it is reused verbatim. An unknown topic
-  // keeps the section blurb (the page itself renders the 404 view).
   if (segments[0] === 'help' && segments.length === 2) {
     return findHelpTopic(segments[1])?.summary ?? HELP_SECTION_DESCRIPTION;
   }
@@ -170,7 +129,6 @@ export function deriveMetaDescription(pathname: string, search: string): string 
         ? `View token ${shortHash(segments[3])} on ${chainNoun} — overview, transfers, holders and mint/burn totals.`
         : FALLBACK_DESCRIPTION;
     case 'contract':
-      // The /events subpath shares the plain contract blurb.
       return segments[3]
         ? `View contract ${shortHash(segments[3])} on ${chainNoun} — source, ABI, events and interaction.`
         : FALLBACK_DESCRIPTION;
@@ -179,10 +137,6 @@ export function deriveMetaDescription(pathname: string, search: string): string 
   }
 }
 
-// True when the derivations can name this location — i.e. either string
-// differs from its generic fallback. The og-meta middleware uses this to
-// decide which HTML navigations deserve injected meta; everything else
-// keeps the static index.html placeholders.
 export function isDerivableMetaPath(pathname: string, search: string): boolean {
   return (
     deriveDocumentTitle(pathname, search) !== FALLBACK_TITLE ||

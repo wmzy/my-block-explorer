@@ -20,10 +20,6 @@ const transferKindLabel: Record<DecodedTokenTransfer['kind'], string> = {
   erc1155_batch: 'ERC-1155',
 };
 
-// Human-readable transfer amount per standard. ERC-20 needs decimals from
-// the token's metadata; until that lands (or when it is honestly
-// unavailable) the raw base-unit integer is shown rather than a guessed
-// decimal shift. ERC-721/1155 amounts are whole-item counts — no decimals.
 function TransferAmount({
   transfer,
   decimals,
@@ -69,10 +65,6 @@ function TransferAmount({
   );
 }
 
-// Token movements decoded from the receipt (see util/tokenTransferDecode):
-// one row per Transfer event — From → To plus the human-readable amount.
-// The token metadata hook is a network edge; while it is in flight (or when
-// it honestly fails) rows fall back to raw values and refine in place.
 export function TokenTransfersCard({
   chainId,
   transfers,
@@ -80,7 +72,6 @@ export function TokenTransfersCard({
   chainId: number;
   transfers: DecodedTokenTransfer[];
 }) {
-  // Unique token contracts with their standard — drives the metadata batch.
   const tokens = useMemo(() => {
     const byAddress = new Map<string, { address: string; kind: 'erc20' | 'erc721' | 'erc1155' }>();
     for (const transfer of transfers) {

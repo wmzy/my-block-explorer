@@ -1,18 +1,7 @@
-// Shared pieces for the two internal-transactions surfaces (the address
-// page's Internal Txns tab and the block detail page's traced Internal
-// Transactions card): the summary, muted-note, failed-trace and depth-cell
-// styles, the RetryRow affordance and truncation note both surfaces
-// render, the FailedTracesCollapsible card both surfaces render for trace
-// requests that came back failed, and the per-tx trace skeleton
-// (traceOneTxOutcome) both surfaces run their requests through.
-// One source keeps the two surfaces visually and behaviorally identical
-// by construction — a styling, markup or catch-shaping change must land
-// here, never as a forked copy in one view. (The traced-progress loading
-// component the two surfaces also share lives in
-// components/TracedProgress.)
 import type { ReactNode } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
+import { Alert } from 'haze-ui';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Collapsible } from '@/components/ui/Collapsible';
@@ -27,17 +16,6 @@ import {
 } from '@/util/internalTxScan';
 import { isTraceUnsupportedError, type CallTraceNode } from '@/util/traceFormat';
 
-/**
- * The per-tx trace skeleton both surfaces share verbatim: the family's
- * shared fetch (util/callTraceRpc), the honest null short-circuit (a
- * payload that is not a call frame is a traced-empty outcome, never a
- * fabricated tree), and the catch shaping (the family's unsupported
- * classifier picks the info state; everything else is a failed row with
- * the rendered message). Generic over the traced arm's row shape — the
- * flatten step is injected, so the address tab flattens for its viewed
- * address while the block sweep flattens every frame below the tx's
- * top-level call.
- */
 export async function traceOneTxOutcome<Row>(
   chainId: number,
   hash: string,
@@ -56,7 +34,6 @@ export async function traceOneTxOutcome<Row>(
   }
 }
 
-// Aggregate header: counts + the honest bounds label, one line each.
 export const summaryLine = css`
   margin: 0 0 var(--haze-space-2);
   font-size: var(--haze-text-xs);
@@ -66,12 +43,11 @@ export const muted = css`
   color: var(--haze-color-text-muted);
 `;
 
-export const failedTxsCard = css`
+const failedTxsCard = css`
   margin-top: var(--haze-space-3);
 `;
 
-// One failed-trace row inside the collapsed card: tx link + raw message.
-export const failedTxRow = cx(
+const failedTxRow = cx(
   monoStyle,
   css`
     overflow-wrap: anywhere;
@@ -79,23 +55,14 @@ export const failedTxRow = cx(
   `,
 );
 
-// Retry row shape: a secondary sm button with the family's top margin.
-// Local to this module — surfaces render it through RetryRow below.
 const retryRow = css`
   margin-top: var(--haze-space-3);
 `;
 
-// The truncation sentence both surfaces render under the summary when the
-// flattener hit its row or depth caps — one source so the two pages can
-// never disagree on the honesty wording.
 export const TRUNCATED_LIST_NOTE =
   'Row or depth limits were hit — this list is truncated, not exhaustive.';
 
-// The Retry affordance both surfaces render under an unusable-sweep
-// verdict (unsupported RPC, failed traces): re-runs the sweep via
-// onRetry. The label defaults to the bare 'Retry'; the failed-traces
-// card passes its own.
-export function RetryRow({
+function RetryRow({
   onRetry,
   children = 'Retry',
 }: {
@@ -116,11 +83,6 @@ export const depthCell = cx(
   monoStyle,
 );
 
-// The failed-trace report both surfaces render under their table: a
-// collapsed card listing every trace request that failed (tx link + raw
-// message) with the Retry button that re-runs the whole sweep. The
-// caller keeps the "any failures at all" gate — this component always
-// paints what it is given.
 type FailedTracesCollapsibleProps = {
   failures: FailedTraceTx[];
   chainId: number;
@@ -154,5 +116,18 @@ export function FailedTracesCollapsible({ failures, chainId, onRetry }: FailedTr
       </Collapsible>
       <RetryRow onRetry={onRetry}>Retry failed traces</RetryRow>
     </>
+  );
+}
+
+// The honest "this RPC cannot trace" notice shared by the address and block surfaces.
+export function TraceUnsupportedNotice({ testId, onRetry }: { testId: string; onRetry: () => void }) {
+  return (
+    <div data-testid={testId}>
+      <Alert variant="info">
+        Internal transaction tracing is not supported by this RPC — the endpoint does not
+        implement <code>debug_traceTransaction</code>. Nothing was traced.
+      </Alert>
+      <RetryRow onRetry={onRetry} />
+    </div>
   );
 }

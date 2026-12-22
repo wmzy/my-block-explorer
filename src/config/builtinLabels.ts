@@ -1,36 +1,10 @@
-// Built-in address label seeds — the curated "the chain you're browsing
-// already has names" dataset shipped inside the package. Seeded into
-// address_labels on first startup (database/seedBuiltinLabels.ts), so a
-// fresh local instance surfaces routers, blue-chip tokens, money markets
-// and major CEX hot wallets instead of an ocean of anonymous hex.
-//
-// Curation contract (a wrong label is worse than none):
-// - Every address below was corroborated against at least one primary
-//   source at curation time (official deployment docs — Uniswap/Aave/
-//   Optimism/Base/Curve/PancakeSwap/Trader Joe/Aerodrome — the official
-//   aave-address-book, or the explorer's own contract label page).
-//   Where corroboration was not obtainable, the entry was DROPPED, not
-//   guessed. Notes carry the provenance so a human can re-verify.
-// - Addresses are stored LOWERCASE, matching the project-wide storage
-//   convention (C-3) the labels route already normalizes to.
-// - Labels fit the address_labels.label varchar(64) cap; notes fit 500.
-// - The dataset is deliberately dependency-free: plain data, no imports,
-//   so both the backend seeder and future tooling can consume it freely.
-//
-// User labels always win over seeds: the seeder never overwrites an
-// existing row, and PUT on a seeded row converts it to source 'user'.
-
-/** One bundled label: (chainId, lowercase address) → label + provenance note. */
-export type BuiltinLabel = {
+type BuiltinLabel = {
   chainId: number;
-  /** Storage key — always lowercase (C-3 convention). */
   address: `0x${string}`;
   label: string;
-  /** Provenance / caveats shown in the UI tooltip. */
   note?: string;
 };
 
-// --- Ethereum mainnet (1) ---
 const mainnet: readonly BuiltinLabel[] = [
   {
     chainId: 1,
@@ -172,7 +146,6 @@ const mainnet: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- Polygon PoS (137) ---
 const polygon: readonly BuiltinLabel[] = [
   {
     chainId: 137,
@@ -230,7 +203,6 @@ const polygon: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- Arbitrum One (42161) ---
 const arbitrum: readonly BuiltinLabel[] = [
   {
     chainId: 42161,
@@ -282,7 +254,6 @@ const arbitrum: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- OP Mainnet / Optimism (10) ---
 const optimism: readonly BuiltinLabel[] = [
   {
     chainId: 10,
@@ -328,7 +299,6 @@ const optimism: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- Base (8453) ---
 const base: readonly BuiltinLabel[] = [
   {
     chainId: 8453,
@@ -374,7 +344,6 @@ const base: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- BNB Smart Chain (56) ---
 const bsc: readonly BuiltinLabel[] = [
   {
     chainId: 56,
@@ -420,7 +389,6 @@ const bsc: readonly BuiltinLabel[] = [
   },
 ];
 
-// --- Avalanche C-Chain (43114) ---
 const avalanche: readonly BuiltinLabel[] = [
   {
     chainId: 43114,
@@ -466,7 +434,6 @@ const avalanche: readonly BuiltinLabel[] = [
   },
 ];
 
-/** The full bundled dataset, all chains concatenated. */
 export const BUILTIN_LABELS: readonly BuiltinLabel[] = [
   ...mainnet,
   ...polygon,

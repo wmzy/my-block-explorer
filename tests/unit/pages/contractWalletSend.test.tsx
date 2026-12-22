@@ -1,14 +1,9 @@
-// Wallet-connected sending in the contract Interact tab: with an injected
-// EIP-1193 provider, write forms offer a 'Send with wallet' action that
-// broadcasts the SAME encoded calldata the simulate path builds; without
-// one, the rendered output must be byte-identical to the pre-wallet UI.
-// The provider is stubbed at the EIP-1193 boundary (request/on/
-// removeListener), so the full chain guard (switch / 4902 add / rejection)
-// and the send outcomes (hash link, quiet 4001, verbatim errors) are
-// exercised against real explorer chain metadata.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, createRoutes } from '@native-router/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { CONTRACT, TX_HASH, WRITE_ABI, verifiedSource } from './helpers/token/interactFixtures';
+import { renderInteractAt } from './helpers/token/interactHarness';
+import { renderRoutedCallForm } from './helpers/token/callFormHarness';
+import { makeWallet } from './helpers/token/walletStub';
 import {
   encodeErrorResult,
   encodeFunctionData,
@@ -19,19 +14,13 @@ import {
 } from 'viem';
 import type { Abi, AbiFunction } from 'viem';
 
-import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
-import { ContractInteract } from '@/views/Contract/ContractInteract';
 import type { EIP1193Provider } from '@/util/wallet';
 import type { ContractSource } from '@/views/Contract/types';
-import type { EnhancedContractFunction } from '@/util/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractAbi';
 
 const SENDER = '0x7777000000000000000000000000000000000001';
 const RECIPIENT = '0x1111111111111111111111111111111111111111';
-const CONTRACT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-const TX_HASH = '0xabcd00000000000000000000000000000000000000000000000000000000beef';
 
-// viem-unknown id (no custom registration exists in the test process):
-// the chain cannot be described to a wallet for wallet_addEthereumChain.
 const UNKNOWN_CHAIN_ID = 999_999_123;
 
 const transferFunc: EnhancedContractFunction = {
@@ -67,58 +56,10 @@ const ownerFunc: EnhancedContractFunction = {
   source: 'impl',
 };
 
-// EIP-3326/3085 error shapes as real wallets throw them.
 const userRejectedError = () =>
   Object.assign(new Error('User rejected the request.'), { code: 4001 });
 const chainUnknownError = () => Object.assign(new Error('Unrecognized chain ID.'), { code: 4902 });
 
-type WalletScript = {
-  chainId?: string;
-  accounts?: string[];
-  switchError?: Error;
-  addError?: Error;
-  sendError?: Error;
-  txHash?: string;
-};
-
-type RequestArgs = { method: string; params?: unknown[] | Record<string, unknown> };
-
-// EIP-1193 stub: every method is scriptable and every request is recorded
-// so assertions can check the exact method sequence and params.
-const makeWallet = (script: WalletScript = {}) => {
-  const calls: RequestArgs[] = [];
-  const request = async (args: RequestArgs): Promise<unknown> => {
-    calls.push(args);
-    switch (args.method) {
-      case 'eth_chainId':
-        return script.chainId ?? '0x1';
-      case 'eth_requestAccounts':
-        return script.accounts ?? [SENDER];
-      case 'wallet_switchEthereumChain':
-        if (script.switchError) throw script.switchError;
-        return null;
-      case 'wallet_addEthereumChain':
-        if (script.addError) throw script.addError;
-        return null;
-      case 'eth_sendTransaction':
-        if (script.sendError) throw script.sendError;
-        return script.txHash ?? TX_HASH;
-      default:
-        return null;
-    }
-  };
-  const on = vi.fn();
-  const removeListener = vi.fn();
-  const provider: EIP1193Provider = { request, on, removeListener };
-  return { provider, calls, on, removeListener };
-};
-
-const NullView = () => null;
-const routes = createRoutes([{ path: '/chain/:chainId/tx/:txHash', component: () => NullView }]);
-
-// The tx-hash success link renders a TypedLink, so the form mounts inside
-// a MemoryRouter (callTraceCard test pattern); the form itself has no
-// other routing dependency.
 function renderWriteForm(
   options: {
     provider?: EIP1193Provider | null;
@@ -128,24 +69,12 @@ function renderWriteForm(
   } = {},
 ) {
   const func = options.func ?? transferFunc;
-  const result = render(
-    <MemoryRouter routes={routes} initialEntries={['/chain/1/contract/0xdeadbeef']}>
-      <FunctionCallForm
-        func={func}
-        onCall={vi.fn()}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={options.chainId ?? 1}
-        blockNumber=""
-        contractAddress={CONTRACT}
-        walletProvider={options.provider}
-        abi={options.abi}
-      />
-    </MemoryRouter>,
-  );
-  // Function forms render collapsed; expand like a real user would.
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(func.name) }));
+  const result = renderRoutedCallForm('/chain/1/contract/0xdeadbeef', func, vi.fn(), {
+    chainId: options.chainId ?? 1,
+    contractAddress: CONTRACT,
+    walletProvider: options.provider,
+    abi: options.abi,
+  });
   return result;
 }
 
@@ -164,9 +93,6 @@ const transferAbi = (inputs: Array<{ name: string; type: string }>): AbiFunction
   },
 ];
 
-// The calldata a successful send must carry: identical bytes to what the
-// simulate path would submit (single-entry ABI + viem encoder, the same
-// construction src/util/castCommand.ts uses).
 const expectedTransferCalldata = (to: string, amount: string) =>
   encodeFunctionData({
     abi: transferAbi([
@@ -183,9 +109,6 @@ afterEach(() => {
 
 describe('FunctionCallForm wallet send availability', () => {
   it('renders byte-identical output when no provider is present', () => {
-    // Prop omitted = today's exact call shape; null = the value the hook
-    // yields without window.ethereum. The two renders must agree byte for
-    // byte, and neither may contain any wallet affordance.
     const first = renderWriteForm();
     const html = first.container.innerHTML;
     first.unmount();
@@ -226,7 +149,6 @@ describe('FunctionCallForm wallet send availability', () => {
     const send = screen.getByRole('button', { name: 'Send with wallet' });
     expect(send).toBeDisabled();
     expect(send).toHaveAttribute('title', 'to: required');
-    // One source of truth: the cast actions carry the same verdict.
     expect(screen.getByRole('button', { name: 'Copy as cast' })).toBeDisabled();
 
     fillTransfer(RECIPIENT, '100');
@@ -247,7 +169,6 @@ describe('FunctionCallForm wallet send flow', () => {
     expect(link).toHaveAttribute('href', `/chain/1/tx/${TX_HASH}`);
     expect(await screen.findByText('Sent — transaction broadcast:')).toBeInTheDocument();
 
-    // Exactly the pre-send dance EIP-1193 prescribes, nothing more.
     expect(calls.map(call => call.method)).toEqual([
       'eth_chainId',
       'eth_requestAccounts',
@@ -257,7 +178,6 @@ describe('FunctionCallForm wallet send flow', () => {
     expect(txParams).toEqual([
       { from: SENDER, to: CONTRACT, data: expectedTransferCalldata(RECIPIENT, '100') },
     ]);
-    // No gas is passed — the wallet estimates, this explorer never guesses.
     expect(Object.keys(txParams[0])).toEqual(['from', 'to', 'data']);
   });
 
@@ -274,7 +194,7 @@ describe('FunctionCallForm wallet send flow', () => {
   });
 
   it('switches the wallet when chains mismatch, then sends', async () => {
-    const { provider, calls } = makeWallet({ chainId: '0x89' }); // Polygon
+    const { provider, calls } = makeWallet({ chainId: '0x89' });
     renderWriteForm({ provider });
 
     fillTransfer(RECIPIENT, '100');
@@ -343,8 +263,6 @@ describe('FunctionCallForm wallet send flow', () => {
         `Unknown chain to this wallet — add chainId ${UNKNOWN_CHAIN_ID} in the wallet and retry.`,
       ),
     ).toBeInTheDocument();
-    // The registry cannot describe this chain, so no switch/add attempt
-    // is made and nothing is broadcast.
     expect(calls.some(call => call.method === 'wallet_switchEthereumChain')).toBe(false);
     expect(calls.some(call => call.method === 'wallet_addEthereumChain')).toBe(false);
     expect(calls.some(call => call.method === 'eth_sendTransaction')).toBe(false);
@@ -377,8 +295,6 @@ describe('FunctionCallForm wallet send flow', () => {
   });
 
   it('decodes a custom-error revert payload the wallet reports on send', async () => {
-    // Wallets surface eth_estimateGas revert data on the send error's
-    // `data` property; the form's ABI decodes it into the custom error.
     const sendAbi: Abi = parseAbi([
       'function transfer(address to, uint256 amount) returns (bool)',
       'error InsufficientAllowance(address spender, uint256 required)',
@@ -397,9 +313,6 @@ describe('FunctionCallForm wallet send flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send with wallet' }));
 
     expect(await screen.findByText('Wallet send error:')).toBeInTheDocument();
-    // Decoded custom error leads: name plus checksummed address and
-    // grouped-decimal amount (getByText normalizes the thin-space
-    // grouping to plain spaces on the node side).
     expect(
       screen.getByText(
         `ContractFunctionReverted: InsufficientAllowance(${getAddress(SENDER)}, 1 000 000)`,
@@ -409,31 +322,10 @@ describe('FunctionCallForm wallet send flow', () => {
 });
 
 describe('ContractInteract wallet wiring', () => {
-  const WRITE_ABI = JSON.stringify([
-    {
-      type: 'function',
-      name: 'pause',
-      inputs: [],
-      outputs: [],
-      stateMutability: 'nonpayable',
-    },
-  ]);
-
-  const writeSource: ContractSource = {
-    chainId: 1,
-    address: CONTRACT,
-    name: 'Simple',
-    sourceCode: '',
-    abi: WRITE_ABI,
-    verificationStatus: 'verified',
-    verificationSource: 'sourcify',
-    lastChecked: '2026-01-01T00:00:00Z',
-  };
+  const writeSource: ContractSource = verifiedSource(WRITE_ABI, CONTRACT, 'Simple');
 
   it('hides every wallet affordance and keeps the old note without window.ethereum', async () => {
-    render(
-      <ContractInteract chainId={1} contractAddress={CONTRACT} contractSource={writeSource} />,
-    );
+    renderInteractAt(CONTRACT, writeSource);
 
     expect(await screen.findByText('pause')).toBeInTheDocument();
     expect(
@@ -449,9 +341,7 @@ describe('ContractInteract wallet wiring', () => {
     const wallet = makeWallet();
     Object.defineProperty(window, 'ethereum', { value: wallet.provider, configurable: true });
 
-    const { unmount } = render(
-      <ContractInteract chainId={1} contractAddress={CONTRACT} contractSource={writeSource} />,
-    );
+    const { unmount } = renderInteractAt(CONTRACT, writeSource);
 
     expect(await screen.findByText('pause')).toBeInTheDocument();
     expect(
@@ -462,8 +352,6 @@ describe('ContractInteract wallet wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: /pause/ }));
     expect(screen.getByRole('button', { name: 'Send with wallet' })).toBeInTheDocument();
 
-    // Liveness wiring: both EIP-1193 events subscribed on mount, removed
-    // on unmount — no polling loop exists to assert against.
     expect(wallet.on).toHaveBeenCalledWith('chainChanged', expect.any(Function));
     expect(wallet.on).toHaveBeenCalledWith('accountsChanged', expect.any(Function));
 

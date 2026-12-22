@@ -1,76 +1,23 @@
-// Transaction-detail Safe-multisig decode: a calldata payload matching the
-// execTransaction selector+shape renders the structured card — inner-call
-// target link, forwarded value, operation badge (DELEGATECALL present with
-// its own tone), inner method selector resolved through the page's
-// existing openchain lookup, and the honest ≈-signature-blob summary —
-// while the card copy states the selector-based-detection limit. A plain
-// transfer fixture renders no card. Fixtures are encoded with viem's
-// encodeFunctionData; the lookup hook is mocked to settled outcomes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen } from '@testing-library/react';
 import { encodeFunctionData, parseAbi, toFunctionSelector, type Abi } from 'viem';
 import '@testing-library/jest-dom';
+import './helpers/txDetail/serviceMocks';
+import './helpers/txDetail/signaturesMock';
+import './helpers/copyableHashMock';
+import './helpers/topNavigationMock';
+import { createTxDetailChainsMock } from './helpers/txDetail/chainsMock';
+import { hookResult, txFactory } from './helpers/txDetail/fixtures';
+import { renderTransactionDetail } from './helpers/txDetail/renderTransactionDetail';
 
-import TransactionDetail from '@/views/Transactions/Detail';
 import { useContractSource } from '@/services/contracts';
 import { useTransactionByHash } from '@/services/chainRpc';
 import { useSignatures, type SignatureOutcome } from '@/services/signatures';
 
-vi.mock('@/services/contracts', () => ({
-  useContractSource: vi.fn(),
-}));
-
-vi.mock('@/services/chainRpc', () => ({
-  useTransactionByHash: vi.fn(),
-}));
-
-vi.mock('@/services/signatures', () => ({
-  useSignatures: vi.fn(),
-}));
-
-vi.mock('@/util/realTimeData', () => ({
-  createRpcClient: vi.fn(),
-}));
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">chain: {currentChainId}</div>
-  ),
-}));
-
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({
-    value,
-    truncated,
-    href,
-  }: {
-    value: string;
-    truncated?: string;
-    href?: string;
-  }) => (href ? <a href={href}>{truncated ?? value}</a> : <span>{truncated ?? value}</span>),
-}));
-
-vi.mock('@/config/chains', () => ({
-  getChainInfo: (chainId: number) => {
-    if (chainId === 1) return { id: 1, name: 'Ethereum', nativeCurrency: { symbol: 'ETH' } };
-    return null;
-  },
-  getChainName: (chainId: number) => (chainId === 1 ? 'Ethereum' : `Chain ${chainId}`),
-  getChainSymbol: () => 'ETH',
-  getNativeDecimals: () => 18,
-  isChainSupported: (chainId: number) => chainId === 1,
-  getSortedChains: () => [{ id: 1, name: 'Ethereum' }],
-  POPULAR_CHAINS: [
-    { id: 1, name: 'Ethereum' },
-    { id: 137, name: 'Polygon' },
-  ],
-}));
+vi.mock('@/config/chains', () => createTxDetailChainsMock());
 
 const SAFE = '0x416f52dbe63057bb993f0f0e3c7f5a9d2b1c8d4e';
-const SENDER = '0x1111111111111111111111111111111111111111';
 const INNER_TARGET = '0x2222222222222222222222222222222222222222';
-const TX_HASH = '0xtxhash0000000000000000000000000000000000000000000000000000000000';
 
 const safeExecAbi = parseAbi([
   'function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address payable refundReceiver, bytes signatures) payable returns (bool success)',
@@ -80,8 +27,6 @@ const SIGNATURES: `0x${string}` = `0x${'ab'.repeat(130)}`;
 
 const INNER_VALUE = 1_500_000_000_000_000_000n;
 
-// ERC-20 transfer as the inner call — a real selector for the openchain
-// resolution path to name.
 const innerTransferData: `0x${string}` = encodeFunctionData({
   abi: parseAbi(['function transfer(address to, uint256 amount) returns (bool)']),
   args: [INNER_TARGET, 1_000_000n],
@@ -105,8 +50,6 @@ const encodeExec = (operation: 0 | 1): string =>
     ],
   });
 
-// The ABI the Safe card must NOT rely on — belongs to the Safe itself and
-// has no transfer(), pinning that the inner name is selector-based.
 const safeSourceResponse = {
   contractSource: {
     chainId: 1,
@@ -117,27 +60,7 @@ const safeSourceResponse = {
   },
 };
 
-const makeTx = (overrides: Record<string, unknown> = {}) =>
-  ({
-    hash: TX_HASH,
-    blockNumber: '18000001',
-    transactionIndex: 5,
-    fromAddress: SENDER,
-    toAddress: SAFE,
-    value: '0',
-    gasLimit: '50000',
-    gasUsed: '30000',
-    gasPrice: '20000000000',
-    nonce: 42,
-    type: 2,
-    status: 1,
-    inputData: encodeExec(0),
-    logs: [],
-    ...overrides,
-  }) as never;
-
-const hookResult = (data: unknown, error?: unknown) =>
-  ({ data, loading: false, error, refetch: vi.fn() }) as unknown as never;
+const makeTx = txFactory({ toAddress: SAFE, inputData: encodeExec(0) });
 
 const resolvedTransfer: SignatureOutcome = {
   kind: 'function',
@@ -145,19 +68,7 @@ const resolvedTransfer: SignatureOutcome = {
   source: 'openchain',
 };
 
-const TxListStub = () => <div data-testid="tx-list" />;
-
-function renderDetail() {
-  const routes = createRoutes([
-    { path: '/chain/:chainId/tx/:txHash', component: () => TransactionDetail },
-    { path: '/chain/:chainId/transactions', component: () => TxListStub },
-  ]);
-  return render(
-    <MemoryRouter routes={routes} initialEntries={[`/chain/1/tx/${TX_HASH}`]}>
-      <View />
-    </MemoryRouter>,
-  );
-}
+const renderDetail = () => renderTransactionDetail(undefined, { txListRoute: true });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -173,13 +84,11 @@ describe('TransactionDetail - Safe-style multisig decode', () => {
     expect(
       await screen.findByRole('heading', { name: 'Safe-style Multisig (execTransaction)' }),
     ).toBeInTheDocument();
-    // The honesty line: selector-based detection, not a Safe verification.
     expect(
       screen.getByText(/does not verify the target contract is a Gnosis Safe/),
     ).toBeInTheDocument();
     expect(screen.getByText(/0x6a761202 calldata selector/)).toBeInTheDocument();
 
-    // Inner call target links into the address view.
     const targetLink = screen.getByRole('link', { name: INNER_TARGET });
     expect(targetLink).toHaveAttribute('href', `/chain/1/address/${INNER_TARGET}`);
   });
@@ -196,13 +105,10 @@ describe('TransactionDetail - Safe-style multisig decode', () => {
     expect(screen.getByTitle(`${INNER_VALUE} wei`)).toBeInTheDocument();
     expect(screen.getByText('CALL')).toBeInTheDocument();
 
-    // Inner method: raw selector plus the openchain-resolved name with its
-    // provenance chip — the same reuse path the function-call card uses.
     expect(screen.getByText(innerSelector)).toBeInTheDocument();
     expect(screen.getByText('transfer(address,uint256)')).toBeInTheDocument();
     expect(screen.getByText('openchain')).toBeInTheDocument();
 
-    // Signature blob summary: ≈2 from 130 bytes, full blob on hover.
     expect(screen.getByText('≈2 signatures (130 bytes)')).toBeInTheDocument();
     expect(screen.getByTitle(SIGNATURES)).toBeInTheDocument();
   });
@@ -236,7 +142,6 @@ describe('TransactionDetail - Safe-style multisig decode', () => {
 
     renderDetail();
 
-    // The page settles on its normal transfer shape first.
     expect(await screen.findByText('1.0000 ETH')).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Safe-style Multisig (execTransaction)' }),
@@ -245,7 +150,6 @@ describe('TransactionDetail - Safe-style multisig decode', () => {
   });
 
   it('renders no Safe card for non-execTransaction contract calldata', async () => {
-    // Same selector length, different function: the gate must hold.
     const erc20Call = encodeFunctionData({
       abi: parseAbi(['function approve(address spender, uint256 amount) returns (bool)']),
       args: [INNER_TARGET, 1n],
@@ -288,7 +192,6 @@ describe('TransactionDetail - Safe-style multisig decode', () => {
   });
 });
 
-// The inner selector fixture pinned against viem's own derivation.
 describe('fixture sanity', () => {
   it('uses the canonical ERC-20 transfer selector', () => {
     expect(innerSelector).toBe(toFunctionSelector('transfer(address,uint256)'));

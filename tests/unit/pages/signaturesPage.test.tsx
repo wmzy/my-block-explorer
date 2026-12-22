@@ -1,27 +1,9 @@
-// /signatures tool page behavioral contract, driven through a mocked
-// useSignatureLookup: the ?q= deep link pre-fills the input and
-// auto-searches; selector queries populate the Functions section and
-// topic0 queries the Events section (the other side explains why it is
-// empty); an honest registry miss renders the empty state, never an
-// error; backend-offline failures render the standard offline attribution
-// while upstream unavailability renders its own retryable state; name
-// fragments degrade to the exact-signature explanation with submission
-// disabled; and Enter commits the query to the URL immediately while
-// typing debounces.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes, useSearchParams } from '@native-router/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { renderAt } from './helpers/testBed';
+import './helpers/topNavigationMock';
 
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">chain:{currentChainId}</div>
-  ),
-}));
-
-// The view reaches the discovery layer for backend-offline recovery (the
-// same reconnect the connection badge uses); the harness has no provider,
-// so the context hook is mocked at module level (contractPage pattern).
 const mockReconnect = vi.fn(async (): Promise<{ url: string } | null> => null);
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
   useServiceDiscovery: () => ({ reconnect: mockReconnect }),
@@ -71,8 +53,6 @@ const eventFound: FoundOutcome = {
 
 const lookupResult = (state: MockLookupState) => ({ ...state, refetch: mockRefetch });
 
-// Echo settle: whatever selector the view asks for resolves found — the
-// shape the real hook produces once its fetch lands.
 const echoFound = (outcome: FoundOutcome) => {
   mockUseSignatureLookup.mockImplementation((selector: string | undefined) =>
     selector === undefined
@@ -81,23 +61,7 @@ const echoFound = (outcome: FoundOutcome) => {
   );
 };
 
-// Exposes the current search string so ?q= writes are observable
-// (transactionsListPage probe pattern).
-function SearchProbe() {
-  const [searchParams] = useSearchParams();
-  return <div data-testid="search-probe">{searchParams.toString()}</div>;
-}
-
-const renderPage = (path: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([{ path: '/signatures', component: () => SignaturesView }])}
-      initialEntries={[path]}
-    >
-      <View />
-      <SearchProbe />
-    </MemoryRouter>,
-  );
+const renderPage = (path: string) => renderAt(path, '/signatures', SignaturesView);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -110,16 +74,11 @@ describe('Signatures tool page', () => {
 
     renderPage(`/signatures?q=${SELECTOR}`);
 
-    // Deep link: input prefilled (the route component mounts
-    // asynchronously — await it before pinning), hook keyed to the
-    // classified selector.
     expect(await screen.findByLabelText('Signature lookup query')).toHaveValue(SELECTOR);
     await waitFor(() => expect(mockUseSignatureLookup).toHaveBeenLastCalledWith(SELECTOR));
 
-    // Both sections render: the applicable one with the resolved row…
     expect(await screen.findByText('transfer(address,uint256)')).toBeInTheDocument();
     expect(screen.getByText('openchain')).toBeInTheDocument();
-    // …the other with an explicit why-empty note, never a fake miss.
     expect(screen.getByRole('heading', { name: 'Functions' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Events' })).toBeInTheDocument();
     expect(
@@ -157,7 +116,6 @@ describe('Signatures tool page', () => {
 
     expect(await screen.findByText('No match in the openchain registry.')).toBeInTheDocument();
     expect(screen.getByText(/not proof that no signature exists/)).toBeInTheDocument();
-    // No retry affordances — a miss is settled fact.
     expect(screen.queryByText('Retry')).not.toBeInTheDocument();
     expect(screen.queryByText('Retry lookup')).not.toBeInTheDocument();
   });
@@ -208,10 +166,8 @@ describe('Signatures tool page', () => {
     expect(
       await screen.findByText(/Name search needs an exact signature — enter a 4-byte selector/),
     ).toBeInTheDocument();
-    // No request is ever issued for a fragment.
     expect(mockUseSignatureLookup).toHaveBeenLastCalledWith(undefined);
     expect(screen.getByText('Look up')).toBeDisabled();
-    // No result sections render for an unrunnable query.
     expect(screen.queryByRole('heading', { name: 'Functions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Events' })).not.toBeInTheDocument();
   });
@@ -242,7 +198,6 @@ describe('Signatures tool page', () => {
     const input = await screen.findByLabelText('Signature lookup query');
     fireEvent.change(input, { target: { value: SELECTOR } });
 
-    // Right after the keystroke the URL has not moved yet (debounce).
     expect(screen.getByTestId('search-probe').textContent).toBe('');
 
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -250,8 +205,6 @@ describe('Signatures tool page', () => {
     await waitFor(() =>
       expect(screen.getByTestId('search-probe').textContent).toBe(`q=${SELECTOR}`),
     );
-    // The input keeps leading across its own URL write, and the committed
-    // selector drives the lookup (auto-search after submit).
     expect(screen.getByLabelText('Signature lookup query')).toHaveValue(SELECTOR);
     expect(await screen.findByText('transfer(address,uint256)')).toBeInTheDocument();
   });

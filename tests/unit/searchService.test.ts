@@ -1,8 +1,3 @@
-// SearchService behavioral contract: ENS queries are answered locally (no
-// upstream calls), failed sub-lookups surface as degraded:true with machine
-// readable reasons (never a plain not-found), and the service no longer
-// records anything server-side (search history is browser-local now — the
-// DuckDB search_history table stays untouched and empty).
 import { describe, it, expect, vi } from 'vitest';
 
 const { okBlock, failingBlock, okTx, failingAddress } = vi.hoisted(() => {
@@ -59,9 +54,6 @@ describe('SearchService smoke', () => {
   });
 
   it('aggregates degraded reasons for free-text (searchAll) misses', async () => {
-    // Free text only reaches upstream through the transaction sub-search
-    // (the address sub-search short-circuits on format, the block sub-search
-    // on non-digit/non-hash input).
     const failingTxSvc = createSearchService({
       blockService: okBlock as never,
       transactionService: {

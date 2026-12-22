@@ -8,9 +8,6 @@ import {
 } from '@/themePreference';
 import { themeToggle, themeToggleIcon } from './styles/controls';
 
-// Glyphs for the theme cycle control (inline SVG, not emoji, per project
-// style): sun = Light, moon = Dark, monitor = System. Decorative — the
-// button's accessible name lives on aria-label/title.
 function ThemeIcon({ mode }: { mode: ThemePreference }) {
   const iconProps = {
     'className': themeToggleIcon,
@@ -47,12 +44,6 @@ function ThemeIcon({ mode }: { mode: ThemePreference }) {
   );
 }
 
-// Topbar theme control: cycles Light → Dark → System, applies the choice
-// immediately (the data-theme attribute; theme.css owns the palettes) and
-// persists it under 'be:theme' so the pre-mount init in src/index.tsx
-// restores it on the next load. The label names both the current and the
-// next mode so hover and screen readers answer 'what is this' and 'what
-// happens on click' at once.
 export function ThemeToggle() {
   const [mode, setMode] = useState<ThemePreference>(readThemePreference);
   const next = nextThemePreference(mode);

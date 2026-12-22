@@ -1,22 +1,9 @@
-// Labels route contract: address validation, PUT body validation (label
-// 1-64 trimmed, note <=500/null), upsert semantics (full replace incl.
-// note clearing), GET 200/404 and DELETE 204/404, the admin gate on
-// writes, and the list-all feed GET /labels (backup export: admin tiers,
-// ISO timestamps, source pinning). The drizzle layer is faked
-// (eventIndexingRanges.test.ts pattern): an in-memory store routed by
-// table identity. The where()-keying itself is drizzle's contract —
-// these tests pin the route wiring, not SQL generation.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
 
 const dbState = vi.hoisted(() => ({
-  // Single-row store: the per-address route always addresses exactly one
-  // (chain, address) per test, so insert-overwrites and select-returns
-  // model the upsert/get pair without evaluating drizzle conditions.
   row: null as { label: string; note: string | null; source: string | null } | null,
-  // Multi-row store: what the list route's table scan (no where clause)
-  // resolves with — raw rows carrying every selected column.
   listRows: [] as Array<Record<string, unknown>>,
   inserts: [] as Array<{ values: Record<string, unknown>; set: Record<string, unknown> }>,
   deleted: false,
@@ -29,9 +16,6 @@ vi.mock('@/database/drizzle', async () => {
   return {
     db: {
       select: () => {
-        // The per-address builder chains .where() before awaiting; the
-        // list route awaits right after .from().orderBy(). The flag
-        // routes the same thenable to the right store.
         let sawWhere = false;
         const b: Record<string, unknown> = {
           from: (t: unknown) => {
@@ -61,7 +45,6 @@ vi.mock('@/database/drizzle', async () => {
           onConflictDoUpdate: (conflict: { set: Record<string, unknown> }) => {
             const entry = S.inserts[S.inserts.length - 1];
             if (entry !== undefined) entry.set = conflict.set;
-            // Upsert lands in the store: the row the next GET would serve.
             S.row = {
               label: conflict.set.label as string,
               note: (conflict.set.note ?? null) as string | null,
@@ -90,8 +73,6 @@ vi.mock('@/database/drizzle', async () => {
 
 import labelsRoutes from '@/routes/labels';
 
-// All-digit address: checksum-neutral, so the exact string reaches the
-// storage key.
 const LABEL_ADDRESS = '0x1234567890abcdef1234567890abcdef12345678';
 
 const app = new Hono();
@@ -105,9 +86,6 @@ beforeEach(() => {
   dbState.listRows = [];
   dbState.inserts = [];
   dbState.deleted = false;
-  // The list endpoint's limiter (10/min, burst 3) is process-shared and
-  // app.request() collapses every call into one fallback bucket — every
-  // test must start with a full bucket.
   resetRateLimiterState();
   delete process.env.ADMIN_TOKEN;
 });
@@ -163,8 +141,6 @@ describe('GET /chains/:chainId/labels/:address', () => {
   });
 
   it('rejects an unsupported chain with 400', async () => {
-    // The config supports every viem chain (some with absurd ids), so the
-    // reliable "unsupported" case is an id outside viem's entire list.
     const res = await request(`/chains/424242424242424/labels/${LABEL_ADDRESS}`);
     expect(res.status).toBe(400);
   });
@@ -181,7 +157,7 @@ describe('GET /labels — list every label (backup/export feed)', () => {
         address: ADDRESS_A,
         label: 'Cold wallet',
         note: 'hardware backup in safe',
-        source: null, // storage is nullable — the API contract pins it to 'user'
+        source: null,
         updatedAt: new Date('2026-09-24T10:30:00.000Z'),
       },
       {
@@ -190,8 +166,6 @@ describe('GET /labels — list every label (backup/export feed)', () => {
         label: 'Binance 14',
         note: null,
         source: 'builtin',
-        // Naive UTC string (space-separated, no offset): must parse as
-        // UTC wall clock, never machine-local.
         updatedAt: '2026-09-21 12:07:19.183',
       },
     ];
@@ -294,7 +268,6 @@ describe('PUT /chains/:chainId/labels/:address — body validation', () => {
     const res = await put({ label: 'New' });
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ label: 'New', note: null, source: 'user' });
-    // The upsert set carries the cleared note for the conflict path too.
     expect(dbState.inserts[0]?.set.note).toBeNull();
   });
 
@@ -313,11 +286,8 @@ describe('PUT /chains/:chainId/labels/:address — body validation', () => {
     const res = await put({ label: 'My Binance contact', note: 'renamed' });
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ source: 'user' });
-    // Both insert values and the conflict-update set force 'user' — the
-    // set path is the actual conversion of the pre-existing builtin row.
     expect(dbState.inserts[0]?.values.source).toBe('user');
     expect(dbState.inserts[0]?.set.source).toBe('user');
-    // And the store the next GET would serve reflects the conversion.
     expect(dbState.row?.source).toBe('user');
   });
 

@@ -1,8 +1,3 @@
-// Shipped PWA asset contract: everything the browser needs to install the
-// app must actually exist in public/ with honest dimensions. The PNG
-// sizes are read from the IHDR header (dependency-free ground truth), not
-// trusted from the manifest's own "sizes" strings.
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -29,11 +24,9 @@ type Manifest = {
 const readManifest = (): Manifest =>
   JSON.parse(readFileSync(join(publicDir, 'manifest.webmanifest'), 'utf8')) as Manifest;
 
-// PNG layout: 8-byte signature, then chunk header (4 length + 4 type);
-// IHDR's width/height are the first 8 payload bytes → offsets 16/20.
 const pngSize = (path: string): { width: number; height: number } => {
   const buf = readFileSync(path);
-  expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a'); // PNG signature
+  expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   expect(buf.toString('ascii', 12, 16)).toBe('IHDR');
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 };
@@ -41,8 +34,6 @@ const pngSize = (path: string): { width: number; height: number } => {
 describe('PWA assets', () => {
   it('ships a manifest with relative scope/start_url (subpath-deployable)', () => {
     const manifest = readManifest();
-    // '.' keeps the manifest valid both at '/' and '/my-block-explorer/'
-    // (VITE_BASE builds): relative URLs resolve against the manifest URL.
     expect(manifest.start_url).toBe('.');
     expect(manifest.scope).toBe('.');
     expect(manifest.display).toBe('standalone');
@@ -62,7 +53,6 @@ describe('PWA assets', () => {
         if (purpose.length > 0) purposes.add(purpose);
       }
     }
-    // Installability: Chrome needs a ≥192px "any" icon and a maskable one.
     expect(purposes).toContain('any');
     expect(purposes).toContain('maskable');
   });

@@ -18,13 +18,13 @@ import {
   type RevertDescription,
 } from '@/util/txDecode';
 
-const TRANSFER_SELECTOR = '0xa9059cbb'; // transfer(address,uint256)
-const APPROVE_SELECTOR = '0x095ea7b3'; // approve(address,uint256)
-const ERROR_STRING_SELECTOR = '0x08c379a0'; // Error(string)
-const PANIC_SELECTOR = '0x4e487b71'; // Panic(uint256)
+const TRANSFER_SELECTOR = '0xa9059cbb';
+const APPROVE_SELECTOR = '0x095ea7b3';
+const ERROR_STRING_SELECTOR = '0x08c379a0';
+const PANIC_SELECTOR = '0x4e487b71';
 
 const RECIPIENT = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
-const AMOUNT = 100000000000000000000n; // 100 tokens
+const AMOUNT = 100000000000000000000n;
 
 const erc20Abi: Abi = parseAbi([
   'function transfer(address to, uint256 amount) returns (bool)',
@@ -34,13 +34,11 @@ const approveOnlyAbi: Abi = parseAbi([
   'function approve(address spender, uint256 amount) returns (bool)',
 ]);
 
-// ABI-encoded Error(string) payload, exactly what Solidity's revert("…") emits.
 const errorStringData = `${ERROR_STRING_SELECTOR}${encodeAbiParameters(
   [{ type: 'string' }],
   ['Insufficient balance'],
 ).slice(2)}`;
 
-// ABI-encoded Panic(uint256): selector + the code left-padded to 32 bytes.
 const panicData = (code: number): string =>
   `${PANIC_SELECTOR}${code.toString(16).padStart(64, '0')}`;
 
@@ -131,9 +129,6 @@ describe('formatArgValue / formatCallArgs', () => {
 });
 
 describe('describeRevertData', () => {
-  // Mixed-shape custom error: one arg per display category the formatter
-  // special-cases (address → checksummed, uint → grouped decimal, string →
-  // quoted) plus a bytes and a nested-tuple variant below.
   const mixedErrorAbi: Abi = parseAbi([
     'error TransferFailed(address sender, uint256 amount, string reason)',
     'error BadBytes(bytes data)',
@@ -179,14 +174,10 @@ describe('describeRevertData', () => {
     ).toEqual({
       kind: 'custom',
       name: 'BadTuple',
-      // Nested struct: compact JSON-ish, bigint flattened to grouped decimal,
-      // nested address rendered checksummed like a top-level one.
       argsText: `{"a":1,"b":${getAddress(RECIPIENT)}}`,
     });
   });
 
-  // Tests below feed formatRevertDescription with a non-null description;
-  // a null here is a test bug, so the helper fails loudly.
   const described = (data: string, abi?: Abi): RevertDescription => {
     const description = describeRevertData(data, abi);
     if (description === null) throw new Error(`expected ${data} to describe`);
@@ -219,7 +210,6 @@ describe('describeRevertData', () => {
   it('classifies unknown selectors with selector and raw data', () => {
     const raw = `0xdeadbeef${'0'.repeat(120)}`;
     expect(describeRevertData(raw)).toEqual({ kind: 'unknown', selector: '0xdeadbeef', data: raw });
-    // An ABI that lacks the error changes nothing — still unknown, not null.
     expect(describeRevertData(raw, erc20Abi)).toEqual({
       kind: 'unknown',
       selector: '0xdeadbeef',
@@ -234,20 +224,16 @@ describe('describeRevertData', () => {
   });
 
   it('never throws on malformed or truncated payloads', () => {
-    // Truncated Error(string) body: the selector matches but the payload
-    // cannot decode — 'unknown', not an exception.
     expect(describeRevertData(`${ERROR_STRING_SELECTOR}00000032`)).toEqual({
       kind: 'unknown',
       selector: ERROR_STRING_SELECTOR,
       data: `${ERROR_STRING_SELECTOR}00000032`,
     });
-    // Truncated Panic body.
     expect(describeRevertData(`${PANIC_SELECTOR}00`)).toEqual({
       kind: 'unknown',
       selector: PANIC_SELECTOR,
       data: `${PANIC_SELECTOR}00`,
     });
-    // Odd-length hex after the selector.
     expect(describeRevertData(`0xdeadbeefz`)).toEqual({
       kind: 'unknown',
       selector: '0xdeadbeef',

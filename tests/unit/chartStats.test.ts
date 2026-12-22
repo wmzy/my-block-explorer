@@ -1,9 +1,3 @@
-// Chart statistics service: the pure derivation helpers (day-boundary
-// bisection, blocks-per-day derivation, fee-window aggregation, cache-key
-// derivation) plus the fetch layer over a mocked RPC client. The only
-// network edge is the shared viem client factory — no test here touches
-// a real RPC. The synthetic chain is exact: 12-second blocks starting at
-// CHAIN_START, so every expected block number is computable by hand.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PublicClient } from 'viem';
 
@@ -37,21 +31,14 @@ vi.mock('@/util/realTimeData', () => ({ createRpcClient: vi.fn() }));
 
 const mockCreateRpcClient = vi.mocked(createRpcClient);
 
-// --- synthetic chain ---
-// Anchored to a frozen "now" (the fetch layer derives its day grid from
-// Date.now(), so the chain must live in the same present); 12-second
-// blocks make every expected block number computable by hand.
-
 const BLOCK_TIME = 12;
-const HEAD = 300_000; // ~41.7 days of 12s blocks
-const FIXED_NOW = Date.UTC(2026, 8, 22, 15, 4, 5); // 2026-09-22T15:04:05Z
+const HEAD = 300_000;
+const FIXED_NOW = Date.UTC(2026, 8, 22, 15, 4, 5);
 const CHAIN_START = Math.floor(FIXED_NOW / 1000) - (HEAD - 1) * BLOCK_TIME;
 const MS_PER_DAY = 86_400_000;
 
-// Timestamp of block n (1-based).
 const ts = (block: number): number => CHAIN_START + (block - 1) * BLOCK_TIME;
 
-// First block whose timestamp is at/after the given UTC day start.
 const expectedBoundary = (dayStart: number): number =>
   Math.ceil((dayStart / 1000 - CHAIN_START) / BLOCK_TIME) + 1;
 
@@ -66,14 +53,11 @@ const oracle = (block: number): BlockHeaderLike | null =>
 
 const HEAD_MS = FIXED_NOW;
 
-// --- time helpers / cache key ---
-
 describe('utc time helpers', () => {
   it('floors to UTC midnight and keys the calendar day', () => {
     const morning = Date.UTC(2026, 8, 22, 5, 30, 12, 500);
     expect(utcDayStart(morning)).toBe(Date.UTC(2026, 8, 22));
     expect(utcDayKey(morning)).toBe('2026-09-22');
-    // UTC, never local: 23:30 UTC on the 21st is still the 21st.
     expect(utcDayKey(Date.UTC(2026, 8, 21, 23, 30))).toBe('2026-09-21');
   });
 
@@ -93,8 +77,6 @@ describe('utc time helpers', () => {
     }
   });
 });
-
-// --- day-boundary bisection ---
 
 describe('findDayBoundary', () => {
   it('finds the exact first block at/after the day start', async () => {
@@ -131,8 +113,6 @@ describe('findDayBoundary', () => {
       HEAD,
     );
     expect(nextBoundary?.block).toBe(expectedBoundary(newer));
-    // The reused floor shrinks the range, so the second search may not
-    // probe more than the first (and both stay far under the cap).
     expect(probes).toBeLessThanOrEqual(probesFromGenesis);
     expect(probes).toBeLessThanOrEqual(MAX_BOUNDARY_PROBES);
   });
@@ -149,7 +129,6 @@ describe('findDayBoundary', () => {
       HEAD,
     );
     expect(boundary?.block).toBe(expectedBoundary(Date.UTC(2026, 8, 20)));
-    // ceiling + floor probes + one per bisection step
     expect(probes).toBeLessThanOrEqual(2 + Math.ceil(Math.log2(HEAD - 1)));
   });
 
@@ -172,8 +151,6 @@ describe('findDayBoundary', () => {
   });
 
   it('refuses an inconsistent bracket instead of guessing downward', async () => {
-    // Floor 50 sits at/after the target but is not the chain's first
-    // block — the honest answer is "not resolvable in this bracket".
     const target = ts(50) * 1000;
     expect(
       await findDayBoundary(block => Promise.resolve(oracle(block)), target, 50, HEAD),
@@ -204,8 +181,6 @@ describe('findDayBoundary', () => {
   });
 });
 
-// --- blocks-per-day derivation (gap preservation) ---
-
 describe('deriveBlocksPerDay', () => {
   const day = (n: number): number => Date.UTC(2026, 8, 1 + n);
   const boundaryAt = (dayStart: number, block: number): DayBoundary => ({
@@ -234,7 +209,6 @@ describe('deriveBlocksPerDay', () => {
   it('drops exactly the days around a missing boundary — a gap, never a zero', () => {
     const boundaries = new Map<number, DayBoundary>([
       [day(0), boundaryAt(day(0), 100)],
-      // day(1) unresolvable
       [day(2), boundaryAt(day(2), 14_500)],
       [day(3), boundaryAt(day(3), 21_712)],
     ]);
@@ -252,8 +226,6 @@ describe('deriveBlocksPerDay', () => {
     expect(points).toEqual([{ dayStart: day(1), blocks: 7201 }]);
   });
 });
-
-// --- fee-window handling ---
 
 describe('realFeeWindowLength', () => {
   it('drops exactly the speculative next-block entry when the node followed the spec', () => {
@@ -300,7 +272,6 @@ describe('aggregateDailyGas', () => {
         reward: [[wei(4)], [wei(4)], [wei(4)]],
       },
     ]);
-    // Block 99 is before the span; block 104 is past the exclusive end.
     expect(point?.coveredBlocks).toBe(4);
     expect(point?.complete).toBe(true);
     expect(point?.avgBaseFeeGwei).toBeCloseTo((10 + 10 + 30 + 40) / 4, 8);
@@ -313,8 +284,6 @@ describe('aggregateDailyGas', () => {
       { oldestBlock: 100, baseFeePerGas: [wei(10), wei(20)], reward: [[wei(1)], [wei(2)]] },
       { oldestBlock: 101, baseFeePerGas: [wei(20), wei(30)], reward: [[wei(2)], [wei(3)]] },
     ]);
-    // Block 101 appears in both windows but counts once (last-write values
-    // are identical here); block 102 is outside the span.
     expect(point?.coveredBlocks).toBe(2);
     expect(point?.complete).toBe(true);
   });
@@ -383,17 +352,15 @@ describe('gasCoverageLabel', () => {
   });
 });
 
-// --- sampled tx/day series (pure builders) ---
-
 describe('txSamplesForDays', () => {
   it('gives every day the full K while the budget allows', () => {
     expect(txSamplesForDays(CHART_DAY_COUNT)).toBe(16);
-    expect(txSamplesForDays(32)).toBe(16); // floor(512/32) still 16
+    expect(txSamplesForDays(32)).toBe(16);
     expect(txSamplesForDays(1)).toBe(16);
   });
 
   it('floors the per-day count once the grid would bust the whole-series budget', () => {
-    expect(txSamplesForDays(33)).toBe(15); // floor(512/33)
+    expect(txSamplesForDays(33)).toBe(15);
     expect(txSamplesForDays(512)).toBe(1);
     expect(txSamplesForDays(600)).toBe(0);
     expect(txSamplesForDays(0)).toBe(0);
@@ -404,7 +371,6 @@ describe('sampledTxPositions', () => {
   it('spreads samples at stratum midpoints across the day span', () => {
     const positions = sampledTxPositions(1000, 8200, 16);
     expect(positions).toHaveLength(16);
-    // Midpoints of sixteen equal 450-block strata.
     expect(positions[0]).toBe(1225);
     expect(positions[15]).toBe(7975);
     for (let i = 1; i < positions.length; i += 1) {
@@ -438,13 +404,10 @@ describe('extrapolateSampledTransactions', () => {
       samples([3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3]),
       8,
     );
-    // Sum 80 over 16 samples of a 7200-block day: 80 × 450.
     expect(point).toEqual({ dayStart: 0, transactions: 36_000, samples: 16, blocksInDay: 7200 });
   });
 
   it('rescales by the resolved share, not the attempted count', () => {
-    // 8 of 16 blocks answered (the minimum): the sum covers 8 sampled
-    // blocks, so it scales by 7200/8.
     const point = extrapolateSampledTransactions(0, 7200, samples([2, 2, 2, 2, 3, 3, 3, 3]), 8);
     expect(point?.transactions).toBe(20 * 900);
     expect(point?.samples).toBe(8);
@@ -455,8 +418,6 @@ describe('extrapolateSampledTransactions', () => {
   });
 
   it('keeps a genuinely empty sampled day as real zero data', () => {
-    // Eight answered samples that all hold 0 transactions extrapolate to
-    // 0 — sampled data, not an unresolvable gap.
     expect(extrapolateSampledTransactions(0, 7200, samples([0, 0, 0, 0, 0, 0, 0, 0]), 8)).toEqual({
       dayStart: 0,
       transactions: 0,
@@ -466,7 +427,6 @@ describe('extrapolateSampledTransactions', () => {
   });
 
   it('scales days with uneven block counts by their own span', () => {
-    // A 100-block day sampled at 3 blocks: sum 30 × (100/3) = 1000.
     const point = extrapolateSampledTransactions(0, 100, samples([10, 20, 0]), 3);
     expect(point).toEqual({ dayStart: 0, transactions: 1000, samples: 3, blocksInDay: 100 });
   });
@@ -492,8 +452,6 @@ describe('txSamplingLabel', () => {
   });
 });
 
-// --- failure classification ---
-
 describe('classifyChartsFailure', () => {
   it('recognizes unimplemented methods through viem\'s error wrapping', () => {
     const wrapped = new Error('Request failed', {
@@ -509,8 +467,6 @@ describe('classifyChartsFailure', () => {
   });
 });
 
-// --- fetch layer (mocked RPC client) ---
-
 type ClientState = {
   blockNumberCalls: number;
   blockCalls: number;
@@ -520,14 +476,12 @@ type ClientState = {
   txPeakInFlight: number;
   failHead: boolean;
   pre1559: boolean;
-  /** Fail tx-count probes for exactly these block numbers. */
   txFailBlocks: Set<number>;
   txMethodUnsupported: boolean;
 };
 
 const weiOfGwei = (gwei: number): bigint => BigInt(Math.round(gwei * 1_000_000_000));
 
-// Deterministic per-block transaction count for the synthetic chain.
 const txCountOf = (block: number): number => (block % 150) + 10;
 
 const makeFakeClient = (head = HEAD) => {
@@ -577,7 +531,6 @@ const makeFakeClient = (head = HEAD) => {
         baseFeePerGas.push(weiOfGwei(gwei));
         reward.push([weiOfGwei(state.pre1559 ? 0 : 1 + (block % 5) / 10)]);
       }
-      // Spec's speculative next-block prediction.
       baseFeePerGas.push(0n);
       return { oldestBlock: BigInt(oldest), baseFeePerGas, gasUsedRatio: [], reward };
     },
@@ -586,8 +539,6 @@ const makeFakeClient = (head = HEAD) => {
       state.txInFlight += 1;
       state.txPeakInFlight = Math.max(state.txPeakInFlight, state.txInFlight);
       try {
-        // A microtask hop lets sibling pool workers overlap this probe,
-        // so the concurrency cap is observable.
         await Promise.resolve();
         const n = Number(blockNumber);
         if (state.txMethodUnsupported) {
@@ -611,9 +562,6 @@ describe('fetchChartStats', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearChartStatsCaches();
-    // The fetch layer derives its day grid and cache key from Date.now():
-    // freeze the clock to FIXED_NOW so the synthetic chain (anchored to
-    // the same instant) is always "41 days old, head right now".
     vi.useFakeTimers();
     vi.setSystemTime(FIXED_NOW);
   });
@@ -640,7 +588,6 @@ describe('fetchChartStats', () => {
     expect(gasUnavailableReason).toBeNull();
     expect(snapshot.gridDayStarts).toHaveLength(CHART_DAY_COUNT);
     expect(snapshot.blocksPerDay).toHaveLength(CHART_DAY_COUNT);
-    // 86400 / 12 = exactly 7200 blocks per UTC day on this chain.
     for (const point of snapshot.blocksPerDay) expect(point.blocks).toBe(7200);
     expect(snapshot.boundaryHeaders).toHaveLength(CHART_DAY_COUNT);
     expect(snapshot.gasDaily).toHaveLength(CHART_DAY_COUNT);
@@ -654,8 +601,6 @@ describe('fetchChartStats', () => {
     expect(snapshot.gasCoveredBlocks).toBe(CHART_DAY_COUNT * 7200);
     expect(snapshot.gasExpectedBlocks).toBe(CHART_DAY_COUNT * 7200);
     expect(snapshot.dayKey).toBe(utcDayKey(HEAD_MS));
-    // The sampled tx/day series charted every day at full sample depth,
-    // inside its whole-series RPC budget and its concurrency cap.
     expect(result.txUnavailableReason).toBeNull();
     expect(snapshot.txSamplesPerDay).toBe(TX_SAMPLES_PER_DAY);
     expect(snapshot.txPerDay).toHaveLength(CHART_DAY_COUNT);
@@ -679,7 +624,6 @@ describe('fetchChartStats', () => {
     expect(state.txCountCalls).toBe(CHART_DAY_COUNT * TX_SAMPLES_PER_DAY);
     expect(state.txCountCalls).toBeLessThanOrEqual(TX_SAMPLE_BUDGET);
     expect(state.txPeakInFlight).toBeLessThanOrEqual(4);
-    // The boundary bisections actually probed blocks.
     expect(state.blockCalls).toBeGreaterThan(CHART_DAY_COUNT);
     expect(state.feeCalls).toBeGreaterThan(CHART_DAY_COUNT);
   });
@@ -690,7 +634,6 @@ describe('fetchChartStats', () => {
 
     const result = await fetchChartStats(1);
     if (result.status !== 'ok') throw new Error('expected ok');
-    // 7200-block days split into 4096 + 3104 — two requests per day.
     expect(state.feeCalls).toBe(CHART_DAY_COUNT * 2);
   });
 
@@ -731,14 +674,11 @@ describe('fetchChartStats', () => {
     expect(result.gasUnavailableReason).toBe('pre-eip-1559');
     expect(result.snapshot.gasDaily).toEqual([]);
     expect(result.snapshot.gasCoveredBlocks).toBe(0);
-    // Boundary-derived charts are unaffected.
     expect(result.snapshot.blocksPerDay).toHaveLength(CHART_DAY_COUNT);
   });
 
   it('leaves RPC-flaky tx samples as day gaps, never zeros', async () => {
     const { client, state } = makeFakeClient();
-    // Two charted days on the synthetic chain's grid: one thinned below
-    // the 8-sample minimum (absent), one thinned to 13 (kept, rescaled).
     const starts = boundaryDayStarts(FIXED_NOW);
     const thinDayStart = starts[10];
     const dropDayStart = starts[11];
@@ -758,18 +698,13 @@ describe('fetchChartStats', () => {
     const { snapshot, txUnavailableReason } = result;
     expect(txUnavailableReason).toBeNull();
     expect(snapshot.txPerDay).toHaveLength(CHART_DAY_COUNT - 1);
-    // The sub-minimum day is absent — no fabricated zero point.
     expect(snapshot.txPerDay.map(day => day.dayStart)).not.toContain(dropDayStart);
-    // The thinned-but-viable day keeps its point, rescaled to its 13
-    // answered samples: sum(13 counts) × 7200/13.
     const thinned = snapshot.txPerDay.find(day => day.dayStart === thinDayStart);
     expect(thinned?.samples).toBe(13);
     const answered = spanOf(thinDayStart).slice(3);
     expect(thinned?.transactions).toBe(
       Math.round((answered.reduce((total, block) => total + txCountOf(block), 0) * 7200) / 13),
     );
-    // Every sample was still attempted — flakiness spends the budget, it
-    // does not shortcut it.
     expect(state.txCountCalls).toBe(CHART_DAY_COUNT * TX_SAMPLES_PER_DAY);
   });
 
@@ -784,7 +719,6 @@ describe('fetchChartStats', () => {
     expect(result.txUnavailableReason).toBe('method-not-supported');
     expect(result.snapshot.txPerDay).toEqual([]);
     expect(result.snapshot.txSamplesPerDay).toBe(TX_SAMPLES_PER_DAY);
-    // The other series are unaffected.
     expect(result.snapshot.blocksPerDay).toHaveLength(CHART_DAY_COUNT);
     expect(result.snapshot.gasDaily).toHaveLength(CHART_DAY_COUNT);
     expect(result.gasUnavailableReason).toBeNull();
@@ -792,7 +726,6 @@ describe('fetchChartStats', () => {
   });
 
   it('reports insufficient history on a chain younger than a day', async () => {
-    // 100 blocks × 12s = 20 minutes of history.
     const { client } = makeFakeClient(100);
     mockCreateRpcClient.mockResolvedValue(client as unknown as PublicClient);
 

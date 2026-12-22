@@ -1,16 +1,9 @@
-// MCP server assembly: one McpServer instance wired with the explorer's
-// read-only tools. Transport-agnostic on purpose — the stdio CLI
-// (src/mcp/cli.ts) connects a StdioServerTransport, while tests drive the
-// exact same server over an InMemoryTransport pair, so tool behavior is
-// verified through the real protocol path.
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { appVersion } from '@/version';
 import { ExplorerApi } from './rest';
 import { RpcGateway, type RpcReader } from './rpc';
 import { registerExplorerTools } from './tools';
 
-/** Same default the service-discovery gate lands on for the web UI. */
 export const DEFAULT_MCP_API_BASE = 'http://127.0.0.1:8201';
 
 const INSTRUCTIONS = `A local multi-chain block explorer.
@@ -24,10 +17,8 @@ Contracts of honesty you should respect when relaying results:
 - events cover only the block ranges configured in the explorer;
 - integer quantities (wei, raw block fields) are decimal strings, not JSON numbers.`;
 
-export type CreateExplorerMcpServerOptions = {
-  /** Backend REST origin; default http://127.0.0.1:8201 (EXPLORER_API_URL overrides in the CLI). */
+type CreateExplorerMcpServerOptions = {
   apiBase?: string;
-  /** Test seam: inject a stubbed REST client / RPC reader. */
   api?: ExplorerApi;
   rpc?: RpcReader;
 };

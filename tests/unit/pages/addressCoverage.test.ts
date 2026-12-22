@@ -1,15 +1,6 @@
-// deriveAddressCoverage unit tests: the Address page's badge summary is a
-// pure fold over per-channel states — these cases pin the mapping from
-// hook states (realtime/indexed/tx scan/transfers scan/labels) to levels
-// and the relocated caveat sentences that render in the badge detail.
 import { describe, it, expect } from 'vitest';
 import { deriveAddressCoverage, type AddressCoverageInputs } from '@/views/Address/coverage';
 
-// A fresh, fully-settled page: live RPC fields, indexed details cached,
-// heuristic history partially discovered (the realistic steady state —
-// the heuristic never claims complete), transfers scan already run,
-// labels stored. The partial history channel wins the aggregate, so the
-// chip honestly reads "partial", never "live" or "cached".
 const settled: AddressCoverageInputs = {
   realtime: { loading: false, failed: false },
   indexed: { loading: false, failed: false },
@@ -61,13 +52,12 @@ describe('deriveAddressCoverage', () => {
       ...settled,
       transfersScan: { scanned: false, loading: false, failed: false },
     });
-    expect(summary.level).toBe('partial'); // already partial via tx history
+    expect(summary.level).toBe('partial');
     expect(summary.detail[3]).toContain('Token transfers: not scanned yet');
     expect(summary.detail[4]).toContain('Holdings & NFTs: not computed yet');
   });
 
   it('elevates partial to the aggregate only when it is the worst channel', () => {
-    // Complete tx discovery + scanned transfers: discovered aggregate.
     const complete = deriveAddressCoverage({
       ...settled,
       txHistory: { ...settled.txHistory, coverage: 'complete' },
@@ -76,7 +66,6 @@ describe('deriveAddressCoverage', () => {
     expect(complete.detail[2]).toContain('complete discovery asserted');
     expect(complete.detail[2]).toContain('Internal Txns tab');
 
-    // A deferred scan on an otherwise complete page drags it to partial.
     const deferred = deriveAddressCoverage({
       ...settled,
       txHistory: { ...settled.txHistory, coverage: 'complete' },
@@ -158,8 +147,6 @@ describe('deriveAddressCoverage', () => {
       indexed: { loading: false, failed: true },
     });
     expect(indexed.level).toBe('unavailable');
-    // The relocated offline-notice sentence: what failed AND what keeps
-    // working must both survive in the badge detail.
     expect(indexed.detail[1]).toContain('indexing backend is not connected');
     expect(indexed.detail[1]).toContain('still come from the live chain RPC');
 
@@ -204,32 +191,18 @@ describe('deriveAddressCoverage', () => {
   });
 });
 
-// Deep scan lift (PM review Wave 3): a finished genesis-anchored walk is
-// the ONLY sanctioned complete path — when the tx payload's
-// deepScan.coverage reads 'complete', the tx-history source upgrades to
-// the deep-scan complete claim over whatever the heuristic window alone
-// would say. Every other job state (or no job field at all) must leave
-// the pre-existing derivation byte-identical.
 describe('deriveAddressCoverage deep-scan lift', () => {
   it('lifts a heuristic-partial history to the deep-scan complete claim', () => {
     const summary = deriveAddressCoverage({
       ...settled,
       txHistory: { ...settled.txHistory, deepScanCoverage: 'complete' },
     });
-    // The other sources still bound the aggregate honestly (transfers
-    // scan stays discovered, realtime live) — the lift only rewrites the
-    // tx-history line, and the aggregate no longer degrades BECAUSE of
-    // the tx channel... on this fixture transfersScan was already
-    // scanned, so the worst remaining source decides the chip.
     expect(summary.detail[2]).toBe(
       'Transaction history: complete (deep scan) — every block from genesis was walked verifying balance checkpoints, so no external transaction is missing (internal transfers and token transfers stay in their own tabs)',
     );
   });
 
   it('leaves every existing derivation untouched without a complete deep scan', () => {
-    // No field at all (legacy payload), null job coverage, and an
-    // explicit non-complete state must all fold to the SAME output as
-    // before the field existed.
     const baseline = deriveAddressCoverage(settled);
     for (const deepScanCoverage of [undefined, null] as const) {
       const summary = deriveAddressCoverage({
@@ -241,8 +214,6 @@ describe('deriveAddressCoverage deep-scan lift', () => {
   });
 
   it('keeps failure/deferred/loading states ahead of the lift', () => {
-    // A complete walk cannot rescue a channel whose payload failed or
-    // never loaded — those states still report themselves.
     const failed = deriveAddressCoverage({
       ...settled,
       txHistory: { ...settled.txHistory, failed: true, deepScanCoverage: 'complete' },

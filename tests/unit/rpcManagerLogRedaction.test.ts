@@ -1,11 +1,3 @@
-// RpcManager log redaction: RPC endpoint URLs — user-configured ones
-// above all — routinely embed provider API keys in the path or query
-// (Alchemy/Infura style), so the manager's info logs must carry the HOST
-// plus a user-config/viem-default discriminator, never the full URL
-// (the webhookHostForLog convention from WatchService). An unparseable
-// configured URL logs as '<invalid-url>' instead of throwing. The
-// drizzle layer is faked (rpcManagerCustomChains.test.ts pattern); viem
-// transports are lazy, so no network is touched.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getDefaultRpcUrl } from '@/config/chains';
 
@@ -74,7 +66,6 @@ import { RpcManager } from '@/services/RpcManager';
 
 const SECRET_URL = 'https://eth-mainnet.g.alchemy.com/v2/SECRET-API-KEY-xyz';
 
-// All rpc-manager info payloads recorded so far, stringified for scanning.
 const loggedText = (): string => JSON.stringify(logs.info);
 
 const payloadFor = (message: string): Record<string, unknown> => {
@@ -108,7 +99,6 @@ describe('RpcManager log redaction', () => {
     expect(clientLog.rpcHost).toBe('eth-mainnet.g.alchemy.com');
     expect(Object.keys(clientLog)).not.toContain('rpcUrl');
 
-    // Nothing the manager logged anywhere carries the secret or the path.
     expect(loggedText()).not.toContain('SECRET');
     expect(loggedText()).not.toContain('/v2/');
     expect(loggedText()).not.toContain(SECRET_URL);
@@ -128,7 +118,6 @@ describe('RpcManager log redaction', () => {
     dbState.rpcConfigRows.push({ chainId: 1, url: 'not a valid url' });
 
     const manager = new RpcManager();
-    // Client creation may honestly fail on the bad URL; the log fires first.
     await manager.getClient(1).catch(() => undefined);
 
     const clientLog = payloadFor('Creating client with RPC URL');

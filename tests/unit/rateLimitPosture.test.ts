@@ -1,7 +1,3 @@
-// The local single-user posture scales the public-API buckets 10x so normal
-// browsing (two transfer scans + pagination) is not self-DoS'd; an exposed
-// instance keeps the documented limits. Default stays 'exposed' for tests
-// and embedders.
 import { describe, it, expect, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import {

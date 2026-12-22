@@ -1,7 +1,3 @@
-// createQueryHook (scenario hook factory) composition behavior: loading→data
-// settle, in-flight dedupe, per-args key isolation, refetch, error state, and
-// the bindQueryFn phantom-brand binding layer. Adapted from painless's
-// useQuery.test.ts to minimal local caches (no app entities).
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -59,8 +55,6 @@ describe('createQueryHook (scenario hook)', () => {
 
     const { result } = renderHook(() => useQ([]));
 
-    // initData is only a local fallback — the store has no result yet, so
-    // the initial-load semantics keep loading true as well.
     expect(result.current.data).toEqual([]);
     expect(result.current.loading).toBe(true);
     expect(result.current.fetching).toBe(true);
@@ -157,8 +151,6 @@ describe('createQueryHook (scenario hook)', () => {
       void result.current.refetch();
     });
 
-    // A result exists: no return to initial loading (no full-screen spinner
-    // flash); the in-flight state is expressed by fetching alone.
     expect(result.current.loading).toBe(false);
     expect(result.current.fetching).toBe(true);
     expect(result.current.data).toEqual(['v1']);
@@ -238,7 +230,6 @@ describe('createQueryHook (scenario hook)', () => {
     await waitFor(() => expect(result.current.data).toEqual(['from-a']));
     expect(result.current.loading).toBe(false);
 
-    // b is uncached and in flight with no result of its own → loading truthy
     rerender({ key: 'b' });
     expect(result.current.loading).toBe(true);
 
@@ -248,7 +239,6 @@ describe('createQueryHook (scenario hook)', () => {
     await waitFor(() => expect(result.current.data).toEqual(['from-b']));
     expect(result.current.loading).toBe(false);
 
-    // Each key kept its own entry: a's data is still cached, untouched by b.
     expect(cache.peek?.(['a'])?.value).toEqual(['from-a']);
     expect(cache.peek?.(['b'])?.value).toEqual(['from-b']);
   });
@@ -269,8 +259,6 @@ describe('createQueryHook (scenario hook)', () => {
     await waitFor(() => expect(first.result.current.data).toEqual(['v1']));
     first.unmount();
 
-    // Reversed key order + a fresh object literal: structurally normalized
-    // to the same cache key (JSON.stringify would produce two keys).
     const second = renderHook(({ args }) => useQ([args]), {
       initialProps: { args: { tab: 'feed', page: 1 } },
     });
@@ -294,12 +282,12 @@ describe('createQueryHook (scenario hook)', () => {
     expect(first.result.current.stale).toBe(false);
     first.unmount();
 
-    await sleep(30); // past staleTime=20, far within cacheTime (5min)
+    await sleep(30);
 
     const second = renderHook(() => useQ([]));
     await waitFor(() => expect(second.result.current.stale).toBe(true));
-    expect(second.result.current.data).toEqual(['old']); // stale value first
-    expect(fn).toHaveBeenCalledTimes(2); // background revalidation sent
+    expect(second.result.current.data).toEqual(['old']);
+    expect(fn).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       pending.resolve(['new']);
@@ -309,9 +297,6 @@ describe('createQueryHook (scenario hook)', () => {
     second.unmount();
   });
 
-  // Compile-time nails (vitest does not typecheck; the scoped tsc pass does):
-  // the phantom brand keeps unbranded service functions out, initData must
-  // match the scene data type, and args must match the fetch's tuple.
   it('type contracts: brand and shapes enforced at compile time', () => {
     const cache = createQueryCache<string[], [string]>('type-nails');
     const fetchTags = async (slug: string): Promise<string[]> => [slug];
@@ -319,19 +304,13 @@ describe('createQueryHook (scenario hook)', () => {
     const useQ = createQueryHook({ queryFn, initData: ['ok'] });
     expect(typeof useQ).toBe('function');
 
-    // Runtime mirror of the compile-time brand rejection: an unbound service
-    // function fails fast inside the factory.
     const unbranded = async (slug: string): Promise<string[]> => [slug];
     // @ts-expect-error unbranded service function rejected by the phantom brand
     expect(() => createQueryHook({ queryFn: unbranded })).toThrow(/getCache/);
 
-    // Runtime-harmless (initData only fills the init slot, nothing renders):
     // @ts-expect-error initData must match the scene data type string[]
     void createQueryHook({ queryFn, initData: { wrong: true } });
 
-    // Never invoked: the body exists only for the compiler.
-
-    // negative case: hook invoked with mismatched args must fail types.
     const useWrongArgs = () => {
       // @ts-expect-error args must match the fetch's parameter tuple
       void useQ([1]);
@@ -347,13 +326,9 @@ describe('bindQueryFn / getCache (fetch × cache pairing)', () => {
     const second = createQueryCache<string[], []>('bind-second');
     const queryFn = bindQueryFn(fn, first);
 
-    // The pairing lives in a WeakMap: the function itself is untouched
-    // (identity, fn.name, enumerable properties all unchanged).
     expect(queryFn).toBe(fn);
     expect(getCache(queryFn)).toBe(first);
 
-    // DEV fails fast instead of the silent last-write-wins that would leave
-    // the first hook reading the wrong cache (vitest runs with DEV=true).
     expect(() => bindQueryFn(fn, second)).toThrow(/bindQueryFn/);
     expect(getCache(queryFn)).toBe(first);
   });
@@ -381,7 +356,6 @@ describe('bindQueryFn / getCache (fetch × cache pairing)', () => {
   });
 
   it('unbranded function throws with a message pointing at bindQueryFn', () => {
-    // Simulates the brand constraint being bypassed by a cast.
     const plain = vi.fn(async () => ['v']) as unknown as ReturnType<
       typeof bindQueryFn<string[], []>
     >;
@@ -407,10 +381,7 @@ describe('cache registry (clearAllCaches / resetAllCaches)', () => {
 
     resetAllCaches();
 
-    // The registry is back to the module-load baseline — empty in this port:
-    // entity caches live in the services layer (Wave 2), not in this module.
     expect(allCaches).toHaveLength(0);
-    // Unregistered but still usable, and clearAllCaches no longer wipes it.
     temp.set([], ['kept']);
     clearAllCaches();
     expect(temp.peek?.([])?.value).toEqual(['kept']);

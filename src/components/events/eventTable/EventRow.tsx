@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronIcon } from '@/components/ui/ChevronIcon';
 import { cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { monoStyle } from '@/components/ui/DataTable';
@@ -37,11 +38,6 @@ import {
 import { formatAddressCell, formatEthCell, formatTransactionHash } from './cellFormatters';
 import type { EventData, EventRowProps } from './types';
 
-// The raw-log disclosure body rendered inside a row's expandable detail row.
-// Every field comes straight from the indexed contract_events row and is
-// nullable: a row whose raw fields are all absent (written before raw-log
-// storage, or supplied via initialEvents) degrades to the honest "not
-// stored" note — never an error and never a fabricated value.
 function RawLogDisclosure({
   event,
   chainId,
@@ -49,16 +45,12 @@ function RawLogDisclosure({
 }: {
   event: EventData;
   chainId: number;
-  // The table's own contract: the emitting address fallback for rows that
-  // do not carry their own contractAddress field.
   emitterFallback: string;
 }) {
   const topics = [event.topic0, event.topic1, event.topic2, event.topic3].flatMap((value, index) =>
     typeof value === 'string' && value !== '' ? [{ label: `topic${index}`, value }] : [],
   );
   const data = typeof event.data === 'string' && event.data !== '' ? event.data : null;
-  // The indexer records 'Unknown' when a log did not decode against the ABI —
-  // exactly the rows whose topic0 benefits from a signature lookup.
   const eventName = typeof event.eventName === 'string' ? event.eventName : '';
   const decodedNameKnown = eventName !== '' && eventName !== 'Unknown';
   const emitter =
@@ -172,18 +164,7 @@ export const EventRow = React.memo(({
             title={toggleLabel}
             onClick={() => onToggle(rowKey)}
           >
-            <svg
-              className={cx(rawLogChevron, isExpanded && rawLogChevronExpanded)}
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                fillRule="evenodd"
-                d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-                clipRule="evenodd"
-              />
-            </svg>
+            <ChevronIcon className={cx(rawLogChevron, isExpanded && rawLogChevronExpanded)} />
           </button>
         </td>
         <td className={tableCell}>{event.blockNumber}</td>
@@ -228,8 +209,6 @@ export const EventRow = React.memo(({
           </a>
         </td>
       </tr>
-      {/* Lazy disclosure: the detail row only mounts while the
-          row is expanded. */}
       {isExpanded && (
         <tr>
           <td colSpan={8} className={rawLogRowCell}>

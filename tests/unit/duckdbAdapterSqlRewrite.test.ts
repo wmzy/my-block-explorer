@@ -1,16 +1,3 @@
-/**
- * Adapter SQL-rewrite and migration-race tests.
- *
- * The DEFAULT→NULL rewrite exists only because drizzle's PostgreSQL dialect
- * emits a bare `default` token in INSERT column lists for .default() columns,
- * and DuckDB's prepared-statement API rejects DEFAULT mixed with $n params.
- * These tests pin the rewrite to that shape: INSERT-only and quote-aware, so
- * string literals like 'default' are never silently corrupted to NULL.
- *
- * The end-to-end cases run against a real in-memory DuckDB through the actual
- * adapter (no db mock), mirroring tests/integration/events/arg-filters-duckdb.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -96,7 +83,6 @@ describe('isDuplicateClassError (migration race matcher)', () => {
     expect(isDuplicateClassError(new Error('Parser Error: syntax error at or near "FROM"'))).toBe(
       false,
     );
-    // Other constraint classes (23502/23503) must keep rethrowing
     expect(isDuplicateClassError(new Error('not null constraint failed: t.a'))).toBe(false);
     expect(isDuplicateClassError(new Error('violates foreign key constraint'))).toBe(false);
     expect(isDuplicateClassError('already exists')).toBe(true);
@@ -109,8 +95,6 @@ describe('DuckDBPostgresAdapter end-to-end (in-memory DuckDB)', () => {
   let migrationsDir = '';
 
   beforeAll(async () => {
-    // First query boots the adapter (runs the repo's real migrations against
-    // the in-memory database, same as the integration suite).
     await sql.unsafe(
       `CREATE TABLE sql_rewrite_probe (id integer PRIMARY KEY, label text, kind text)`,
     );
@@ -145,8 +129,6 @@ describe('DuckDBPostgresAdapter end-to-end (in-memory DuckDB)', () => {
       `SELECT id, label FROM sql_rewrite_probe WHERE label = 'default' AND kind = $1`,
       ['x'],
     );
-    // Before the fix the statement-wide rewrite produced label = 'NULL' and
-    // silently returned zero rows.
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 1, label: 'default' });
   });
@@ -184,10 +166,6 @@ describe('DuckDBPostgresAdapter end-to-end (in-memory DuckDB)', () => {
   it('tolerates a lost CREATE TABLE race when the table verifiably exists', async () => {
     await sql.migrate({ migrationsFolder: migrationsDir });
 
-    // Simulate the losing process: the concurrent winner created the tables
-    // and journal row, then this process' snapshot lost the journal row (the
-    // loop-level existence check misses) — previously the re-run died on
-    // DuckDB's 'already exists' catalog error.
     await sql.unsafe(`DELETE FROM "drizzle"."__drizzle_migrations" WHERE name = $1`, [
       '0000_race_probe',
     ]);

@@ -1,37 +1,9 @@
-// Local compile-based contract verification (Blockscout's core capability,
-// local edition): the backend downloads the requested solc build (the
-// wasm soljson from binaries.soliditylang.org), compiles the caller's
-// Standard JSON input with it, and matches the recompiled runtime
-// bytecode against the chain's own eth_getCode — the verification path
-// that works for custom/private chains (anvil, hardhat, private
-// deployments) where Sourcify has no coverage and a manual mark is an
-// assertion, not a match.
-//
-// Honesty contract:
-// - compiler versions are accepted only as-is from the official wasm list
-//   (binaries.soliditylang.org/wasm/list.json) or from a soljson file
-//   already in the local cache — never as a free-form URL (no SSRF
-//   surface; the download URL is always derived server-side);
-// - downloaded soljson files are sha256-verified against the list before
-//   they are used and cached under data/solc-cache/ — a list entry that
-//   carries no checksum is refused outright, never downloaded;
-// - the comparison reports three honest tiers: exact (raw equal),
-//   matches-metadata-only (equal after stripping the trailing CBOR
-//   auxdata block — the differing auxdata is reported), mismatch (first
-//   differing byte offset plus both lengths);
-// - offline/unfetchable compiler resources surface as typed errors
-//   naming the network need; a cached build stays usable without it;
-// - the compile itself runs in a worker_threads Worker (never on the
-//   event loop) under a hard timeout that terminates the worker, and
-//   resident compilers are capped — see WorkerSolcRunner.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '../server/logger';
 import { errorMessage } from '../util/errorHandler';
-// Canonical record-shape guard (rejects arrays) and the shared fetch
-// budget wrapper + one-day constant — all import-free leaves.
 import { isRecord } from '../util/isRecord';
 import { fetchJson } from '../util/fetchJson';
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
@@ -40,39 +12,15 @@ import type { Address } from 'viem';
 
 const logger = createLogger('compile-verify-service');
 
-// Official solc binary distribution (the same source solc-js itself
-// uses). The wasm builds run under Node as well as the browser.
 const SOLC_LIST_URL = 'https://binaries.soliditylang.org/wasm/list.json';
 const SOLC_BINARIES_BASE_URL = 'https://binaries.soliditylang.org/wasm/';
-// Downloading a soljson (~9 MB) plus the first wasm instantiation gets
-// one minute before the caller hears an honest timeout.
-export const COMPILER_LOAD_BUDGET_MS = 60_000;
-// The compile itself gets one hard minute inside its worker thread: on
-// expiry the worker is terminated and the caller hears a typed timeout.
-// solc's constant-expression solver can loop forever on pathological
-// inputs, so a budget is the only honest ceiling a compile can have.
-export const COMPILE_TIMEOUT_MS = 60_000;
-// Resident compiler workers are capped: each holds a live wasm solc
-// instance, so at capacity the least-recently-used worker is evicted
-// (terminated). The on-disk soljson cache stays — it is the expensive,
-// content-verified part, and re-creating a worker from it is cheap.
+const COMPILER_LOAD_BUDGET_MS = 60_000;
+const COMPILE_TIMEOUT_MS = 60_000;
 export const MAX_RESIDENT_COMPILERS = 3;
-// The version list changes rarely; one fetch per day per process.
 const VERSION_LIST_TTL_MS = MS_PER_DAY;
-// A degraded (offline) list answer must not pin "unavailable" for a day.
 const DEGRADED_LIST_TTL_MS = 5 * 60 * 1000;
-// Bounds the caller-supplied sources so one submission cannot turn into
-// an unbounded compile (mirrors the bundle caps of the Sourcify flow).
 export const MAX_STANDARD_JSON_BYTES = 4 * 1024 * 1024;
-// solc-cache directory, relative to the working directory exactly like
-// the DuckDB data/ files (data/ is gitignored as a whole).
 const SOLC_CACHE_DIR = path.join('data', 'solc-cache');
-
-// ---------------------------------------------------------------------------
-// Typed failures the route maps onto HTTP codes. Everything else is a
-// domain outcome returned through the result union (compile errors,
-// bytecode mismatch) — user input, answered with HTTP 200.
-// ---------------------------------------------------------------------------
 
 export class CompileVerifyHttpError extends Error {
   readonly status: 400 | 500 | 502 | 504;
@@ -93,38 +41,27 @@ export class CompileVerifyHttpError extends Error {
   }
 }
 
-export const invalidInput = (message: string) =>
+const invalidInput = (message: string) =>
   new CompileVerifyHttpError(400, 'invalid_input', message);
 
-export const compilersUnavailable = (message: string) =>
-  new CompileVerifyHttpError(502, 'compilers_unavailable', message);
-
-export const compilerUnavailable = (message: string) =>
+const compilerUnavailable = (message: string) =>
   new CompileVerifyHttpError(502, 'compiler_unavailable', message);
 
-export const rpcUnavailable = (message: string) =>
+const rpcUnavailable = (message: string) =>
   new CompileVerifyHttpError(502, 'rpc_unavailable', message);
 
-export const compileFailed = (message: string) =>
+const compileFailed = (message: string) =>
   new CompileVerifyHttpError(500, 'compile_failed', message);
 
 export const compileTimedOut = (message: string) =>
   new CompileVerifyHttpError(504, 'compile_timeout', message);
 
-// ---------------------------------------------------------------------------
-// Version list (pure parsing + resolution, exported for unit tests)
-// ---------------------------------------------------------------------------
-
-export type SolcVersionEntry = {
-  /** Short semver, e.g. '0.8.37'. */
+type SolcVersionEntry = {
   version: string;
-  /** Exact build identifier, e.g. '0.8.37+commit.f401782d'. */
   longVersion: string;
-  /** True for nightly/prerelease builds (longVersion carries a '-'). */
   prerelease: boolean;
 };
 
-/** Internal resolution target: the list entry plus how to fetch it. */
 export type ResolvedSolcBuild = {
   longVersion: string;
   version: string;
@@ -138,12 +75,6 @@ const asString = (value: unknown): string | undefined =>
 
 type RawListBuild = { path: string; version: string; longVersion: string; sha256?: string };
 
-// Parses the upstream list.json: builds (oldest→newest, one entry per
-// build — rebuilds of the same release appear twice) plus the releases
-// map (short version → canonical build file). The canonical entry for a
-// short version is the releases build when the list has one, the newest
-// build otherwise, so a duplicated version never yields two identical
-// dropdown entries or an ambiguous resolution.
 export function parseSolcVersionList(raw: unknown): SolcVersionEntry[] {
   if (!isRecord(raw) || !Array.isArray(raw.builds)) return [];
   const builds: RawListBuild[] = [];
@@ -175,8 +106,7 @@ export function parseSolcVersionList(raw: unknown): SolcVersionEntry[] {
     .sort(compareVersionEntriesDesc);
 }
 
-// Newest first; at equal numbers a release sorts before its prereleases.
-export function compareVersionEntriesDesc(a: SolcVersionEntry, b: SolcVersionEntry): number {
+function compareVersionEntriesDesc(a: SolcVersionEntry, b: SolcVersionEntry): number {
   const parse = (v: string): number[] => {
     const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v);
     return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [0, 0, 0];
@@ -190,9 +120,6 @@ export function compareVersionEntriesDesc(a: SolcVersionEntry, b: SolcVersionEnt
   return b.longVersion.localeCompare(a.longVersion);
 }
 
-// Version strings are honored only when they resolve to a listed build —
-// exactly one longVersion match, or a short version that maps to exactly
-// one entry. Anything else is refused (never turned into a URL).
 export function resolveCompilerVersion(
   version: string,
   entries: readonly SolcVersionEntry[],
@@ -203,11 +130,6 @@ export function resolveCompilerVersion(
   return byShort.length === 1 ? byShort[0] : null;
 }
 
-// Offline fallback: soljson files already in the local cache identify
-// their version in the file name (soljson-v<version>.cjs — cached with a
-// .cjs extension so "type": "module" packages can still require them).
-// These entries carry no checksum (they were verified when downloaded)
-// but make their compilers usable without the network.
 export function parseCachedCompilerNames(fileNames: readonly string[]): SolcVersionEntry[] {
   const entries: SolcVersionEntry[] = [];
   for (const fileName of fileNames) {
@@ -223,11 +145,7 @@ export function parseCachedCompilerNames(fileNames: readonly string[]): SolcVers
   return entries.sort(compareVersionEntriesDesc);
 }
 
-// ---------------------------------------------------------------------------
-// Auxdata splitter + tier classification (pure, exported for unit tests)
-// ---------------------------------------------------------------------------
-
-export type BytecodeSplit = { code: string; auxdata: string | null };
+type BytecodeSplit = { code: string; auxdata: string | null };
 
 const HEX_BODY_RE = /^[0-9a-f]*$/;
 
@@ -236,21 +154,10 @@ const normalizeHex = (hex: string): string => {
   return lowered.startsWith('0x') ? lowered.slice(2) : lowered;
 };
 
-// Every metadata block Solidity appends carries the compiler version
-// under the 'solc' CBOR key; combined with the map head and trailing
-// 2-byte length check this makes false positives on real bytecode
-// vanishingly unlikely.
 const SOLC_KEY_BYTES = Buffer.from('solc', 'utf8');
-// CBOR map heads for 1..23 entries: 0xa1..0xb7.
 const CBOR_MAP_HEAD_MIN = 0xa1;
 const CBOR_MAP_HEAD_MAX = 0xb7;
 
-// Strips ONE trailing CBOR auxdata block (the `a1…0033`-style,
-// 2-byte-BE-length-terminated metadata Solidity appends with the default
-// metadata settings). Exactly one block is stripped — that is what
-// Solidity emits, and looping would risk cutting real code whose tail
-// merely looks like a block (immutable values, pushed constants).
-// Lookalikes mid-code are never touched.
 export function stripTrailingAuxdata(hex: string): BytecodeSplit {
   const normalized = normalizeHex(hex);
   if (normalized.length < 8 || normalized.length % 2 !== 0 || !HEX_BODY_RE.test(normalized)) {
@@ -275,19 +182,15 @@ export function stripTrailingAuxdata(hex: string): BytecodeSplit {
   };
 }
 
-export type BytecodeComparisonTier = 'exact' | 'matches-metadata-only' | 'mismatch';
+type BytecodeComparisonTier = 'exact' | 'matches-metadata-only' | 'mismatch';
 
-export type BytecodeComparison = {
+type BytecodeComparison = {
   tier: BytecodeComparisonTier;
-  /** Raw (pre-strip) byte lengths of both sides. */
   onChainRawBytes: number;
   compiledRawBytes: number;
-  /** Normalized (post-strip) byte lengths. */
   onChainBytes: number;
   compiledBytes: number;
-  /** mismatch: byte offset of the first difference between the normalized codes. */
   firstDiffByteOffset?: number;
-  /** matches-metadata-only: the stripped auxdata blocks ('' when a side had none). */
   onChainAuxdata?: string;
   compiledAuxdata?: string;
 };
@@ -317,10 +220,6 @@ export function compareRuntimeBytecode(
       compiledAuxdata: compiled.auxdata ?? '',
     };
   }
-  // First differing byte over the normalized halves — the offset a user
-  // diffs from when recompiling with different settings. Bytes (not hex
-  // chars) are compared so a low-nibble-only difference is caught; a
-  // strict prefix reports the shorter length.
   let byteOffset = 0;
   const maxBytes = Math.min(onChain.code.length, compiled.code.length) / 2;
   while (
@@ -333,23 +232,16 @@ export function compareRuntimeBytecode(
   return { tier: 'mismatch', ...base, firstDiffByteOffset: byteOffset };
 }
 
-// ---------------------------------------------------------------------------
-// Standard JSON input normalization (pure, exported for unit tests)
-// ---------------------------------------------------------------------------
-
-export type StandardJsonInput = {
+type StandardJsonInput = {
   language: string;
   sources: Record<string, { content?: string }>;
   settings: Record<string, unknown>;
 };
 
-export type StandardJsonValidation =
+type StandardJsonValidation =
   | { ok: true; input: StandardJsonInput; unwrappedFromBuildInfo: boolean }
   | { ok: false; message: string };
 
-// Accepts a Standard JSON input object verbatim, or a Hardhat build-info
-// file verbatim (its `input` member is unwrapped — build-info objects
-// carry {input, output, solcVersion, …} and no top-level language).
 export function normalizeStandardJsonInput(raw: unknown): StandardJsonValidation {
   if (!isRecord(raw)) {
     return { ok: false, message: 'standardJsonInput must be a JSON object' };
@@ -425,9 +317,6 @@ export function normalizeStandardJsonInput(raw: unknown): StandardJsonValidation
   };
 }
 
-// Merges the output selections we need (ABI + runtime bytecode) into the
-// caller's settings and drops `stopAfter` — verification needs the full
-// compilation, not a parse-only run.
 export function buildCompileInput(input: StandardJsonInput): StandardJsonInput {
   const settings: Record<string, unknown> = { ...input.settings };
   delete settings.stopAfter;
@@ -444,12 +333,7 @@ export function buildCompileInput(input: StandardJsonInput): StandardJsonInput {
   return { language: input.language, sources: input.sources, settings };
 }
 
-// ---------------------------------------------------------------------------
-// Compiled-contract selection (pure, exported for unit tests)
-// ---------------------------------------------------------------------------
-
-export type CompiledContract = {
-  /** Canonical 'File.sol:Name' identifier. */
+type CompiledContract = {
   key: string;
   name: string;
   contract: Record<string, unknown>;
@@ -470,9 +354,6 @@ export function flattenCompiledContracts(contracts: unknown): CompiledContract[]
 
 const MAX_CANDIDATES = 10;
 
-// contractName is optional when the input compiles to exactly one
-// contract and required otherwise. Accepted forms: the full
-// 'File.sol:Name' key or a bare 'Name' that is unambiguous.
 export function selectCompiledContract(
   contracts: readonly CompiledContract[],
   contractName: string | undefined,
@@ -512,69 +393,24 @@ export function selectCompiledContract(
   );
 }
 
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
-
-// The solc wrapper API the service needs (the package's own d.ts is
-// `any` end to end, so the surface is declared structurally here).
 export type SolcCompilerHandle = {
   compile: (input: string) => string;
   semver: () => string;
 };
 
-// The execution boundary the service consumes: compile runs OFF the
-// main thread under a hard timeout (a synchronous solc compile on the
-// event loop stalls every request, WatchService tick and SSE frame for
-// as long as solc feels like taking), and dispose tears the underlying
-// worker down once it is idle.
 export type SolcCompileRunner = {
-  /** One Standard-JSON compile; resolves with solc's JSON output. */
   compile: (input: string) => Promise<string>;
-  /** True once the runner's worker is gone (timeout, crash, eviction). */
   isDead: () => boolean;
-  /** Releases the worker; in-flight compiles are allowed to finish. */
   dispose: () => void;
 };
 
 export type CompileRunnerParams = {
-  /** Absolute path of the sha256-verified soljson cache file. */
   solcPath: string;
   longVersion: string;
 };
 
-export type CompileRunnerFactory = (params: CompileRunnerParams) => Promise<SolcCompileRunner>;
+type CompileRunnerFactory = (params: CompileRunnerParams) => Promise<SolcCompileRunner>;
 
-// ---------------------------------------------------------------------------
-// Compile worker — worker_threads delivery of the solc execution
-// ---------------------------------------------------------------------------
-
-// Delivery mechanism: an eval'd bootstrap worker (new Worker(code,
-// { eval: true })) rather than a separate worker FILE. The bootstrap is
-// a self-contained string that ships inside this module unchanged under
-// tsx (dev) and inside the tsup bundle (production) — there is no worker
-// file path that would have to resolve differently per mode, and no
-// runtime dependency on the `solc` npm package (removed from this repo's
-// dependencies on 2026-09-30): the only input is the ABSOLUTE path of
-// the sha256-verified soljson cache file, passed through workerData.
-// CJS require is available inside eval'd workers.
-//
-// The wrapper semantics implemented inline in the bootstrap are a
-// minimal re-derivation of solc-js's wrapper.js + bindings
-// (https://github.com/ethereum/solc-js, MIT License, (c) Ethereum
-// contributors) — the subset this service's compile path uses: native
-// Standard-JSON compilation through `solidity_compile` with inline
-// sources only (no import callback), callback registration via
-// addFunction('viiiii'), and solidity_reset() after every compile to
-// free compiler allocations. Older callback/translate fallbacks
-// (compileJSON*/translateJsonCompilerOutput) are deliberately NOT
-// reimplemented: every build in the official wasm list exposes
-// solidity_compile, and one that does not is refused with an honest
-// init error instead of being silently mis-driven.
-// Both the 9 MB Emscripten module evaluation and the wasm instantiation
-// happen HERE, in the worker — the main thread never loads soljson at
-// all. A compile crash is reported as a message (the service maps it to
-// compile_failed) instead of killing the worker.
 const COMPILE_WORKER_BOOTSTRAP = `'use strict';
 // Minimal inline re-derivation of solc-js wrapper semantics (MIT, see
 // the attribution note next to this constant's declaration).
@@ -674,10 +510,6 @@ type PendingCompile = {
   timer: NodeJS.Timeout;
 };
 
-// One resident compiler = one worker thread. The worker loads the build
-// and answers compile requests; the main thread owns the hard timeout —
-// on expiry the worker is terminated outright, so even an infinite
-// constant-expression loop inside solc cannot outlive COMPILE_TIMEOUT_MS.
 export class WorkerSolcRunner implements SolcCompileRunner {
   readonly threadId: number;
 
@@ -706,11 +538,6 @@ export class WorkerSolcRunner implements SolcCompileRunner {
     });
   }
 
-  // Spawns the worker and waits for it to load the soljson build (the
-  // wasm load can take seconds; it gets the same load budget as the
-  // download). Init failures, an init timeout or a dying worker surface
-  // as the honest compiler_unavailable — the worker is torn down either
-  // way, never left half-loaded.
   static async start(params: {
     solcPath: string;
     longVersion: string;
@@ -792,8 +619,6 @@ export class WorkerSolcRunner implements SolcCompileRunner {
     const id = this.nextId++;
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
-        // Hard stop: the compile is terminated, never left running, and
-        // the caller hears the typed timeout (504 compile_timeout).
         this.pending.delete(id);
         void this.worker.terminate();
         this.terminated = true;
@@ -814,7 +639,6 @@ export class WorkerSolcRunner implements SolcCompileRunner {
       }
     }).finally(() => {
       this.activeCompiles--;
-      // A dispose that arrived mid-compile takes effect once idle.
       if (this.disposeRequested && this.activeCompiles === 0 && !this.terminated) {
         this.terminateNow();
       }
@@ -856,32 +680,21 @@ export class WorkerSolcRunner implements SolcCompileRunner {
   }
 }
 
-// Default runner factory: hand the verified soljson path to the worker;
-// the wrapper semantics live inline in the bootstrap (no `solc` npm
-// dependency — see the attribution note above).
 const defaultCreateCompileRunner: CompileRunnerFactory = async params =>
   WorkerSolcRunner.start(params);
 
-export type CompilerListResult = {
+type CompilerListResult = {
   versions: SolcVersionEntry[];
-  /**
-   * Set when the upstream list could not be fetched: the versions then
-   * come from the local soljson cache (possibly none) — an honest
-   * degraded state, not fabricated data.
-   */
   degraded?: string;
 };
 
-export type CompileVerifySuccess = {
+type CompileVerifySuccess = {
   ok: true;
   tier: 'exact' | 'matches-metadata-only';
-  /** Resolved 'File.sol:Name'. */
   contractName: string;
-  /** Resolved longVersion. */
   compilerVersion: string;
   comparison: BytecodeComparison;
   warnings: string[];
-  /** Fields the route persists through contractSourceService. */
   saved: {
     name: string;
     abi: string;
@@ -894,7 +707,7 @@ export type CompileVerifySuccess = {
   };
 };
 
-export type CompileVerifyFailure =
+type CompileVerifyFailure =
   | {
     ok: false;
     kind: 'mismatch';
@@ -906,31 +719,19 @@ export type CompileVerifyFailure =
   | { ok: false; kind: 'no_contracts'; message: string }
   | { ok: false; kind: 'no_runtime_bytecode'; message: string };
 
-export type CompileVerifyOutcome = CompileVerifySuccess | CompileVerifyFailure;
+type CompileVerifyOutcome = CompileVerifySuccess | CompileVerifyFailure;
 
-export type CompileVerifyDeps = {
-  /** JSON fetcher for the version list (injectable for tests). */
+type CompileVerifyDeps = {
   fetchJson?: (url: string, timeoutMs: number) => Promise<unknown>;
-  /** Compiler loader (injectable for tests). */
   loadCompilerBuild?: (build: ResolvedSolcBuild) => Promise<SolcCompilerHandle>;
-  /** On-chain eth_getCode boundary (injectable for tests). */
   fetchRuntimeCode?: (chainId: number, address: Address) => Promise<string>;
-  /** solc-cache directory reader (injectable for tests). */
   readCacheDir?: () => Promise<string[]>;
-  /** solc-cache directory override (injectable for tests; default data/solc-cache). */
   cacheDir?: string;
-  /**
-   * Compile-runner factory (injectable for tests). Default: a
-   * worker_threads Worker that loads the verified soljson off the main
-   * thread (see WorkerSolcRunner).
-   */
   createCompileRunner?: CompileRunnerFactory;
 };
 
 export class CompileVerifyService {
   private readonly deps: CompileVerifyDeps;
-  // The raw list is kept alongside the parsed entries so checksum
-  // resolution (resolveBuild) never refetches what the 24h cache holds.
   private versionListState: {
     raw: unknown | null;
     result: CompilerListResult;
@@ -939,19 +740,12 @@ export class CompileVerifyService {
   } | null = null;
 
   private versionListInFlight: Promise<CompilerListResult> | null = null;
-  // Resident compile runners (one worker thread each), insertion order
-  // = least-recently-used order; capped at MAX_RESIDENT_COMPILERS.
   private readonly compilerCache = new Map<string, Promise<SolcCompileRunner>>();
 
   constructor(deps: CompileVerifyDeps = {}) {
     this.deps = deps;
   }
 
-  // The compilers endpoint's answer: the official wasm list, 24h
-  // process-cached; offline it degrades to the locally cached builds
-  // (possibly none) with an honest note instead of throwing. Degraded
-  // answers re-probe after 5 minutes, so a network blip never pins
-  // "unavailable" for a day.
   async listCompilerVersions(): Promise<CompilerListResult> {
     if (this.versionListState !== null) {
       const age = Date.now() - this.versionListState.resolvedAt;
@@ -1001,20 +795,13 @@ export class CompileVerifyService {
   private async listCachedVersions(): Promise<SolcVersionEntry[]> {
     try {
       const readDir = this.deps.readCacheDir ?? readdir;
-      // The cache-dir override applies here too — the offline fallback
-      // must see the same directory downloads land in.
       const fileNames = await readDir(this.deps.cacheDir ?? SOLC_CACHE_DIR);
       return parseCachedCompilerNames(fileNames);
     } catch {
-      // Missing/empty cache dir is the normal cold start, not an error.
       return [];
     }
   }
 
-  // Resolves a listed version entry to its build descriptor (file name +
-  // checksum) from the cached raw list. When the list is unavailable but
-  // the soljson is already cached, the cache-file name alone is enough
-  // (its checksum was verified at download time).
   private async resolveBuild(entry: SolcVersionEntry): Promise<ResolvedSolcBuild> {
     const base: ResolvedSolcBuild = {
       longVersion: entry.longVersion,
@@ -1037,9 +824,6 @@ export class CompileVerifyService {
   private async loadCompiler(build: ResolvedSolcBuild): Promise<SolcCompileRunner> {
     const loader = this.deps.loadCompilerBuild;
     if (loader !== undefined) {
-      // Test/inline path: a directly-injected handle compiles
-      // synchronously — wrap it in the runner surface (no worker, no
-      // timeout, no residency; the stub owns its own lifecycle).
       const handle = await loader(build);
       return {
         compile: input => {
@@ -1055,15 +839,12 @@ export class CompileVerifyService {
     }
     const cached = this.compilerCache.get(build.longVersion);
     if (cached !== undefined) {
-      // Delete + re-insert moves the version to the back of the Map —
-      // insertion order IS the least-recently-used order.
       this.compilerCache.delete(build.longVersion);
       this.compilerCache.set(build.longVersion, cached);
       return cached;
     }
     const loading = this.downloadAndLoad(build);
     this.compilerCache.set(build.longVersion, loading);
-    // Drop rejected promises so a transient failure can be retried.
     void loading.catch(() => {
       this.compilerCache.delete(build.longVersion);
     });
@@ -1071,10 +852,6 @@ export class CompileVerifyService {
     return loading;
   }
 
-  // Evicts from the Map's front (least recently used) while over
-  // capacity; the version just inserted is never the victim. A victim
-  // that is still loading is disposed once it resolves — dispose lets
-  // its in-flight compiles finish first.
   private evictLeastRecentlyUsed(keep: string): void {
     for (const [version, runnerPromise] of this.compilerCache) {
       if (this.compilerCache.size <= MAX_RESIDENT_COMPILERS) return;
@@ -1089,25 +866,12 @@ export class CompileVerifyService {
   }
 
   private async downloadAndLoad(build: ResolvedSolcBuild): Promise<SolcCompileRunner> {
-    // The cache file keeps the official name but with a .cjs extension:
-    // this package is "type": "module", and Node would otherwise load a
-    // cached .js soljson as ESM — the Emscripten build needs CommonJS
-    // (__dirname/module.exports). tsx masks this (its require hook treats
-    // .js as CJS); the real `node dist/server/cli.js` run does not.
     const cacheFileName = build.fileName.replace(/\.js$/, '.cjs');
     const cachePath = path.join(this.deps.cacheDir ?? SOLC_CACHE_DIR, cacheFileName);
     try {
       const existing = await readFile(cachePath);
       logger.info({ longVersion: build.longVersion, bytes: existing.length }, 'soljson cache hit');
     } catch {
-      // Not cached: download under the load budget, verify the checksum
-      // from the list, then write atomically (tmp + rename) so a partial
-      // download can never be mistaken for a usable build.
-      // Fail closed on unverifiable builds: a list entry without a sha256
-      // would let an unauthenticated blob — arbitrary in-process JS once
-      // require()d — reach the cache, so the download is refused and the
-      // malformed upstream entry named. (A build already in the local
-      // cache stays usable offline; it was verified at download time.)
       const expectedSha256 = build.sha256;
       if (expectedSha256 === undefined) {
         throw compilerUnavailable(
@@ -1149,12 +913,6 @@ export class CompileVerifyService {
       );
     }
 
-    // The soljson file is a CommonJS Emscripten build. It is no longer
-    // required on this thread: the compile runs inside a worker that
-    // loads the soljson build by absolute path and drives it through the
-    // inline wrapper semantics in its bootstrap (see
-    // WorkerSolcRunner) — the 9 MB module evaluation and the wasm
-    // instantiation happen off the main thread, under a hard timeout.
     try {
       return await (this.deps.createCompileRunner ?? defaultCreateCompileRunner)({
         solcPath: path.resolve(cachePath),
@@ -1167,8 +925,6 @@ export class CompileVerifyService {
     }
   }
 
-  // The whole flow: validate → resolve version → load compiler → compile
-  // → pick contract → fetch on-chain runtime code → compare.
   async verifyByCompilation(
     chainId: number,
     address: Address,
@@ -1202,14 +958,8 @@ export class CompileVerifyService {
     const compileInput = buildCompileInput(validation.input);
     let output: unknown;
     try {
-      // The compile runs inside the runner's worker thread — a heavy
-      // multi-file input or a pathological constant-expression loop
-      // can no longer stall the event loop (or outlive the timeout).
       output = JSON.parse(await runner.compile(JSON.stringify(compileInput)));
     } catch (error) {
-      // A dead runner (hard compile timeout or worker crash) is dropped
-      // so the next request re-creates it from the verified on-disk
-      // soljson instead of reusing a terminated worker.
       if (runner.isDead()) this.compilerCache.delete(versionEntry.longVersion);
       if (error instanceof CompileVerifyHttpError) throw error;
       const reason = errorMessage(error, 'unknown error');
@@ -1251,8 +1001,6 @@ export class CompileVerifyService {
     }
 
     const onChainCode = await this.fetchOnChainCode(chainId, address);
-    // Same contract-vs-EOA check as ContractSourceService.getContractSource:
-    // empty/0x code is an EOA (or an undeployed name), never a verify target.
     if (!onChainCode || onChainCode === '0x' || onChainCode.length <= 2) {
       throw new CompileVerifyHttpError(
         400,
@@ -1286,10 +1034,6 @@ export class CompileVerifyService {
       .filter(([, source]) => typeof source.content === 'string')
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([filename, source]) => ({ filename, content: source.content as string }));
-    // Ingest-time guard for the same rule IdeService enforces at write
-    // time: these filenames flow verbatim into the IDE export directory,
-    // so absolute or '..'-bearing Standard JSON keys are rejected here
-    // with an honest 400 naming the file instead of failing later.
     const unsafeFilename = sourceFiles.find(
       f =>
         f.filename === '' || path.isAbsolute(f.filename) || f.filename.split(/[\\/]/).includes('..'),
@@ -1321,9 +1065,6 @@ export class CompileVerifyService {
     };
   }
 
-  // eth_getCode boundary. Imported dynamically so importing this service
-  // (e.g. through the routes in unit tests) never pulls the DuckDB-backed
-  // RpcManager graph at module load.
   private async fetchOnChainCode(chainId: number, address: Address): Promise<string> {
     const fetcher = this.deps.fetchRuntimeCode;
     if (fetcher !== undefined) {
@@ -1343,8 +1084,6 @@ export class CompileVerifyService {
       throw rpcUnavailable(`No RPC client for chain ${chainId}: ${reason}`);
     }
     try {
-      // viem types getCode as string | undefined (undefined on skipped
-      // requests); both empty and undefined mean "no code" to the caller.
       return (await client.getCode({ address })) ?? '';
     } catch (error) {
       const reason = errorMessage(error, 'unknown error');
@@ -1368,7 +1107,6 @@ const extractAbi = (contract: Record<string, unknown>): string => {
   return Array.isArray(abi) ? JSON.stringify(abi) : '[]';
 };
 
-// Shared leaf (util/fetchJson.ts): budget + non-2xx reject + JSON parse.
 const defaultFetchJson = (url: string, timeoutMs: number): Promise<unknown> =>
   fetchJson(url, timeoutMs);
 

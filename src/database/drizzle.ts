@@ -6,8 +6,6 @@ const GLOBAL_KEY = '__my_block_explorer_duckdb_adapter__';
 const MODULE_KEY = '__my_block_explorer_module_hash__';
 const CURRENT_HASH = 'v2-wal-recovery';
 
-// Cross-reload singleton registry (vitest re-imports this module with a new
-// hash; the adapter must not be rebuilt under a live DuckDB handle).
 type AdapterRegistry = typeof globalThis & {
   [GLOBAL_KEY]?: ReturnType<typeof createDuckDBAdapter>;
   [MODULE_KEY]?: string;

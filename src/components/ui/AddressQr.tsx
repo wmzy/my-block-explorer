@@ -8,8 +8,6 @@ import { Button } from '@/components/ui/Button';
 import { checksummedAddressOrNull } from '@/util/addressValidity';
 import { errorMessage } from '@/util/errorHandler';
 
-// Header icon button: the same family as the page's back button (bordered
-// subtle square), just icon-sized so it reads as a header action.
 const qrButton = css`
   display: inline-flex;
   align-items: center;
@@ -34,8 +32,6 @@ const dialogStyle = css`
   width: min(360px, 90vw);
 `;
 
-// The QR plate: white on purpose regardless of theme — scanners need the
-// contrast, and the quiet zone is part of the symbol.
 const qrPlate = css`
   display: flex;
   justify-content: center;
@@ -45,8 +41,6 @@ const qrPlate = css`
   border-radius: var(--haze-radius-lg);
 `;
 
-// The payload itself, readable under the symbol (the address a scanner
-// receives — plain hex, not an EIP-681 URI).
 const qrAddress = css`
   margin: var(--haze-space-3) 0 0;
   font-family: var(--haze-font-mono);
@@ -69,8 +63,6 @@ const qrError = css`
   text-align: center;
 `;
 
-// Minimal QR corner-square glyph (drawn, not a font emoji, so it matches
-// the header's icon weight on every platform).
 function QrIcon() {
   return (
     <svg
@@ -90,33 +82,11 @@ function QrIcon() {
   );
 }
 
-/**
- * The address QR affordance for the Address page header: an icon button
- * that opens the explorer's standard Dialog (haze-ui — native
- * `<dialog>`: Escape and backdrop click both close it) showing a QR of
- * the CHECKSUMMED address — the plain hex string, deliberately NOT an
- * EIP-681 payment URI (this explorer is read-only; a wallet that scans
- * it simply opens the account). The QR renders as an inline SVG produced
- * by the `qrcode` package's pure string renderer — loaded lazily on
- * first open, no canvas involved,
- * so the same code path works in every browser and in tests — with a
- * copy-address button as the fallback for screens a camera cannot reach.
- *
- * The open state is a react-use-control Control, not a plain boolean:
- * haze-ui's Dialog treats a plain VALUE prop as the initial value only
- * (useControl seeds useState from it and never follows later changes —
- * see react-use-control's useControl). A Control shares the state itself,
- * so every open/false flip reaches the dialog. RpcConfig works the same
- * way (its parent passes a Control).
- */
 export function AddressQr({ address }: { address: string }) {
   const [open, setOpen, openControl] = useControl(false);
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // The QR payload: EIP-55 checksummed form of the page address (null
-  // would mean an invalid address — the Address page gates those out, and
-  // this component never renders a symbol for something it cannot spell).
   const payload = checksummedAddressOrNull(address);
 
   useEffect(() => {
@@ -124,10 +94,6 @@ export function AddressQr({ address }: { address: string }) {
     let cancelled = false;
     setSvg(null);
     setError(null);
-    // Lazy renderer: the qrcode package is imported only when a dialog
-    // actually opens, so the encoder stays out of every Address-page
-    // chunk until it is genuinely needed. A failed chunk load lands in
-    // the same honest error state as a failed encode.
     void (async () => {
       try {
         const { default: QRCode } = await import('qrcode');
@@ -151,8 +117,6 @@ export function AddressQr({ address }: { address: string }) {
 
   if (payload === null) return null;
 
-  // Shared copy+toast tail with the QR dialog's own PM wording and its
-  // info success channel (generic cells say "Copied to clipboard!").
   const copyAddress = () =>
     toastCopy(payload, {
       copied: 'Address copied to clipboard!',

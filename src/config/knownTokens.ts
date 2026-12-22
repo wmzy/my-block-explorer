@@ -1,30 +1,8 @@
-// Curated per-chain "known tokens" for the address page's live balance
-// check (services/knownTokenBalances). ONE address list per POPULAR_CHAINS
-// member, every entry corroborated on 2026-09-23 against at least two of:
-// the DefiLlama prices API (coins.llama.fi echoes symbol+decimals for the
-// exact runtime price id), an on-chain symbol()/decimals() read through a
-// public RPC, and the canonical publisher (explorer token page, issuer
-// docs, or project GitHub). A wrong address here is a correctness bug, so
-// chains we could not corroborate widely ship a shorter honest list —
-// never a guess, never padding.
-//
-// Honesty contract: the `symbol` field is a DISPLAY HINT ONLY (shown while
-// the runtime metadata read is in flight or unreadable). decimals and
-// symbol truth always resolve from the chain at runtime
-// (views/Address/TokenTransfers' useTokenMetas session cache), so a stale
-// hint can never fabricate amounts. Addresses are stored EIP-55
-// checksummed; consumers lowercase them for cache/map keys.
-
-/** One curated token: contract address plus the display-symbol hint. */
 export type KnownToken = {
   address: `0x${string}`;
   symbol: string;
 };
 
-// mainnet — all 16 entries: DefiLlama prices symbol match + on-chain
-// symbol()/decimals() match (MKR's symbol() returns bytes32 and fails the
-// string decode; its DefiLlama listing at the same address carries the
-// price, and the address is Maker's long-documented canonical).
 const MAINNET: readonly KnownToken[] = [
   { address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', symbol: 'WETH' },
   { address: '0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0', symbol: 'wstETH' },
@@ -44,10 +22,6 @@ const MAINNET: readonly KnownToken[] = [
   { address: '0x853d955aCEf822Db058eb8505911ED77F175b99e', symbol: 'FRAX' },
 ];
 
-// polygon — all 12: DefiLlama symbol match + on-chain match. Two renames
-// the chain itself answers: the wrapped-native contract reports WPOL
-// (DefiLlama still lists WMATIC) and the 0xc213… USDT now reports USDT0
-// (Tether's 2025 omnichain migration of the Polygon PoS deployment).
 const POLYGON: readonly KnownToken[] = [
   { address: '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619', symbol: 'WETH' },
   { address: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', symbol: 'WPOL' },
@@ -63,11 +37,6 @@ const POLYGON: readonly KnownToken[] = [
   { address: '0xfa68FB4628DFF1028CFEc22b4162FCcd0d45efb6', symbol: 'MaticX' },
 ];
 
-// bsc — all 10: DefiLlama symbol match + on-chain match; DAI, LINK and
-// FDUSD additionally fixed to their canonical pages (BscScan token page,
-// Chainlink's official link-token-contracts doc, First Digital's BscScan
-// listing) after three plausible-looking from-memory addresses proved to
-// have no contract code.
 const BSC: readonly KnownToken[] = [
   { address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', symbol: 'WBNB' },
   { address: '0x55d398326f99059fF775485246999027B3197955', symbol: 'USDT' },
@@ -81,10 +50,6 @@ const BSC: readonly KnownToken[] = [
   { address: '0xc5f0f7b66764F6ec8C8Dff7BA683102295E16409', symbol: 'FDUSD' },
 ];
 
-// arbitrum — all 11: DefiLlama + on-chain. USDT is the post-Jan-2025
-// USDT0 deployment Tether migrated Arbitrum to (Arbiscan token page +
-// usdt0.to); PENDLE is the Arbiscan-listed canonical (pendle-finance
-// GitHub sources the same token).
 const ARBITRUM: readonly KnownToken[] = [
   { address: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1', symbol: 'WETH' },
   { address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', symbol: 'USDC' },
@@ -99,10 +64,6 @@ const ARBITRUM: readonly KnownToken[] = [
   { address: '0x0c880f6761F1af8d9Aa9C466984b80DAb9a8c9e8', symbol: 'PENDLE' },
 ];
 
-// base — all 7: DefiLlama + on-chain; USDbC and AERO fixed to their
-// canonical pages (BaseScan token page + Circle's native-USDC notice;
-// BaseScan + aerodrome-finance GitHub) after the from-memory addresses
-// proved codeless.
 const BASE: readonly KnownToken[] = [
   { address: '0x4200000000000000000000000000000000000006', symbol: 'WETH' },
   { address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', symbol: 'USDC' },
@@ -113,9 +74,6 @@ const BASE: readonly KnownToken[] = [
   { address: '0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed', symbol: 'DEGEN' },
 ];
 
-// optimism — all 10: DefiLlama + on-chain; USDC.e fixed against Optimism's
-// official bridged-token doc + optimistic.etherscan token page, VELO is
-// the live VelodromeV2 token those same pages list.
 const OPTIMISM: readonly KnownToken[] = [
   { address: '0x4200000000000000000000000000000000000006', symbol: 'WETH' },
   { address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', symbol: 'USDC' },
@@ -129,10 +87,6 @@ const OPTIMISM: readonly KnownToken[] = [
   { address: '0x8700dAec35aF8Ff88c16BdF0418774CB3D7599B4', symbol: 'SNX' },
 ];
 
-// avalanche — all 8: DefiLlama + on-chain (LINK reports LINK.e on-chain —
-// the canonical Chainlink deployment for Avalanche; sAVAX fixed against
-// BENQI's official contracts doc after the from-memory address proved
-// codeless).
 const AVALANCHE: readonly KnownToken[] = [
   { address: '0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7', symbol: 'WAVAX' },
   { address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
@@ -144,33 +98,16 @@ const AVALANCHE: readonly KnownToken[] = [
   { address: '0x2b2C81e08f1Af8835a78Bb2A90AE924ACE0eA4bE', symbol: 'sAVAX' },
 ];
 
-// fantom — deliberately the honest short list: post-Multichain collapse
-// only these two could be double-corroborated (both DefiLlama + on-chain;
-// USDC additionally against the FTMScan token tracker). Bridged DAI/USDT
-// candidates could not be verified, so they are absent rather than
-// guessed.
 const FANTOM: readonly KnownToken[] = [
   { address: '0x21be370D5312f44cB42ce377BC9b8a0cEF1A4C83', symbol: 'WFTM' },
   { address: '0x04068DA6C83AFCFA0e13ba15A6696662335D5B75', symbol: 'USDC' },
 ];
 
-// celo — the honest short list: only EURm and native USDC are
-// double-corroborated LIVE (on-chain symbol()/decimals() on two
-// independent RPCs + celo-org's own published token list; DefiLlama also
-// prices EURm at this address). The L1-era cUSD contract and the
-// fee-currency-directory addresses in the Celo docs carry no code on the
-// post-L2-migration chain and are excluded rather than guessed.
 const CELO: readonly KnownToken[] = [
   { address: '0xD8763CBa276a3738E6DE85b4b3bF5FDed6D6cA73', symbol: 'EURm' },
   { address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', symbol: 'USDC' },
 ];
 
-// gnosis — WXDAI fixed against docs.gnosischain.com's token page (the
-// from-memory address proved codeless), WETH is the OmniBridge-bridged
-// WETH Blockscout lists with 16M+ transfers, USDC/USDC.e verified
-// on-chain (both report their own symbols), GNO/LINK/sDAI double-verified
-// (DefiLlama + on-chain). OmniBridge DAI is a ~$60k residual next to
-// native WXDAI and stays off the list on purpose.
 const GNOSIS: readonly KnownToken[] = [
   { address: '0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d', symbol: 'WXDAI' },
   { address: '0x6A023CCd1ff6F2045C3309768eAd9E68F978f6e1', symbol: 'WETH' },
@@ -181,7 +118,6 @@ const GNOSIS: readonly KnownToken[] = [
   { address: '0xaf204776c7245bF4147c2612BF6e5972Ee483701', symbol: 'sDAI' },
 ];
 
-/** The curated lists, keyed by chain id (POPULAR_CHAINS members only). */
 export const KNOWN_TOKENS: Readonly<Record<number, readonly KnownToken[]>> = {
   1: MAINNET,
   10: OPTIMISM,
@@ -195,11 +131,6 @@ export const KNOWN_TOKENS: Readonly<Record<number, readonly KnownToken[]>> = {
   43114: AVALANCHE,
 };
 
-/**
- * Curated known-token list of one chain, or [] when the chain has no
- * curated list (consumers treat that as "nothing to check", never as an
- * error or an empty-wallet claim).
- */
 export function knownTokensForChain(chainId: number): readonly KnownToken[] {
   return KNOWN_TOKENS[chainId] ?? [];
 }

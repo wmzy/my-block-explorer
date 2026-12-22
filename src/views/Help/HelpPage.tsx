@@ -1,17 +1,3 @@
-// Help topic page (/help/:topic): renders ONE topic from the shared pure
-// model (./helpContent) — the same content the /help index summarizes,
-// so the two can never disagree — plus a "where to find it in the app"
-// line and links to the sibling topics and back to the index.
-//
-// An unknown :topic is a 404 by construction, NOT a themed page: the
-// router's notFound view already renders the app-wide 404 card, and
-// failing there keeps the deep-link contract that a mistyped help URL
-// behaves like any other mistyped URL. (RouterError is the loader-failure
-// view; there is no loader here, so a plain null return is correct.)
-//
-// Like the index, it renders the chain-aware top bar through the
-// remembered chain and fetches nothing — the help section works with the
-// backend offline.
 import { css } from '@linaria/core';
 import { NotFoundError } from '@native-router/core';
 import { TypedLink, useMatched, useRouter } from '@native-router/react';
@@ -30,9 +16,6 @@ const whereStyle = css`
   line-height: var(--haze-leading-relaxed);
 `;
 
-// The two-column term/meaning list (symptoms, health fields). Same 375px
-// collapse as the index glossary and the old standalone page's health
-// list: the label stacks above its meaning on narrow viewports.
 const factList = css`
   margin: var(--haze-space-5) 0 0;
   display: flex;
@@ -99,16 +82,8 @@ export default function HelpPage() {
   const match = useMatched();
   const topic = findHelpTopic(match.params.topic);
 
-  // Chain-less page (hook home: views/chainNav.ts useChainlessNav); the
-  // local router stays for the 404 throw below.
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
-  // Unknown topic: raise the ROUTER's 404, which the app's notFound prop
-  // renders (src/views/NotFound.tsx) — the same treatment any other
-  // unmatched path gets, so a mistyped help URL is never mistaken for an
-  // answer. Returning null here instead would render a blank page: the
-  // router only shows its NotFound view for a NotFoundError, not for a
-  // matched route that renders nothing.
   if (topic === undefined) {
     throw new NotFoundError(router.history.location.pathname);
   }
@@ -132,8 +107,6 @@ export default function HelpPage() {
           </CardContent>
         </Card>
 
-        {/* Verbatim error strings, when the topic has them: the text a
-            reader pastes in, next to what it means and what to do. */}
         {topic.quotes !== undefined && (
           <Card className={sectionCardStyle}>
             <CardContent>
@@ -150,7 +123,6 @@ export default function HelpPage() {
           </Card>
         )}
 
-        {/* Reference table (the /api/health field meanings). */}
         {topic.table !== undefined && (
           <Card className={sectionCardStyle}>
             <CardContent>

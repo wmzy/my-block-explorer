@@ -1,19 +1,6 @@
-// The root app (src/server.ts createRootApp) is the ONE app every socket
-// request enters — API JSON, static assets, SPA documents, sw.js and the
-// rejections alike. Two contracts live there and nowhere else:
-//  1. response hardening: the narrow header set in SECURE_HEADERS
-//     (anti-framing, nosniff, referrer policy, denied powerful features)
-//     on every response;
-//  2. the Host allowlist ABOVE the whole stack. It used to live only
-//     inside api-app, so `/`, `/index.html`, `/assets/…` and `/sw.js`
-//     answered any Host header — a DNS-rebinding page could read the
-//     operator's local UI. API-only hosts are unaffected because
-//     api-app keeps its own hostGuard for direct importers.
 import { describe, it, expect, vi } from 'vitest';
 import { Hono } from 'hono';
 
-// src/server.ts pulls the whole server graph at import time (api-app,
-// DuckDB, watch tickers). The helpers under test need none of it.
 vi.mock('@/api-app', () => ({
   default: { fetch: vi.fn() },
   reconcileStartupState: vi.fn(),
@@ -31,8 +18,6 @@ vi.mock('@/services/selfDestruct', () => ({ registerSelfDestructCloser: vi.fn() 
 
 const { createRootApp, listenErrorMessage } = await import('@/server');
 
-// The surface stands in for whatever server.ts chose to serve: the API app,
-// or the static-frontend wrapper around it.
 const buildSurface = (): Hono => {
   const surface = new Hono();
   surface.get('/api/health', c => c.json({ status: 'ok' }));
@@ -51,8 +36,6 @@ const rootApp = () => {
   return createRootApp(surface.fetch);
 };
 
-// Paths a rebinding page must never reach: the API, the document routes,
-// a built asset and the service worker.
 const STATIC_PATHS = ['/', '/index.html', '/assets/app-abc12345.js', '/sw.js', '/api/health'];
 
 const expectHardened = (response: Response, label: string): void => {
@@ -65,9 +48,7 @@ const expectHardened = (response: Response, label: string): void => {
   expect(response.headers.get('permissions-policy'), label).toBe(
     'camera=(), geolocation=(), microphone=()',
   );
-  // secureHeaders removes the framework fingerprint by default.
   expect(response.headers.get('x-powered-by'), label).toBeNull();
-  // Headers that would change behavior beyond this app's contract stay OFF.
   expect(response.headers.get('strict-transport-security'), label).toBeNull();
   expect(response.headers.get('cross-origin-resource-policy'), label).toBeNull();
   expect(response.headers.get('cross-origin-opener-policy'), label).toBeNull();
@@ -143,7 +124,6 @@ describe('listenErrorMessage', () => {
     expect(message).toContain('already in use');
     expect(message).toContain('lsof -i :8201');
     expect(message).toContain('--port');
-    // One line: no stack frames from the original error.
     expect(message).not.toContain('\n');
     expect(message).not.toContain('    at ');
   });

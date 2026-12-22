@@ -1,14 +1,3 @@
-// Shared search-dispatch core contract: the one pipeline both search
-// surfaces (topbar box and Search page) dispatch through. These tests pin
-// the classification→navigation table (address deep-link, verified
-// block/hash, free text to the Search view), the ENS destination choice
-// (Ethereum primary, viewing chain as alternate only when it differs),
-// and the search-history recording semantics — click time for queries
-// whose landing chain is known up front, landing time once a chain is
-// verified, never for free text or unresolved ENS names. History is
-// asserted through the real localStorage-backed service (the core is its
-// only writer); the network edges (per-chain search, ENS RPC, chain RPC
-// fallback) are stubbed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   openEnsSearchDestination,
@@ -32,15 +21,11 @@ vi.mock('@/services/search', () => ({
   fetchChainSearch: mockFetchChainSearch,
 }));
 
-// Only the RPC-backed resolution is stubbed; the pure destination
-// decision stays the real one.
 vi.mock('@/services/ensForward', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/ensForward')>();
   return { ...actual, resolveEnsAddress: mockResolveEnsAddress };
 });
 
-// The offline fallback's direct chain probes; the real util/http
-// isBackendUnreachable stays in play (a pure predicate over ApiError).
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: mockCreateRpcClient,
 }));
@@ -52,8 +37,6 @@ const OTHER_HASH = `0x${'ab'.repeat(32)}`;
 const storedHistory = (): Array<{ query: string; chainId?: number }> =>
   JSON.parse(localStorage.getItem(SEARCH_HISTORY_STORAGE_KEY) ?? '[]');
 
-// Runs one dispatch with recording ports and returns the spies for
-// assertions (navigation targets, notices, history refreshes).
 const dispatch = (rawQuery: string, chainId = 137) => {
   const navigate = vi.fn();
   const onNotice = vi.fn();
@@ -80,7 +63,6 @@ describe('runSearchDispatch classification → navigation', () => {
 
     expect(d.navigate).toHaveBeenCalledWith(`/chain/137/address/${VITALIK}`);
     expect(mockFetchChainSearch).not.toHaveBeenCalled();
-    // The landing records with the chain the address page opens on.
     expect(storedHistory()).toEqual([{ query: VITALIK, chainId: 137 }]);
     expect(d.onHistory).toHaveBeenCalledWith([{ query: VITALIK, chainId: 137 }]);
   });
@@ -92,7 +74,6 @@ describe('runSearchDispatch classification → navigation', () => {
     await d.run();
 
     expect(mockFetchChainSearch).toHaveBeenCalledWith(5000, '42');
-    // The verified payload's number (a BigInt-safe string) is canonical.
     expect(d.navigate).toHaveBeenCalledWith('/chain/5000/block/42');
     expect(storedHistory()).toEqual([{ query: '42', chainId: 5000 }]);
   });
@@ -214,7 +195,6 @@ describe('runSearchDispatch input sanitization', () => {
     await d.run();
 
     expect(d.navigate).toHaveBeenCalledWith(`/chain/137/address/0x${bare}`);
-    // The recorded entry carries the sanitized query, not the raw input.
     expect(storedHistory()).toEqual([{ query: `0x${bare}`, chainId: 137 }]);
   });
 
@@ -232,8 +212,6 @@ describe('runSearchDispatch input sanitization', () => {
 
     await d.run();
 
-    // Junk is escaped into the query param — never executed, never
-    // classified as a chain entity, and recorded nowhere.
     expect(d.navigate).toHaveBeenCalledWith(
       `/search?q=${encodeURIComponent('<script>alert(1)</script>')}&chain=137`,
     );
@@ -265,7 +243,6 @@ describe('ENS resolution and destinations', () => {
       destinations: { primaryChainId: 1, alternateChainId: null },
     });
 
-    // No viewing chain at all (unscoped search): Ethereum only.
     const unscoped = await resolveEnsForSearch('vitalik.eth', null);
     expect(unscoped).toEqual({
       status: 'resolved',
@@ -329,8 +306,6 @@ describe('ENS resolution and destinations', () => {
     await rpcDown.run();
     expect(rpcDown.onNotice).toHaveBeenCalledWith({ kind: 'ens-failed', query: 'vitalik.eth' });
 
-    // The header folds a missing Ethereum RPC endpoint into the retryable
-    // failure notice (the Search page presents it distinctly itself).
     const noRpc = dispatch('vitalik.eth', 1);
     await noRpc.run();
     expect(noRpc.onNotice).toHaveBeenCalledWith({ kind: 'ens-failed', query: 'vitalik.eth' });
@@ -356,8 +331,6 @@ describe('search-history recording semantics', () => {
   });
 
   it('records at click time with the landing chain for queries whose destination is known up front', () => {
-    // Each call returns the newest-first list the dropdown renders (the
-    // full post-record history, not just the new entry).
     expect(recordSearchAtClick(VITALIK, 137)).toEqual([{ query: VITALIK, chainId: 137 }]);
     expect(recordSearchAtClick(TX_HASH, 1)).toEqual([
       { query: TX_HASH, chainId: 1 },
@@ -395,8 +368,6 @@ describe('search-history recording semantics', () => {
 
     expect(storedHistory()).toEqual([{ query: 'uniswap', chainId: 137 }]);
 
-    // A re-run on another chain replaces the entry and moves it to the
-    // front — cross-chain hunting leaves one entry per query.
     recordSearchLanding('uniswap', 1);
     expect(storedHistory()).toEqual([{ query: 'uniswap', chainId: 1 }]);
   });

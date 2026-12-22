@@ -5,8 +5,6 @@ import IndexingRangeManager from '@/components/events/IndexingRangeManager';
 import EventStatistics from '@/components/events/EventStatistics';
 import EventTable from '@/components/events/EventTable';
 
-// One-line scope note distinguishing this tab's storage-backed listing from
-// the address page's on-demand RPC scans.
 const dataSourceCaptionStyle = css`
   display: block;
   margin: 0 0 8px;
@@ -14,9 +12,6 @@ const dataSourceCaptionStyle = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Events tab: indexing controls, statistics and the event table share one
-// refresh signal — an indexing-range update or statistics refresh bumps the
-// key so the table refetches.
 export function EventsPanel({
   chainId,
   contractAddress,

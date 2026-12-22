@@ -1,13 +1,3 @@
-// Custom-chain registration routes: let the explorer follow an RPC into
-// any EVM chain viem's registry does not ship (anvil 31337, hardhat
-// forks, private geth, new L2s). POST probes the endpoint's eth_chainId
-// with a raw JSON-RPC request — no shared viem client, because the chain
-// is not resolvable yet and a probe must not end up in the manager's
-// client cache — 409s when viem already knows the reported id (the ⚙ RPC
-// override panel is the right tool for known chains), then persists the
-// row, registers it in the runtime registry, and hot-reloads the RPC
-// manager so the chain is served immediately. GET applies the same
-// URL-secret redaction policy as routes/rpc-config.ts.
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { createLogger } from '../server/logger';
@@ -30,20 +20,12 @@ const logger = createLogger('custom-chain-routes');
 
 const app = new Hono();
 
-// Probe budget: short — a dead endpoint must not hold the request (and
-// its rate-limit token) hostage.
 const PROBE_TIMEOUT_MS = 5000;
 
 type ProbeResult =
   | { ok: true; chainId: number }
   | { ok: false; code: 'rpc_unreachable' | 'rpc_invalid_response'; message: string };
 
-// One raw JSON-RPC eth_chainId POST against the candidate endpoint.
-// Deliberately not viem: the id is unknown until this answers, and the
-// probe must never touch shared client state. Every failure folds into a
-// machine-readable code — 'rpc_unreachable' for transport/HTTP failures,
-// 'rpc_invalid_response' for an endpoint that answered something that is
-// not a positive-integer hex quantity.
 async function probeRpcChainId(rpcUrl: string): Promise<ProbeResult> {
   try {
     const res = await fetchWithTimeout(
@@ -84,10 +66,6 @@ async function probeRpcChainId(rpcUrl: string): Promise<ProbeResult> {
       };
     }
 
-    // Canonical hex-quantity reader (util/strictInteger parseHexQuantity,
-    // the same leaf the RPC tester and the wallet facade use): BigInt
-    // first, then a safe-integer gate, so an id past 2^53 is rejected
-    // rather than silently rounded into a fabricated chain id.
     const chainId = parseHexQuantity(result);
     if (chainId === null || chainId <= 0) {
       return {
@@ -108,10 +86,6 @@ async function probeRpcChainId(rpcUrl: string): Promise<ProbeResult> {
   }
 }
 
-// List registrations. Open read (the chain selector's "Add chain" flow
-// and the unsupported-chain gate need it without an admin token), with
-// the full URL only going to readers the CORS policy already trusts —
-// same visibility rule as GET /rpc-configs.
 app.get('/chains/custom', async c => {
   try {
     const rows = await db.select().from(customChains);
@@ -134,23 +108,12 @@ app.get('/chains/custom', async c => {
   }
 });
 
-// Register a chain. Body { rpcUrl, name?, symbol?, decimals? } — the
-// chain id always comes from the endpoint's own eth_chainId answer,
-// never from the client. Opt-in admin gate (zero-config local works)
-// plus a tight limiter: every accepted submission costs a live network
-// probe.
 const registerRateLimiter = createRateLimiter({
   name: 'custom-chain-register',
   requestsPerMinute: 5,
   burst: 2,
 });
 
-// A registered name is echoed as the X-Chain-Name response header on
-// every chain-scoped route (routes/chain-name-header.ts), so new writes
-// are kept to one short printable line: 1-64 code points after trimming,
-// no control characters (or unpaired surrogates, which the header encoder
-// would silently degrade to U+FFFD). Unicode names — CJK, emoji — stay
-// valid: the header helper percent-encodes what Latin-1 cannot carry.
 const CHAIN_NAME_MAX_CODE_POINTS = 64;
 const NAME_FORBIDDEN_CHARS = /[\p{Cc}\p{Cs}]/u;
 
@@ -169,8 +132,6 @@ const validateChainName = (raw: string): string | null => {
 
 app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, async c => {
   const body = await readJsonBody(c);
-  // Destructured from a parsed-JSON value: every field is unknown and
-  // must earn its type through the guards below.
   const { rpcUrl, name, symbol, decimals } = (body ?? {}) as Record<string, unknown>;
 
   if (typeof rpcUrl !== 'string' || rpcUrl === '') {
@@ -219,12 +180,6 @@ app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, a
     return respondError(c, 502, probe.code, probe.message);
   }
 
-  // viem already shipping the id as a REAL network means the user does
-  // not need a custom registration at all — the ⚙ RPC override panel
-  // points a known chain at a different endpoint. Say so instead of
-  // shadowing viem's metadata. viem's local-dev placeholders (anvil and
-  // its 31337 siblings) are exempt: they are templates with loopback
-  // defaults, exactly what this flow exists to replace.
   if (isBuiltInChainProtected(probe.chainId)) {
     const known = getBuiltInChainInfo(probe.chainId);
     const knownName = known?.name ?? String(probe.chainId);
@@ -276,9 +231,6 @@ app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, a
       rpcUrl,
     });
 
-    // Same hot-reload contract as POST /rpc-configs: the manager re-reads
-    // both tables, so its per-chain client picks the new registration up
-    // (and the registry stays mirrored on every path).
     await rpcManager.reloadConfigs();
 
     return c.json(
@@ -297,12 +249,6 @@ app.post('/chains/custom', requireAdminTokenIfConfigured, registerRateLimiter, a
   }
 });
 
-// Remove a registration. Gated like the other writes; 404 when nothing
-// is registered under the id, 204 on success. The RPC manager reload
-// re-reads the table and drops both the client and the registry entry
-// (removeCustomChain below is the belt to its braces: a failed reload
-// must not leave a stale registration behind). Same bucket as the
-// register POST — the reload is the same cost.
 app.delete(
   '/chains/custom/:chainId',
   requireAdminTokenIfConfigured,
@@ -310,9 +256,6 @@ app.delete(
   async c => {
     try {
       const param = c.req.param('chainId');
-      // Strict decimal parse: parseInt() accepted a valid prefix, so
-      // `:chainId = 31337abc` was read as 31337 and could delete the wrong
-      // custom chain registration.
       const chainId = parseStrictInteger(param);
       if (chainId === null || chainId <= 0) {
         return respondError(c, 400, 'invalid_chain_id', 'chainId must be a positive integer');
@@ -345,16 +288,6 @@ app.delete(
   },
 );
 
-// Clear a chain's cached data (dev-chain reset recovery — anvil/hardhat
-// keeps the chain id but rewinds the head, so the cached contract sources /
-// storage layouts AND the browse-cached blocks/transactions for that id
-// describe a chain that no longer exists). Opt-in admin gate (clearing
-// DuckDB caches is non-destructive: every row refetches on demand) plus a
-// tight limiter, matching the register/delete budget above. Scope is every
-// chain-scoped cache AND index (events, ranges, deep-scan rows): all of it
-// describes the pre-reset chain and rebuilds on demand. Labels, watches,
-// custom chains and RPC configs are user configuration and stay; the
-// response says so in `scope`.
 const chainCacheClearRateLimiter = createRateLimiter({
   name: 'chain-cache-clear',
   requestsPerMinute: 5,
@@ -366,8 +299,6 @@ app.delete(
   requireAdminTokenIfConfigured,
   chainCacheClearRateLimiter,
   async c => {
-    // Invalid and unsupported ids answer 400 through the shared
-    // validator (same convention as every /chains/:chainId route).
     const chainId = getValidatedChainId(c.req.param('chainId'));
 
     try {

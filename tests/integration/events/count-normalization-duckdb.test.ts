@@ -1,17 +1,3 @@
-/**
- * The explorer's own contract is that numeric counts leave the service as
- * real numbers; the OpenAPI schema types them `int()` and consumers do
- * arithmetic on them (e.g. EventStatistics compares totalEventsIndexed to
- * the previous poll to decide whether to refresh the events list).
- *
- * DuckDB surfaces raw `count(*)` through the custom adapter as a
- * string/bigint; the services now select through drizzle's count() helper
- * and unwrap with sqlCountTotal, which is where that normalization lives.
- * This test drives the REAL adapter against an in-memory DuckDB so the
- * driver's actual type is what the assertions see — a mocked db could not
- * catch this class.
- */
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('@/database/drizzle', async () => {
@@ -31,8 +17,6 @@ vi.mock('@/database/init', async importOriginal => {
   return { ...actual, ...mocked };
 });
 
-// getIndexingStatus touches the chain head; stub the gateway so the test
-// never dials a real RPC (and stays deterministic offline).
 vi.mock('@/services/RpcManager', () => ({
   rpcManager: {
     getClient: async () => ({ getBlockNumber: async () => 5000n }),

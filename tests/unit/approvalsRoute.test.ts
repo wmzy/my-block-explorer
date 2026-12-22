@@ -1,9 +1,3 @@
-// Approvals route contract: address/chain validation shapes (400s), the
-// ?window= clamp-and-degrade and ?refresh=1 literal semantics, the
-// honesty-field response envelope, and the REAL per-client rate limiter
-// (10/min burst 3 — a fourth immediate request 429s with Retry-After).
-// The service is mocked — these tests pin the route wiring, not scan
-// semantics (mirroring transfersRouteMode.test.ts / verifyRateLimit.test.ts).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { getAddress } from 'viem';
@@ -16,24 +10,15 @@ vi.mock('@/services/ApprovalScanService', () => ({
   approvalScanService: { getApprovals: mocks.getApprovals },
 }));
 
-// NOTE: the rate limiter is deliberately NOT mocked — the limiter tests
-// below exercise the real bucket. Each test therefore stays within the
-// burst (3 requests) and resetRateLimiterState() restores a full bucket.
 import approvalsRoutes from '@/routes/approvals';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
 
 const app = new Hono();
 app.route('/', approvalsRoutes);
 
-// All-lowercase on purpose: it passes shape validation without carrying
-// checksum information, and the route forwards the CHECKSUMMED form to
-// the service — the assertion uses viem's getAddress mirror of that.
 const ADDRESS = '0xaabbccddeeff00112233445566778899aabbccdd';
 const CHECKSUMMED = getAddress(ADDRESS);
 
-// The route's history wire shape (mirrors the service's
-// ApprovalHistoryEvent; kept structural here so the mock stays a plain
-// payload, not an import of the mocked-away module).
 type HistoryEventFixture = {
   kind: 'erc20' | 'erc721' | 'erc1155';
   approvalEvent: 'Approval' | 'ApprovalForAll';
@@ -73,7 +58,6 @@ const resultOf = (
   ...overrides,
 });
 
-// One raw event the service could have retained from the sweep.
 const historyEventOf = (overrides: Partial<HistoryEventFixture> = {}): HistoryEventFixture => ({
   kind: 'erc20',
   approvalEvent: 'Approval',
@@ -104,7 +88,6 @@ describe('GET approvals - validation', () => {
   });
 
   it('rejects a checksum-mismatched address with 400', async () => {
-    // Mixed case that is NOT the EIP-55 checksum of the body.
     const bad = `0xAaBbCcDdEeFf00112233445566778899aAbBcCdE`;
     const res = await request(`/chains/1/addresses/${bad}/approvals`);
 
@@ -141,14 +124,10 @@ describe('GET approvals - query params', () => {
     expect(junk.status).toBe(200);
     expect(mocks.getApprovals).toHaveBeenLastCalledWith(1, CHECKSUMMED, undefined, false);
 
-    // min(1): a zero window falls back to the default, not a 400.
     const zero = await request(`/chains/1/addresses/${ADDRESS}/approvals?window=0`);
     expect(zero.status).toBe(200);
     expect(mocks.getApprovals).toHaveBeenLastCalledWith(1, CHECKSUMMED, undefined, false);
 
-    // max(50M): an over-clamp window also falls back (schema-level catch,
-    // transfers-route philosophy — the service clamps numeric in-range
-    // overrides).
     const huge = await request(`/chains/1/addresses/${ADDRESS}/approvals?window=999999999`);
     expect(huge.status).toBe(200);
     expect(mocks.getApprovals).toHaveBeenLastCalledWith(1, CHECKSUMMED, undefined, false);
@@ -184,11 +163,8 @@ describe('GET approvals - response envelope', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    // Byte-identical pre-history shape: neither key exists, so existing
-    // consumers never see an empty-array surprise.
     expect('history' in body).toBe(false);
     expect('historyTruncated' in body).toBe(false);
-    // The pre-existing fields are unchanged by the addition.
     expect(body.pairCount).toBe(1);
     expect(body.truncated).toBe(false);
   });
@@ -212,7 +188,6 @@ describe('GET approvals - response envelope', () => {
     const body = await res.json();
     expect(body.history).toEqual(events);
     expect(body.historyTruncated).toBe(true);
-    // Existing fields still present and unchanged alongside the addition.
     expect(body.pairCount).toBe(1);
     expect(body.coverage).toBe('complete');
   });
@@ -260,7 +235,6 @@ describe('GET approvals - rate limiting (real limiter)', () => {
     expect(body.error).toBe('rate_limited');
     expect(body.retryAfterSeconds).toBeGreaterThan(0);
     expect(Number(fourth.headers.get('Retry-After'))).toBeGreaterThan(0);
-    // The 429 fired before the handler: no scan ran for the rejected hit.
     expect(mocks.getApprovals).toHaveBeenCalledTimes(3);
   });
 });

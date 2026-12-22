@@ -1,15 +1,11 @@
-// Pending-page conflict-analysis tests: the analysis strip (summary line
-// + the mandatory single-node derivation caveat), the per-row Replaceable
-// badge (title = conflict size + current likely winner), the ?group=
-// schema contract (absent / explicit '1' / invalid values degrade to
-// flat), the grouped rendering (group header with from + nonce + size,
-// winner first, solos flat), and the honest empty/truncated summaries.
-// The txpool feed is mocked with settled outcomes; the analyzer itself
-// runs real (pure) — the same split the page uses.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes, useSearchParams } from '@native-router/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import './helpers/topNavigationMock';
+import './helpers/copyableHashMock';
+import './helpers/home/unsupportedChainStateMock';
+import { mockUsePendingTransactions } from './helpers/home/txpoolMock';
+import { renderAt } from './helpers/testBed';
 import PendingPage, {
   analysisSummaryText,
   conflictBadgeTitle,
@@ -17,27 +13,6 @@ import PendingPage, {
 } from '@/views/Transactions/Pending';
 import { analyzeMempool } from '@/util/mempoolAnalysis';
 import type { PoolEntry, TxPoolResult } from '@/services/txpool';
-
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">TopNav chain={currentChainId}</div>
-  ),
-}));
-
-// CopyableHash stubbed to keep the view test isolated from the shared
-// component internals (blocks-list pattern) while keeping the href
-// contract observable.
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({
-    value,
-    truncated,
-    href,
-  }: {
-    value: string;
-    truncated?: string;
-    href?: string;
-  }) => (href ? <a href={href}>{truncated ?? value}</a> : <span>{truncated ?? value}</span>),
-}));
 
 vi.mock('@/config/chains', () => ({
   getChainInfo: (chainId: number) =>
@@ -47,31 +22,8 @@ vi.mock('@/config/chains', () => ({
   getChainName: () => 'Ethereum',
 }));
 
-vi.mock('@/views/Home/UnsupportedChainState', () => ({
-  UnsupportedChainState: ({ chainId }: { chainId: number }) => (
-    <div data-testid="unsupported-chain">unsupported {chainId}</div>
-  ),
-}));
-
-type FeedHookResult = {
-  data?: TxPoolResult;
-  loading: boolean;
-  fetching?: boolean;
-  error?: Error;
-  refetch?: () => void;
-};
-
-const mockUsePendingTransactions = vi.fn<(...args: unknown[]) => FeedHookResult>();
-
-vi.mock('@/services/txpool', () => ({
-  usePendingTransactions: (...args: unknown[]) => mockUsePendingTransactions(...args),
-}));
-
 const GWEI = 1_000_000_000n;
 
-// The conflict fixture: one slot held by a 1559 entry (fee cap 30 gwei,
-// tip 2) and a legacy replacement (gasPrice 10 gwei) — the 1559 cap wins.
-// A third unopposed legacy entry (5 gwei) pads the statistics.
 const CONFLICT_LOWER = '0xabc1111111111111111111111111111111111111';
 const CONFLICT_UPPER = '0xABC1111111111111111111111111111111111111';
 const OTHER = '0x2222222222222222222222222222222222222222';
@@ -110,23 +62,7 @@ const okResult = (pending: PoolEntry[], pendingCount = pending.length): TxPoolRe
   truncated: pendingCount > pending.length,
 });
 
-// Exposes the current search string so ?group= writes are observable
-// (blocks-list probe pattern).
-function SearchProbe() {
-  const [searchParams] = useSearchParams();
-  return <div data-testid="search-probe">{searchParams.toString()}</div>;
-}
-
-const renderPending = (path: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([{ path: '/chain/:chainId/pending', component: () => PendingPage }])}
-      initialEntries={[path]}
-    >
-      <SearchProbe />
-      <View />
-    </MemoryRouter>,
-  );
+const renderPending = (path: string) => renderAt(path, '/chain/:chainId/pending', PendingPage);
 
 describe('pendingSearchSchema (?group=)', () => {
   it('keeps an explicit ?group=1 distinguishable from absence', () => {
@@ -155,12 +91,9 @@ describe('Pending page — analysis strip', () => {
 
     renderPending('/chain/1/pending');
 
-    // Caps over [5, 10, 30] gwei: min 5, p25 5 (lower-index pick),
-    // median 10, max 30. Tips over the single 1559 entry: 2 gwei.
     expect(await screen.findByTestId('pending-analysis')).toHaveTextContent(
       '3 pending · 2 accounts · 1 replaceable conflict · fee caps min 5 · p25 5 · median 10 · max 30 gwei · tips (1559 only) p25 2 · median 2 gwei',
     );
-    // The mandatory derivation caveat rides the strip.
     expect(screen.getByTestId('pending-analysis-derivation')).toHaveTextContent(
       'Derived from this node’s current pool snapshot — other nodes may hold a different view.',
     );
@@ -177,7 +110,6 @@ describe('Pending page — analysis strip', () => {
     expect(await screen.findByTestId('pending-analysis')).toHaveTextContent('Pool snapshot empty');
     expect(screen.getByTestId('pending-analysis-derivation')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    // Nothing to group: the toggle disables rather than promising a view.
     expect(screen.getByRole('button', { name: 'Group conflicts' })).toBeDisabled();
   });
 
@@ -234,8 +166,6 @@ describe('Pending page — Replaceable badge', () => {
 
     await screen.findByTestId('pending-analysis');
 
-    // Both members of the (from, nonce) collision carry the badge —
-    // including the current winner (it is replaceable too).
     const badges = screen.getAllByTestId('pending-replaceable');
     expect(badges).toHaveLength(2);
     const expectedTitle = `2 transactions compete for this sender and nonce — ${shortHash(HASH_WIN)} currently the likely winner`;
@@ -244,7 +174,6 @@ describe('Pending page — Replaceable badge', () => {
       expect(within(badge).getByText('Replaceable')).toBeInTheDocument();
     }
 
-    // The unopposed entry carries none.
     const soloRow = screen.getByRole('link', { name: shortHash(HASH_SOLO) }).closest('tr');
     expect(soloRow).not.toBeNull();
     expect(
@@ -276,9 +205,6 @@ describe('Pending page — grouped view (?group=)', () => {
       `${CONFLICT_LOWER.slice(0, 8)}...${CONFLICT_LOWER.slice(-6)}`,
     );
 
-    // Member rows sit under the header, the likely winner (HASH_WIN, the
-    // 30-gwei 1559 cap) before the 10-gwei legacy replacement; the solo
-    // entry renders flat after the group.
     const rows = within(table).getAllByRole('row');
     const rowIndexOf = (hash: string): number =>
       rows.findIndex(row => within(row).queryByRole('link', { name: shortHash(hash) }));
@@ -289,7 +215,6 @@ describe('Pending page — grouped view (?group=)', () => {
     expect(headerIndex).toBeLessThan(winIndex);
     expect(winIndex).toBeLessThan(loseIndex);
     expect(loseIndex).toBeLessThan(soloIndex);
-    // The conflict members are still badged inside the group.
     expect(within(table).getAllByTestId('pending-replaceable')).toHaveLength(2);
   });
 
@@ -300,8 +225,6 @@ describe('Pending page — grouped view (?group=)', () => {
     expect(screen.getByRole('button', { name: 'Group conflicts' })).toBeInTheDocument();
     unmount();
 
-    // ?group=0 is not a valid grouped value: the schema's catch degrades
-    // it to the flat default instead of throwing during render.
     renderPending('/chain/1/pending?group=0');
     await screen.findByTestId('pending-analysis');
     expect(screen.queryByTestId('pending-conflict-group')).not.toBeInTheDocument();
@@ -319,9 +242,6 @@ describe('Pending page — grouped view (?group=)', () => {
     expect(screen.getByTestId('search-probe')).toHaveTextContent('group=1');
     expect(screen.getByRole('button', { name: 'Flat list' })).toBeInTheDocument();
 
-    // Switching OFF removes the key (an explicit-off must not linger as
-    // ?group=0 — the absence-vs-explicit contract). The URL write settles
-    // asynchronously (router subscription), so await the un-grouping.
     fireEvent.click(screen.getByRole('button', { name: 'Flat list' }));
 
     await waitFor(() =>
@@ -331,8 +251,6 @@ describe('Pending page — grouped view (?group=)', () => {
     expect(screen.getByRole('button', { name: 'Group conflicts' })).toBeInTheDocument();
   });
 });
-
-// --- pure display helpers (wording contracts) ---
 
 describe('analysisSummaryText / conflictBadgeTitle (pure)', () => {
   it('pluralizes honestly and names the 1559-only tip scope', () => {

@@ -63,8 +63,6 @@ describe('rejectCrossSiteWrites', () => {
   });
 
   it('is mounted on the real API app: a foreign Origin cannot rewrite an RPC config', async () => {
-    // No ADMIN_TOKEN in this test env: the opt-in gate would pass, so only
-    // the cross-site guard stands between a drive-by page and the write.
     vi.stubEnv('ADMIN_TOKEN', '');
     const res = await apiApp.request('/api/rpc-configs', {
       method: 'POST',

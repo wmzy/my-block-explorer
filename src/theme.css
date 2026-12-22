@@ -1,22 +1,3 @@
-/*
- * my-block-explorer global design language, ported from the former
- * src/styles/global.ts (Linaria `css` with :global()) to plain CSS.
- *
- * Mechanism (painless template pattern): haze-ui's entire look is driven by
- * --haze-* custom properties. `haze-ui/css/tokens.css` attaches them to the
- * scope classes .haze-colors__lightTheme / .haze-spacing__spacing /
- * .haze-typography__typography, which the entry's root div carries once for
- * the whole tree. This file is imported AFTER tokens.css and overrides tokens
- * with "doubled self-connected" selectors
- * (.haze-colors__lightTheme.haze-colors__lightTheme) for higher specificity,
- * so overrides never depend on bundle CSS order — per-component CSS is
- * injected by vite-plugin-haze-ui following the module graph, whose order
- * drifts with the import topology; equal-specificity overrides could lose to
- * component CSS.
- */
-
-/* —— Global baseline (ports globalStyles :global() rules) —— */
-
 * {
   box-sizing: border-box;
 }
@@ -33,8 +14,6 @@ body {
   min-height: 100vh;
 }
 
-/* Links take the primary color; skinned haze links (ButtonLink etc.) have
- * higher-specificity class selectors and are unaffected. */
 a {
   color: var(--haze-color-primary);
   text-decoration: none;
@@ -65,7 +44,6 @@ pre code {
   padding: 0;
 }
 
-/* Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -84,7 +62,6 @@ pre code {
   background: var(--haze-color-border-hover);
 }
 
-/* Responsive container */
 .container {
   width: 100%;
   max-width: 1280px;
@@ -104,7 +81,6 @@ pre code {
   }
 }
 
-/* Utility classes */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -131,13 +107,6 @@ pre code {
   font-family: var(--haze-font-mono);
 }
 
-/* —— App shell ——
- * Theme variables only resolve inside the root div (the scope classes live
- * there, not on body), so the themed page background / text color / font
- * baseline — the former `body { background-color; color }` and
- * `html, body { font-family; line-height }` rules, which could never resolve
- * at body level — are anchored on the root element itself. Body keeps the UA
- * background. */
 .haze-colors__lightTheme.haze-typography__typography {
   min-height: 100vh;
   background: var(--haze-color-bg);
@@ -146,10 +115,6 @@ pre code {
   line-height: var(--haze-leading-normal);
 }
 
-/* —— Dark-mode token override (ports the former hazeThemeWrapper class) ——
- * The app always mounts the lightTheme scope class and swaps its palette when
- * the OS prefers dark; the doubled selector keeps the override
- * order-independent against tokens.css and injected component CSS. */
 @media (prefers-color-scheme: dark) {
   .haze-colors__lightTheme.haze-colors__lightTheme {
     --haze-color-primary: #4d94ff;
@@ -173,24 +138,6 @@ pre code {
   }
 }
 
-/* —— Explicit theme override (user choice beats OS preference) ——
- * The topbar theme control stores Light / Dark / System under 'be:theme'
- * (src/themePreference.ts) and src/index.tsx mirrors the stored choice onto
- * <html data-theme> before React mounts, so it applies on the first paint
- * and survives reloads. The blocks below reuse the doubled-scope selector
- * pattern with a :root[data-theme] prefix, which outranks everything that
- * could compete by specificity (0,4,0 vs the media block's 0,2,0 and
- * single/doubled scope-class selectors in tokens.css and injected component
- * CSS) — an explicit choice wins over the OS media query regardless of CSS
- * injection order:
- * - data-theme='dark' applies the SAME palette as the media block above —
- *   keep the two value lists in sync when tuning dark colors;
- * - data-theme='light' force-restores the light palette on a dark-OS
- *   machine by mirror-mapping every variable the dark blocks override back
- *   to the lightTheme token expressions from haze-ui tokens.css (the
- *   palette vars they reference are defined by the .haze-colors__lightTheme
- *   scope itself, so they resolve in place);
- * - no attribute (System) leaves the OS media query alone. */
 :root[data-theme='dark'] .haze-colors__lightTheme.haze-colors__lightTheme {
   --haze-color-primary: #4d94ff;
   --haze-color-primary-hover: #6aa6ff;
@@ -233,41 +180,22 @@ pre code {
   --haze-color-focus-ring: oklch(from var(--haze-color-primary) l c h / 0.4);
 }
 
-/* —— Interaction polish layer ——
- * App-wide finishing rules. Everything here keys off --haze-* tokens, so it
- * tracks the light/dark palettes above for free; where a rule can only
- * resolve inside the token scope (the root div carries the scope classes),
- * behavior outside it simply keeps the UA default. */
-
-/* Themed text selection: a primary-tinted wash instead of the OS default. */
 ::selection {
   background: var(--haze-color-primary-subtle);
   color: var(--haze-color-text);
 }
 
 a {
-  /* Underline sits below descenders instead of striking through them; the
-   * link color glides on hover now that the motion scope is mounted. */
   text-underline-offset: 0.16em;
   transition: color var(--haze-duration-fast, 0.12s) var(--haze-ease, ease);
 }
 
-/* One themed focus ring for every focusable element. haze-ui components
- * keep their own box-shadow ring (their class+pseudo selectors outrank this
- * universal rule and suppress the outline); this covers the project's
- * custom buttons, links, list rows and chips so keyboard focus is always
- * visible and on-palette. */
 :focus-visible {
   outline: 2px solid var(--haze-color-focus-ring);
   outline-offset: 2px;
   border-radius: var(--haze-radius-sm);
 }
 
-/* Tabular numerals for number-dense surfaces (data lists, stat values):
- * equal-width digits stop columns of amounts from wobbling between rows
- * and make magnitudes comparable at a glance. Applied via the utility
- * class or targeted component rules — NOT globally, because body prose
- * benefits from proportional figures. */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

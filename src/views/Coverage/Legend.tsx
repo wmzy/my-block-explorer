@@ -7,14 +7,6 @@ import {
   type CoverageLevel,
 } from '@/components/ui/CoverageBadge';
 
-// Static explainer for the data-coverage vocabulary: one section per
-// CoverageBadge level, plus the honest comparison with full-indexer
-// explorers. Pure copy — no data fetching, no loader, no chain scope (the
-// levels describe data sourcing, which is the same on every chain).
-
-// One row per level: the sentence that defines it and a concrete place
-// this app actually uses it. The glyph is the SAME svg the CoverageBadge
-// chip renders (shared export), so the legend and the chips cannot drift.
 type LevelLegend = {
   readonly level: CoverageLevel;
   readonly definition: string;
@@ -65,7 +57,6 @@ const LEVELS: readonly LevelLegend[] = [
   },
 ];
 
-// Chip word with a leading capital for the term column ("cached" → "Cached").
 const capitalized = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
 const sectionCardStyle = css`
@@ -93,8 +84,6 @@ const levelItemStyle = css`
   gap: var(--haze-space-3);
   align-items: start;
 
-  /* 375px-clean: the term stacks above its definition, the same single
-     column the detail-page info grids collapse to. */
   @media (max-width: 768px) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--haze-space-1);

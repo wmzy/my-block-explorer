@@ -1,11 +1,3 @@
-// Shared "Add chain" form for the two custom-chain entry points: the
-// top-navigation chain selector and the unsupported-chain recovery card.
-// Posts the RPC URL to the backend (which probes the endpoint's
-// eth_chainId and persists the registration), surfaces honest inline
-// feedback for every failure mode — unreachable RPC, garbage probe
-// answer, id already known to viem, admin gate — and hands the
-// registered chain to onAdded; the entry points own what happens next
-// (select the chain vs navigate into it).
 import { useState } from 'react';
 import { css } from '@linaria/core';
 import { Input, Button } from 'haze-ui';
@@ -61,15 +53,9 @@ export function AddCustomChainForm({
   onAdded,
   expectedChainId,
 }: {
-  /** Called once with the registered chain (its id is the probe's answer). */
   onAdded: (chain: CustomChain) => void;
-  /** When the entry point already names a chain id (a /chain/:id dead end), hint it. */
   expectedChainId?: number;
 }) {
-  // Each field is a Control passed as the Input's `value`: haze-ui reads a
-  // plain value prop once (react-use-control's useControl seeds a useState
-  // from it and never follows later changes), so only a Control keeps the
-  // field's state the single source the input and submit() both read.
   const [rpcUrl, , rpcUrlControl] = useControl('');
   const [name, , nameControl] = useControl('');
   const [symbol, , symbolControl] = useControl('');

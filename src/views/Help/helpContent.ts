@@ -1,47 +1,20 @@
-// Pure content model behind the /help section: the topic index, the
-// keyboard-shortcut table, the data-sourcing glossary and the FAQ. Kept in
-// one React-free module so the copy is unit-testable and so both help
-// views (the /help index and the /help/:topic page) render the SAME
-// model — a help section whose index and detail can disagree is worse
-// than no help section at all.
-//
-// Honesty contract (the whole project's): every claim here must be
-// checkable against shipped behavior. Where the app degrades, the help
-// copy says so and names the fix; where a feature is a best-effort read
-// of a provider, it says that too. No promise of completeness, no
-// "all data" phrasing anywhere in this file.
-
-/** A term/field row in a topic's reference table. */
-export type HelpFact = {
+type HelpFact = {
   readonly label: string;
   readonly detail: string;
 };
 
-/**
- * A verbatim error string paired with what it actually means — the shape
- * a reader arrives with, quoted exactly as the provider emits it so
- * search-in-page finds the same text they pasted.
- */
-export type HelpQuote = {
+type HelpQuote = {
   readonly text: string;
   readonly detail: string;
 };
 
-/** A help topic as shown on the index and resolved by /help/:topic. */
-export type HelpTopic = {
-  /** URL segment under /help. The route's :topic param. */
+type HelpTopic = {
   readonly slug: string;
-  /** The heading the page renders (and the nav/palette label). */
   readonly title: string;
-  /** One line, shown on the index card and as the page's subtitle. */
   readonly summary: string;
-  /** The detail, one string per paragraph. */
   readonly body: readonly string[];
-  /** The interactive surface this topic is about, for the "where to find it" line. */
   readonly where: string;
-  /** Verbatim error strings and their meanings, rendered as a definition list. */
   readonly quotes?: readonly HelpQuote[];
-  /** A reference table (the /api/health field meanings), with its own heading. */
   readonly table?: {
     readonly title: string;
     readonly intro?: string;
@@ -53,16 +26,9 @@ export const HELP_INDEX_TITLE = 'Help';
 export const HELP_INDEX_SUBTITLE =
   'How this explorer works, what its data means, and how to get the most out of it.';
 
-/**
- * The section's share blurb (og:description / twitter card). Kept here so
- * the index page and the pure meta derivation (src/util/metaDescribe.ts,
- * which the server-side og middleware evaluates) can never word it
- * differently.
- */
 export const HELP_SECTION_DESCRIPTION =
   'How this explorer works and what its data means: getting started, navigation and shortcuts, addresses, contracts, tokens, storage, RPC and backend settings, a glossary and an FAQ.';
 
-/** Troubleshooting first: it is the topic people arrive with a symptom for. */
 export const HELP_TOPICS: readonly HelpTopic[] = [
   {
     slug: 'troubleshooting',
@@ -78,9 +44,6 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'To check a backend by hand, curl http://localhost:8201/api/health. "status: ok" only means the process replied; it says nothing about RPC reachability or data coverage. The Ops dashboard has a Copy diagnostics button that builds a JSON snapshot for bug reports, and the repository’s issue templates ask for that payload plus /api/health, the run mode and the RPC provider class.',
     ],
     where: 'The banner on any page, the ⚙️ RPC settings modal, and the Ops dashboard.',
-    // Verbatim provider/error strings: the text a reader pastes in, next
-    // to what it means and what to do. Absorbed from the standalone
-    // troubleshooting page this topic replaces.
     quotes: [
       {
         text: 'block range too large / results exceed limit',
@@ -242,23 +205,18 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
 
 const topicBySlug = new Map(HELP_TOPICS.map(topic => [topic.slug, topic]));
 
-/** The topic for a :topic segment, or undefined for an unknown one. */
 export function findHelpTopic(slug: string | undefined): HelpTopic | undefined {
   if (slug === undefined) return undefined;
   return topicBySlug.get(slug);
 }
 
-/** The topics a sibling topic page should offer, excluding itself. */
 export function relatedHelpTopics(slug: string): HelpTopic[] {
   return HELP_TOPICS.filter(topic => topic.slug !== slug);
 }
 
-// --- Keyboard shortcuts ---
-
-export type Shortcut = {
+type Shortcut = {
   readonly keys: string;
   readonly action: string;
-  /** Platforms the spelling differs on; absent when it does not. */
   readonly macNote?: string;
 };
 
@@ -271,9 +229,7 @@ export const KEYBOARD_SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Enter', action: 'Activate a button-shaped row (labels, anchors, storage keys)' },
 ];
 
-// --- Glossary ---
-
-export type GlossaryTerm = {
+type GlossaryTerm = {
   readonly term: string;
   readonly meaning: string;
 };
@@ -339,11 +295,8 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   },
 ];
 
-// --- FAQ ---
-
-export type FaqEntry = {
+type FaqEntry = {
   readonly question: string;
-  /** One string per paragraph. */
   readonly answer: readonly string[];
 };
 

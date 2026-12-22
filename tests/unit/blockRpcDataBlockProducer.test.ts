@@ -1,8 +1,3 @@
-// Zero-address miner classification (B1): Bor-style PoS chains do not put
-// the validator in the EVM header, so public RPCs return the zero address
-// as the block miner. Views must not render a link to the meaningless
-// zero-address page — describeBlockProducer is the single classifier they
-// all consult, so its zero/empty/real verdicts are pinned here.
 import { describe, it, expect } from 'vitest';
 
 import { describeBlockProducer } from '@/util/blockRpcData';

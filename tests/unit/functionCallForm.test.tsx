@@ -1,22 +1,17 @@
-// FunctionCallForm wiring tests: the pure parser's output actually drives
-// the form — composite inputs submit as real JS arrays/tuples, invalid
-// values render field-level inline errors (no submit), trailing inputs
-// may be left empty only when the abi carries a same-name overload
-// accepting the filled count (omitted from the call, hinted via
-// placeholder), and any other empty input blocks the submit with a
-// 'required' error.
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { CONTRACT } from './pages/helpers/token/interactFixtures';
+import { renderCallForm } from './pages/helpers/token/callFormHarness';
+import { stubClipboard } from './pages/helpers/stubClipboard';
 import { encodeFunctionData } from 'viem';
 import type { Abi, AbiFunction } from 'viem';
 
-import { FunctionCallForm } from '@/views/Contract/FunctionCallForm';
 import { getDefaultRpcUrl } from '@/config/chains';
-import type { ContractFunctionInput, EnhancedContractFunction } from '@/util/contractInteraction';
+import type { EnhancedContractFunction } from '@/util/contractAbi';
+import type { ContractFunctionInput } from '@/types/contractInteraction';
 
 const ADDR_A = '0x1111111111111111111111111111111111111111';
 const ADDR_B = '0x2222222222222222222222222222222222222222';
-const CONTRACT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const RPC_1 = getDefaultRpcUrl(1);
 
 type TestFunction = EnhancedContractFunction;
@@ -31,8 +26,6 @@ const makeFunc = (inputs: ContractFunctionInput[], name = 'f'): TestFunction => 
   source: 'impl',
 });
 
-// Payable write surface: renders the Value (chain-native symbol) and From
-// fields.
 const makeWriteFunc = (inputs: ContractFunctionInput[], name = 'f'): TestFunction => ({
   name,
   type: 'function',
@@ -43,26 +36,24 @@ const makeWriteFunc = (inputs: ContractFunctionInput[], name = 'f'): TestFunctio
   source: 'impl',
 });
 
+const renderTransferWriteWithClipboard = (writeText: (text: string) => Promise<void>) => {
+  stubClipboard(writeText);
+  const func = makeWriteFunc(
+    [
+      { name: 'to', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+    ],
+    'transfer',
+  );
+  renderForm(func, { contractAddress: CONTRACT });
+};
+
 function renderForm(
   func: TestFunction,
   options?: { contractAddress?: string; chainId?: number; abi?: Abi },
 ) {
   const onCall = vi.fn();
-  render(
-    <FunctionCallForm
-      func={func}
-      onCall={onCall}
-      results={{}}
-      errors={{}}
-      loadingStates={{}}
-      chainId={options?.chainId ?? 1}
-      blockNumber=""
-      contractAddress={options?.contractAddress}
-      abi={options?.abi}
-    />,
-  );
-  // Function forms render collapsed; expand like a real user would.
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(func.name) }));
+  renderCallForm(func, onCall, options);
   return onCall;
 }
 
@@ -180,9 +171,6 @@ describe('FunctionCallForm composite arguments', () => {
 });
 
 describe('FunctionCallForm trailing-optional rule', () => {
-  // ERC-223-style overload family: the abi carries both the 2-input and
-  // the 3-input transfer, so the form's third input is genuinely
-  // omittable once two are filled.
   const transferAbi = [
     {
       type: 'function',
@@ -219,8 +207,6 @@ describe('FunctionCallForm trailing-optional rule', () => {
   it('omits an empty trailing input when the abi has the shorter overload', () => {
     const onCall = renderForm(transfer3, { abi: transferAbi });
 
-    // All-empty start: nothing is omittable yet (a 0-argument transfer
-    // does not exist); the affordance appears once two are filled.
     expect(screen.getByLabelText('data (bytes)')).toHaveAttribute('placeholder', 'Enter bytes');
 
     fireEvent.change(screen.getByLabelText('to (address)'), { target: { value: ADDR_A } });
@@ -246,8 +232,6 @@ describe('FunctionCallForm trailing-optional rule', () => {
   it('never promises omission while the filled count matches no overload', () => {
     renderForm(transfer3, { abi: transferAbi });
 
-    // Only one input filled: a 1-argument transfer does not exist, so no
-    // input is advertised as omittable.
     fireEvent.change(screen.getByLabelText('to (address)'), { target: { value: ADDR_A } });
     expect(screen.getByLabelText('amount (uint256)')).toHaveAttribute(
       'placeholder',
@@ -284,9 +268,6 @@ describe('FunctionCallForm trailing-optional rule', () => {
   });
 
   it('blocks an empty submit of a single-input function at the field level', async () => {
-    // balanceOf(address): no shorter overload exists, so the empty
-    // submit must never reach the encoder (which would either throw a
-    // generic length mismatch or encode a wrong selector).
     const balanceOfAbi = [
       {
         type: 'function',
@@ -306,9 +287,6 @@ describe('FunctionCallForm trailing-optional rule', () => {
       'placeholder',
       'Enter address',
     );
-    // The cast/wallet consumers of the same encode are gated too: an
-    // unencodable call must disable them instead of fabricating a
-    // balanceOf() selector that does not exist on the contract.
     expect(screen.getByRole('button', { name: 'Copy as cast' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Query' }));
@@ -344,7 +322,6 @@ describe('FunctionCallForm from-address validation', () => {
     expect(await screen.findByText('invalid address')).toBeInTheDocument();
     expect(onCall).not.toHaveBeenCalled();
 
-    // Correcting the field clears the error.
     fireEvent.change(fromField(), { target: { value: ADDR_A } });
     expect(screen.queryByText('invalid address')).not.toBeInTheDocument();
   });
@@ -371,38 +348,14 @@ describe('FunctionCallForm chain-native value unit', () => {
   const func = makeWriteFunc([], 'deposit');
 
   it('labels the payable value field with the chain native symbol', () => {
-    const onCall = vi.fn();
-    render(
-      <FunctionCallForm
-        func={func}
-        onCall={onCall}
-        results={{}}
-        errors={{}}
-        loadingStates={{}}
-        chainId={137}
-        blockNumber=""
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /deposit/ }));
+    renderForm(func, { chainId: 137 });
 
-    // Polygon's native symbol (POL) drives the label — never a hardcoded
-    // 'ETH' on a non-Ethereum chain.
     expect(screen.getByLabelText('Value (POL)')).toBeInTheDocument();
     expect(screen.queryByLabelText('Value (ETH)')).not.toBeInTheDocument();
   });
 });
 
 describe('FunctionCallForm cast copy actions', () => {
-  // userEvent.setup() swaps in its own clipboard stubs; stick to
-  // fireEvent and stub the platform API directly (customAbiPanel test
-  // pattern).
-  const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: writeText ? { writeText } : undefined,
-      configurable: true,
-    });
-  };
-
   const castButton = () => screen.getByRole('button', { name: 'Copy as cast' });
   const calldataButton = () => screen.getByRole('button', { name: 'Copy calldata' });
 
@@ -427,8 +380,6 @@ describe('FunctionCallForm cast copy actions', () => {
       contractAddress: CONTRACT,
     });
 
-    // The copy actions only enable once the call encodes — an empty
-    // required arg would disable them with the field error instead.
     fireEvent.change(screen.getByLabelText('who (address)'), { target: { value: ADDR_A } });
 
     expect(castButton()).toHaveAttribute(
@@ -439,15 +390,7 @@ describe('FunctionCallForm cast copy actions', () => {
 
   it('copies the send variant with the key placeholder for write functions', async () => {
     const writeText = vi.fn(async (_text: string) => undefined);
-    stubClipboard(writeText);
-    const func = makeWriteFunc(
-      [
-        { name: 'to', type: 'address' },
-        { name: 'amount', type: 'uint256' },
-      ],
-      'transfer',
-    );
-    renderForm(func, { contractAddress: CONTRACT });
+    renderTransferWriteWithClipboard(writeText);
 
     fireEvent.change(screen.getByLabelText('to (address)'), { target: { value: ADDR_A } });
     fireEvent.change(screen.getByLabelText('amount (uint256)'), { target: { value: '100' } });
@@ -500,19 +443,15 @@ describe('FunctionCallForm cast copy actions', () => {
     );
     renderForm(func, { contractAddress: CONTRACT });
 
-    // Live (no submit needed): an invalid value kills the command with
-    // the field-level reason.
     fireEvent.change(screen.getByLabelText('owner (address)'), { target: { value: 'nope' } });
     expect(castButton()).toBeDisabled();
     expect(calldataButton()).toBeDisabled();
     expect(castButton()).toHaveAttribute('title', 'owner: invalid address');
 
-    // A non-trailing empty required arg does the same.
     fireEvent.change(screen.getByLabelText('owner (address)'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('amount (uint256)'), { target: { value: '5' } });
     expect(castButton()).toHaveAttribute('title', 'owner: required');
 
-    // Filling it back re-enables both.
     fireEvent.change(screen.getByLabelText('owner (address)'), { target: { value: ADDR_A } });
     expect(castButton()).toBeEnabled();
     expect(calldataButton()).toBeEnabled();
@@ -537,15 +476,6 @@ describe('FunctionCallForm cast copy actions', () => {
 });
 
 describe('FunctionCallForm viem copy action', () => {
-  // Same clipboard stubbing approach as the cast tests: fireEvent plus a
-  // direct platform-API stub (userEvent swaps in its own clipboard).
-  const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: writeText ? { writeText } : undefined,
-      configurable: true,
-    });
-  };
-
   const viemButton = () => screen.getByRole('button', { name: 'Copy as viem' });
 
   it('renders beside the cast actions and copies a read snippet', async () => {
@@ -573,7 +503,6 @@ describe('FunctionCallForm viem copy action', () => {
     expect(script).toContain('await client.readContract({');
     expect(script).toContain(`address: '${CONTRACT}'`);
     expect(script).toContain('functionName: \'balanceOf\'');
-    // Int args ride as bigint literals — type-clean against viem's args.
     expect(script).toContain('1000n');
     expect(script).not.toContain('writeContract');
     expect(await screen.findByRole('button', { name: 'Copied ✓' })).toBeInTheDocument();
@@ -581,15 +510,7 @@ describe('FunctionCallForm viem copy action', () => {
 
   it('copies a wallet write snippet with the key placeholder and wei value', async () => {
     const writeText = vi.fn(async (_text: string) => undefined);
-    stubClipboard(writeText);
-    const func = makeWriteFunc(
-      [
-        { name: 'to', type: 'address' },
-        { name: 'amount', type: 'uint256' },
-      ],
-      'transfer',
-    );
-    renderForm(func, { contractAddress: CONTRACT });
+    renderTransferWriteWithClipboard(writeText);
 
     fireEvent.change(screen.getByLabelText('to (address)'), { target: { value: ADDR_A } });
     fireEvent.change(screen.getByLabelText('amount (uint256)'), { target: { value: '1' } });
@@ -600,7 +521,6 @@ describe('FunctionCallForm viem copy action', () => {
     expect(script).toContain('createWalletClient');
     expect(script).toContain('privateKeyToAccount(\'<ENTER_YOUR_KEY>\')');
     expect(script).toContain('await client.writeContract({');
-    // parseEther('0.1') — the payable value embeds as a bigint literal.
     expect(script).toContain('value: 100000000000000000n,');
   });
 

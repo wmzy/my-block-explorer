@@ -1,17 +1,3 @@
-// The token-transfers refresh bypass was a MODULE-level one-shot latch:
-// requestTokenTransfersRefresh() set a global flag, and the NEXT
-// fetchTokenTransfers call — for ANY address, any page, any window,
-// triggered by anything — consumed it and sent ?refresh=1.
-//
-// The latch exists because a refresh is per-REQUEST semantics and cannot
-// ride the hook's cache-identity arguments: a boolean in the args would
-// either stick (re-scanning on every page turn) or reset (flashing the
-// stale pre-refresh entry back in). But module-global state has a wider
-// blast radius than the user action that armed it: a user's explicit
-// Retry could be consumed by a concurrent, unrelated fetch, so the Retry
-// silently served the stale cached scan while some other request paid
-// for the backend re-scan.
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
@@ -48,13 +34,9 @@ describe('token-transfers refresh is scoped to its own request', () => {
     );
 
     requestTokenTransfersRefresh(1, ADDRESS);
-    // Something ELSE fetches first — a different address, a different
-    // page, a background re-render. The user's armed refresh must not be
-    // spent here.
     await fetchTokenTransfers(1, '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '0', 25);
     expect(mockGet.mock.calls[0][1]).not.toMatchObject({ refresh: '1' });
 
-    // The request the user actually asked to refresh still refreshes.
     await fetchTokenTransfers(1, ADDRESS, '0', 25);
     expect(mockGet.mock.calls[1][1]).toMatchObject({ refresh: '1' });
   });
@@ -64,8 +46,6 @@ describe('token-transfers refresh is scoped to its own request', () => {
       '@/services/tokenTransfers',
     );
 
-    // Search deeper arms for the WINDOW it is about to set, not the
-    // current one — the current window's request must not spend it.
     requestTokenTransfersRefresh(1, ADDRESS, 4000);
     await fetchTokenTransfers(1, ADDRESS, '0', 25, 1000);
     expect(mockGet.mock.calls[0][1]).not.toMatchObject({ refresh: '1' });

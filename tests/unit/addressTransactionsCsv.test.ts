@@ -1,6 +1,3 @@
-// Pure CSV serializer for the address-transactions export (header order,
-// RFC 4180 escaping, empty-case honesty). AddressExportService imports
-// nothing — no db mocks needed (unlike eventExportCsv.test.ts).
 import { describe, it, expect } from 'vitest';
 import { buildAddressTransactionsCsv, type CsvAddressTxRow } from '@/services/AddressExportService';
 
@@ -24,7 +21,6 @@ describe('buildAddressTransactionsCsv', () => {
   it('renders plain fields unquoted with CRLF terminator', () => {
     const csv = buildAddressTransactionsCsv([row()]);
     const lines = csv.split('\r\n');
-    // Trailing terminator → header + data + trailing empty element.
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe('hash,block_number,from,to,value_wei,timestamp,status');
     expect(lines[1]).toBe(
@@ -40,8 +36,6 @@ describe('buildAddressTransactionsCsv', () => {
   });
 
   it('leaves status empty when discovery carries none — never a fabricated verdict', () => {
-    // Heuristic discovery reads block data without receipts, so the most
-    // common export has no status. The column stays declared, cells empty.
     const csv = buildAddressTransactionsCsv([row({ status: undefined })]);
     expect(csv.split('\r\n')[1].endsWith(',')).toBe(true);
   });
@@ -54,8 +48,6 @@ describe('buildAddressTransactionsCsv', () => {
   });
 
   it('quotes fields containing commas, quotes or newlines and doubles embedded quotes', () => {
-    // Timestamps pass through Date parsing (unparseable → empty cell), so
-    // escaping is pinned on the verbatim string fields: hash and value.
     const csv = buildAddressTransactionsCsv([
       row({ hash: 'we"ird,hash', toAddress: '', value: '1,000' }),
     ]);
@@ -68,7 +60,6 @@ describe('buildAddressTransactionsCsv', () => {
       '2024-01-01T00:00:00.000Z,' +
       '',
     );
-    // Round-trip through a naive RFC 4180 consumer keeps the original value.
     const quoted = dataLine.match(/"([^"]*(?:""[^"]*)*)"/g) ?? [];
     expect(quoted).toContain('"we""ird,hash"');
     expect(quoted).toContain('"1,000"');

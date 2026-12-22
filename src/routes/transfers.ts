@@ -11,29 +11,8 @@ const logger = createLogger('transfers-routes');
 
 const app = new Hono();
 
-// Query params. Numeric fields parse STRICTLY (readStrictInt from
-// util/scanParams.ts, the shared scan-route reader): a supplied-but-
-// invalid integer is a loud 400 (a wrong page is worse than an error —
-// the same policy the address-transactions route applies); an ABSENT
-// value still takes the documented default. The window rides the same
-// module's windowParam — strict decimal 1..50_000_000, keeping this
-// route's documented fallback where junk or out-of-range degrades to
-// the service's tiered default and the effective value is echoed back
-// (a scan window is a discovery bound, not a page). The old
-// z.coerce.number() ran Number(), so '1e5'/'+7'/'%207%20' swept a
-// coerced range the client never asked for.
-
-// Scan filter shape. Unlike the numeric params, an explicit-but-unknown
-// mode is REJECTED (400 invalid_mode) rather than degraded: silently
-// falling back would answer a different question than the client asked
-// (token-emitted vs address-participated rows), which no catch() default
-// can disambiguate downstream.
 const SCAN_MODES = ['token', 'participant'] as const;
 
-// On-demand token transfer list (eth_getLogs sweep). Stateless and
-// read-only: no auth gate, no DuckDB writes — symbol/decimals enrichment
-// happens in the frontend. Each miss triggers a chunked public-RPC scan,
-// so the endpoint is rate-limited per client.
 const transfersRateLimiter = createRateLimiter({
   name: 'token-transfers',
   requestsPerMinute: 10,
@@ -57,8 +36,6 @@ app.get('/chains/:chainId/addresses/:address/transfers', transfersRateLimiter, a
 
   const windowBlocks = windowParam(c.req.query('window'));
   const refresh = refreshSchema.parse(c.req.query('refresh')) === '1';
-  // Absent → participant (the pre-token-mode behavior). An explicit value
-  // must be exactly one of the known modes.
   const rawMode = c.req.query('mode');
   if (rawMode !== undefined && !(SCAN_MODES as readonly string[]).includes(rawMode)) {
     return respondError(
@@ -86,10 +63,7 @@ app.get('/chains/:chainId/addresses/:address/transfers', transfersRateLimiter, a
       nextCursor: result.nextCursor,
       coverage: result.coverage,
       windowBlocks: result.windowBlocks,
-      // First-scan time of the cache entry (freshness for the client's
-      // 'Scanned X ago'); additive field — older clients ignore it.
       scannedAt: result.scannedAt,
-      // Which filter shape produced these rows; additive like scannedAt.
       mode: result.mode,
     });
 

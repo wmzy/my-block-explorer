@@ -10,7 +10,6 @@ import {
   absorbCustomChainRpcUrls,
 } from '@/util/realTimeData';
 
-// Mock viem
 vi.mock('viem', () => ({
   createPublicClient: vi.fn(),
   http: vi.fn((url?: string) => ({ url })),
@@ -22,7 +21,6 @@ vi.mock('viem', () => ({
   optimism: { id: 10, name: 'Optimism' },
 }));
 
-// Mock fetch for rpc configs
 vi.stubGlobal(
   'fetch',
   vi.fn(() =>
@@ -102,7 +100,7 @@ describe('realTimeData', () => {
     const testChainId = 1;
 
     beforeEach(() => {
-      mockClient.getBalance.mockResolvedValue(BigInt('1000000000000000000')); // 1 ETH in wei
+      mockClient.getBalance.mockResolvedValue(BigInt('1000000000000000000'));
       mockClient.getTransactionCount.mockResolvedValue(42);
       mockClient.getBlockNumber.mockResolvedValue(BigInt('18000000'));
     });
@@ -119,8 +117,6 @@ describe('realTimeData', () => {
         latestBlock: 18000000,
       });
 
-      // P1-4: the balance is formatted with the chain's native-currency
-      // decimals, never a hardcoded 1e18.
       expect(formatUnits).toHaveBeenCalledWith(BigInt('1000000000000000000'), 18);
       expect(mockClient.getBalance).toHaveBeenCalledWith({ address: testAddress });
       expect(mockClient.getTransactionCount).toHaveBeenCalledWith({ address: testAddress });
@@ -128,11 +124,6 @@ describe('realTimeData', () => {
     });
 
     it('formats the balance with the chain native-currency decimals, not hardcoded 18', async () => {
-      // Nautilus (chain 22222) runs a 9-decimal native currency (ZBC):
-      // 1e9 base units must be divided by 1e9, not 1e18. 22222 is outside
-      // the static 25-chain subset, so load the full viem registry first
-      // (the app does this at boot; getChainInfo serves the subset only
-      // until then).
       const { ensureBuiltInChainsLoaded } = await import('@/config/chains');
       await ensureBuiltInChainsLoaded();
       mockClient.getBalance.mockResolvedValue(BigInt(1_000_000_000));
@@ -158,7 +149,7 @@ describe('realTimeData', () => {
     });
 
     it('should handle large balances', async () => {
-      const largeBalance = BigInt('1000000000000000000000'); // 1000 ETH
+      const largeBalance = BigInt('1000000000000000000000');
       mockClient.getBalance.mockResolvedValue(largeBalance);
       vi.mocked(formatUnits).mockReturnValue('1000.0');
 
@@ -181,12 +172,10 @@ describe('realTimeData', () => {
       await getRealTimeAddressData(testChainId, testAddress);
       const endTime = Date.now();
 
-      // Verify all calls were made
       expect(mockClient.getBalance).toHaveBeenCalledTimes(1);
       expect(mockClient.getTransactionCount).toHaveBeenCalledTimes(1);
       expect(mockClient.getBlockNumber).toHaveBeenCalledTimes(1);
 
-      // Should be fast due to parallel execution
       expect(endTime - startTime).toBeLessThan(100);
     });
   });
@@ -241,7 +230,6 @@ describe('realTimeData', () => {
 
       const result = await getRealTimeAddressData(1, '0x1234567890123456789012345678901234567890');
 
-      // Should not throw, but may return invalid data
       expect(result).toBeDefined();
     });
   });
@@ -276,8 +264,6 @@ describe('realTimeData', () => {
         await createRpcClient(1);
         expect(resolveBrowserRpc(1).explicitUrl).toBe('https://user.example/rpc');
 
-        // Custom chains load AFTER the configs in createRpcClient; the
-        // registration URL must not overwrite the operator's override.
         absorbCustomChainRpcUrls([{ chainId: 1, rpcUrl: 'https://custom.example/rpc' }]);
         expect(resolveBrowserRpc(1)).toEqual({
           explicitUrl: 'https://user.example/rpc',
@@ -319,9 +305,6 @@ describe('realTimeData', () => {
     it('warns with the HTTP status when /api/rpc-configs fails, then falls back to default RPC', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const defaultFetch = globalThis.fetch;
-      // Same stand-in shape as tests/unit/http.test.ts: fetch-fun's JSON
-      // reader reads the body via res.text(); HTTPError reads
-      // status/statusText/url.
       vi.stubGlobal(
         'fetch',
         vi.fn(() =>
@@ -339,7 +322,6 @@ describe('realTimeData', () => {
       try {
         invalidateRpcClients();
 
-        // The fallback keeps client creation working instead of rejecting.
         await expect(createRpcClient(1)).resolves.toBeDefined();
 
         expect(warnSpy).toHaveBeenCalledTimes(1);

@@ -1,12 +1,3 @@
-// Internal Txns tab of the address page: on-demand callTracer tracing over
-// the tx tab's OWN discovered window (the rows are passed in — this tab
-// never refetches the heuristic history). Traces are ephemeral node data,
-// so the debug_traceTransaction calls run in the browser against the
-// chain's RPC (same client factory and honesty pattern as the tx detail
-// page's Call Trace card). Bounds are part of the surface: only the first
-// traceDepth discovered transactions are traced (?itDepth=, default 25,
-// clamped 10..200), with a small parallel pool, and the scope line says
-// so — completeness is never implied (discovery itself is heuristic).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { css } from '@linaria/core';
 import { TypedLink, useSearch, useSetSearch } from '@native-router/react';
@@ -39,23 +30,14 @@ import {
   depthCell,
   FailedTracesCollapsible,
   muted,
-  RetryRow,
   summaryLine,
   traceOneTxOutcome,
   TRUNCATED_LIST_NOTE,
+  TraceUnsupportedNotice,
 } from '@/components/internalTxnsShared';
 
-// Trace-depth presets offered by the compact control: the scan default,
-// two widenings, and the clamp ceiling. A deep-linked depth between
-// presets is not coerced — the control offers the actual (clamped)
-// value as an extra option so it never lies about the current setting.
 const DEPTH_PRESETS = [DEFAULT_INTERNAL_TX_DEPTH, 50, 100, MAX_INTERNAL_TX_DEPTH];
 
-// Header row at the head of the tab: the standing scope line (renders in
-// every phase so the data's provenance — on-demand traces over a
-// heuristic window with a depth cap, not an indexer — is never hidden
-// behind a loading state or a collapsed section) beside the compact
-// depth control that widens the sweep.
 const tabHeader = css`
   display: flex;
   flex-wrap: wrap;
@@ -71,7 +53,6 @@ const scopeNote = css`
   font-size: var(--haze-text-xs);
 `;
 
-// Compact depth control: a labeled native select over the presets.
 const depthControl = css`
   margin: 0;
   display: inline-flex;
@@ -91,13 +72,6 @@ const depthSelect = css`
   font-size: var(--haze-text-xs);
 `;
 
-// The summary, muted, failed-trace and retry styles this tab shares with
-// the block detail page's traced Internal Transactions card live in
-// components/internalTxnsShared; value cells are the shared monoStyle.
-
-// Deep-scan records (persisted findings, a different data source than
-// the on-demand tracing below): stacked ABOVE the browser-scan flow so
-// the recorded rows are never mistaken for live trace output.
 const recordsCard = css`
   margin: 0 0 var(--haze-space-3);
 `;
@@ -114,7 +88,6 @@ const recordsScope = css`
   font-size: var(--haze-text-xs);
 `;
 
-// "Showing X of Y" — a muted disclosure, no promised pager.
 const recordsDisclosure = css`
   margin: var(--haze-space-2) 0 0;
   color: var(--haze-color-text-muted);
@@ -127,17 +100,6 @@ const recordsErrorLine = css`
   font-size: var(--haze-text-xs);
 `;
 
-// Value cells render through the shared formatValue (util/format):
-// zero exact, sub-0.0001-unit dust floored ("<0.0001"), 4 decimals over
-// the chain's OWN native-currency decimals, BigInt-exact. The chain's
-// symbol/decimals pair is derived at each call site below — the
-// formatter never guesses a chain.
-
-// Trace one transaction through the shared skeleton
-// (components/internalTxnsShared: the family fetch, the honest
-// no-calls-recorded short-circuit, and the unsupported/failed catch
-// shaping — the block sweep runs the same shaping); this tab injects its
-// viewed-address flatten step.
 const traceOneTx = (
   chainId: number,
   viewedAddress: string,
@@ -145,21 +107,15 @@ const traceOneTx = (
 ): Promise<TraceTxOutcome> =>
   traceOneTxOutcome(chainId, hash, root => flattenInternalTxTree(hash, root, viewedAddress));
 
-export type InternalTxnsProps = {
+type InternalTxnsProps = {
   chainId: number;
   address: string;
-  /** The tx tab's current discovered window (its own query's rows — passed through, never refetched). */
   transactions: ReadonlyArray<{ hash: string }>;
-  /** Source-list states: the tab explains them instead of tracing half a window. */
   txLoading: boolean;
   txError: string | undefined;
-  /** Re-asks the parent's tx-list query: the failed-list error offers it as Retry. */
   onTxRetry?: () => void;
-  /** Current tx-list page — keeps the bounds label honest on deep pages. */
   txPage: number;
-  /** Bumped by the parent's Refresh button; each bump re-traces. */
   refreshSignal?: number;
-  /** Reports a refreshSignal-triggered re-trace settling (spinner control). */
   onRefreshed?: () => void;
 };
 
@@ -174,18 +130,10 @@ export default function InternalTxns({
   onRefreshed,
   onTxRetry,
 }: InternalTxnsProps) {
-  // Trace depth rides ?itDepth= through the shared address-page schema:
-  // deep-linkable, refresh/share-stable, and never carried across to a
-  // different address's URL. An explicit valid value wins (clamped into
-  // 10..200); absent/malformed is the scan default. URL-driven, never
-  // local state — same contract as the transfers tab's ?ttWindow=.
   const setSearch = useSetSearch(addressSearchSchema);
   const { itDepth: itDepthParam } = useSearch(addressSearchSchema);
   const traceDepth = effectiveInternalTxDepth(itDepthParam);
   const setTraceDepth = (next: number) => {
-    // Pins ?tab=internal (this component only renders there, so its URL
-    // writes must keep the deep link landing on this tab) and pushes a
-    // history entry, so back/forward steps between depths.
     void setSearch(prev => ({
       ...prev,
       tab: 'internal',
@@ -193,9 +141,6 @@ export default function InternalTxns({
     }));
   };
 
-  // The depth bound applies before anything else: the first traceDepth
-  // transactions of the window are the scan's whole universe (pure
-  // selection in internalTxScan — truncation is knowable without RPC).
   const { txs: tracedTxs, truncated: windowDeeperThanTrace } = useMemo(
     () => selectTraceScope(transactions, traceDepth),
     [transactions, traceDepth],
@@ -204,9 +149,6 @@ export default function InternalTxns({
 
   const [progress, setProgress] = useState<{ settled: number; total: number } | null>(null);
   const [aggregate, setAggregate] = useState<InternalTxAggregate | null>(null);
-  // Guards run-once semantics: a scan is keyed by the traced-set identity
-  // plus the refresh signal, and the key is compared at EFFECT time (a
-  // render-time key would flip twice per signal bump and double-run).
   const runSeq = useRef(0);
   const lastRunKey = useRef<string | null>(null);
 
@@ -231,23 +173,14 @@ export default function InternalTxns({
     setAggregate(aggregateInternalTxns(outcomes));
   }, [chainId, address, tracedTxs]);
 
-  // Auto-start on mount and re-run when the traced set or refresh signal
-  // changes — but only against a settled source list. A source still
-  // loading or errored renders its own state below and arms nothing. The
-  // key dedupe keeps one signal bump (or one identity-only rerender of
-  // the same hashes) from running the pool twice.
   useEffect(() => {
     if (!sourceReady) return;
     const key = `${chainId}:${address}:${traceKey}#${refreshSignal}`;
     if (lastRunKey.current === key) return;
     lastRunKey.current = key;
     void runScan();
-    // runScan stays a dep so a chain/address swap with coincidentally
-    // identical hashes still re-arms through the closure.
   }, [sourceReady, traceKey, refreshSignal, runScan, chainId, address]);
 
-  // Refresh-settle reporting: once a signal-triggered scan has settled
-  // (progress back to null), let the parent drop its spinner.
   const reportedSignal = useRef(0);
   useEffect(() => {
     if (refreshSignal === 0 || progress !== null || reportedSignal.current === refreshSignal)
@@ -261,11 +194,6 @@ export default function InternalTxns({
     void runScan();
   };
 
-  // Deep-scan records: one fetch per chain/address — persisted findings,
-  // so no polling and no coupling to the refresh signal below. Pending
-  // and empty (total 0) keep the section entirely absent, leaving the
-  // on-demand browser flow byte-identical to today; a fetch failure is
-  // one muted line, never a replacement of the browser flow.
   const [records, setRecords] = useState<InternalTxnsResult | null>(null);
   const [recordsFailed, setRecordsFailed] = useState(false);
   useEffect(() => {
@@ -284,8 +212,6 @@ export default function InternalTxns({
     };
   }, [chainId, address]);
 
-  // Presets, plus the actual (clamped) depth when a shared deep link sits
-  // between them — the select always shows the truth.
   const depthOptions = DEPTH_PRESETS.includes(traceDepth)
     ? DEPTH_PRESETS
     : [...DEPTH_PRESETS, traceDepth].sort((a, b) => a - b);
@@ -424,13 +350,7 @@ export default function InternalTxns({
       {sourceReady && aggregate !== null && (
         <>
           {aggregate.unsupported ? (
-            <div data-testid="internal-txns-unsupported">
-              <Alert variant="info">
-                Internal transaction tracing is not supported by this RPC — the endpoint does not
-                implement <code>debug_traceTransaction</code>. Nothing was traced.
-              </Alert>
-              <RetryRow onRetry={retry} />
-            </div>
+            <TraceUnsupportedNotice testId="internal-txns-unsupported" onRetry={retry} />
           ) : (
             <>
               <p className={summaryLine} data-testid="internal-txns-summary">

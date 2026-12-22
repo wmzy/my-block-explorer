@@ -1,13 +1,42 @@
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../../database/init';
 import { indexingRanges } from '../../database/schema';
-// Shared startup-reconciliation resume-hint message (util/interruptedRow).
 import { INTERRUPTED_BY_RESTART_MESSAGE } from '../../util/interruptedRow';
-import type { IndexingRange, RangeDirection, RangeOverlap, RangeStatus } from './types';
+import type { IndexingRange, RangeDirection, RangeOverlap, RangeStatus } from '@/types/indexingRange';
 
-// ============================================
-// Range-based indexing functions
-// ============================================
+export const rangeKeyCondition = (
+  chainId: number,
+  address: `0x${string}`,
+  rangeId: number,
+) =>
+  and(
+    eq(indexingRanges.chainId, chainId),
+    eq(indexingRanges.address, address),
+    eq(indexingRanges.rangeId, rangeId),
+  );
+
+export const findIndexingRange = async (
+  chainId: number,
+  address: `0x${string}`,
+  rangeId: number,
+): Promise<typeof indexingRanges.$inferSelect | undefined> =>
+  (await db.select().from(indexingRanges).where(rangeKeyCondition(chainId, address, rangeId)).limit(1))[0];
+
+const toIndexingRange = (r: typeof indexingRanges.$inferSelect): IndexingRange => ({
+  chainId: r.chainId,
+  address: r.address,
+  rangeId: r.rangeId,
+  fromBlock: r.fromBlock,
+  toBlock: r.toBlock,
+  direction: r.direction as RangeDirection,
+  currentBlock: r.currentBlock,
+  status: r.status as RangeStatus,
+  totalEventsIndexed: r.totalEventsIndexed ?? 0,
+  errorMessage: r.errorMessage,
+  priority: r.priority ?? 0,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+});
 
 export const getNextRangeId = async (chainId: number, address: `0x${string}`): Promise<number> => {
   const rows = await db
@@ -59,21 +88,20 @@ export const getIndexingRanges = async (
     .where(and(eq(indexingRanges.chainId, chainId), eq(indexingRanges.address, address)))
     .orderBy(desc(indexingRanges.priority), desc(indexingRanges.createdAt));
 
-  return rows.map(r => ({
-    chainId: r.chainId,
-    address: r.address,
-    rangeId: r.rangeId,
-    fromBlock: r.fromBlock,
-    toBlock: r.toBlock,
-    direction: r.direction as RangeDirection,
-    currentBlock: r.currentBlock,
-    status: r.status as RangeStatus,
-    totalEventsIndexed: r.totalEventsIndexed ?? 0,
-    errorMessage: r.errorMessage,
-    priority: r.priority ?? 0,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  }));
+  return rows.map(toIndexingRange);
+};
+
+// Loads a range for a status change, refusing unknown rows and rows mid-walk.
+const loadMutableRange = async (
+  chainId: number,
+  address: `0x${string}`,
+  rangeId: number,
+  indexingError: string,
+): Promise<{ error: string } | { range: typeof indexingRanges.$inferSelect }> => {
+  const existing = await findIndexingRange(chainId, address, rangeId);
+  if (!existing) return { error: 'Range not found' };
+  if (existing.status === 'indexing') return { error: indexingError };
+  return { range: existing };
 };
 
 export const deleteIndexingRange = async (
@@ -81,35 +109,15 @@ export const deleteIndexingRange = async (
   address: `0x${string}`,
   rangeId: number,
 ): Promise<{ success: boolean; error?: string }> => {
-  const existing = await db
-    .select()
-    .from(indexingRanges)
-    .where(
-      and(
-        eq(indexingRanges.chainId, chainId),
-        eq(indexingRanges.address, address),
-        eq(indexingRanges.rangeId, rangeId),
-      ),
-    )
-    .limit(1);
+  const loaded = await loadMutableRange(
+    chainId,
+    address,
+    rangeId,
+    'Cannot delete range while indexing',
+  );
+  if ('error' in loaded) return { success: false, error: loaded.error };
 
-  if (existing.length === 0) {
-    return { success: false, error: 'Range not found' };
-  }
-
-  if (existing[0].status === 'indexing') {
-    return { success: false, error: 'Cannot delete range while indexing' };
-  }
-
-  await db
-    .delete(indexingRanges)
-    .where(
-      and(
-        eq(indexingRanges.chainId, chainId),
-        eq(indexingRanges.address, address),
-        eq(indexingRanges.rangeId, rangeId),
-      ),
-    );
+  await db.delete(indexingRanges).where(rangeKeyCondition(chainId, address, rangeId));
 
   return { success: true };
 };
@@ -120,66 +128,24 @@ export const updateRangeStatus = async (
   rangeId: number,
   status: RangeStatus,
 ): Promise<{ success: boolean; error?: string }> => {
-  const existing = await db
-    .select()
-    .from(indexingRanges)
-    .where(
-      and(
-        eq(indexingRanges.chainId, chainId),
-        eq(indexingRanges.address, address),
-        eq(indexingRanges.rangeId, rangeId),
-      ),
-    )
-    .limit(1);
-
-  if (existing.length === 0) {
-    return { success: false, error: 'Range not found' };
-  }
-
-  // External status flips must not race a live loop: a row still in
-  // 'indexing' may be walked by this process (whose compare-and-set writes
-  // own the row's final status) or by a peer process sharing the database
-  // (the documented dual-process dev topology). Refusing keeps the CAS
-  // writes authoritative; stale 'indexing' rows are reconciliation's job.
-  if (existing[0].status === 'indexing') {
-    return {
-      success: false,
-      error: 'Range is currently indexing — wait for the job to finish or pause it first',
-    };
-  }
+  const loaded = await loadMutableRange(
+    chainId,
+    address,
+    rangeId,
+    'Range is currently indexing — wait for the job to finish or pause it first',
+  );
+  if ('error' in loaded) return { success: false, error: loaded.error };
 
   await db
     .update(indexingRanges)
     .set({ status, updatedAt: new Date() })
-    .where(
-      and(
-        eq(indexingRanges.chainId, chainId),
-        eq(indexingRanges.address, address),
-        eq(indexingRanges.rangeId, rangeId),
-      ),
-    );
+    .where(rangeKeyCondition(chainId, address, rangeId));
 
   return { success: true };
 };
 
-// Ranges left in status 'indexing' by a previous process (crash or restart)
-// can never recover on their own: the in-memory job died with the process,
-// resumeIndexingRange only accepts paused/error, and the range UI exposes no
-// action for a range that claims to be indexing. Flip them to 'error' with a
-// resume hint so the user can continue. Idempotent by construction (a second
-// run after the boot sweep finds nothing active).
-//
-// EVERY 'indexing' row flips, regardless of updated_at: this process holds
-// DuckDB's single-writer lock, so no peer can be walking a row it finds at
-// boot. (The old freshness window existed for the removed Vite-bridge
-// topology and only stranded rows across fast restarts.)
-// AddressScanService.reconcileInterruptedAddressScans applies the same rule
-// and message (util/interruptedRow).
-
-// The reorg reconciliation sweep is deliberately NOT part of this hook: it
-// costs up to one serial eth_getTransactionReceipt per pending row, so it
-// runs after listen (api-app startStartupReorgSweep →
-// reconcileAllReorgedEvents), never on the boot path before the listener.
+// Unconditional: this process holds DuckDB's single-writer lock, so any row still
+// 'indexing' at boot was left by a process that no longer exists.
 export const reconcileInterruptedRanges = async (): Promise<void> => {
   await db
     .update(indexingRanges)
@@ -188,7 +154,5 @@ export const reconcileInterruptedRanges = async (): Promise<void> => {
       errorMessage: INTERRUPTED_BY_RESTART_MESSAGE,
       updatedAt: new Date(),
     })
-    // Unconditional: DuckDB's single-writer lock means any row still
-    // 'indexing' at boot was left by a process that no longer exists.
     .where(eq(indexingRanges.status, 'indexing'));
 };

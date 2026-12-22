@@ -1,9 +1,3 @@
-// RevokeIntent codec + revocation-call derivation: encode→decode roundtrip
-// for all three kinds, strict malformed→null degradation (the Interact
-// panel must never crash or guess on a tampered ?revoke= payload),
-// canonicalization, the per-kind call mapping (function, args, fragment),
-// and the function-selection preference — a verified ABI carrying the
-// exact write signature wins over the bundled standard fragment.
 import { describe, it, expect } from 'vitest';
 import {
   buildRevokeCall,
@@ -39,14 +33,12 @@ describe('revokeIntent codec - roundtrip', () => {
   });
 
   it('canonicalizes on both ends: uppercase addresses and leading-zero token ids', () => {
-    // Mixed-case address input → lowercase canonical form out.
     expect(decodeRevokeIntent(`1.erc721.${TOKEN_CHECKSUMMED}.${SPENDER}.0077`)).toEqual({
       kind: 'erc721',
       token: TOKEN,
       spender: SPENDER,
       tokenId: '77',
     });
-    // The encoder canonicalizes too, so roundtrips are byte-stable.
     expect(
       encodeRevokeIntent({
         kind: 'erc721',
@@ -59,11 +51,10 @@ describe('revokeIntent codec - roundtrip', () => {
 
   it('rejects invalid intents at encode time with null (callers omit the link)', () => {
     expect(encodeRevokeIntent({ kind: 'erc20', token: '0xnope', spender: SPENDER })).toBeNull();
-    expect(encodeRevokeIntent({ kind: 'erc721', token: TOKEN, spender: SPENDER })).toBeNull(); // missing tokenId
+    expect(encodeRevokeIntent({ kind: 'erc721', token: TOKEN, spender: SPENDER })).toBeNull();
     expect(
       encodeRevokeIntent({ kind: 'erc721', token: TOKEN, spender: SPENDER, tokenId: '7x7' }),
     ).toBeNull();
-    // A token id on a non-721 intent is a shape violation.
     expect(
       encodeRevokeIntent({ kind: 'erc1155', token: TOKEN, spender: OPERATOR, tokenId: '1' }),
     ).toBeNull();
@@ -73,13 +64,13 @@ describe('revokeIntent codec - roundtrip', () => {
 describe('revokeIntent codec - malformed payloads decode to null', () => {
   it('rejects version, kind, arity and shape violations', () => {
     expect(decodeRevokeIntent('')).toBeNull();
-    expect(decodeRevokeIntent(`2.erc20.${TOKEN}.${SPENDER}`)).toBeNull(); // future version
-    expect(decodeRevokeIntent(`1.erc223.${TOKEN}.${SPENDER}`)).toBeNull(); // unknown kind
-    expect(decodeRevokeIntent(`1.erc20.${TOKEN}`)).toBeNull(); // truncated
-    expect(decodeRevokeIntent(`1.erc20.${TOKEN}.${SPENDER}.77`)).toBeNull(); // id on erc20
-    expect(decodeRevokeIntent(`1.erc721.${TOKEN}.${SPENDER}`)).toBeNull(); // missing id
-    expect(decodeRevokeIntent(`1.erc721.${TOKEN}.${SPENDER}.abc`)).toBeNull(); // junk id
-    expect(decodeRevokeIntent(`1.erc1155.${TOKEN}.0x1234`)).toBeNull(); // bad address
+    expect(decodeRevokeIntent(`2.erc20.${TOKEN}.${SPENDER}`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc223.${TOKEN}.${SPENDER}`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc20.${TOKEN}`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc20.${TOKEN}.${SPENDER}.77`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc721.${TOKEN}.${SPENDER}`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc721.${TOKEN}.${SPENDER}.abc`)).toBeNull();
+    expect(decodeRevokeIntent(`1.erc1155.${TOKEN}.0x1234`)).toBeNull();
     expect(decodeRevokeIntent(`1.erc1155.${TOKEN}.${OPERATOR}.extra.part`)).toBeNull();
   });
 
@@ -108,7 +99,6 @@ describe('buildRevokeCall - per-kind standard call', () => {
       args: [SPENDER, '0'],
     });
     expect(call?.summary).toContain('allowance to zero');
-    // The fragment is a parseable single-function standard ABI.
     const fragment: unknown = JSON.parse(call?.fragmentAbi ?? '[]');
     expect(Array.isArray(fragment)).toBe(true);
   });
@@ -141,7 +131,6 @@ describe('buildRevokeCall - per-kind standard call', () => {
 });
 
 describe('resolveRevokeTarget - function selection preference', () => {
-  // Structural candidates as parseContractFunctionsUnified would emit.
   const fn = (
     name: string,
     inputs: readonly { type: string }[],

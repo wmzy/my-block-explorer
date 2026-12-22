@@ -1,6 +1,3 @@
-// Txpool service: pure flatten/sort/cap helpers plus the fetch/hook layer.
-// The only network edge is the shared viem client factory, mocked
-// throughout — no test here touches a real RPC.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -20,8 +17,6 @@ const ONE_ETHER = 1_000_000_000_000_000_000n;
 const ONE_GWEI = 1_000_000_000n;
 const TWO_GWEI = 2_000_000_000n;
 
-// A well-formed raw Geth tx (legacy pricing by default); overrides patch
-// individual fields.
 const rawTx = (overrides: Record<string, unknown> = {}) => ({
   hash: '0xtx',
   from: '0xfrom',
@@ -32,8 +27,6 @@ const rawTx = (overrides: Record<string, unknown> = {}) => ({
   nonce: '0x0',
   ...overrides,
 });
-
-// --- flattening ---
 
 describe('buildPoolSnapshot', () => {
   it('flattens the account→nonce maps with both key layers carried through', () => {
@@ -52,7 +45,6 @@ describe('buildPoolSnapshot', () => {
     expect(snapshot.queuedCount).toBe(1);
     expect(snapshot.truncated).toBe(false);
 
-    // Order: '0xaa' < '0xb' case-insensitively, then account nonce asc.
     expect(snapshot.pending.map(e => [e.account, e.accountNonce])).toEqual([
       ['0xAa', 0],
       ['0xAa', 1],
@@ -92,8 +84,6 @@ describe('buildPoolSnapshot', () => {
   it('orders out-of-order pools by account (case-insensitive, raw-string tiebreak) then nonce', () => {
     const snapshot = buildPoolSnapshot({
       pending: {
-        // Insertion order deliberately scrambled; '0xAAA' vs '0xaaa'
-        // differ only by case, so the raw-string tiebreak decides ('A' < 'a').
         '0xzz': { 0: rawTx({ hash: '0xz0' }) },
         '0xAAA': { 1: rawTx({ hash: '0xA1', nonce: '0x1' }) },
         '0xbb': {
@@ -127,7 +117,6 @@ describe('buildPoolSnapshot', () => {
       }
       pending[`0xacc${account}`] = byNonce;
     }
-    // 3 accounts × 90 nonces = 270 pending > cap; queued adds 4 more.
     const snapshot = buildPoolSnapshot({
       pending,
       queued: {
@@ -140,7 +129,6 @@ describe('buildPoolSnapshot', () => {
     expect(snapshot.pendingCount).toBe(270);
     expect(snapshot.truncated).toBe(true);
     expect(snapshot.queuedCount).toBe(4);
-    // The cap keeps the deterministic head of the order, not a random slice.
     expect(snapshot.pending[0]).toMatchObject({ account: '0xacc0', accountNonce: 0 });
     expect(snapshot.pending[199]).toMatchObject({ account: '0xacc2', accountNonce: 19 });
   });
@@ -156,15 +144,15 @@ describe('buildPoolSnapshot', () => {
       pending: {
         '0xA': {
           0: rawTx({ hash: '0xkeep' }),
-          1: { from: '0xfrom', value: '0x1', nonce: '0x1' }, // no hash
-          2: { hash: '0xh', value: '0x1', nonce: '0x2' }, // no from
-          3: rawTx({ hash: '0xbadvalue', value: 'not-hex' }), // unparseable value
-          4: rawTx({ hash: '0xbadnonce', nonce: 'zz' }), // unparseable nonce
+          1: { from: '0xfrom', value: '0x1', nonce: '0x1' },
+          2: { hash: '0xh', value: '0x1', nonce: '0x2' },
+          3: rawTx({ hash: '0xbadvalue', value: 'not-hex' }),
+          4: rawTx({ hash: '0xbadnonce', nonce: 'zz' }),
         },
-        '0xB': { 'not-a-nonce': rawTx({ hash: '0xbadkey' }) }, // non-decimal key
-        '0xC': 5, // not a nonce map at all
+        '0xB': { 'not-a-nonce': rawTx({ hash: '0xbadkey' }) },
+        '0xC': 5,
       },
-      queued: { '0xQ': { 0: { value: '0x1' } } }, // no hash/from → not counted
+      queued: { '0xQ': { 0: { value: '0x1' } } },
     });
 
     expect(snapshot.pendingCount).toBe(1);
@@ -173,11 +161,6 @@ describe('buildPoolSnapshot', () => {
   });
 
   it('skips an entry whose wei value arrived as a lossy JSON number', () => {
-    // A node that answers the wei `value` as a JSON number past 2^53 has
-    // already rounded it: the literal 2000000000000000001 arrives here as
-    // 2000000000000000000 (written literally, so the test states the value
-    // the parser actually delivers). Rendering that as a confirmed pending
-    // amount states a different transfer than the node reported.
     const snapshot = buildPoolSnapshot({
       pending: {
         '0xA': {
@@ -189,8 +172,6 @@ describe('buildPoolSnapshot', () => {
     expect(snapshot.pending).toHaveLength(0);
   });
 });
-
-// --- failure classification ---
 
 describe('isTxPoolUnsupportedError', () => {
   it('recognizes the txpool_* refusal phrasings', () => {
@@ -217,8 +198,6 @@ describe('isTxPoolUnsupportedError', () => {
     expect(isTxPoolUnsupportedError(new Error('tx 0xabc not found'))).toBe(false);
   });
 });
-
-// --- fetch layer (mocked viem client) ---
 
 describe('fetchPendingTransactions', () => {
   const request = vi.fn();
@@ -299,16 +278,12 @@ describe('fetchPendingTransactions', () => {
   });
 
   it('does not hang forever on a black-holed txpool_content (request budget)', async () => {
-    // Some providers accept the POST but never answer it; the page must
-    // leave its first-load skeleton and settle the honest failed state.
     request.mockImplementation(() => new Promise(() => undefined));
 
     vi.useFakeTimers();
     try {
       const pending = fetchPendingTransactions(1);
-      // Resolve the microtask queue up to (but not past) the budget.
       await vi.advanceTimersByTimeAsync(7_999);
-      // Not settled yet at the boundary… settle it now.
       const settled = vi.advanceTimersByTimeAsync(1).then(() => pending);
       await expect(settled).resolves.toEqual({
         status: 'failed',
@@ -341,8 +316,6 @@ describe('fetchPendingTransactions', () => {
     expect(createRpcClient).not.toHaveBeenCalled();
   });
 });
-
-// --- polled hook ---
 
 describe('usePendingTransactions', () => {
   beforeEach(() => {
@@ -382,13 +355,11 @@ describe('usePendingTransactions', () => {
     });
     expect(request).toHaveBeenCalledTimes(2);
 
-    // Not more often than the cadence.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
     expect(request).toHaveBeenCalledTimes(2);
 
-    // A full minute from mount: the initial fetch plus 12 five-second ticks.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(53_000);
     });

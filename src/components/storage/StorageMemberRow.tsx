@@ -1,8 +1,3 @@
-// One row inside a struct/array column: slot chip + member label + type
-// chip, then the affordance the row's expand class dictates — inline leaf
-// value, Open ▸ drill button, or a mapping key input group. Mapping rows
-// with LEAF value types resolve their value INLINE (slot computed here
-// via encodeMappingKey + mappingValueSlot) instead of opening a column.
 import { css } from '@linaria/core';
 import { useState } from 'react';
 import type { Hex } from 'viem';
@@ -89,10 +84,6 @@ const openButtonStyle = css`
   }
 `;
 
-// The storage family's bespoke copy-chip chrome (mono, transparent) shared
-// by this row and StorageColumn's header controls — deliberately NOT the
-// ui/CopyButton copyButtonBase triplet: transparent background, no hover
-// fill.
 export const copyButtonStyle = css`
   padding: 0 var(--haze-space-1);
   font-family: var(--haze-font-mono);
@@ -151,12 +142,6 @@ const mutedTextStyle = css`
   color: var(--haze-color-text-secondary);
 `;
 
-// Row affordance classification for a VALUE type (array elements and
-// mapping values arrive as raw StorageTypes, not StructRows). Mirrors
-// columnModel's private expandOf: the fixed-array length suffix must be
-// tested before the struct prefix ('struct Account[3]' is an array, not a
-// struct). The column a drill actually opens is produced by the same
-// rules inside the resolver, so this must not drift.
 function typeExpandOf(type: StorageType | null): StructRow['expand'] {
   if (type === null) return 'unknown';
   switch (type.encoding) {
@@ -169,7 +154,6 @@ function typeExpandOf(type: StorageType | null): StructRow['expand'] {
     case 'inplace':
       if (/\[\d+\]$/.test(type.label)) return 'array';
       if (type.label.startsWith('struct ')) {
-        // Memberless struct labels (evmole) have nothing to drill into.
         return 'members' in type && Array.isArray(type.members) && type.members.length > 0
           ? 'struct'
           : 'unknown';
@@ -178,28 +162,16 @@ function typeExpandOf(type: StorageType | null): StructRow['expand'] {
   }
 }
 
-export type StorageMemberRowProps = {
+type StorageMemberRowProps = {
   label: string;
   slot: Hex;
-  // Symbolic slot expression for this row (when the resolver carries
-  // one): powers the per-row viem-snippet copy so a leaf's read code is
-  // copyable WITHOUT drilling a column first.
   expr?: string | null;
-  // Snippet context: the chain and the address values are read from
-  // (proxy footnote semantics — the proxy address for proxies).
   chainId: number;
   address: string;
-  // Struct rows show the `slot <decimal>` copy chip; array element rows
-  // show their `[i]` index instead (spec) — except unknown-type elements,
-  // which fall back to a raw hex slot chip.
   slotChip: 'decimal' | 'hex' | 'none';
   offset: number;
   type: StorageType | null;
-  // Omitted for rows built from a raw value type (array elements): the
-  // row then classifies its affordance through the same label rules the
-  // resolver applies (typeExpandOf).
   expand?: StructRow['expand'];
-  // layout.types lookup — mapping rows need their key/value types.
   typeLookup: (typeKey: string) => StorageType | null;
   onOpen: () => void;
   onOpenKey: (key: string) => void;
@@ -281,16 +253,12 @@ function MappingKeyGroup({
 }) {
   const valueType = typeLookup(mappingType.value);
   const valueExpand = typeExpandOf(valueType);
-  // Key label for the placeholder and local validation: the types map is
-  // authoritative; the `mapping(k => v)` label is the fallback (and the
-  // source when the map lacks the key entry).
   const keyLabel = typeLookup(mappingType.key)?.label ?? extractKeyLabel(mappingType.label);
 
   const [keyText, setKeyText] = useState('');
   const validationError = validateMappingKey(keyText, keyLabel);
   const hasInput = keyText !== '';
   const keyValid = hasInput && validationError === null;
-  // Composite values open a column; leaf values resolve inline below.
   const composite =
     valueType !== null &&
     (valueExpand === 'struct' || valueExpand === 'array' || valueExpand === 'mapping');
@@ -342,8 +310,6 @@ function MappingKeyGroup({
   );
 }
 
-// 'mapping(address => struct Account)' → 'address' (the text before the
-// first '=>'), used when the types map cannot resolve the key entry.
 function extractKeyLabel(label: string): string {
   const match = /^mapping\(([^=]+)=>/.exec(label);
   return match === null ? label : match[1].trim();

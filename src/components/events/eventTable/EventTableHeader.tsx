@@ -2,8 +2,6 @@ import { cx } from '@linaria/core';
 import { sortIndicator, tableHeader, tableHeaderCell, tableHeaderCellSortable } from './styles/tableChrome';
 import type { SortState } from './types';
 
-// A sortable column's marker: the active direction while `sort.field` is
-// this column, the neutral ↕ otherwise.
 function SortIndicator({ field, sort }: { field: string; sort: SortState }) {
   return (
     <span className={sortIndicator}>
@@ -12,8 +10,6 @@ function SortIndicator({ field, sort }: { field: string; sort: SortState }) {
   );
 }
 
-// Table header row: the raw-log column, the sortable Block/Time/Event
-// columns, and the plain From/To/Value/Tx Hash columns.
 export function EventTableHeader({
   sort,
   handleSort,

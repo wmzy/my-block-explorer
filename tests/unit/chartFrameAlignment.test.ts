@@ -1,32 +1,3 @@
-// The Charts page drew its axis and its data in two different coordinate
-// frames, so no value could be read off its own axis.
-//
-// DayChart draws the frame itself: gridlines span x ∈ [PLOT_LEFT,
-// plotRight] and y ∈ [PLOT_TOP, plotBottom] where plotBottom =
-// VIEW_HEIGHT - PLOT_BOTTOM (216 - 30 = 186), with three y gridlines and
-// up to five x day ticks. But every data mark was produced by the pure
-// helpers in chartSvg.ts, which only know about ONE symmetric pad:
-//
-//   buildLineSegments / linePoints / buildBars(…, VIEW_WIDTH, VIEW_HEIGHT, 8)
-//
-// so with pad = 8 they map into x ∈ [8, 632] and y ∈ [8, 208] — 38px to
-// the left of the axis, 22px below it, and a bar row whose tops are
-// measured against a baseline the gridlines never draw. The two-series fee
-// card is worse: each line normalizes over its OWN extent inside those
-// helpers while the shared gridlines use the extent of both series, so
-// the lines disagree with each other as well.
-//
-// This is the same line/axis detachment class already fixed inside
-// lineYScaler (its doc records that subtracting `top` twice squeezed the
-// series off the gridlines; tests/unit/chartSvgGeometry.test.ts pins the
-// pad-symmetric contract for the helpers). The view's asymmetric frame was
-// never reconciled with it.
-//
-// The fix: the helpers take the real frame, so the axis and the marks are
-// derived from one rectangle. A regression test that renders the real
-// component is deliberately avoided here (the file's geometry assertions
-// live at the helper level); what is pinned is that every mark the helpers
-// produce for a known series lands ON the frame the axis is drawn in.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -39,7 +10,6 @@ import {
   seriesExtent,
 } from '@/views/Charts/chartSvg';
 
-// The frame exactly as src/views/Charts/index.tsx defines it.
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 216;
 const PLOT_LEFT = 46;
@@ -77,10 +47,6 @@ describe('chart marks live inside the frame the axis is drawn in', () => {
   });
 
   it('puts a gridline y exactly where the series would plot that value', () => {
-    // The view draws its three gridlines with its own transform over
-    // [PLOT_TOP, plotBottom] and labels them with the extent's max, mid
-    // and min. A mark for a value must therefore land on the same y — the
-    // assertion is the value-for-value agreement the fix restores.
     const frame = {
       width: VIEW_WIDTH,
       height: VIEW_HEIGHT,
@@ -100,7 +66,6 @@ describe('chart marks live inside the frame the axis is drawn in', () => {
     for (const tick of [extent.max, (extent.max + extent.min) / 2, extent.min]) {
       expect(markY(tick)).toBeCloseTo(viewGridlineY(tick), 6);
     }
-    // The ends of the extent ARE the top and bottom gridlines.
     expect(markY(extent.max)).toBeCloseTo(PLOT_TOP, 6);
     expect(markY(extent.min)).toBeCloseTo(PLOT_BOTTOM_EDGE, 6);
   });
@@ -129,7 +94,6 @@ describe('chart marks live inside the frame the axis is drawn in', () => {
     const segmentPoints = parseSegment(segments[0]);
     expect(segmentPoints).toHaveLength(days);
     for (let i = 0; i < days; i += 1) {
-      // Segment coordinates are serialized with two decimals.
       expect(segmentPoints[i][0]).toBeCloseTo(points[i].x, 2);
       expect(segmentPoints[i][1]).toBeCloseTo(points[i].y, 2);
     }
@@ -145,11 +109,8 @@ describe('chart marks live inside the frame the axis is drawn in', () => {
       bottom: PLOT_BOTTOM_EDGE,
     });
 
-    // The zero bar sits on the baseline the gridlines share…
     expect(bars[0]!.y + bars[0]!.h).toBeCloseTo(PLOT_BOTTOM_EDGE, 6);
-    // …the tallest bar reaches the top gridline…
     expect(bars[2]!.y).toBeCloseTo(PLOT_TOP, 6);
-    // …and no bar spills into the y-label column.
     for (const bar of bars) {
       expect(bar).not.toBeNull();
       expect(bar!.x).toBeGreaterThanOrEqual(PLOT_LEFT);

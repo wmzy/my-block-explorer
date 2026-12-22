@@ -1,15 +1,3 @@
-// parseScanJob / scanJobFromTxPayload unit tests: the narrow pure guard
-// the Deep Scan panel trusts for BOTH wire sources (the scan endpoint's
-// {job} envelope and the additive deepScan field on the transactions
-// payload). A malformed job must degrade to null — never throw, never
-// half-parse — so a legacy or junk payload renders the panel's fallback
-// states instead of crashing the transactions tab.
-//
-// catchupScanJob tests pin the imperative helper's wire behavior against
-// the pinned catch-up contract: the flat-DTO 202 the backend's own route
-// tests freeze, both 400 discriminators (invalid_state / already_caught_up
-// via ApiError.code), the 404-resolves-null vanish semantics, and the
-// admin-gate 403 that the panel decorates with its token hint.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { ApiError } from '@/util/apiError';
@@ -24,10 +12,6 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
 }));
 
-// Only the network edge is replaced (deepScanPanel.test.tsx's mock
-// shape); `api` needs a pipe() stub because the service derives its
-// scanApi chain at module level. Rejections are constructed as ApiError
-// exactly the way the real scanError mapper would surface them.
 vi.mock('@/util/http', () => ({
   get: vi.fn(),
   post: (...args: unknown[]) => mocks.post(...args),
@@ -36,10 +20,6 @@ vi.mock('@/util/http', () => ({
   withSignal: (o: unknown) => o,
 }));
 
-// Verbatim contract shape: every field present, coverage null (the
-// honest default — only a finished genesis-anchored walk may read
-// 'complete'). Traces fields reflect a walk that never asked for
-// internal-tx recording (the pre-traces legacy equivalent).
 const validJob: ScanJob = {
   status: 'running',
   fromBlock: 0,
@@ -121,10 +101,8 @@ describe('parseScanJob', () => {
   });
 
   it('rejects malformed errorMessage, coverage and updatedAt', () => {
-    // Nested junk in a string slot must not half-parse.
     expect(parseScanJob({ ...validJob, errorMessage: { deep: true } })).toBeNull();
     expect(parseScanJob({ ...validJob, errorMessage: ['timeout'] })).toBeNull();
-    // coverage admits exactly 'complete' | null.
     expect(parseScanJob({ ...validJob, coverage: 'partial' })).toBeNull();
     expect(parseScanJob({ ...validJob, coverage: undefined })).toBeNull();
     expect(parseScanJob({ ...validJob, updatedAt: '' })).toBeNull();
@@ -172,9 +150,6 @@ describe('catchupScanJob', () => {
   });
 
   it('202 → resolves the updated job, parsing the AWAITED body (flat DTO, the shape the route tests pin)', async () => {
-    // The backend answers c.json(toScanJobDto(row)) — a flat DTO, no
-    // wrapper. An unawaited post (the wave-3 bug class) would hand the
-    // parser a Promise and reject with 'Malformed scan job response'.
     const updated: ScanJob = {
       ...validJob,
       status: 'pending',

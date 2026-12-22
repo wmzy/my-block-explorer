@@ -1,9 +1,3 @@
-// Server-side watch panel — webhook surface: the optional Webhook URL
-// field (with the honest "Discord webhook detected — sends an embed"
-// hint), per-row delivery status + last-at rendering for configured
-// webhooks, the clear affordance, and the extended honesty copy. The
-// watch service module, live stream, RPC client and API base are all
-// mocked — this pins the VIEW contract, not the network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -127,13 +121,9 @@ describe('ServerWatchPanel — webhook field', () => {
       );
     });
 
-    // The form clears after a successful save (programmatic reset: only
-    // the Input's Control carries it to the real component).
     expect(address).toHaveValue('');
     expect(webhook).toHaveValue('');
 
-    // A second, distinct address with an empty webhook: absent key
-    // (unchanged on the server), never an accidental clear.
     const ADDRESS2 = '0x00000000000000000000000000000000000000aa';
     fireEvent.change(address, { target: { value: ADDRESS2 } });
     fireEvent.change(webhook, { target: { value: '' } });

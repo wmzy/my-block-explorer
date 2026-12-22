@@ -1,9 +1,3 @@
-// ContractVerifyService behavior: the Sourcify APIv2 submit + poll wire
-// protocol, the outcome mapping (exact_match/match -> perfect/partial,
-// unsupported-chain detection across sourcify's vocabularies, verbatim
-// rejection messages), the typed SourcifyUnreachableError for network /
-// 5xx / timeout, and the bundle caps enforced before any network. Global
-// fetch is mocked — no network, no database.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { contractVerifyService, SourcifyUnreachableError } from '@/services/ContractVerifyService';
@@ -29,7 +23,6 @@ const jsonResponse = (status: number, body: unknown) =>
     headers: { 'content-type': 'application/json' },
   });
 
-// Sourcify's documented 4xx error envelope: {customCode, message, errorId}.
 const sourcifyError = (customCode: string, message: string) => ({
   customCode,
   message,
@@ -167,8 +160,6 @@ describe('ContractVerifyService - wire protocol', () => {
 
     await contractVerifyService.submitVerification(CHAIN_ID, ADDRESS, bundle());
 
-    // The init is always passed by the service; the fetch signature keeps
-    // it optional, so the tuple is asserted for property access.
     const [submitUrl, submitInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(submitUrl).toBe(`https://sourcify.dev/server/v2/verify/metadata/${CHAIN_ID}/${ADDRESS}`);
     expect(submitInit.method).toBe('POST');
@@ -176,13 +167,10 @@ describe('ContractVerifyService - wire protocol', () => {
       metadata: { compiler: { version: string } };
       sources: Record<string, string>;
     };
-    // metadata travels as the parsed object, not as a string.
     expect(sent.metadata.compiler.version).toBe('0.8.20+commit.a1b79de6');
-    // metadata.json itself is not part of the sources map.
     expect(Object.keys(sent.sources)).toEqual(['contracts/Storage.sol']);
     expect(sent.sources['contracts/Storage.sol']).toContain('contract Storage');
 
-    // The poll targets the ticketed job endpoint.
     expect(fetchMock.mock.calls[1][0]).toBe(`https://sourcify.dev/server/v2/verify/${JOB_ID}`);
   });
 

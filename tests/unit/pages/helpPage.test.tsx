@@ -1,20 +1,3 @@
-// Help section render contract (both views):
-//
-//   /help          the index — every topic as a linkable card, plus the
-//                  shared reference (shortcuts, glossary, FAQ) and the
-//                  pointers to the two explainers that live elsewhere.
-//   /help/:topic   one topic's page, rendered from the SAME pure model the
-//                  index summarizes, with its structured blocks (the
-//                  troubleshooting symptom list and the /api/health table)
-//                  and links to its siblings and back to the index.
-//   /help/nope     nothing — an unknown topic is a 404, not a themed
-//                  page, so a mistyped help URL behaves like any other
-//                  mistyped URL.
-//
-// The URL /help/troubleshooting is pinned here too: it was the shipped
-// standalone page's path and must keep resolving after the section
-// absorbed it. The topbar is mocked (this is about page content, and the
-// nav's own contract lives in tests/unit/topNavigation.test.tsx).
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
@@ -34,10 +17,6 @@ const NotFoundStub = () => <div data-testid="not-found">404</div>;
 const CoverageStub = () => <div data-testid="coverage-stub" />;
 const ToolsStub = () => <div data-testid="tools-stub" />;
 
-// One table for both cases; the index tests need the /about/coverage and
-// /tools destinations registered only so TypedLink hrefs resolve (their
-// content is covered by their own page tests), the topic tests do not
-// navigate there at all.
 const routes = createRoutes([
   { path: '/help', component: () => Help },
   { path: '/help/:topic', component: () => HelpPage },
@@ -45,12 +24,6 @@ const routes = createRoutes([
   { path: '/tools', component: () => ToolsStub },
 ]);
 
-// The router resolves its view asynchronously (its store update lands in
-// an effect), so every render awaits the router settling before
-// asserting — the same discipline the other page tests use. The page
-// landing IS the settle signal; a timeout means the view never resolved.
-// (The unknown-topic case deliberately does NOT await this: it renders
-// the 404 through the router's rejection path, asserted with findBy.)
 const renderAt = async (path: string) => {
   const result = render(
     <MemoryRouter routes={routes} initialEntries={[path]} notFound={() => <NotFoundStub />}>
@@ -76,7 +49,6 @@ describe('help index (/help)', () => {
   it('links every topic to its own page', async () => {
     await renderIndex();
 
-    // One destination per topic, each an in-app /help/<slug> link.
     const hrefs = screen
       .getAllByRole('link')
       .map(link => link.getAttribute('href'))
@@ -102,10 +74,7 @@ describe('help index (/help)', () => {
     for (const heading of ['Topics', 'Keyboard shortcuts', 'Glossary', 'Frequently asked']) {
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     }
-    // The palette shortcut in both platform spellings — a help page that
-    // only spells one of them teaches the wrong key on the other OS.
     expect(screen.getByText('Ctrl+K / ⌘K')).toBeInTheDocument();
-    // Glossary terms render as definition terms (dt/dd), not as loose text.
     expect(screen.getByText('Nonce')).toBeInTheDocument();
     expect(
       screen.getByText(/counting outgoing transactions only|outgoing-transaction counter/i),
@@ -117,15 +86,12 @@ describe('help index (/help)', () => {
 
     expect(screen.getByText('Do I need the backend?')).toBeInTheDocument();
     expect(screen.getByText('Is this a full block explorer?')).toBeInTheDocument();
-    // Each answer is real prose, not a link to somewhere else.
     expect(screen.getByText(/With nothing but an RPC endpoint/)).toBeInTheDocument();
   });
 
   it('points at the two explainers that live outside the section', async () => {
     await renderIndex();
 
-    // Both are real in-app destinations (not dead text), which is why the
-    // router table here includes them.
     const coverage = screen.getByRole('link', { name: 'Data coverage' });
     const tools = screen.getByRole('link', { name: 'Tools' });
     expect(coverage).toHaveAttribute('href', '/about/coverage');
@@ -136,9 +102,6 @@ describe('help index (/help)', () => {
     localStorage.removeItem('be:lastChain');
     await renderIndex();
 
-    // Falls back to the preferred chain when nothing is remembered — the
-    // nav must never render without a chain (same rule as the other
-    // chain-less pages).
     expect(screen.getByTestId('top-nav')).toBeInTheDocument();
   });
 });
@@ -188,9 +151,6 @@ describe('help topic page (/help/:topic)', () => {
     ]) {
       expect(screen.getByText(text), String(text)).toBeInTheDocument();
     }
-    // The meaning, not just the symptom label. (getAllBy: the phrase
-    // legitimately appears on two rows — the getLogs cap and the pruned
-    // state both route you to an archive endpoint.)
     expect(screen.getAllByText(/archive-mode RPC/).length).toBeGreaterThan(0);
   });
 
@@ -223,15 +183,12 @@ describe('help topic page (/help/:topic)', () => {
   it('links every sibling topic and back to the index', async () => {
     await renderAt('/help/storage');
 
-    // Scoped to the siblings card: the page header and the top bar have
-    // their own links, and this assertion is about the cross-references.
     const heading = screen.getByRole('heading', { name: 'Other topics' });
     const card = heading.closest('div');
     if (card === null) throw new Error('siblings card not found');
     const hrefs = within(card as HTMLElement)
       .getAllByRole('link')
       .map(link => link.getAttribute('href'));
-    // Every topic except this one, plus the index.
     for (const topic of HELP_TOPICS.filter(entry => entry.slug !== 'storage')) {
       expect(hrefs, topic.slug).toContain(`/help/${topic.slug}`);
     }
@@ -242,14 +199,9 @@ describe('help topic page (/help/:topic)', () => {
 
 describe('unknown help topic', () => {
   it('renders the app 404 rather than a themed help page', async () => {
-    // The view throws the router's NotFoundError, which the router's
-    // notFound prop renders — so the assertion waits for the 404, not for
-    // page content (a blank page would be a different, wrong outcome).
     renderAt('/help/not-a-topic');
 
     expect(await screen.findByTestId('not-found')).toBeInTheDocument();
-    // Critically: no help content, so a mistyped URL can never be mistaken
-    // for an answer.
     expect(screen.queryByRole('heading', { name: 'Topics' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: 'Help' })).not.toBeInTheDocument();
   });

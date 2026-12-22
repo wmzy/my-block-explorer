@@ -1,11 +1,3 @@
-// Watch route contract: address/chain validation, PUT body validation
-// (label ≤64 — the shared address-label budget from util/labelContract,
-// cleared by absence/null/empty), the honest 400s mapped
-// from the service (rpc_unavailable / watch_full), the events limit
-// (default 25, capped at 100, non-positive → 400), the admin gate and
-// the 5/min write limiter, and DELETE 204/404. The WatchService is
-// faked — these tests pin the route wiring, not the service (whose pure
-// parts live in watchService.test.ts).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -35,8 +27,6 @@ import { resetRateLimiterState } from '@/middleware/rate-limit';
 const app = new Hono();
 app.route('/', watchRoutes);
 
-// All-digit address: checksum-neutral, so the exact (lowercased) string
-// reaches the storage key.
 const WATCH_ADDRESS = '0x1234567890abcdef1234567890abcdef12345678';
 const SUBSCRIPTION_VIEW = {
   chainId: 1,
@@ -89,13 +79,11 @@ describe('GET /chains/:chainId/watch', () => {
     };
     serviceMocks.listSubscriptions.mockResolvedValue([withWebhook]);
 
-    // No Origin and no socket info (app.request) = untrusted: scheme+host.
     const bare = await request('/chains/1/watch');
     await expect(bare.json()).resolves.toEqual({
       subscriptions: [{ ...withWebhook, webhookUrl: 'https://discord.com/…' }],
     });
 
-    // A loopback Origin is the reader the CORS policy trusts.
     const trusted = await request('/chains/1/watch', {
       headers: { Origin: 'http://localhost:3000' },
     });
@@ -128,8 +116,6 @@ describe('PUT /chains/:chainId/watch/:address — validation', () => {
     });
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ subscription: SUBSCRIPTION_VIEW });
-    // Storage key is lowercased even for checksummed input. The absent
-    // webhookUrl travels as undefined = "unchanged" (4th arg).
     expect(serviceMocks.upsertSubscription).toHaveBeenCalledWith(1, WATCH_ADDRESS, null, undefined);
   });
 
@@ -291,12 +277,6 @@ describe('DELETE /chains/:chainId/watch/:address', () => {
 
 describe('GET /chains/:chainId/watch/events', () => {
   it('rejects a bad chain id with 400 via the shared validator escape', async () => {
-    // Aligned with the sibling scan routes: getValidatedChainId throws
-    // HTTPException, which api-app's onError renders as the canonical
-    // envelope in production. This bare sub-app harness has no onError,
-    // so Hono's default exception page surfaces — the same escape-pinning
-    // pattern approvalsRoute.test.ts uses. The old route re-caught the
-    // throw and rendered a bare invalid_request body.
     const junk = await request('/chains/abc/watch/events');
     expect(junk.status).toBe(400);
     expect(await junk.text()).toContain('Invalid chain ID');
@@ -377,7 +357,6 @@ describe('admin gating and rate limiting on writes', () => {
       const res = await put({});
       statuses.push(res.status);
     }
-    // Burst of 5 writes, then the 6th within the window is a 429.
     expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
     expect(statuses[5]).toBe(429);
     expect(serviceMocks.upsertSubscription).toHaveBeenCalledTimes(5);

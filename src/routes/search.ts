@@ -5,7 +5,6 @@ import {
   searchTokenEntityHits,
 } from '../services/SearchService';
 import {
-  getChainName,
   getSortedChains,
   getSupportedChainIds,
   isChainSupported,
@@ -14,7 +13,7 @@ import {
 } from '../config/chains';
 import { setChainNameHeader } from './chain-name-header';
 import { detectSearchType, sanitizeInput, parseStrictInteger } from '../util/validation';
-import { safeJsonResponse } from '../server/serialization';
+import { chainEnvelope, safeJsonResponse } from '../server/serialization';
 import { respondError } from '../util/api-error';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { createLogger } from '../server/logger';
@@ -22,9 +21,6 @@ import { createLogger } from '../server/logger';
 const app = new Hono();
 const logger = createLogger('search-routes');
 
-// Global search fans out to three live RPC lookups per request — a cheap
-// abuse surface when the instance is public. Generous bucket: normal
-// interactive search never trips it.
 const searchRateLimiter = createRateLimiter({ name: 'search', requestsPerMinute: 30, burst: 10 });
 
 app.get('/search', searchRateLimiter, async c => {
@@ -35,20 +31,10 @@ app.get('/search', searchRateLimiter, async c => {
   }
 
   try {
-    // Same detection as every other entry point (util/validation is the
-    // single source of truth). Transaction/block hashes and block numbers
-    // are chain-relative, but an explicit ?chainId= declares the chain:
-    // with a supported one in scope the global endpoint resolves them on
-    // that chain exactly like the per-chain endpoint. Only without a
-    // usable hint do they stay ambiguous — the endpoint then reports the
-    // ambiguity plus the chains to retry on instead of silently searching
-    // a default chain.
     const sanitized = sanitizeInput(query.trim());
     const searchType = detectSearchType(sanitized);
 
     const chainIdParam = c.req.query('chainId');
-    // Strict decimal parse: parseInt() accepted a valid prefix, so
-    // `?chainId=1abc` was treated as a valid hint for chain 1.
     const parsedHint = chainIdParam ? parseStrictInteger(chainIdParam) : null;
     const hasChainHint = parsedHint !== null && isChainSupported(parsedHint);
 
@@ -58,11 +44,6 @@ app.get('/search', searchRateLimiter, async c => {
         needsChain: true,
         type: searchType === 'hash' ? 'transaction' : 'block',
         query: sanitized,
-        // The picker list is the curated popular set, not the full viem
-        // chain universe (thousands of entries, many dead): scope says
-        // so, and each entry carries its native symbol for filtering.
-        // Every other chain stays reachable directly via its /chain/:id
-        // pages and the per-chain search endpoint.
         scope: 'popular',
         supportedChains: POPULAR_CHAINS.map(chain => ({
           chainId: chain.id,
@@ -73,11 +54,6 @@ app.get('/search', searchRateLimiter, async c => {
       });
     }
 
-    // Chain scope for the remaining queries (addresses, free text) and
-    // the now hint-resolvable hash/block ones: a valid ?chainId= wins;
-    // otherwise mainnet, else the head of the sorted chain list. The
-    // chosen chain is echoed as searchedChainId so clients know exactly
-    // what was searched.
     const searchedChainId = hasChainHint
       ? parsedHint
       : isChainSupported(1)
@@ -86,41 +62,16 @@ app.get('/search', searchRateLimiter, async c => {
 
     const result = await searchService.search(searchedChainId, sanitized);
 
-    // Free-text queries ALSO surface this explorer's own contract cache:
-    // cached names / address prefixes (the directory's matching rule),
-    // at most 5, scoped to ?chainId= when present — unscoped hits each
-    // carry their own chainId so clients link to the right chain. Strictly
-    // additive: every other query shape (hash, block number, address,
-    // ENS) keeps its exact pre-existing response, no localContracts key
-    // at all. A FAILED cache read also drops the key (null from the
-    // helper): an absent section never claims "no matches" was checked.
     const localContracts =
       searchType === 'unknown'
         ? await searchLocalContractHits(sanitized, hasChainHint ? parsedHint : undefined)
         : undefined;
 
-    // Curated token/label hits ride the SAME free-text-only, strictly
-    // additive contract: known-token symbols (the curated per-chain list
-    // in config/knownTokens.ts) plus this explorer's address_labels rows
-    // (user + builtin), deduped by address with the label winning, at
-    // most 5, scoped to ?chainId= when present — unscoped hits each
-    // carry their own chainId so clients link to the right chain. A
-    // FAILED label read drops this field independently of localContracts
-    // above; an absent section never claims "no matches" was checked.
     const tokenHits =
       searchType === 'unknown'
         ? await searchTokenEntityHits(sanitized, hasChainHint ? parsedHint : undefined)
         : undefined;
 
-    // Hash/block hits now flow through this endpoint too, and their Block/
-    // Transaction payloads carry BigInt fields (number, timestamp, gasUsed)
-    // that raw JSON.stringify would throw on — the same reason the
-    // per-chain endpoint serializes through safeJsonResponse. The shape is
-    // unchanged for every existing consumer (BigInt-free payloads
-    // serialize identically). The spread also carries the additive
-    // suggestionsChainId whenever the miss path produced suggestions: the
-    // chain the endpoint actually picked for them (== searchedChainId
-    // here), so clients never guess a chain to link suggestion lines to.
     return c.json(
       safeJsonResponse({
         ...result,
@@ -162,24 +113,18 @@ app.get('/chains/:chainId/search', async c => {
     c.header('X-Data-Source', searchResult.found ? 'blockchain' : 'cache');
     setChainNameHeader(c, chainId);
 
-    const responseData = safeJsonResponse({
-      chainId,
-      chainName: getChainName(chainId),
+    const responseData = chainEnvelope(chainId, {
       chainSymbol: getChainSymbol(chainId),
       query: searchResult.query,
       type: searchResult.type,
       found: searchResult.found,
       data: searchResult.data ?? null,
       suggestions: searchResult.suggestions ?? [],
-      // Additive echo of the chain the suggestion lines were resolved on
-      // (same value as the top-level chainId here) so both search
-      // endpoints expose one uniform suggestion-attribution field.
       suggestionsChainId: searchResult.suggestionsChainId ?? null,
       error: searchResult.error ?? null,
       degraded: searchResult.degraded ?? null,
       degradedReasons: searchResult.degradedReasons ?? null,
       message: searchResult.message ?? null,
-      timestamp: new Date().toISOString(),
     });
 
     return c.json(responseData);

@@ -1,10 +1,3 @@
-// OpsService pure-helper contract: file-name → chain identity derivation
-// (documented {name}-{id}.db pattern, including odd names), status-count
-// folding (raw rows and pre-aggregated GROUP BY rows, driver-stringified
-// counts), per-chain grouping, DATABASE_URL parsing (mirroring the
-// adapter), and the real-fs storage scan over a temp tree (no DuckDB —
-// the drizzle module is faked at import time, watchService.test.ts
-// precedent).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -209,8 +202,6 @@ describe('collectStorageSummary — real fs over a temp tree', () => {
     const summary = await collectStorageSummary();
 
     expect(summary.mainDbBytes).toBe(10);
-    // Only .db files, sorted per chain-type directory, meta derived from
-    // the documented pattern; the stray non-db file never appears.
     expect(summary.perChainDbFiles).toEqual([
       expect.objectContaining({ chainType: 'mainnet', name: 'ethereum', chainId: 1, bytes: 4 }),
       expect.objectContaining({ chainType: 'mainnet', name: 'polygon', chainId: 137, bytes: 6 }),
@@ -234,8 +225,6 @@ describe('collectStorageSummary — real fs over a temp tree', () => {
 
     const summary = await collectStorageSummary();
 
-    // The main db file does not exist yet: unknown (null), never a
-    // fabricated 0. Missing chains/ and solc-cache/ are empty facts.
     expect(summary.mainDbBytes).toBeNull();
     expect(summary.perChainDbFiles).toEqual([]);
     expect(summary.solcCache).toEqual({ files: 0, bytes: 0 });

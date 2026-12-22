@@ -22,15 +22,10 @@ describe('AddressService - Basic Tests', () => {
       expect(typeof addressService.getAddressInfo).toBe('function');
     });
   });
-
-  // Note: Full integration tests would require database and RPC mocking
-  // which is complex. These basic tests ensure the class structure is correct.
 });
 
 const TEST_ADDRESS = '0x1234567890abcdef1234567890abcdef12345678' as const;
 
-// Builds a service whose rpcManager resolves to the given client stub;
-// getAddressTransactions never touches db/indexedAddresses/contract source.
 const makeServiceWithClient = (client: Record<string, unknown>) =>
   createAddressService({
     db: {} as any,
@@ -41,8 +36,6 @@ const makeServiceWithClient = (client: Record<string, unknown>) =>
 
 describe('AddressService - getAddressTransactions coverage mapping', () => {
   it('reports partial/no-outgoing-transactions when the RPC nonce is zero', async () => {
-    // The nonce counts outgoing txs only: incoming activity is
-    // undetectable, so the service must never claim complete coverage.
     const getTransactionCount = vi.fn().mockResolvedValue(0);
     const service = makeServiceWithClient({
       getTransactionCount,
@@ -63,7 +56,6 @@ describe('AddressService - getAddressTransactions coverage mapping', () => {
   });
 
   it('reports none/zero-balance with total 0 — no search ran, nothing was discovered', async () => {
-    // total is the discovered count; the nonce (7) must not leak into it.
     const service = makeServiceWithClient({
       getTransactionCount: vi.fn().mockResolvedValue(7),
       getBlockNumber: vi.fn().mockResolvedValue(18_500_000n),
@@ -100,9 +92,6 @@ describe('AddressService - getAddressTransactions coverage mapping', () => {
   });
 
   it('reports partial with the default search window; total is the discovered count', async () => {
-    // Constant balance across the whole range: the first binary-search
-    // probe level sees no changes and terminates — a successful (empty)
-    // heuristic search. txCount 3 -> default window 2_500_000 blocks.
     const service = makeServiceWithClient({
       getTransactionCount: vi.fn().mockResolvedValue(3),
       getBlockNumber: vi.fn().mockResolvedValue(18_500_000n),
@@ -113,7 +102,6 @@ describe('AddressService - getAddressTransactions coverage mapping', () => {
 
     expect(result).toMatchObject({
       transactions: [],
-      // Discovery found nothing, so total is 0 — NOT the nonce (3).
       total: 0,
       method: 'binary-search',
       coverage: 'partial',
@@ -123,8 +111,6 @@ describe('AddressService - getAddressTransactions coverage mapping', () => {
 });
 
 describe('AddressService - getAddressTransactions result cache', () => {
-  // Balance steps at blocks 20/60/100 force the binary search to linearly
-  // scan both halves of [0..128] and discover one tx per step block.
   const latestBlock = 128n;
   const txBlocks = [100n, 60n, 20n];
   const hashAt = (block: bigint) => `0xtx-${block.toString()}`;
@@ -132,8 +118,6 @@ describe('AddressService - getAddressTransactions result cache', () => {
   const makeDiscoveryService = () => {
     const getTransactionCount = vi.fn().mockResolvedValue(5);
     const getBlockNumber = vi.fn().mockResolvedValue(latestBlock);
-    // The initial probe passes no blockNumber (latest, balance 3n);
-    // binary-search probes pass one and get the step function.
     const getBalance = vi.fn(async ({ blockNumber }: { blockNumber?: bigint }) => {
       if (blockNumber === undefined || blockNumber >= 100n) return 3n;
       if (blockNumber >= 60n) return 2n;
@@ -192,7 +176,6 @@ describe('AddressService - getAddressTransactions result cache', () => {
     expect(page3.transactions).toEqual([]);
     expect(page3.total).toBe(3);
 
-    // Cache hit: not a single additional RPC call for pages 2 and 3.
     expect(rpcCallTotals(mocks)).toEqual(afterFirst);
     expect(mocks.getTransactionCount).toHaveBeenCalledTimes(1);
     expect(mocks.getBlockNumber).toHaveBeenCalledTimes(1);
@@ -216,8 +199,6 @@ describe('AddressService - getAddressTransactions result cache', () => {
   });
 
   it('evicts the least recently used entry beyond 20 cached searches', async () => {
-    // Nonce 0 short-circuits every address into the cached empty result,
-    // so the test only exercises cache residency.
     const getTransactionCount = vi.fn().mockResolvedValue(0);
     const service = makeServiceWithClient({
       getTransactionCount,
@@ -233,16 +214,12 @@ describe('AddressService - getAddressTransactions result cache', () => {
     }
     expect(getTransactionCount).toHaveBeenCalledTimes(21);
 
-    // Entry 0 was evicted (bound is 20): re-requesting it re-searches
-    // (22nd call), and its re-insertion evicts entry 1 — the new oldest.
     await service.getAddressTransactions(1, addressN(0));
     expect(getTransactionCount).toHaveBeenCalledTimes(22);
 
-    // Entry 0 is now cached: served without another search.
     await service.getAddressTransactions(1, addressN(0));
     expect(getTransactionCount).toHaveBeenCalledTimes(22);
 
-    // Entry 1 fell out on entry 0's re-insertion: it re-searches.
     await service.getAddressTransactions(1, addressN(1));
     expect(getTransactionCount).toHaveBeenCalledTimes(23);
   });
@@ -260,8 +237,6 @@ describe('AddressService - getAddressTransactions window override', () => {
     const result = await service.getAddressTransactions(1, TEST_ADDRESS, 20, 0, 10_000_000);
 
     expect(result.searchWindowBlocks).toBe(10_000_000);
-    // The window actually widened the search: the low probe sits at
-    // 18_500_000 - 10_000_000 instead of the 2.5M default offset.
     const probedBlocks = getBalance.mock.calls.map(
       ([arg]) => (arg as { blockNumber: bigint }).blockNumber,
     );
@@ -313,9 +288,6 @@ describe('AddressService - getAddressTransactions window override', () => {
 
 describe('AddressService - getAddressInfo payload contract', () => {
   it('carries persistent fields only — no fake balance/transactionCount', async () => {
-    // EOA path: getCode '0x' -> isContract false, so the stub never
-    // reaches contractSourceService. The db stub keeps both the cache
-    // read and the cache write on their swallowed-error paths.
     const service = makeServiceWithClient({
       getCode: vi.fn().mockResolvedValue('0x'),
     });
@@ -327,9 +299,6 @@ describe('AddressService - getAddressInfo payload contract', () => {
       address: TEST_ADDRESS,
       isContract: false,
     });
-    // Balance/transactionCount used to be hard-coded '0'/0 here — always
-    // wrong and never trustworthy. They now belong to the realtime RPC
-    // channel alone.
     expect('balance' in result).toBe(false);
     expect('transactionCount' in result).toBe(false);
   });
@@ -351,7 +320,6 @@ describe('AddressService - discovery single-flight', () => {
       }),
     ]);
 
-    // The expensive discovery (nonce/head/balance) ran once, not twice.
     expect(client.getTransactionCount).toHaveBeenCalledTimes(1);
     expect(client.getBlockNumber).toHaveBeenCalledTimes(1);
     expect(client.getBalance).toHaveBeenCalledTimes(1);

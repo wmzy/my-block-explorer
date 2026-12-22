@@ -1,17 +1,3 @@
-// Deep Scan panel tests: the real panel + the real useScanJob hook run
-// against a mocked util/http edge, so the tests pin the full wiring —
-// the GET envelope parsing (404 → no-job intro), the POST bodies of the
-// mutating actions, the honest renderings per job state (progress/pause,
-// error/resume, the genesis-anchored complete line), the scan_conflict
-// force-restart affordance, the settled-only catch-up affordance (202 →
-// optimistic notice + immediate refetch, already_caught_up as a friendly
-// notice, invalid_state verbatim, 404 vanish → refetch), the poll
-// lifecycle (3s while pending/running, stopped when settled, nothing
-// after unmount), the includeTraces opt-in (unchecked wire stays
-// byte-identical) and the per-job traces meta line. The ETA wrappers'
-// sampler math (window threshold, void-on-pause, void-on-regression) is
-// pinned as pure functions the same way the range manager's own sampler
-// is.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -27,9 +13,6 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn(),
 }));
 
-// Only the network edge is replaced: the query layer, the conditional
-// poller and the panel logic all stay real. `api` needs a pipe() stub
-// because the service derives its scanApi chain at module level.
 vi.mock('@/util/http', () => ({
   get: (...args: unknown[]) => mocks.get(...args),
   post: (...args: unknown[]) => mocks.post(...args),
@@ -66,8 +49,6 @@ const envelope = (job: ScanJob | null) => (job === null ? null : { job });
 const renderPanel = (txPayload: unknown = { transactions: [], total: 0 }) =>
   render(<DeepScan chainId={CHAIN_ID} address={ADDRESS} txPayload={txPayload} />);
 
-// Real-timer settle helper for the render describes: flushes the mount
-// fetch's microtask chain so the panel lands in its settled branch.
 const settle = () =>
   act(async () => {
     await Promise.resolve();
@@ -87,17 +68,14 @@ describe('DeepScan panel rendering', () => {
     renderPanel();
 
     await settle();
-    // 404-shaped absence → intro, not an error.
     expect(mocks.get).toHaveBeenCalledWith(SCAN_URL, undefined, expect.anything());
     expect(
       screen.getByText(/walks the chain from a start block verifying balance/i),
     ).toBeInTheDocument();
-    // The honesty hints ride the intro.
     expect(screen.getByText(/archive-capable RPC/i)).toBeInTheDocument();
     expect(screen.getByText(/Non-genesis starts can never claim complete/i)).toBeInTheDocument();
     expect(screen.getByText(/only while the explorer backend runs/i)).toBeInTheDocument();
 
-    // Empty from-block input → the wire body says 'earliest' explicitly.
     mocks.post.mockResolvedValue(envelope({ ...runningJob, status: 'pending' }));
     fireEvent.click(screen.getByTestId('deep-scan-start'));
     await waitFor(() =>
@@ -123,7 +101,6 @@ describe('DeepScan panel rendering', () => {
       expect(mocks.post).toHaveBeenCalledWith(SCAN_URL, { fromBlock: 5000 }, expect.anything()),
     );
 
-    // Junk input never reaches the wire.
     fireEvent.change(screen.getByLabelText('Deep scan start block'), {
       target: { value: '-7' },
     });
@@ -141,7 +118,6 @@ describe('DeepScan panel rendering', () => {
       'Walked 1,234,568 / 20,000,001 blocks (6.2%)',
     );
     expect(screen.getByTestId('deep-scan-txs').textContent).toContain('Transactions found: 42');
-    // No honest rate measured yet → no promised date.
     expect(screen.getByTestId('deep-scan-eta').textContent).toMatch(/no honest estimate yet/i);
 
     mocks.post.mockResolvedValue(envelope({ ...runningJob, status: 'paused' }));
@@ -149,7 +125,6 @@ describe('DeepScan panel rendering', () => {
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith(`${SCAN_URL}/pause`, {}, expect.anything()),
     );
-    // The resolved job flows through: the panel refetches the live state.
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
   });
 
@@ -193,8 +168,6 @@ describe('DeepScan panel rendering', () => {
     const completeLine = screen.getByTestId('deep-scan-complete');
     expect(completeLine.textContent).toContain('every block from genesis (0)');
     expect(completeLine.textContent).toContain('only provable "complete" coverage');
-    // The completeness claim is scoped to the walk's own end bound —
-    // the chain may have moved past it (see catch-up below).
     expect(completeLine.textContent).toContain('… up to block 20,000,000');
   });
 
@@ -232,7 +205,6 @@ describe('DeepScan panel rendering', () => {
     expect(screen.getByTestId('deep-scan-conflict').textContent).toContain('different bounds');
     expect(screen.queryByTestId('deep-scan-action-error')).not.toBeInTheDocument();
 
-    // The force path re-POSTs with force: true (bounds replaced, progress reset).
     mocks.post.mockResolvedValueOnce(envelope({ ...runningJob, status: 'pending' }));
     fireEvent.click(screen.getByTestId('deep-scan-force-restart'));
     await waitFor(() =>
@@ -257,8 +229,6 @@ describe('DeepScan panel rendering', () => {
   });
 
   it('seeds from the payload job before the live GET settles and deletes via DELETE', async () => {
-    // The payload's inline job renders immediately; the live read never
-    // settles in this test, pinning that the panel does not wait for it.
     mocks.get.mockReturnValue(new Promise(() => undefined));
     renderPanel({ transactions: [], total: 42, deepScan: runningJob });
 
@@ -287,7 +257,6 @@ describe('DeepScan traces opt-in and per-job traces meta', () => {
     await settle();
 
     expect(screen.getByTestId('deep-scan-include-traces')).not.toBeChecked();
-    // The intro explains the checkbox's honest scope.
     expect(screen.getByText(/only in blocks where this address changed/i)).toBeInTheDocument();
 
     mocks.post.mockResolvedValue(envelope({ ...runningJob, status: 'pending' }));
@@ -365,11 +334,7 @@ describe('DeepScan traces opt-in and per-job traces meta', () => {
   });
 });
 
-// The additive seam: legacy inline deepScan payloads (no traces keys at
-// all) must keep parsing with honest defaults so the payload-seeded path
-// never regresses.
 describe('parseScanJob traces fields (additive seam)', () => {
-  // The pre-traces wire shape, exactly as legacy rows serialized it.
   const legacyWireJob = {
     status: 'running',
     fromBlock: 0,
@@ -425,9 +390,6 @@ describe('DeepScan catch-up affordance', () => {
     mocks.del.mockReset();
   });
 
-  // Fresh mount per status: the query cache is keyed by (chainId,
-  // address), so a second render of the same key would read the first
-  // render's cached job instead of the new mock unless cleared.
   const mountWithStatus = async (status: ScanJob['status']) => {
     clearAllCaches();
     mocks.get.mockResolvedValue(envelope({ ...runningJob, status }));
@@ -437,7 +399,6 @@ describe('DeepScan catch-up affordance', () => {
   };
 
   it('offers catch-up only on settled jobs (complete/paused/error), never while live', async () => {
-    // A live walk: the bound is what it is — no catch-up.
     const running = await mountWithStatus('running');
     expect(screen.queryByTestId('deep-scan-catchup')).not.toBeInTheDocument();
     running.unmount();
@@ -461,8 +422,6 @@ describe('DeepScan catch-up affordance', () => {
     await settle();
     expect(mocks.get).toHaveBeenCalledTimes(1);
 
-    // The refetch hangs: pins that 'Catching up…' renders optimistically,
-    // straight off the 202, before any live read replaces it.
     mocks.get.mockReturnValue(new Promise(() => undefined));
     mocks.post.mockResolvedValueOnce(envelope({ ...runningJob, status: 'pending' }));
     fireEvent.click(screen.getByTestId('deep-scan-catchup'));
@@ -490,7 +449,6 @@ describe('DeepScan catch-up affordance', () => {
     await waitFor(() =>
       expect(screen.getByTestId('deep-scan-status').textContent).toMatch(/Pending/i),
     );
-    // The live walk hides the affordance again and retires the notice.
     expect(screen.queryByTestId('deep-scan-catchup')).not.toBeInTheDocument();
     expect(screen.queryByTestId('deep-scan-catchup-notice')).not.toBeInTheDocument();
   });
@@ -514,7 +472,6 @@ describe('DeepScan catch-up affordance', () => {
     expect(screen.getByTestId('deep-scan-catchup')).toBeInTheDocument();
     expect(screen.getByTestId('deep-scan-delete')).toBeInTheDocument();
 
-    // The notice self-clears on the next action (here: one that hangs).
     mocks.post.mockReset().mockReturnValue(new Promise(() => undefined));
     fireEvent.click(screen.getByTestId('deep-scan-catchup'));
     await waitFor(() =>
@@ -553,10 +510,6 @@ describe('DeepScan catch-up affordance', () => {
     await settle();
     expect(mocks.get).toHaveBeenCalledTimes(1);
 
-    // The helper resolves a 404 as null → the action's then-branch
-    // refetches; the live read now reports the absence → the intro.
-    // (The refetch rejects the way the real 404 does — envelope(null)
-    // would be a malformed 200, not the backend's no_scan_job 404.)
     mocks.post.mockRejectedValueOnce(new ApiError('no_scan_job', 404, 'no_scan_job'));
     mocks.get.mockRejectedValueOnce(new ApiError('no_scan_job', 404, 'no_scan_job'));
     fireEvent.click(screen.getByTestId('deep-scan-catchup'));
@@ -572,8 +525,6 @@ describe('DeepScan catch-up affordance', () => {
 });
 
 describe('DeepScan poll lifecycle', () => {
-  // Fake-timer advance wrapped in act: each tick's settle must land inside
-  // the React act scope to observe the re-render it triggers.
   const tick = (ms: number) =>
     act(async () => {
       await vi.advanceTimersByTimeAsync(ms);
@@ -604,7 +555,6 @@ describe('DeepScan poll lifecycle', () => {
     await tick(3_000);
     expect(mocks.get).toHaveBeenCalledTimes(3);
 
-    // The next tick observes a settled job (paused) — after it, silence.
     mocks.get.mockResolvedValue(envelope({ ...runningJob, status: 'paused' }));
     await tick(3_000);
     expect(mocks.get).toHaveBeenCalledTimes(4);
@@ -639,9 +589,6 @@ describe('DeepScan poll lifecycle', () => {
   });
 });
 
-// The scan-shaped wrappers around the range manager's sampler: the same
-// honesty rules (≥2 samples ≥6s apart, voided on pause, voided when the
-// cursor walks backwards) must hold through the scan mapping.
 describe('scan ETA sampler', () => {
   const walking = (cursorBlock: number): ScanJob => ({
     ...runningJob,
@@ -671,7 +618,6 @@ describe('scan ETA sampler', () => {
     );
     expect(estimateScanEta(shortWindow.samples, walking(160_000))).toBeNull();
 
-    // One more millisecond of span tips it over the threshold.
     const ok = recordScanEtaSample(
       recordScanEtaSample(undefined, walking(150_000), 0),
       walking(160_000),
@@ -681,7 +627,6 @@ describe('scan ETA sampler', () => {
   });
 
   it('extrapolates the remaining walk from the sampled rate', () => {
-    // 10,000 blocks in 10s → 1,000 blocks/s; 40,000 to toBlock → 40s.
     const tracker = recordScanEtaSample(
       recordScanEtaSample(undefined, walking(150_000), 0),
       walking(160_000),
@@ -702,7 +647,6 @@ describe('scan ETA sampler', () => {
     tracker = recordScanEtaSample(tracker, { ...walking(160_000), status: 'paused' }, 8_000);
     expect(tracker).toEqual({ status: 'paused', samples: [] });
 
-    // The resume restarts from one fresh observation.
     tracker = recordScanEtaSample(tracker, walking(160_100), 9_000);
     expect(tracker.samples).toEqual([{ t: 9_000, block: 160_100 }]);
     expect(estimateScanEta(tracker.samples, walking(160_100))).toBeNull();
@@ -712,7 +656,6 @@ describe('scan ETA sampler', () => {
     let tracker = recordScanEtaSample(undefined, walking(150_000), 0);
     tracker = recordScanEtaSample(tracker, walking(160_000), 7_000);
 
-    // Force-restart reset the cursor behind the window's floor.
     tracker = recordScanEtaSample(tracker, walking(100_000), 8_000);
     expect(tracker.samples).toEqual([{ t: 8_000, block: 100_000 }]);
     expect(estimateScanEta(tracker.samples, walking(100_000))).toBeNull();

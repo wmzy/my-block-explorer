@@ -1,18 +1,3 @@
-// The DuckDB adapter must create the PARENT DIRECTORY OF THE DATABASE IT
-// WAS ASKED TO OPEN, not a hardcoded `data/`.
-//
-// It mkdir'd `join(process.cwd(), 'data')` regardless of the connection
-// string, so any database in a nested path failed to open with "Cannot
-// open file ...: No such file or directory" on a fresh install. (The
-// historical trigger was the per-chain event stores at
-// `data/chains/{mainnet,testnet}/{name}-{id}.db`; that subsystem is gone,
-// but a nested DATABASE_URL path is still real.)
-//
-// The parent must be derived from the resolved dbPath, which also covers a
-// relative DATABASE_URL (the documented default 'duckdb://data/blockchain.db')
-// whose dirname is relative to cwd.
-//
-// These tests drive the real adapter against a temp directory.
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, mkdirSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -37,7 +22,6 @@ afterEach(() => {
 describe('createDuckDBAdapter creates the parent directory of its own path', () => {
   it('opens a database in a two-level nested path that does not exist yet', async () => {
     const root = tempRoot();
-    // Exactly the shape ChainDatabaseManager builds: data/chains/mainnet/x.db
     const dbPath = join(root, 'data', 'chains', 'mainnet', 'ethereum-1.db');
 
     const adapter = createDuckDBAdapter(`duckdb://${dbPath}`);
@@ -82,22 +66,14 @@ describe('createDuckDBAdapter creates the parent directory of its own path', () 
   it('creates the parent of a relative connection string resolved against cwd', async () => {
     const root = tempRoot();
     const previousCwd = process.cwd();
-    // A symlink keeps ./drizzle (migrations are resolved relative to cwd)
-    // reachable while the relative path itself lands in the temp tree.
     const workDir = join(root, 'work');
     mkdirSync(workDir, { recursive: true });
     symlinkSync(join(process.cwd(), 'drizzle'), join(workDir, 'drizzle'), 'dir');
     process.chdir(workDir);
     try {
-      // The documented default shape: duckdb://data/blockchain.db
-      // (relative — dirname() is 'data', which mkdir resolves against
-      // cwd). A full open proves the awaited directory creation happened
-      // BEFORE the file was touched; the assertion is on the directory
-      // because DuckDB may not flush the .db file until close.
       const adapter = createDuckDBAdapter('duckdb://data/blockchain.db');
       try {
         await adapter.unsafe('CREATE TABLE t (id INTEGER)');
-        // Relative paths resolve against cwd, which is workDir here.
         expect(existsSync(join(workDir, 'data'))).toBe(true);
       } finally {
         await adapter.end();

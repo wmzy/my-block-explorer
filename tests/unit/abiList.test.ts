@@ -1,8 +1,3 @@
-// abiList pure-helper tests: category bucketing (view/pure vs
-// nonpayable/payable split, singleton entries into `other`), canonical
-// dedup-key stability, human signature formatting, and the merged-copy
-// contract — selected entries in original ABI order with EVERY error
-// definition riding along, deduped by key.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -33,8 +28,6 @@ describe('abiList categoryOf', () => {
       'write',
     );
     expect(categoryOf({ type: 'function', name: 'd', stateMutability: 'payable' })).toBe('write');
-    // Old ABIs omit stateMutability; Solidity's implicit default is
-    // nonpayable, so the entry mutates.
     expect(categoryOf({ type: 'function', name: 'e' })).toBe('write');
   });
 
@@ -68,7 +61,6 @@ describe('abiList categorize and counts', () => {
     expect(buckets.event.map(entry => entry.name)).toEqual(['Transfer']);
     expect(buckets.error.map(entry => entry.name)).toEqual(['Unauthorized']);
     expect(buckets.other.map(entry => entry.type)).toEqual(['constructor']);
-    // All five keys always exist so callers never branch on presence.
     expect(Object.keys(buckets).sort()).toEqual([...ABI_CATEGORY_ORDER].sort());
   });
 
@@ -88,7 +80,6 @@ describe('abiList abiEntryKey', () => {
     expect(abiEntryKey({ type: 'function', name: 'transfer', inputs: [{ type: 'address' }] })).toBe(
       'function:transfer(address)',
     );
-    // Overloads with different arg counts or types stay distinct.
     expect(abiEntryKey({ type: 'function', name: 'transfer', inputs: [] })).toBe(
       'function:transfer()',
     );
@@ -172,7 +163,6 @@ describe('abiList buildAbiCopy', () => {
       { type: 'error', name: 'InsufficientBalance', inputs: [{ type: 'uint256' }] },
       { type: 'event', name: 'Transfer' },
     ]);
-    // The payload is pretty-printed JSON (paste-friendly).
     expect(copy).toBe(JSON.stringify(JSON.parse(copy), null, 2));
   });
 

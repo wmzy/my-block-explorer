@@ -1,8 +1,3 @@
-// CompileVerifyService.verifyByCompilation end to end with every boundary
-// mocked (version list fetch, compiler load, on-chain code) — no network,
-// no real soljson. Pins the honesty contract: match tiers, the saved
-// payload, EOA refusal, contract-name enforcement, compile-error pass-
-// through, and the typed offline/compiler failures.
 import { describe, it, expect, vi } from 'vitest';
 import type { Address } from 'viem';
 
@@ -30,8 +25,6 @@ const LIST = {
   releases: { '0.8.37': `soljson-v${LONG_VERSION}.cjs` },
 };
 
-// Real-shape auxdata (ipfs variant) so metadata-only tiers exercise the
-// actual splitter.
 const AUXDATA =
   'a2656970667358221220567d602f5bb4729467e6780a0a4546c7dcd1d07987b4bb2fb9b3b923b097c72b64736f6c6343000825';
 const auxdataBlock = (payload: string): string => {
@@ -143,7 +136,6 @@ describe('verifyByCompilation — match tiers', () => {
     });
     expect(outcome.ok).toBe(false);
     if (!outcome.ok && outcome.kind === 'mismatch') {
-      // RUNTIME is 18 bytes; the compiled side differs in its final byte.
       expect(outcome.comparison.firstDiffByteOffset).toBe(RUNTIME.length / 2 - 1);
       expect(outcome.message).toContain('byte 17');
     } else {
@@ -159,7 +151,6 @@ describe('verifyByCompilation — match tiers', () => {
     });
     expect(outcome.ok).toBe(true);
     if (outcome.ok) {
-      // Sorted by file name; sourceCode is the first file's content.
       expect(outcome.saved.sourceFiles.map(f => f.filename)).toEqual(['A.sol', 'B.sol']);
       expect(outcome.saved.sourceCode).toBe('contract A {}');
       expect(outcome.saved.compilerVersion).toBe(LONG_VERSION);
@@ -361,9 +352,6 @@ describe('verifyByCompilation — honest domain outcomes', () => {
   });
 });
 
-// The service reads the solc cache directory through an injectable dep
-// (its default reads data/solc-cache with readdir); tests answer from
-// this per-test holder so no filesystem or module mocking is involved.
 const cacheDirState = { files: [] as string[] };
 const readCacheDir = async (): Promise<string[]> => cacheDirState.files;
 

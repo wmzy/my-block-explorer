@@ -1,11 +1,3 @@
-// ChainCacheService contract: a dev-chain reset clear deletes ONLY the
-// chain's rows in the cached-data tables (contract_sources, storage_layouts
-// and the browse cache blocks/transactions), counts each table immediately
-// before its delete and reports those counts verbatim, and lets failures
-// propagate so the route can answer 500. The drizzle
-// client is faked (storageLayoutService.test.ts pattern) with the REAL
-// schema tables, so the captured predicates carry genuine drizzle
-// columns and bind values.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   addressScanFindings,
@@ -20,9 +12,6 @@ import {
 } from '@/database/schema';
 
 const state = vi.hoisted(() => {
-  // rows per table as drizzle's count() reports them ({ value } with a
-  // real number — the string-count normalization now lives in the count()
-  // mapper/sqlCountTotal, not in the service).
   const counts: Record<string, number> = {
     contract_sources: 3,
     storage_layouts: 2,
@@ -36,15 +25,10 @@ const state = vi.hoisted(() => {
   };
   return {
     counts,
-    // ordered log of db operations: ['count:contract_sources', 'delete:...', ...]
     ops: [] as Array<string>,
-    // raw where-predicate per op, in call order
     conditions: [] as Array<unknown>,
-    // when set, db.delete rejects with this error
     deleteError: null as Error | null,
-    // when set, db.delete rejects ONLY for this table (name in tableNameOf)
     failDeleteFor: null as string | null,
-    // transaction frame markers: 'begin@<ops length>', 'commit@…', 'rollback@…'
     tx: [] as Array<string>,
   };
 });
@@ -63,10 +47,6 @@ const tableNameOf = (table: unknown): string => {
 };
 
 vi.mock('@/database/drizzle', () => {
-  // One fake answers for the top-level db AND for the handle a transaction
-  // body receives — the service must issue its group on that handle (the
-  // real adapter's BEGIN/COMMIT/ROLLBACK is exercised in
-  // tests/integration/dbTransactionGroups.test.ts).
   const fakeDb = {
     select: () => ({
       from: (table: unknown) => ({
@@ -117,11 +97,6 @@ import { chainCacheService } from '@/services/ChainCacheService';
 
 const CHAIN = 31337;
 
-// drizzle lays an eq() predicate out as queryChunks
-// [glue, column, glue, Param(value), glue]. Scanning for the known
-// column identities (reference equality against the real schema) and for
-// the Param (the only chunk with both `value` and `encoder`) keeps the
-// scoping assertion independent of the glue ordering.
 function predicateParts(condition: unknown): { column: unknown; value: unknown } {
   const chunks = (condition as { queryChunks?: ReadonlyArray<unknown> } | null)?.queryChunks ?? [];
   let column: unknown = null;
@@ -196,7 +171,6 @@ describe('clearChainCachedData', () => {
   it('scopes every predicate (count and delete) to exactly this chain', async () => {
     await chainCacheService.clearChainCachedData(CHAIN);
 
-    // 4 cache families + 5 indexed families, count+delete each.
     expect(state.conditions).toHaveLength(18);
     for (const condition of state.conditions) {
       const { column, value } = predicateParts(condition);
@@ -263,14 +237,10 @@ describe('clearChainCachedData', () => {
   it('runs all five indexed count+delete pairs inside ONE transaction', async () => {
     await chainCacheService.clearChainCachedData(CHAIN);
 
-    // 4 ops precede the transaction (source/layout pairs); the browse-cache
-    // pair and all 10 indexed ops (5 counts + 5 deletes) land between
-    // begin/commit — one consistent state for the whole chain-scoped clear.
     expect(state.tx).toEqual(['begin@4', 'commit@18']);
   });
 
   it('rolls the indexed-side transaction back when a later delete fails, and propagates', async () => {
-    // The first four indexed pairs succeed; the scan-job delete fails.
     state.failDeleteFor = 'address_scan_jobs';
 
     await expect(chainCacheService.clearChainCachedData(CHAIN)).rejects.toThrow(

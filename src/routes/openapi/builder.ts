@@ -1,39 +1,27 @@
-// Shared vocabulary of the hand-maintained OpenAPI document: the loose
-// OpenAPI 3.1-shaped types, the schema/response/parameter builders and the
-// shapes reused across path groups. Pure helpers — no paths live here; the
-// document is assembled in src/routes/openapi.ts.
 import { z } from 'zod';
 import { listPaginationSchema } from '../../util/validation';
 
-// ---------------------------------------------------------------------------
-// Minimal local document types — OpenAPI 3.1-shaped, intentionally loose.
-// ---------------------------------------------------------------------------
-
-export type SchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
+type SchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
 
 export type SchemaObject = {
   type: SchemaType;
   description?: string;
   items?: SchemaObject;
-  /** Documented default for query params (display-only; the code clamps). */
   default?: string | number | boolean;
-  /** Numeric bounds emitted by the zod→JSON-Schema generator. */
   minimum?: number;
   maximum?: number;
-  /** Restricted value set (e.g. the literal-'1' opt-in flags). */
   enum?: string[];
-  /** Regular expression the value must match (e.g. selector shapes). */
   pattern?: string;
 };
 
-export type ObjectSchema = SchemaObject & {
+type ObjectSchema = SchemaObject & {
   type: 'object';
   properties?: Record<string, SchemaObject>;
 };
 
-export type MediaTypeName = 'application/json' | 'text/csv' | 'text/event-stream';
+type MediaTypeName = 'application/json' | 'text/csv' | 'text/event-stream';
 
-export type ResponseObject = {
+type ResponseObject = {
   description: string;
   content?: Partial<Record<MediaTypeName, { schema: ObjectSchema }>>;
 };
@@ -46,7 +34,7 @@ export type ParameterObject = {
   schema: SchemaObject;
 };
 
-export type RequestBodyObject = {
+type RequestBodyObject = {
   required: boolean;
   description?: string;
   content: { 'application/json': { schema: ObjectSchema } };
@@ -60,8 +48,6 @@ export type OperationObject = {
   parameters?: ParameterObject[];
   requestBody?: RequestBodyObject;
   responses: Record<string, ResponseObject>;
-  // OpenAPI 3.1 operation-level server override — used by the one debug
-  // path that lives outside the /api prefix.
   servers?: { url: string }[];
 };
 
@@ -80,10 +66,6 @@ export type OpenApiDocument = {
   tags: Array<{ name: string; description: string }>;
   paths: Record<string, PathItemObject>;
 };
-
-// ---------------------------------------------------------------------------
-// Small builders — the spec is data, these keep it readable.
-// ---------------------------------------------------------------------------
 
 export const str = (description?: string): SchemaObject => ({
   type: 'string',
@@ -117,7 +99,7 @@ export const ok = (schema: ObjectSchema, description = 'Success.'): ResponseObje
   content: { 'application/json': { schema } },
 });
 
-export const errorBody = fields({
+const errorBody = fields({
   error: str('Machine-readable reason code'),
   message: str('Optional human-readable detail'),
 });
@@ -161,12 +143,6 @@ export const q = (name: string, description: string, schema?: SchemaObject): Par
   schema: schema ?? str(),
 });
 
-/**
- * Pagination query params GENERATED from the zod-owned list contract
- * (util/validation listPaginationSchema) — the parser and this spec share
- * one definition. Per-route caps/defaults extend the same schema, so the
- * documented minimums/defaults cannot drift from the code.
- */
 export const generatedPaginationParams = (
   defaultLimit: number,
   maxLimit: number,
@@ -187,7 +163,6 @@ export const generatedPaginationParams = (
   ];
 };
 
-// Auth tier notes (mirrors the 🔓/🔐/🔒 legend in docs/API.md).
 export const AUTH_OPEN = '🔓 Open — no authentication required.';
 export const AUTH_OPT_IN =
   '🔐 Admin (opt-in tier): send the `x-admin-token` header matching the server\'s ' +
@@ -203,7 +178,6 @@ export const chainProps: Record<string, SchemaObject> = {
   chainName: str(),
 };
 
-// Shared loose response shapes.
 export const transactionShape: SchemaObject = fields({
   hash: str(),
   blockNumber: int(),
@@ -225,7 +199,3 @@ export const scanJobShape: ObjectSchema = fields({
   coverage: str('\'complete\' only for a finished genesis-anchored walk, else null'),
   updatedAt: str(),
 });
-
-// ---------------------------------------------------------------------------
-// The document itself.
-// ---------------------------------------------------------------------------

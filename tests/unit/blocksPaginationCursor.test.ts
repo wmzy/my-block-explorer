@@ -1,20 +1,3 @@
-// Block-list pagination cursor polarity.
-//
-// The Blocks list derives every page cursor as an EXCLUSIVE upper bound
-// (`anchor + 1` for page 1, `anchor - (page-1)*LIMIT + 1` for page N — see
-// views/Blocks/List.tsx), the same polarity as the transaction walk's
-// composite cursor. getLatestBlocks read the cursor as an INCLUSIVE start
-// block instead, so the anchored page 1 asked the RPC for `head + 1` — a
-// block that cannot exist yet — and the whole list rendered "Failed to read
-// block … from RPC" instead of the newest blocks once the anchor was
-// adopted (which happens on the first head answer, i.e. on every load).
-//
-// The tests below drive the real service through a client stub that refuses
-// blocks above the head, and assert the contract the view is written
-// against: an exclusively-bounded page returns exactly the blocks below the
-// cursor, consecutive pages tile without overlap or gap, and a page never
-// reads past the head.
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getLatestBlocks } from '@/util/blockRpcData';
 import { createRpcClient } from '@/util/realTimeData';
@@ -60,7 +43,6 @@ describe('getLatestBlocks cursor polarity', () => {
     installClient();
 
     const head = await getLatestBlocks(1, LIMIT);
-    // views/Blocks/List.tsx: cursor = anchored.head - (page-1)*LIMIT + 1
     const anchored = await getLatestBlocks(1, LIMIT, HEAD + 1n);
 
     expect(numbersOf(anchored.blocks)).toEqual(numbersOf(head.blocks));
@@ -84,8 +66,6 @@ describe('getLatestBlocks cursor polarity', () => {
   it('caps the walk at genesis when the cursor is clamped to 1n', async () => {
     installClient();
 
-    // views/Blocks/List.tsx clamps a cursor that would fall below the
-    // genesis boundary up to 1n: that page re-reads block 0 and stops.
     const deepest = await getLatestBlocks(1, LIMIT, 1n);
 
     expect(numbersOf(deepest.blocks)).toEqual([0]);

@@ -17,10 +17,6 @@ import { formatNumber, formatValue } from '@/util/format';
 
 import { transferRowStyle, userOpCaveatStyle } from './styles';
 
-// One ERC-4337 operation flattened for rendering: identity fields from
-// the calldata decode when it succeeded (or from the event otherwise),
-// joined to the receipt's outcome. A null success/gas triple means no
-// UserOperationEvent matched that op — stated, not fabricated.
 type UserOpRow = {
   sender: string;
   nonce: bigint;
@@ -30,14 +26,6 @@ type UserOpRow = {
   actualGasUsed: bigint | null;
 };
 
-// ERC-4337 bundle card: renders only when the called contract is a known
-// canonical EntryPoint AND the receipt carries at least one
-// UserOperationEvent (a plain deposit to the EntryPoint has no ops and
-// stays off the page). Rows prefer the decoded handleOps calldata joined
-// to the event outcomes by sender+nonce; when the calldata did not decode
-// (aggregated bundles, foreign shapes, truncated tails) the rows come
-// from the events alone under an explicit provenance note. Both decoders
-// are total — malformed input degrades to fewer/no rows, never an error.
 export function AccountAbstractionCard({
   chainId,
   version,
@@ -47,11 +35,8 @@ export function AccountAbstractionCard({
 }: {
   chainId: number;
   version: UserOpVersion;
-  /** Every UserOperationEvent found in the receipt (both ABI variants). */
   events: DecodedUserOperationEvent[];
-  /** null when the handleOps calldata did not decode. */
   decodedOps: DecodedUserOp[] | null;
-  /** Event outcomes aligned index-for-index with decodedOps. */
   results: (UserOpEventResult | undefined)[];
 }) {
   const rows: UserOpRow[] =
@@ -129,7 +114,6 @@ export function AccountAbstractionCard({
               </InfoItem>
               <InfoItem label="Actual Gas Cost">
                 {row.actualGasCost !== null ? (
-                  // Exact wei rides the title, same contract as the Value row.
                   <span title={`${row.actualGasCost} wei`}>
                     {formatValue(row.actualGasCost, symbol, nativeDecimals)}
                   </span>

@@ -1,20 +1,9 @@
-// Route-level contract of GET /api/chains/:chainId/contracts (the cached
-// contract directory): pagination follows the transactions list
-// conventions — default limit 50 / offset 0, junk 400s, negative offset
-// clamps to 0, runaway offsets clamp at the scan cap — except an over-cap
-// limit 400s instead of clamping. ?q= reaches the SQL layer as the shared
-// name-substring-or-address-prefix filter (lowercased needle), and rows
-// map to the honest summary shape (null names stay null, null isVerified
-// reads as false, datetimes normalize to ISO). The db layer is mocked
-// with a chainable stub, pinning the route↔SQL contract without DuckDB.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 type Row = Record<string, unknown>;
 
 const mocks = vi.hoisted(() => {
   const state = {
-    // Per db.select() call result queue (first = the page rows, second =
-    // the count rows); shift()ed in order.
     results: [] as Row[][],
     whereFilters: [] as unknown[],
     limitArgs: [] as unknown[],
@@ -22,9 +11,6 @@ const mocks = vi.hoisted(() => {
     rejectNext: false,
   };
 
-  // One select()'s chainable tail: the list path walks
-  // where→orderBy→limit→offset (thenable), the count path stops at where
-  // and awaits the tail itself — both must resolve the call's own rows.
   const makeTail = (rows: Row[]) => {
     const tail: Record<string, unknown> = {
       orderBy: () => tail,
@@ -64,9 +50,6 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@/database/init', () => ({
   db: { select: () => mocks.dbSelect() },
-  // SearchService's count queries route through this helper; the mock
-  // never executes them (dbSelect serves canned rows) but the export
-  // must exist for the import to bind.
   sqlCountTotal: (rows: ReadonlyArray<{ value: number }>) => rows[0]?.value || 0,
   contractSources: {
     chainId: { name: 'chain_id' },
@@ -78,11 +61,6 @@ vi.mock('@/database/init', () => ({
   },
 }));
 
-// The route module pulls the RPC/verification-oriented services for its
-// OTHER endpoints; stubbed so this test imports only the directory path's
-// real code (SearchService's listCachedContracts over the mocked db). The
-// three lookup services behind SearchService's singleton are stubbed for
-// the same reason — this test never runs a remote search.
 vi.mock('@/services/ContractSourceService', () => ({ contractSourceService: {} }));
 vi.mock('@/services/ContractInteractionService', () => ({ contractInteractionService: {} }));
 vi.mock('@/services/IdeService', () => ({
@@ -96,11 +74,6 @@ vi.mock('@/services/AddressService', () => ({ addressService: {} }));
 
 import app from '@/routes/contracts';
 
-// Walks a drizzle SQL condition and collects every raw literal embedded
-// into its queryChunks (the eq() chainId, the contains()/starts_with()
-// needles) — the observable surface of the ?q= filter without a database.
-// StringChunks are objects (their text lives in .value, not in the chunk
-// list), so only genuine interpolations surface here.
 const collectSqlParams = (node: unknown, out: unknown[] = []): unknown[] => {
   if (node === null || typeof node !== 'object') {
     if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
@@ -155,7 +128,6 @@ describe('GET /chains/:chainId/contracts', () => {
       },
     ]);
     expect(body.total).toBe(12);
-    // Echo of the applied filter/offset (absent filter reads null, not '').
     expect(body.q).toBeNull();
     expect(body.offset).toBe(0);
   });
@@ -199,7 +171,6 @@ describe('GET /chains/:chainId/contracts', () => {
     const res = await app.request('/chains/1/contracts?offset=abc');
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('invalid_offset');
-    // Failed validation never reaches the db.
     expect(mocks.dbSelect).not.toHaveBeenCalled();
   });
 
@@ -217,12 +188,8 @@ describe('GET /chains/:chainId/contracts', () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    // The filter survives the round trip as the trimmed query.
     expect(body.q).toBe('Uni');
 
-    // Both selects (rows + count) carry the same filter; its literals are
-    // the scoped chainId and the lowercased needle (once for contains()
-    // on the name, once for starts_with() on the address).
     expect(mocks.state.whereFilters).toHaveLength(2);
     const params = collectSqlParams(mocks.state.whereFilters[0]);
     expect(params).toContain(1);
@@ -232,7 +199,6 @@ describe('GET /chains/:chainId/contracts', () => {
   it('omits the name filter entirely without ?q=', async () => {
     await app.request('/chains/1/contracts');
     const params = collectSqlParams(mocks.state.whereFilters[0]);
-    // Only the chainId scope — no needle literals.
     expect(params.filter(p => typeof p === 'string')).toEqual([]);
     expect(params).toContain(1);
   });

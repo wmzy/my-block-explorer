@@ -1,21 +1,10 @@
-// Focused jsdom tests for the NFT Holdings per-item metadata previews:
-// the section rides the nftMetadata service (mocked here — its own file
-// tests resolution) and must degrade honestly per item: 'ok' renders
-// thumbnail + name (nulls handled), 'unavailable' a muted chip, 'none'
-// nothing beyond the existing sample-id display, and pending renders
-// shimmer skeletons INSIDE the metadata slot only. The 24-item preview
-// cap must disclose itself instead of implying completeness.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import NftHoldings from '@/views/Address/NftHoldings';
+import { renderNftHoldings } from './helpers/token/renderNftHoldings';
 import type { NftMetadataOutcome } from '@/services/nftMetadata';
-// Type-only import: erased at runtime, so the vi.mock below is unaffected.
 import type { TokenTransfer } from '@/services/tokenTransfers';
 
-// Per-test knob: what useNftMetadata hands the section. `undefined` models
-// the in-flight batch; a Map models a settled one.
 type NftMetadataMocks = {
   chainId: number;
   holder: string;
@@ -42,9 +31,6 @@ vi.mock('@/services/nftMetadata', async importOriginal => {
   };
 });
 
-// The metadata service's default reader is never reached (the hook above
-// is mocked); this only keeps the shared-signature classification of any
-// stray erc20-or-erc721 fixture hermetic.
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({
     readContract: async () => {
@@ -53,8 +39,6 @@ vi.mock('@/util/realTimeData', () => ({
   })),
 }));
 
-// ERC-1155 single transfers give the holder `amount` of `tokenId` — no
-// shared-signature classification involved.
 function mintRows(ids: readonly string[]): TokenTransfer[] {
   return ids.map((tokenId, index) => ({
     txHash: `0xdead${index}`,
@@ -71,27 +55,13 @@ function mintRows(ids: readonly string[]): TokenTransfer[] {
   }));
 }
 
-function Host() {
-  return (
-    <NftHoldings
-      transfers={mocks.transfers}
-      address={mocks.holder}
-      chainId={mocks.chainId}
-      loading={false}
-    />
-  );
-}
-
-const routes = createRoutes([{ path: '/', component: () => Promise.resolve(Host) }]);
-
 const renderSection = async () => {
-  const view = render(
-    <MemoryRouter routes={routes} initialEntries={['/']}>
-      <View />
-    </MemoryRouter>,
-  );
-  // The route component mounts through an async loader — wait for the
-  // section before asserting on it.
+  const view = renderNftHoldings(() => ({
+    transfers: mocks.transfers,
+    address: mocks.holder,
+    chainId: mocks.chainId,
+    loading: false,
+  }));
   await screen.findByText('NFT Holdings (discovered)');
   return view;
 };
@@ -132,7 +102,7 @@ describe('NftHoldings metadata previews', () => {
     await renderSection();
 
     expect(screen.getByText('NFT Holdings (discovered)')).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument(); // sample id stays
+    expect(screen.getByText('1')).toBeInTheDocument();
     expect(screen.queryByTestId('nft-item-chip')).toBeNull();
     expect(screen.queryByText('metadata unavailable')).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
@@ -168,7 +138,6 @@ describe('NftHoldings metadata previews', () => {
 
     const img = screen.getByAltText('token 4');
     expect(img).toHaveAttribute('src', 'https://ipfs.io/ipfs/img4.png');
-    // One chip, no name text inside it.
     expect(screen.getByTestId('nft-item-chip').textContent).toBe('');
   });
 
@@ -183,7 +152,6 @@ describe('NftHoldings metadata previews', () => {
     fireEvent.error(screen.getByAltText('Broken'));
     expect(screen.getByTitle('image failed to load')).toBeInTheDocument();
     expect(screen.queryByRole('img')).toBeNull();
-    // The name row survives the image failure.
     expect(screen.getByText('Broken')).toBeInTheDocument();
   });
 
@@ -192,10 +160,8 @@ describe('NftHoldings metadata previews', () => {
 
     const { container } = await renderSection();
 
-    // Rows are already fully rendered — nothing waits on the metadata.
     expect(screen.getByText('NFT Holdings (discovered)')).toBeInTheDocument();
     expect(screen.getByText('2 ids · 2 units total')).toBeInTheDocument();
-    // One shimmer box per pending item, inside the strip only.
     const shimmers = container.querySelectorAll(`[aria-hidden="true"]`);
     expect(shimmers.length).toBe(2);
     expect(screen.queryByText('metadata unavailable')).toBeNull();
@@ -208,7 +174,6 @@ describe('NftHoldings metadata previews', () => {
     const { container } = await renderSection();
 
     expect(screen.getByText('showing first 24 of 26 held items')).toBeInTheDocument();
-    // Pending metadata: exactly 24 skeleton slots, not 26.
     expect(container.querySelectorAll(`[aria-hidden="true"]`).length).toBe(24);
     expect(screen.getByText('26 ids · 26 units total')).toBeInTheDocument();
   });
@@ -219,7 +184,6 @@ describe('NftHoldings metadata previews', () => {
       ...mintRows(Array.from({ length: 20 }, (_, i) => String(i + 1))),
       ...mintRows(['1']).map(row => ({ ...row, token: otherToken })),
     ];
-    // 21 owned items total: no cap line, strip items 20 + 1.
     const { container } = await renderSection();
 
     expect(screen.queryByText(/showing first/)).toBeNull();

@@ -1,58 +1,31 @@
-// Pure validator for eth_call-style state overrides (foundry/cast
-// parity) as they arrive on the JSON wire: a map keyed by address, each
-// entry overriding that account for the duration of one simulated call.
-//
-// The validator never throws; every rejection comes back as a
-// field-path'd sentence so the API can answer 400 with actionable
-// details. Values are kept exactly as given (hex strings, no numeric
-// coercion) — the RPC layer owns bigint conversion.
-
 import { HEX_ADDRESS_RE } from './address';
-// Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from './isRecord';
 
-/** One account's override; at least one field is required per entry. */
 export type StateOverrideEntry = {
-  /** Wei balance as a canonical hex quantity (e.g. '0x1'). */
   balance?: `0x${string}`;
-  /** Account nonce as a canonical hex quantity (e.g. '0x1'). */
   nonce?: `0x${string}`;
-  /** Deployed bytecode as even-length hex bytes, at least one byte. */
   code?: `0x${string}`;
-  /** Full storage replacement: 32-byte slot hex → 32-byte value hex. */
   state?: Record<`0x${string}`, `0x${string}`>;
-  /** Per-slot storage patch: 32-byte slot hex → 32-byte value hex. */
   stateDiff?: Record<`0x${string}`, `0x${string}`>;
 };
 
-/** Address hex (any casing, exactly as given) → that account's override. */
 export type StateOverride = Record<string, StateOverrideEntry>;
 
-export type StateOverrideParseResult =
+type StateOverrideParseResult =
   { ok: true; value: StateOverride } | { ok: false; details: string[] };
 
-// Hex quantity: 0x-prefixed, canonical — zero or no leading zeros.
 const HEX_QUANTITY_RE = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/;
-// Bytecode: 0x-prefixed whole bytes, at least one byte (≥ 2 hex chars).
 const HEX_BYTES_RE = /^0x(?:[0-9a-fA-F]{2})+$/;
-// Storage slot or value: exactly 32 bytes.
 const HEX_32_BYTE_RE = /^0x[0-9a-fA-F]{64}$/;
-// Address key shape (0x-prefixed, 40 hex chars, any casing): the
-// canonical HEX_ADDRESS_RE imported from ./address above.
 
-// Caps mirror what one eth_call override can usefully express without
-// becoming a state upload; they also bound request size.
 const MAX_ADDRESSES = 10;
 const MAX_SLOTS_PER_MAP = 32;
 
-// Keeps echoed raw values in error sentences bounded.
 const preview = (raw: unknown): string => {
   const text = typeof raw === 'string' ? raw : (JSON.stringify(raw) ?? String(raw));
   return text.length > 42 ? `${text.slice(0, 42)}…` : text;
 };
 
-// Validates one state/stateDiff map: every key and value must be a
-// 32-byte hex string. Returns null (after appending details) if invalid.
 const parseStorageMap = (
   address: string,
   field: 'state' | 'stateDiff',
@@ -90,11 +63,6 @@ const parseStorageMap = (
   return valid ? map : null;
 };
 
-/**
- * Validate a wire-format state override. Never throws — all rejections
- * come back as `{ ok: false, details }` with one field-path'd sentence
- * per problem ('<address>.<field>: …' or 'stateOverride: …').
- */
 export function parseStateOverride(raw: unknown): StateOverrideParseResult {
   if (!isRecord(raw)) {
     return { ok: false, details: ['stateOverride: must be an object keyed by address'] };

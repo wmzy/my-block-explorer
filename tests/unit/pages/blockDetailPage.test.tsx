@@ -1,20 +1,12 @@
-// Block detail view tests: the error-path fork added for future block
-// numbers, plus the header finality badge. The service hook and the RPC
-// client factory are mocked, so the error cases pin which presentation the
-// view picks when the block fetch fails: "does not exist yet" guidance
-// (with escape links) only when the requested number is beyond the chain
-// head, the genuine error UI otherwise, and no extra RPC call on the happy
-// path. The finality cases pin that the badge compares the viewed number
-// against the polled heads and renders nothing while those are unknown.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, View, createRoutes } from '@native-router/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { renderAtRoutes } from './helpers/renderAtRoutes';
+import { mockUseFinalityHeads } from './helpers/finalityHeadsMock';
+import './helpers/copyableHashMock';
 import BlockDetail from '@/views/Blocks/Detail';
 
 vi.mock('@/components/TopNavigation', () => ({
-  // Clicking the nav invokes onChainChange — the vehicle for the
-  // chain-switch test (Sepolia is the configured second chain).
   default: ({
     currentChainId,
     onChainChange,
@@ -33,52 +25,20 @@ vi.mock('@/components/TopNavigation', () => ({
   ),
 }));
 
-// CopyableHash still takes plain href strings; stubbed here to keep the
-// view test isolated from the shared component internals.
-vi.mock('@/components/ui/CopyableHash', () => ({
-  CopyableHash: ({
-    value,
-    truncated,
-    href,
-  }: {
-    value: string;
-    truncated?: string;
-    href?: string;
-  }) => (href ? <a href={href}>{truncated ?? value}</a> : <span>{truncated ?? value}</span>),
-}));
-
-vi.mock('@/config/chains', () => ({
-  // Lazy full-registry loader consumed by UnsupportedChainState; the
-  // factory mock must model every export the view imports.
-  ensureBuiltInChainsLoaded: () => Promise.resolve(),
-  getChainInfo: (chainId: number) => {
-    if (chainId === 1) return { id: 1, name: 'Ethereum', nativeCurrency: { symbol: 'ETH' } };
-    if (chainId === 11155111)
-      return { id: 11155111, name: 'Sepolia', nativeCurrency: { symbol: 'ETH' } };
-    return null;
-  },
-  getChainName: (chainId: number) =>
-    chainId === 1
-      ? 'Ethereum'
-      : chainId === 11155111
-        ? 'Sepolia'
-        : chainId === 137
-          ? 'Polygon'
-          : 'Unknown',
-  // Only Sepolia is a testnet in this fixture.
-  getChainType: (chainId: number) => (chainId === 11155111 ? 'testnet' : 'mainnet'),
-  // Consumed by the Burnt Fees / withdrawals rows.
-  getChainSymbol: () => 'ETH',
-  getNativeDecimals: () => 18,
-  // Consumed by the Landing helpers behind UnsupportedChainState.
-  isChainSupported: (chainId: number) => chainId === 1 || chainId === 11155111,
-  // In-card recovery links rendered by UnsupportedChainState.
-  POPULAR_CHAINS: [
-    { id: 1, name: 'Ethereum' },
-    { id: 137, name: 'Polygon' },
-  ],
-  getSortedChains: () => [{ id: 1, name: 'Ethereum' }],
-}));
+vi.mock('@/config/chains', async () =>
+  (await import('./helpers/chainsConfigMock')).createChainsConfigMock(
+    [
+      { id: 1, name: 'Ethereum' },
+      { id: 11155111, name: 'Sepolia' },
+      { id: 137, name: 'Polygon', supported: false },
+    ],
+    {
+      getChainType: (chainId: number) => (chainId === 11155111 ? 'testnet' : 'mainnet'),
+      getChainSymbol: () => 'ETH',
+      getNativeDecimals: () => 18,
+    },
+  ),
+);
 
 vi.mock('@/util/format', async importOriginal => {
   const actual = await importOriginal<typeof import('@/util/format')>();
@@ -124,26 +84,6 @@ vi.mock('@/services/chainRpc', () => ({
   useBlockByNumber: (...args: unknown[]) => mockUseBlockByNumber(...args),
 }));
 
-// The header Safe/Finalized badge's heads come from the finality service's
-// polled hook, stubbed here (its RPC tag lookups would otherwise go through
-// the mocked createRpcClient). The pure finalityLabelFor stays real so the
-// cases pin the genuine boundary semantics.
-type FinalityHookResult = { data?: { safe?: number; finalized?: number } };
-
-const { mockUseFinalityHeads } = vi.hoisted(() => ({
-  mockUseFinalityHeads: vi.fn<(...args: unknown[]) => FinalityHookResult>(),
-}));
-
-vi.mock('@/services/blocks', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/services/blocks')>();
-  return {
-    ...actual,
-    useFinalityHeads: (...args: unknown[]) => mockUseFinalityHeads(...args),
-  };
-});
-
-// The view's head lookup goes through the shared RPC client factory; the
-// mock keeps the one eth_blockNumber call observable without a network.
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: async () => ({ getBlockNumber: mockGetBlockNumber }),
 }));
@@ -162,22 +102,26 @@ const makeBlock = (number: number) => ({
 
 const ZERO_PARENT_HASH = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-// Landing marker for the chain-switch navigation test: the new chain's
-// home route.
 const ChainHomeStub = () => <div data-testid="chain-home" />;
 
 const renderBlockDetail = (path: string) =>
-  render(
-    <MemoryRouter
-      routes={createRoutes([
-        { path: '/chain/:chainId/block/:blockNumber', component: () => BlockDetail },
-        { path: '/chain/:chainId', component: () => ChainHomeStub },
-      ])}
-      initialEntries={[path]}
-    >
-      <View />
-    </MemoryRouter>,
-  );
+  renderAtRoutes(path, [
+    { path: '/chain/:chainId/block/:blockNumber', component: () => BlockDetail },
+    { path: '/chain/:chainId', component: () => ChainHomeStub },
+  ]);
+
+const renderFutureBlock = async () => {
+  mockUseBlockByNumber.mockReturnValue({
+    data: undefined,
+    loading: false,
+    error: new Error('Header not found'),
+    refetch: mockRefetchBlock,
+  });
+  mockGetBlockNumber.mockResolvedValue(123n);
+  const view = renderBlockDetail('/chain/1/block/999999999');
+  await act(async () => {});
+  return view;
+};
 
 describe('BlockDetail view', () => {
   beforeEach(() => {
@@ -188,7 +132,6 @@ describe('BlockDetail view', () => {
       error: undefined,
       refetch: mockRefetchBlock,
     });
-    // Heads unknown by default: no finality badge unless a case sets heads.
     mockUseFinalityHeads.mockReturnValue({ data: undefined });
   });
 
@@ -203,9 +146,6 @@ describe('BlockDetail view', () => {
     expect(await screen.findByText('Block Details')).toBeInTheDocument();
     expect(screen.getByText('18,000,001')).toBeInTheDocument();
     expect(screen.getByText(/View 150 Transactions/)).toBeInTheDocument();
-    // Hash rows are copyable/navigable instead of plain text: the block
-    // hash is copy-only (the route is by number), the parent hash links to
-    // block N-1, and the miner links to its address page.
     expect(screen.getByText('0xhash18000001').closest('a')).toBeNull();
     expect(screen.getByText('0xparent18000001').closest('a')?.getAttribute('href')).toBe(
       '/chain/1/block/18000000',
@@ -216,7 +156,6 @@ describe('BlockDetail view', () => {
         .closest('a')
         ?.getAttribute('href'),
     ).toBe('/chain/1/address/0x1234567890abcdef1234567890abcdef12345678');
-    // Happy path: the error-only head lookup never fires.
     expect(mockGetBlockNumber).not.toHaveBeenCalled();
   });
 
@@ -229,8 +168,6 @@ describe('BlockDetail view', () => {
     renderBlockDetail('/chain/1/block/0');
 
     expect(await screen.findByText('Block Details')).toBeInTheDocument();
-    // Genesis has no parent block to visit: the zero parent hash stays
-    // copyable-only while the miner keeps its address link.
     expect(screen.getByText(ZERO_PARENT_HASH).closest('a')).toBeNull();
     expect(
       screen
@@ -259,7 +196,6 @@ describe('BlockDetail view', () => {
     expect(screen.getByText('View blocks list').closest('a')?.getAttribute('href')).toBe(
       '/chain/1/blocks',
     );
-    // The raw RPC error is replaced by the guidance, not shown beside it.
     expect(screen.queryByText(/Header not found/)).not.toBeInTheDocument();
   });
 
@@ -270,8 +206,6 @@ describe('BlockDetail view', () => {
       error: new Error('Header not found'),
       refetch: mockRefetchBlock,
     });
-    // Head far above the requested number: a missing block, not a future
-    // one — the raw error stays.
     mockGetBlockNumber.mockResolvedValue(1_000_000_000_000n);
     renderBlockDetail('/chain/1/block/999999999');
 
@@ -295,7 +229,6 @@ describe('BlockDetail view', () => {
 
   it('renders Burnt Fees as baseFeePerGas × gasUsed in native units', async () => {
     mockUseBlockByNumber.mockReturnValue({
-      // 20 gwei × 15,000,000 gas = 0.3 ETH.
       data: { ...makeBlock(19_500_002), baseFeePerGas: '20000000000' },
       loading: false,
       error: undefined,
@@ -305,7 +238,6 @@ describe('BlockDetail view', () => {
     expect(await screen.findByText('Block Details')).toBeInTheDocument();
     expect(screen.getByText('Burnt Fees')).toBeInTheDocument();
     expect(screen.getByText('0.3 ETH')).toBeInTheDocument();
-    // No blob gas on the RPC payload: neither blob row renders.
     expect(screen.queryByText('Blob Gas Used')).not.toBeInTheDocument();
     expect(screen.queryByText('Excess Blob Gas')).not.toBeInTheDocument();
   });
@@ -314,7 +246,7 @@ describe('BlockDetail view', () => {
     mockUseBlockByNumber.mockReturnValue({
       data: {
         ...makeBlock(19_500_002),
-        blobGasUsed: '393216', // exactly 3 blobs (131,072 gas each)
+        blobGasUsed: '393216',
         excessBlobGas: '720896',
       },
       loading: false,
@@ -326,7 +258,6 @@ describe('BlockDetail view', () => {
     expect(screen.getByText('393,216 (3 blobs)')).toBeInTheDocument();
     expect(screen.getByText('Excess Blob Gas')).toBeInTheDocument();
     expect(screen.getByText('720,896')).toBeInTheDocument();
-    // No baseFeePerGas: the burnt-fees row stays out entirely.
     expect(screen.queryByText('Burnt Fees')).not.toBeInTheDocument();
   });
 
@@ -354,13 +285,13 @@ describe('BlockDetail view', () => {
             index: '0',
             validatorIndex: '1234567',
             address: '0x1111111111111111111111111111111111111111',
-            amount: '1159655', // gwei → 0.001159655 ETH
+            amount: '1159655',
           },
           {
             index: '1',
             validatorIndex: '7654321',
             address: '0x2222222222222222222222222222222222222222',
-            amount: '1000000000', // exactly 1 ETH
+            amount: '1000000000',
           },
         ],
       },
@@ -371,15 +302,12 @@ describe('BlockDetail view', () => {
 
     expect(await screen.findByText('Withdrawals (2)')).toBeInTheDocument();
 
-    // Collapsed by default: rows exist but stay hidden from assistive tech.
     const firstRow = screen.getByText('0x1111111111111111111111111111111111111111');
     expect(firstRow.closest('[aria-hidden="true"]')).not.toBeNull();
 
-    // Expand via the header toggle.
     fireEvent.click(screen.getByRole('button', { name: /Withdrawals \(2\)/ }));
     expect(firstRow.closest('[aria-hidden="false"]')).not.toBeNull();
 
-    // Each row: grouped validator index, linked address, exact ETH amount.
     expect(screen.getByText('1,234,567')).toBeInTheDocument();
     expect(screen.getByText('7,654,321')).toBeInTheDocument();
     expect(
@@ -395,23 +323,11 @@ describe('BlockDetail view', () => {
   it('refreshes the future-block hint from the 4 s head poll without refetching', async () => {
     vi.useFakeTimers();
     try {
-      mockUseBlockByNumber.mockReturnValue({
-        data: undefined,
-        loading: false,
-        error: new Error('Header not found'),
-        refetch: mockRefetchBlock,
-      });
-      mockGetBlockNumber.mockResolvedValue(123n);
-      renderBlockDetail('/chain/1/block/999999999');
-      // Settle the one-shot head probe's promise chain (fake timers do not
-      // flush bare microtasks on their own).
-      await act(async () => {});
+      await renderFutureBlock();
 
       expect(screen.getByText(/does not exist yet/)).toBeInTheDocument();
       expect(screen.getByText(/currently at block 123\./)).toBeInTheDocument();
 
-      // The head advances but stays below the request: the hint updates
-      // and the block fetch is NOT retried (it cannot exist yet).
       mockGetBlockNumber.mockResolvedValue(456n);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4_000);
@@ -426,21 +342,9 @@ describe('BlockDetail view', () => {
   it('refetches the block once the polled head reaches it, then stops polling', async () => {
     vi.useFakeTimers();
     try {
-      mockUseBlockByNumber.mockReturnValue({
-        data: undefined,
-        loading: false,
-        error: new Error('Header not found'),
-        refetch: mockRefetchBlock,
-      });
-      mockGetBlockNumber.mockResolvedValue(123n);
-      renderBlockDetail('/chain/1/block/999999999');
-      await act(async () => {});
+      await renderFutureBlock();
       expect(screen.getByText(/does not exist yet/)).toBeInTheDocument();
 
-      // The chain mines up to the requested number: the tick refetches the
-      // block detail (the mocked hook keeps erroring, so the view then
-      // honestly falls back to the RPC error — the data flow is what is
-      // pinned here).
       mockGetBlockNumber.mockResolvedValue(999_999_999n);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4_000);
@@ -448,7 +352,6 @@ describe('BlockDetail view', () => {
       expect(mockRefetchBlock).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/Header not found/)).toBeInTheDocument();
 
-      // Polling ended with the future state: further ticks must not fire.
       const callsAfterCatchUp = mockGetBlockNumber.mock.calls.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(12_000);
@@ -463,19 +366,9 @@ describe('BlockDetail view', () => {
   it('stops the automatic head polling after the ~5 minute budget', async () => {
     vi.useFakeTimers();
     try {
-      mockUseBlockByNumber.mockReturnValue({
-        data: undefined,
-        loading: false,
-        error: new Error('Header not found'),
-        refetch: mockRefetchBlock,
-      });
-      mockGetBlockNumber.mockResolvedValue(123n);
-      renderBlockDetail('/chain/1/block/999999999');
-      await act(async () => {});
+      await renderFutureBlock();
       expect(screen.getByText(/does not exist yet/)).toBeInTheDocument();
 
-      // ~5 minutes of 4 s ticks: the budget latch flips and the interval
-      // is torn down.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5 * 60_000);
       });
@@ -494,22 +387,12 @@ describe('BlockDetail view', () => {
   it('re-probes the head and retries the block fetch on Check again', async () => {
     vi.useFakeTimers();
     try {
-      mockUseBlockByNumber.mockReturnValue({
-        data: undefined,
-        loading: false,
-        error: new Error('Header not found'),
-        refetch: mockRefetchBlock,
-      });
-      mockGetBlockNumber.mockResolvedValue(123n);
-      renderBlockDetail('/chain/1/block/999999999');
-      await act(async () => {});
+      await renderFutureBlock();
       expect(screen.getByText(/does not exist yet/)).toBeInTheDocument();
 
       const headCallsBefore = mockGetBlockNumber.mock.calls.length;
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-      // The click itself retries the block fetch…
       expect(mockRefetchBlock).toHaveBeenCalledTimes(1);
-      // …and arms exactly one fresh head probe (the nonce effect).
       await act(async () => {});
       expect(mockGetBlockNumber.mock.calls.length).toBe(headCallsBefore + 1);
     } finally {
@@ -520,15 +403,7 @@ describe('BlockDetail view', () => {
   it('tears the head polling interval down on unmount', async () => {
     vi.useFakeTimers();
     try {
-      mockUseBlockByNumber.mockReturnValue({
-        data: undefined,
-        loading: false,
-        error: new Error('Header not found'),
-        refetch: mockRefetchBlock,
-      });
-      mockGetBlockNumber.mockResolvedValue(123n);
-      const view = renderBlockDetail('/chain/1/block/999999999');
-      await act(async () => {});
+      const view = await renderFutureBlock();
       expect(screen.getByText(/does not exist yet/)).toBeInTheDocument();
 
       view.unmount();
@@ -543,8 +418,6 @@ describe('BlockDetail view', () => {
   });
 
   it('shows a Finalized badge in the header for a block at or past the finalized head', async () => {
-    // Block == finalized (boundary): 'Finalized' wins over 'Safe' even
-    // though the safe head covers it too.
     mockUseBlockByNumber.mockReturnValue({
       data: makeBlock(17_999_998),
       loading: false,
@@ -560,8 +433,6 @@ describe('BlockDetail view', () => {
   });
 
   it('shows a Safe badge in the header for a block past finalized but within safe', async () => {
-    // finalized < block <= safe (block == safe here, the boundary): 'Safe'
-    // only — it is beyond the finalized head.
     mockUseBlockByNumber.mockReturnValue({
       data: makeBlock(17_999_999),
       loading: false,
@@ -583,7 +454,6 @@ describe('BlockDetail view', () => {
       error: undefined,
     };
 
-    // Hook still loading: no badge — absence of head data is not "pending".
     mockUseBlockByNumber.mockReturnValue(beyondSafe);
     mockUseFinalityHeads.mockReturnValue({ data: undefined });
     const stillLoading = renderBlockDetail('/chain/1/block/18000000');
@@ -592,8 +462,6 @@ describe('BlockDetail view', () => {
     expect(stillLoading.queryByText('Finalized')).not.toBeInTheDocument();
     stillLoading.unmount();
 
-    // Fetch answered but neither tag supported: heads = {} still earns
-    // nothing.
     mockUseFinalityHeads.mockReturnValue({ data: {} });
     const noTags = renderBlockDetail('/chain/1/block/18000000');
     expect(await noTags.findByText('Block Details')).toBeInTheDocument();
@@ -601,8 +469,6 @@ describe('BlockDetail view', () => {
     expect(noTags.queryByText('Finalized')).not.toBeInTheDocument();
     noTags.unmount();
 
-    // Heads known but the block is beyond safe: known-unknown — the block
-    // is genuinely not safe yet, so no badge rather than a misleading one.
     mockUseFinalityHeads.mockReturnValue({
       data: { safe: 17_999_999, finalized: 17_999_998 },
     });
@@ -630,7 +496,6 @@ describe('BlockDetail view', () => {
     expect(await screen.findByText(/Chain not supported/)).toBeInTheDocument();
     expect(screen.getByText(/chain ID 999/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to Mainnet' })).toHaveAttribute('href', '/chain/1');
-    // In-card chain list replaces the old '/' bounce CTA.
     expect(screen.getByRole('heading', { name: 'Open a supported chain' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Polygon/ })).toHaveAttribute('href', '/chain/137');
   });
@@ -647,17 +512,11 @@ describe('BlockDetail view', () => {
 
     fireEvent.click(screen.getByTestId('top-navigation'));
 
-    // Different chain = different block data: the switch must never show
-    // the new chain's same-numbered block as if it were the one being
-    // read — it lands on the new chain's home instead.
     expect(await screen.findByTestId('chain-home')).toBeInTheDocument();
     expect(screen.queryByText('Block Details')).not.toBeInTheDocument();
   });
 
   it('rejects a non-decimal block param with an explicit invalid state, not block 26 or NaN', async () => {
-    // Number("0x1A") === 26: the hex-looking param used to silently load
-    // block 26 (and worse shapes rendered NaN). The view now names the
-    // invalid param and pays for no lookups.
     mockUseBlockByNumber.mockReturnValue({
       data: undefined,
       loading: false,
@@ -667,8 +526,6 @@ describe('BlockDetail view', () => {
 
     expect(await screen.findByText(/Invalid block number/)).toBeInTheDocument();
     expect(screen.getByText(/"0x1A" is not a decimal block number/)).toBeInTheDocument();
-    // No error was raised by the fetch (it guarded the param itself), so
-    // neither the future-block head check nor any block data renders.
     expect(mockGetBlockNumber).not.toHaveBeenCalled();
     expect(screen.queryByText(/does not exist yet/)).not.toBeInTheDocument();
     expect(screen.queryByText('Block Details')).not.toBeInTheDocument();

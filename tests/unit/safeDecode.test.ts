@@ -1,18 +1,8 @@
-// Pure decoder tests for the Safe execTransaction calldata decoder: all
-// fixtures are built with viem's encodeFunctionData so the decoder is
-// exercised against canonical ABI encodings. Covers the happy path (every
-// typed field), the DELEGATECALL mapping, the honest signature-count
-// estimate (65-byte ECDSA packing, floored), and every rejection path —
-// wrong selector, truncated calldata (including the tail-truncation case
-// viem decodes leniently instead of throwing), empty input, and an
-// out-of-range operation byte.
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData, getAddress, parseAbi, toFunctionSelector } from 'viem';
 
 import { decodeSafeExecTransaction } from '@/util/safeDecode';
 
-// The same fragment the decoder uses, redeclared for fixture encoding —
-// the decoder's own fragment is exercised through the module import.
 const safeExecAbi = parseAbi([
   'function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address payable refundReceiver, bytes signatures) payable returns (bool success)',
 ]);
@@ -21,15 +11,12 @@ const INNER_TARGET = '0x28fab2ecd37becd3e6c5c7e0f180f35f0a2e6b42';
 const GAS_TOKEN = '0x5ab4258245c0fd068c47c11aaa4c071e630c8a21';
 const REFUND_RECEIVER = '0x7f1e14b5e5d1a2c3b4d5e6f70819202122232425';
 
-// ERC-20 transfer as the inner call: gives the decoded `data` a real
-// selector to resolve downstream.
 const innerTransferData = encodeFunctionData({
   abi: parseAbi(['function transfer(address to, uint256 amount) returns (bool)']),
   args: [INNER_TARGET, 1_000_000_000_000_000_000n],
 });
 
 type ExecFixture = {
-  /** Raw uint8 — tests deliberately pass out-of-enum values for rejection. */
   operation?: number;
   data?: `0x${string}`;
   signatures?: `0x${string}`;
@@ -93,9 +80,6 @@ describe('decodeSafeExecTransaction', () => {
   });
 
   it('returns null for calldata truncated inside the signatures blob', () => {
-    // Tail truncation of the final dynamic bytes param: viem decodes this
-    // leniently (fabricating the missing bytes) instead of throwing, so
-    // the round-trip guard is what must catch it.
     const full = encodeExec();
     const tailTruncated = full.slice(0, full.length - 20);
     expect(decodeSafeExecTransaction(tailTruncated)).toBeNull();
@@ -113,12 +97,10 @@ describe('decodeSafeExecTransaction', () => {
   });
 
   it('floors the signature-count estimate and handles an empty blob', () => {
-    // 3×65 + 10 spare bytes: the count is honest about being an estimate.
     expect(
       decodeSafeExecTransaction(encodeExec({ signatures: `0x${'ab'.repeat(205)}` }))
         ?.approximateSignatureCount,
     ).toBe(3);
-    // An empty signatures blob decodes fine — nothing was collected yet.
     const empty = decodeSafeExecTransaction(encodeExec({ signatures: '0x' }));
     expect(empty?.signatureByteLength).toBe(0);
     expect(empty?.approximateSignatureCount).toBe(0);
@@ -135,8 +117,6 @@ describe('decodeSafeExecTransaction', () => {
   });
 });
 
-// The selector constant pinned against viem's own derivation, so a typo in
-// the local fragment can never silently move the gate.
 describe('execTransaction selector', () => {
   it('is keccak-derived from the canonical signature', () => {
     expect(

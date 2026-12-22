@@ -1,6 +1,3 @@
-// Unit tests for the pure holdings aggregation: nets by standard and
-// direction, strict decimal parsing, zero-holding filtering, and the
-// documented ordering rules.
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -29,7 +26,6 @@ function row(fields: Partial<TokenTransfer>): TokenTransfer {
   };
 }
 
-// Injected classification stub: unknown unless the token maps otherwise.
 const classify =
   (entries: Record<string, SharedTokenClass>) =>
     (token: string): SharedTokenClass =>
@@ -71,11 +67,11 @@ describe('aggregateTokenHoldings erc20', () => {
   });
 
   it('keeps values beyond 2^53 exact', () => {
-    const huge = '340282366920938463463374607431768211456'; // 2^128
+    const huge = '340282366920938463463374607431768211456';
     const result = aggregateTokenHoldings(
       [
         row({ value: huge, direction: 'in' }),
-        row({ value: '9007199254740993', direction: 'out' }), // 2^53 + 1
+        row({ value: '9007199254740993', direction: 'out' }),
       ],
       classify({ [TOKEN_A]: 'erc20' }),
     );
@@ -146,9 +142,7 @@ describe('aggregateTokenHoldings erc1155', () => {
     const result = aggregateTokenHoldings(
       [
         row({ standard: 'erc1155-single', tokenIds: ['3'], amounts: ['50'], direction: 'in' }),
-        // Missing tokenIds/amounts: id falls back to '?', amount to value.
         row({ standard: 'erc1155-single', value: '20', direction: 'in' }),
-        // Empty arrays: same fallbacks, direction out.
         row({
           standard: 'erc1155-single',
           tokenIds: [],
@@ -188,9 +182,7 @@ describe('aggregateTokenHoldings erc1155', () => {
           amounts: ['10', 'abc', '30'],
           direction: 'in',
         }),
-        // amounts shorter than ids: only id '1' gets the out amount.
         row({ standard: 'erc1155-batch', tokenIds: ['1', '2'], amounts: ['5'], direction: 'out' }),
-        // ids shorter than amounts: only id '2' gets the in amount.
         row({ standard: 'erc1155-batch', tokenIds: ['2'], amounts: ['2', '99'], direction: 'in' }),
       ],
       classify({}),
@@ -290,13 +282,10 @@ describe('aggregateTokenHoldings grouping and ordering', () => {
     const TOKEN_Z = `0x${'Z'.repeat(40)}`;
     const result = aggregateTokenHoldings(
       [
-        // TOKEN_Z: 2 rows. Uppercase 'Z' < lowercase 'a' byte-wise, but the
-        // lowercase comparison must still put TOKEN_A first.
         row({ token: TOKEN_Z, value: '1', direction: 'in' }),
         row({ token: TOKEN_Z, value: '1', direction: 'in' }),
         row({ value: '1', direction: 'in' }),
         row({ value: '1', direction: 'in' }),
-        // TOKEN_B: 3 rows, most transfers.
         row({ token: TOKEN_B, value: '1', direction: 'in' }),
         row({ token: TOKEN_B, value: '1', direction: 'in' }),
         row({ token: TOKEN_B, value: '1', direction: 'in' }),
@@ -333,7 +322,6 @@ describe('estimateHoldingsUsd', () => {
   const price = (usd: number, fetchedAt = 1_000) => ({ usd, fetchedAt });
 
   it('sums only rows with both decimals and a usable price', () => {
-    // 1.5 tokens (18 decimals) at $2 and 3 tokens (6 decimals) at $1.5.
     const estimate = estimateHoldingsUsd([
       { amount: 15n * 10n ** 17n, decimals: 18, price: price(2) },
       { amount: 3n * 10n ** 6n, decimals: 6, price: price(1.5) },
@@ -350,7 +338,6 @@ describe('estimateHoldingsUsd', () => {
       estimateHoldingsUsd([
         { amount: 1n, decimals: 18, price: null },
         { amount: 1n, decimals: 18, price: undefined },
-        // Unpriced by missing decimals too (cannot value honestly).
         { amount: 1n, decimals: undefined, price: price(2) },
       ]),
     ).toBeNull();

@@ -47,10 +47,6 @@ annotations (label + note) are server data: they live in the DuckDB file
 and are removed by the uninstall step above.`;
 
 function openBrowser(url: string): void {
-  // Windows: `start` treats a quoted FIRST argument as the new window's
-  // TITLE, not the target — `start "https://…" ` opens Explorer on the
-  // current directory instead of the browser. The canonical empty-title
-  // form `start "" "<url>"` is the only spelling that opens the URL.
   const cmd =
     platform() === 'darwin' ? 'open' : platform() === 'win32' ? `start ""` : 'xdg-open';
   exec(`${cmd} "${url}"`, error => {
@@ -61,15 +57,7 @@ function openBrowser(url: string): void {
   });
 }
 
-/**
- * The `uninstall` subcommand. The heavy lifting lives in src/uninstall.ts;
- * this wires the interactive pieces (readline prompt on a TTY, stdout) and
- * maps the outcome onto an exit code.
- */
 async function runCliUninstall(flags: { assumeYes: boolean; force: boolean }): Promise<number> {
-  // Dynamic import: the server graph constructs the DuckDB adapter, whose
-  // constructor mkdirs data/ — importing it here would fabricate the data
-  // being measured.
   const { runUninstall } = await import('./uninstall');
 
   const interactive = process.stdin.isTTY === true;
@@ -105,8 +93,6 @@ async function runCliUninstall(flags: { assumeYes: boolean; force: boolean }): P
 }
 
 async function main(): Promise<void> {
-  // Parsing lives in src/cliArgs.ts (pure, server-graph-free) so the arg
-  // surface is unit-testable; this file keeps only the side effects.
   const result = parseCliArgs(process.argv.slice(2));
 
   if (result.kind === 'error') {
@@ -132,23 +118,11 @@ async function main(): Promise<void> {
     process.exit(code);
   }
 
-  // Same-origin by default: when the package ships a built client, this
-  // process serves it and the browser opens the LOCAL page. That removes
-  // the whole hosted-UI → localhost hop, which browsers block (local
-  // network policy) or gate behind a permission prompt, and which then
-  // also needs a CORS allowlist entry. FRONTEND_URL still wins when set
-  // (development pointing at the Vite server, or a deliberate hosted UI).
-  // Without a build the CLI stays API-only and opens NOTHING: opening the
-  // hosted demo would put the user on the one topology this product does
-  // not support (a remote page cannot discover a local backend), so the
-  // honest answer is a printed instruction instead of a broken pairing.
   const { resolveBundledClientDir } = await import('./staticAssets');
   const clientDir =
     process.env.SERVE_STATIC_DIR ??
     resolveBundledClientDir(import.meta.url, process.cwd());
 
-  // Dynamic import for the same reason as uninstall: --help/--version/
-  // subcommands must not construct the database adapter (it mkdirs data/).
   const { createServer } = await import('./server');
   const { port } = await createServer({ port: result.port, serveStaticDir: clientDir });
 

@@ -10,10 +10,6 @@ vi.mock('@/services/AddressService', () => ({
   },
 }));
 
-// The route is rate-limited per client, and test requests share the single
-// no-conninfo fallback bucket (burst 3) — this file fires 8 requests in
-// well under a second. The limiter has its own dedicated coverage in
-// rateLimit.test.ts; here it is a pass-through.
 vi.mock('@/middleware/rate-limit', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
@@ -22,8 +18,6 @@ import addressesRoutes from '@/routes/addresses';
 import { addressService } from '@/services/AddressService';
 import type { AddressTransactionsResult } from '@/services/AddressService';
 
-// All-digit address: viem's checksum leaves it byte-identical, so the
-// service receives exactly the string in the URL.
 const ROUTE_ADDRESS = '0x1111111111111111111111111111111111111111';
 
 const app = new Hono();
@@ -56,7 +50,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — window param'
       20,
       0,
       10_000_000,
-      // Additive balance-history option (off without ?balanceHistory=1).
       { includeBalancePoints: false },
     );
     const body = await res.json();
@@ -99,10 +92,6 @@ describe('GET /chains/:chainId/addresses/:address/transactions — window param'
     );
   });
 
-  // Delta pinned from the shared windowParam migration: the old local
-  // reader forwarded 0 and oversized windows for the SERVICE to clamp;
-  // the shared reader strict-degrades them to the tiered default here
-  // (the same policy every other window param already had).
   it('degrades out-of-range windows to the default instead of forwarding them', async () => {
     await requestTx('?window=0');
     expect(addressService.getAddressTransactions).toHaveBeenLastCalledWith(

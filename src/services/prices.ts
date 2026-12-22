@@ -1,24 +1,3 @@
-// Fiat price service: USD valuations from DefiLlama's keyless, CORS-open
-// coins API (https://coins.llama.fi/prices/current/{ids}). This layer is
-// browser-side only — no backend, no DB — and follows the tokenMetadata
-// service shape exactly: module-level Map caches with a TTL (including
-// honest negative entries), never-rejecting in-flight promises shared by
-// concurrent callers, and plain state/effect hooks on top. The honesty
-// contract: a chain or token absent from the maps below never fetches and
-// never guesses; a failed or timed-out request settles every subject
-// unavailable with ONE console.warn and is retried at most once per TTL
-// window per subject (no retry storms). Consumers render nothing when a
-// price is unavailable — USD is always an enhancement, never a fixture.
-//
-// A sibling historical layer (fetchPriceHistory, verified live
-// 2026-09-23) pulls daily series from the same host's /chart endpoint
-// with the same contract: never throws, settles every subject to ok or
-// unavailable-with-reason, caches each verdict (positive AND negative)
-// for one TTL window, and never fabricates a day the API did not answer.
-//
-// Both id maps below were verified live against the API on 2026-09-22
-// (one native-coin request + https://coins.llama.fi/chains for slugs).
-
 import { useEffect, useState } from 'react';
 import { getAddress } from 'viem';
 import { fetchJson } from '@/util/fetchJson';
@@ -26,30 +5,18 @@ import { GWEI } from '@/util/units';
 import { createTtlLruCache } from '@/util/ttlLruCache';
 import { chunk } from '@/util/chunk';
 import { errorMessage } from '@/util/errorHandler';
-// Canonical record-shape guard (rejects arrays) — import-free leaf.
 import { isRecord } from '@/util/isRecord';
 
-/** One usable price observation: the USD value and when we fetched it. */
 export type UsdPriceSnapshot = { usd: number; fetchedAt: number };
 
-// How long a settled price (or a settled-unavailable verdict) is trusted
-// before the next call refetches.
 const PRICE_TTL_MS = 60 * 1000;
 
-// The API accepts long comma lists, but bounded requests keep a single
-// holdings batch from turning into one oversized URL.
 const MAX_IDS_PER_REQUEST = 30;
 
-// A price request that cannot answer within the budget settles
-// unavailable — the surfaces degrade to nothing instead of waiting.
 const REQUEST_TIMEOUT_MS = 8_000;
 
 const API_URL = 'https://coins.llama.fi/prices/current/';
 
-// chainId → coingecko id of the chain's NATIVE coin (verified live:
-// mainnet ethereum; polygon is the POL era id polygon-ecosystem-token;
-// arbitrum/base/optimism are ETH-franchises reusing coingecko:ethereum;
-// avalanche is avalanche-2; bsc/fantom/celo/gnosis use their plain ids).
 const NATIVE_COINGECKO_IDS: Readonly<Record<number, string>> = {
   1: 'ethereum',
   10: 'ethereum',
@@ -63,9 +30,6 @@ const NATIVE_COINGECKO_IDS: Readonly<Record<number, string>> = {
   43114: 'avalanche-2',
 };
 
-// chainId → DefiLlama chain slug for token pricing ({slug}:{address}).
-// From https://coins.llama.fi/chains — note gnosis is "xdai" and
-// avalanche is "avax" there, NOT the obvious guesses.
 const LLAMA_CHAIN_SLUGS: Readonly<Record<number, string>> = {
   1: 'ethereum',
   10: 'optimism',
@@ -79,18 +43,12 @@ const LLAMA_CHAIN_SLUGS: Readonly<Record<number, string>> = {
   43114: 'avax',
 };
 
-/** DefiLlama coin id of a chain's native coin, or null when unmapped. */
 export function nativePriceId(chainId: number): string | null {
   if (!Number.isInteger(chainId) || chainId <= 0) return null;
   const id = NATIVE_COINGECKO_IDS[chainId];
   return id === undefined ? null : `coingecko:${id}`;
 }
 
-/**
- * DefiLlama coin id for an ERC-20 at `address` (checksummed — the API
- * echoes ids verbatim), or null when the chain is unmapped or the
- * address is not a valid hex address. Never guesses a slug.
- */
 export function tokenPriceId(chainId: number, address: string): string | null {
   const slug = LLAMA_CHAIN_SLUGS[chainId];
   if (slug === undefined) return null;
@@ -101,22 +59,14 @@ export function tokenPriceId(chainId: number, address: string): string | null {
   }
 }
 
-// coin id → cached snapshot (util/ttlLruCache: TTL + bounded LRU). A
-// null snapshot is an honest negative: the API answered (or failed)
-// within this TTL window and that verdict stands until expiry — one
-// attempt per window per subject. The bound only engages at page-scale
-// id churn; an eviction costs one refetch, never a wrong answer.
 const PRICE_CACHE_MAX_ENTRIES = 2_000;
 const priceCache = createTtlLruCache<UsdPriceSnapshot | null>({
   ttlMs: PRICE_TTL_MS,
   maxEntries: PRICE_CACHE_MAX_ENTRIES,
 });
 
-// coin id → never-rejecting in-flight promise. Concurrent callers for
-// overlapping subject sets share one request instead of duplicating work.
 const inflight = new Map<string, Promise<UsdPriceSnapshot | null>>();
 
-/** Test-only hook to clear module state between test cases. */
 export function resetPricesForTests(): void {
   priceCache.clear();
   inflight.clear();
@@ -124,22 +74,14 @@ export function resetPricesForTests(): void {
   priceHistoryInflight.clear();
 }
 
-// Ids travel inside a URL path segment: anything empty or containing
-// separators/whitespace is rejected before it can corrupt the request.
 const validId = (id: string): boolean => id.length > 0 && !/[,/\s]/.test(id);
 
-// Narrows one API coin record to a usable price. Zero/negative or
-// non-finite numbers are treated as no price — never displayed.
 const readPrice = (coin: unknown): number | null => {
   if (!isRecord(coin)) return null;
   const price = coin.price;
   return typeof price === 'number' && Number.isFinite(price) && price > 0 ? price : null;
 };
 
-// One HTTP GET for up to MAX_IDS_PER_REQUEST ids. Resolves every id —
-// absent from the response, unusable price, or failed request — to its
-// settled snapshot (or null) and caches the verdict for the TTL. A
-// failed request logs ONE console.warn for the whole chunk.
 const runChunk = async (
   chunk: readonly string[],
 ): Promise<Map<string, UsdPriceSnapshot | null>> => {
@@ -168,14 +110,8 @@ const runChunk = async (
   return settled;
 };
 
-// Launches one shared request per ≤30-id chunk, registering a
-// never-rejecting promise per id in the in-flight map first so callers
-// arriving mid-flight join the same resolution (tokenMetadata's
-// launchTokenBatch pattern).
 const launchChunks = (ids: readonly string[]): Map<string, Promise<UsdPriceSnapshot | null>> => {
   const promises = new Map<string, Promise<UsdPriceSnapshot | null>>();
-  // Local name `batch`: the loop below keeps its per-chunk role without
-  // shadowing the imported chunk() util.
   const batches = chunk(ids, MAX_IDS_PER_REQUEST);
 
   for (const batch of batches) {
@@ -197,9 +133,6 @@ const launchChunks = (ids: readonly string[]): Map<string, Promise<UsdPriceSnaps
       for (const { id, resolve } of reservations) {
         resolve(settled.get(id) ?? null);
       }
-      // Safe unconditionally: fetchUsdPrices only registers an id that
-      // is absent from this map, so each key still points at OUR
-      // promise when the chunk settles.
       for (const id of batch) {
         inflight.delete(id);
       }
@@ -213,13 +146,6 @@ const launchChunks = (ids: readonly string[]): Map<string, Promise<UsdPriceSnaps
   return promises;
 };
 
-/**
- * Resolve USD prices for the given DefiLlama coin ids. Never rejects.
- * Returns a Map from id to its snapshot — null means the lookup settled
- * without a usable price (unknown coin, failed request). Fresh (≤60s)
- * cache entries skip the network; concurrent calls for overlapping ids
- * share one in-flight request.
- */
 export async function fetchUsdPrices(
   ids: readonly string[],
 ): Promise<Map<string, UsdPriceSnapshot | null>> {
@@ -228,7 +154,7 @@ export async function fetchUsdPrices(
   const unique: string[] = [];
   for (const id of ids) {
     if (out.has(id) || !validId(id)) continue;
-    out.set(id, null); // reserve; overwritten below
+    out.set(id, null);
     unique.push(id);
   }
 
@@ -260,19 +186,8 @@ export async function fetchUsdPrices(
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Hooks (tokenMetadata's useState/useEffect shape: undefined while the
-// lookup is in flight, then the settled snapshot or null)
-// ---------------------------------------------------------------------------
-
-/**
- * USD price of a chain's native coin. `undefined` while the request is
- * in flight (or before it exists), `null` once the lookup settled
- * without a usable price — including an unmapped chain, which never
- * fetches at all.
- */
-export function useNativeUsdPrice(chainId: number): UsdPriceSnapshot | null | undefined {
-  const id = nativePriceId(chainId);
+// The one shared snapshot hook: null id means "never fetches" (unknown chain/token).
+function useUsdPriceForId(id: string | null): UsdPriceSnapshot | null | undefined {
   const [snapshot, setSnapshot] = useState<UsdPriceSnapshot | null | undefined>(() =>
     id === null ? null : undefined,
   );
@@ -282,9 +197,6 @@ export function useNativeUsdPrice(chainId: number): UsdPriceSnapshot | null | un
       setSnapshot(null);
       return;
     }
-    // A changed id means a different subject: drop the previous snapshot
-    // so consumers see the honest in-flight state, not another chain's
-    // price.
     setSnapshot(undefined);
     let cancelled = false;
     void fetchUsdPrices([id]).then(fetched => {
@@ -298,49 +210,19 @@ export function useNativeUsdPrice(chainId: number): UsdPriceSnapshot | null | un
   return id === null ? null : snapshot;
 }
 
-/**
- * USD price of one ERC-20 token. Same settle semantics as
- * useNativeUsdPrice; an unmapped chain or invalid address settles null
- * without any network access.
- */
+export function useNativeUsdPrice(chainId: number): UsdPriceSnapshot | null | undefined {
+  return useUsdPriceForId(nativePriceId(chainId));
+}
+
 export function useTokenUsdPrice(
   chainId: number,
   address: string,
 ): UsdPriceSnapshot | null | undefined {
-  const id = tokenPriceId(chainId, address);
-  const [snapshot, setSnapshot] = useState<UsdPriceSnapshot | null | undefined>(() =>
-    id === null ? null : undefined,
-  );
-
-  useEffect(() => {
-    if (id === null) {
-      setSnapshot(null);
-      return;
-    }
-    setSnapshot(undefined);
-    let cancelled = false;
-    void fetchUsdPrices([id]).then(fetched => {
-      if (!cancelled) setSnapshot(fetched.get(id) ?? null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  return id === null ? null : snapshot;
+  return useUsdPriceForId(tokenPriceId(chainId, address));
 }
 
-// Shared constant for the empty-list case: settled immediately, no
-// network, stable identity across renders.
 const EMPTY_PRICE_MAP = new Map<string, UsdPriceSnapshot>();
 
-/**
- * Batched USD prices for a set of ERC-20 tokens on one chain — one
- * DefiLlama request per ≤30 uncached ids. Returns `undefined` while in
- * flight, then a Map keyed by LOWERCASE address holding only the tokens
- * that resolved a usable price (an absent key is a settled unavailable —
- * unknown token or unknown chain, which never fetches).
- */
 export function useTokenUsdPrices(
   chainId: number,
   addresses: readonly string[],
@@ -384,20 +266,10 @@ export function useTokenUsdPrices(
   return digest.endsWith('|') ? EMPTY_PRICE_MAP : prices;
 }
 
-// ---------------------------------------------------------------------------
-// Pure amount arithmetic (float multiply at display precision only)
-// ---------------------------------------------------------------------------
-
-/**
- * USD value of a native-coin amount in wei. `Number(wei)` is exact for
- * every realistic tx value (< 2^53 wei); rounding happens only at format
- * time in the renderer, never here.
- */
 export function nativeAmountToUsd(wei: bigint, price: UsdPriceSnapshot): number {
   return (Number(wei) / 1e18) * price.usd;
 }
 
-/** USD value of a token amount with the token's own decimals. */
 export function tokenAmountToUsd(
   amount: bigint,
   decimals: number,
@@ -406,10 +278,6 @@ export function tokenAmountToUsd(
   return (Number(amount) / 10 ** decimals) * price.usd;
 }
 
-/**
- * USD cost of a plain transfer at a given total gas price (base fee +
- * tip) in gwei — e.g. the Home gas panel's per-tier 21,000-gas figure.
- */
 export function gasTransferCostUsd(
   gasUnits: number,
   gweiPrice: number,
@@ -418,22 +286,13 @@ export function gasTransferCostUsd(
   return ((gasUnits * gweiPrice) / GWEI) * price.usd;
 }
 
-// ---------------------------------------------------------------------------
-// Historical price series (DefiLlama /chart — same keyless, CORS-open
-// host as the spot layer, same honesty contract)
-// ---------------------------------------------------------------------------
-
-/** One usable historical observation: epoch-seconds timestamp + USD price. */
 export type PricePoint = { timestamp: number; price: number };
 
-/** Supported history windows in days; anything else normalizes to 30. */
 export type PriceHistoryWindow = 7 | 30;
 
-/** min/max over a series' prices — ready for axis scaling. */
 export type PriceHistoryExtent = { min: number; max: number };
 
-/** Why a history lookup settled unavailable — short, display-ready. */
-export type PriceHistoryReason =
+type PriceHistoryReason =
   | 'unmapped chain or token'
   | 'request failed'
   | 'malformed response'
@@ -441,51 +300,35 @@ export type PriceHistoryReason =
 
 export type PriceHistoryOk = {
   status: 'ok';
-  /** Usable observations inside the window: ascending, deduplicated. */
   points: PricePoint[];
-  /** min/max over the points' prices. */
   extent: PriceHistoryExtent;
-  /** API-reported coin symbol, when it answered with one. */
   symbol: string | null;
-  /** API-reported confidence (0–1), when it answered with one. */
   confidence: number | null;
-  /** The window's `start` request param (epoch seconds) — the grid origin. */
   start: number;
   windowDays: PriceHistoryWindow;
 };
 
-export type PriceHistoryOutcome =
+type PriceHistoryOutcome =
   | PriceHistoryOk
   | {
     status: 'unavailable';
     reason: PriceHistoryReason;
   };
 
-// A daily series moves slowly: a settled result (or settled-unavailable
-// verdict) is trusted far longer than a spot price before refetching.
 const PRICE_HISTORY_TTL_MS = 10 * 60 * 1000;
 
 const SECONDS_PER_DAY = 86_400;
 
 const CHART_API_URL = 'https://coins.llama.fi/chart/';
 
-// cache key (chain|token|window) → settled outcome (util/ttlLruCache:
-// TTL + bounded LRU). An unavailable outcome is an honest negative
-// exactly like the spot layer's null snapshot: the verdict stands for
-// one TTL window — one attempt per window, no retry storms.
 const PRICE_HISTORY_CACHE_MAX_ENTRIES = 200;
 const priceHistoryCache = createTtlLruCache<PriceHistoryOutcome>({
   ttlMs: PRICE_HISTORY_TTL_MS,
   maxEntries: PRICE_HISTORY_CACHE_MAX_ENTRIES,
 });
 
-// cache key → never-rejecting in-flight promise, shared by concurrent
-// callers for the same subject/window.
 const priceHistoryInflight = new Map<string, Promise<PriceHistoryOutcome>>();
 
-// Cache key per subject+window. The '' token slot is the native coin;
-// ids are derived deterministically from these same inputs, so the pair
-// is a faithful identity for the request.
 const historyKey = (
   chainId: number,
   tokenAddress: string | undefined,
@@ -494,11 +337,6 @@ const historyKey = (
 
 const normalizeWindow = (windowDays: number): PriceHistoryWindow => (windowDays === 7 ? 7 : 30);
 
-/**
- * Pure: the /chart request URL for one coin id and window —
- * `?start=now-windowDays*86400&span=windowDays&period=1d&searchWidth=600`
- * (the contract probed live 2026-09-23).
- */
 export function priceHistoryUrl(
   coinId: string,
   windowDays: PriceHistoryWindow,
@@ -508,10 +346,6 @@ export function priceHistoryUrl(
   return `${CHART_API_URL}${coinId}?start=${start}&span=${windowDays}&period=1d&searchWidth=600`;
 }
 
-// Narrows one raw prices[] entry to a usable point. Non-record entries,
-// non-finite/negative timestamps and zero/negative/non-finite prices are
-// dropped — never displayed, never interpolated over. Points before the
-// window start (searchWidth can pull pre-window neighbors) go too.
 const readPoint = (entry: unknown, windowStart: number): PricePoint | null => {
   if (!isRecord(entry)) return null;
   const { timestamp, price } = entry;
@@ -529,23 +363,11 @@ const readPoint = (entry: unknown, windowStart: number): PricePoint | null => {
   return { timestamp, price };
 };
 
-/**
- * Pure shaping of a raw /chart `prices` array: drop malformed entries and
- * pre-window points, keep the LAST occurrence of a duplicated timestamp,
- * sort ascending. Missing days are NEVER fabricated — the output carries
- * exactly the observations the API answered with, so downstream renders
- * gaps as gaps (the Charts page series contract: no zero-fill, no
- * interpolation). A non-array input shapes to zero points. Returns the
- * points plus their min/max extent for axis scaling; zero usable points
- * → empty points and a null extent (the caller classifies that verdict).
- */
 export function shapePriceHistory(
   prices: unknown,
   windowStartEpochSeconds: number,
 ): { points: PricePoint[]; extent: PriceHistoryExtent | null } {
   if (!Array.isArray(prices)) return { points: [], extent: null };
-  // Map insert-overwrite keeps the LAST duplicate; ascending order comes
-  // from the sort, not iteration order.
   const byTimestamp = new Map<number, PricePoint>();
   for (const entry of prices) {
     const point = readPoint(entry, windowStartEpochSeconds);
@@ -574,11 +396,6 @@ const readConfidence = (coin: Record<string, unknown>): number | null => {
     : null;
 };
 
-// One /chart GET for a single coin id. Classifies every failure mode
-// into the outcome taxonomy: HTTP/network/timeout → 'request failed'
-// (ONE console.warn, mirroring the spot chunk), a non-record coins
-// wrapper or non-array prices → 'malformed response', and an answered-
-// but-empty series → 'no usable points in the window'. Never throws.
 const runHistoryRequest = async (
   coinId: string,
   windowDays: PriceHistoryWindow,
@@ -599,8 +416,6 @@ const runHistoryRequest = async (
   const coins = isRecord(parsed) && isRecord(parsed.coins) ? parsed.coins : null;
   const coin = coins !== null ? coins[coinId] : undefined;
   if (!isRecord(coin)) {
-    // A missing/invalid coins wrapper is malformed transport; a valid
-    // wrapper without our key is the API's definitive "unknown coin".
     return {
       status: 'unavailable',
       reason: coins === null ? 'malformed response' : 'no usable points in the window',
@@ -624,17 +439,6 @@ const runHistoryRequest = async (
   };
 };
 
-/**
- * Historical USD price series for a chain's native coin (no
- * `tokenAddress`) or one ERC-20 (`tokenAddress`), over the last
- * `windowDays` days (30 default; 7 supported — anything else normalizes
- * to 30). Never throws: an unmapped chain/token settles without any
- * network access, and HTTP failures, timeouts and malformed bodies all
- * settle `{status:'unavailable', reason}`. Every verdict — ok AND
- * unavailable — is cached for one ~10min TTL window (one attempt per
- * window, mirroring the spot layer's negative entries); concurrent calls
- * for the same subject/window share one in-flight request.
- */
 export async function fetchPriceHistory(
   chainId: number,
   tokenAddress?: string,
@@ -666,9 +470,6 @@ export async function fetchPriceHistory(
           reason: 'unmapped chain or token',
         })
       : runHistoryRequest(coinId, window, Math.floor(nowMs / 1000));
-  // runHistoryRequest never rejects by construction; the rejection arm
-  // only future-proofs the never-throw contract — and still caches its
-  // verdict so a pathological loop cannot become a retry storm.
   const tracked = launched.then(settle, () =>
     settle({ status: 'unavailable', reason: 'request failed' }),
   );
@@ -676,19 +477,9 @@ export async function fetchPriceHistory(
   return tracked;
 }
 
-// Fresh cached outcome for a key, synchronously — the hook's no-flash
-// fast path for already-known series (e.g. toggling the window back).
 const peekHistory = (key: string): PriceHistoryOutcome | undefined =>
   priceHistoryCache.get(key);
 
-/**
- * Price history for one subject through fetchPriceHistory, with this
- * module's hook shape: `undefined` while in flight, then the settled
- * outcome (ok or unavailable-with-reason — the unavailable state is a
- * displayable fact here, not just null). A fresh cache entry surfaces
- * synchronously on mount, so revisiting a known series never flashes
- * the loading state.
- */
 export function usePriceHistory(
   chainId: number,
   tokenAddress?: string,
@@ -698,7 +489,6 @@ export function usePriceHistory(
   const [outcome, setOutcome] = useState<PriceHistoryOutcome | undefined>(() => peekHistory(key));
 
   useEffect(() => {
-    // Same-key cache hit: settle synchronously, zero network.
     const cached = peekHistory(key);
     setOutcome(cached);
     if (cached !== undefined) return;

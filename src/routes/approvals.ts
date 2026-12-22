@@ -11,15 +11,6 @@ const logger = createLogger('approvals-routes');
 
 const app = new Hono();
 
-// On-demand approvals discovery (owner-filtered approval-event
-// eth_getLogs sweep — ERC-20/ERC-721 Approval + ERC-1155
-// ApprovalForAll — plus Multicall3 current-state reads per kind).
-// Stateless and read-only: no auth gate, no DuckDB writes —
-// symbol/decimals enrichment happens in the frontend. Each miss
-// triggers a chunked public-RPC scan, so the endpoint is rate-limited
-// per client with the same 10/min burst-3 configuration family as the
-// address-tx and token-transfers scan routes (its own bucket name, so
-// opening this section never eats the tx list's allowance).
 const approvalsRateLimiter = createRateLimiter({
   name: 'address-approvals',
   requestsPerMinute: 10,
@@ -35,20 +26,10 @@ app.get('/chains/:chainId/addresses/:address/approvals', approvalsRateLimiter, a
   try {
     const result = await approvalScanService.getApprovals(chainId, address, windowBlocks, refresh);
 
-    // Honesty fields are the contract the view renders: coverage is
-    // window-scoped (never full-history), pairCount is the pre-cap
-    // discovery total across ALL approval kinds, truncated says the
-    // current-state reads were capped, and reason names a
-    // discovery-without-current-values degrade. `history`/
-    // `historyTruncated` (the raw events the same sweep retained,
-    // newest-first, capped) are ADDITIVE: absent entirely when the scan
-    // saw no events, so existing consumers keep their exact shape.
     const responseData = safeJsonResponse({
       chainId,
       address,
       approvals: result.approvals,
-      // First-scan time of the cache entry (freshness for the client's
-      // 'Scanned X ago'); a cache hit does not reset it.
       scannedAt: result.scannedAt,
       windowBlocks: result.windowBlocks,
       coverage: result.coverage,

@@ -1,10 +1,3 @@
-// DELETE /api/chains/:chainId/cached-data route contract (dev-chain
-// reset recovery): honest counted response with an explicit scope note,
-// 400s for invalid/unsupported ids, the opt-in admin gate (open in a
-// zero-config session, enforced when ADMIN_TOKEN is set), a tight rate
-// limit bucket, and 500 mapping when the database layer fails. The
-// drizzle layer is faked (customChainsRoutes.test.ts pattern) so the
-// REAL service runs behind the real route.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { Hono } from 'hono';
 import { resetRateLimiterState } from '@/middleware/rate-limit';
@@ -53,8 +46,6 @@ const dbState = vi.hoisted(() => {
 });
 
 vi.mock('@/database/drizzle', () => {
-  // The transaction handle is the same fake: whatever runs inside
-  // db.transaction sees the same counts and records the same deletes.
   const fakeDb = {
     select: () => ({
       from: (table: unknown) => ({
@@ -120,7 +111,6 @@ beforeEach(() => {
   dbState.deleteError = null;
   resetRateLimiterState();
   delete process.env.ADMIN_TOKEN;
-  // The limiter would 429 repeat assertions inside one test.
   process.env.RATE_LIMIT_DISABLED = '1';
 });
 

@@ -1,73 +1,28 @@
-// Transaction-pool service: the pending/queued mempool feed behind the
-// Mempool view.
-//
-// Everything here is ephemeral node data (the node's own tx pool), so the
-// browser fetches it directly through the shared viem client — no backend
-// caching, per the project's data-separation rule — polled every 5 seconds
-// while the view is mounted.
-//
-// Honesty rules this module encodes:
-// - txpool_content is a Geth-family extension most remote providers refuse
-//   to expose; that refusal settles as an explicit "unsupported" state with
-//   a UI-ready message, never as a thrown error or a fabricated empty pool.
-// - Geth omits the pending/queued maps entirely when a side is empty;
-//   absent maps read as zero, not as a failure. A payload that is not an
-//   object at all is a failure (a 200-with-garbage), not an empty pool.
-// - Every quantity is bigint-exact from the node's hex strings; a missing
-//   or unparseable optional field (gasPrice, maxFeePerGas) stays undefined
-//   — never a fabricated 0. An entry whose identity (hash, from) or a
-//   required display quantity (value, nonce) is unusable is skipped, with
-//   its siblings kept.
-// - The listing is sorted deterministically (account asc case-insensitively,
-//   then account nonce asc) and capped for display; pendingCount keeps the
-//   true size and `truncated` says whether the cap bit. queuedCount is
-//   never capped — it is a count, not a listing.
-// - txpool payloads carry no timestamps; nothing here invents one.
 import { rpcRequest } from '@/util/callTraceRpc';
 import { withTimeout } from '@/util/withTimeout';
-// Canonical record-shape guard (rejects arrays) and the record-shape
-// cause-chain walk (message + code per hop, traceFormat's one copy).
 import { isRecord } from '@/util/isRecord';
-// The one quantity reader (bigint-exact) — shared with util/traceFormat.
 import { parseQuantity } from '@/util/strictInteger';
 import { errorChainText } from '@/util/traceFormat';
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 import { createPolledQueryHook, type PolledQueryResult } from './polledQuery';
 
-// Display cap for the pending listing. A busy node's pool holds thousands
-// of txs; the view renders the head of the deterministic order and says so
-// via `truncated`, while pendingCount keeps the honest total.
 export const TXPOOL_DISPLAY_CAP = 200;
 
-// The mempool turns over continuously; a 5s cadence keeps the feed current
-// without hammering the node. (The factory's staleTime default — 2s —
-// stays below this, so ticks are never swallowed by a fresh cache entry.)
 const TXPOOL_INTERVAL = 5_000;
 
-/** One pending transaction, flattened out of the account→nonce maps. */
 export type PoolEntry = {
   hash: string;
   from: string;
-  /** null = contract creation (Geth sends to: null verbatim). */
   to: string | null;
   value: bigint;
-  /** Legacy gas price; undefined when the tx did not report one. */
   gasPrice?: bigint;
-  /** EIP-1559 fee cap; undefined for legacy txs. */
   maxFeePerGas?: bigint;
-  /** EIP-1559 priority fee (tip); undefined for legacy txs and 1559 txs that did not report one. */
   maxPriorityFeePerGas?: bigint;
   nonce: number;
-  /** Outer map key the tx sits under (the pending account). */
   account: string;
-  /** Inner map key parsed as decimal (the account's next nonce). */
   accountNonce: number;
 };
 
-// Every variant carries the chain it was fetched for: the query layer's
-// result store keeps the last settle across an args switch, so the view
-// needs the chainId to refuse another chain's data (no cross-chain flash).
-// Non-ok messages are static — raw provider text never reaches the UI.
 export type TxPoolResult =
   | {
     status: 'ok';
@@ -80,33 +35,22 @@ export type TxPoolResult =
   | { status: 'unsupported'; chainId: number; message: string }
   | { status: 'failed'; chainId: number; message: string };
 
-/** The ok-state pieces a raw payload boils down to. */
-export type PoolSnapshot = {
+type PoolSnapshot = {
   pending: PoolEntry[];
   pendingCount: number;
   queuedCount: number;
   truncated: boolean;
 };
 
-// --- pure helpers ---
-
-/** Non-empty string → itself, anything else → null (honest absence). */
 const nonEmptyString = (raw: unknown): string | null =>
   typeof raw === 'string' && raw !== '' ? raw : null;
 
-/** Inner map key ("42") → decimal number; non-decimal keys are not nonces. */
 const parseNonceKey = (key: string): number | null => {
   if (!/^\d+$/.test(key)) return null;
   const value = Number(key);
   return Number.isSafeInteger(value) ? value : null;
 };
 
-/**
- * Flatten one raw tx into a PoolEntry. Null when the entry is unusable:
- * identity (hash, from) or a required display quantity (value, nonce) is
- * missing/unparseable, or the inner map key was not a decimal nonce — a
- * fabricated 0 or an invented nonce would lie.
- */
 const normalizeEntry = (
   raw: unknown,
   account: string,
@@ -125,7 +69,6 @@ const normalizeEntry = (
   const entry: PoolEntry = {
     hash,
     from,
-    // null = contract creation; an unreported/empty to reads the same.
     to: nonEmptyString(tx.to),
     value,
     nonce: nonceNumber,
@@ -136,22 +79,11 @@ const normalizeEntry = (
   if (gasPrice !== null) entry.gasPrice = gasPrice;
   const maxFeePerGas = parseQuantity(tx.maxFeePerGas);
   if (maxFeePerGas !== null) entry.maxFeePerGas = maxFeePerGas;
-  // Parsed independently of the cap: a 1559 tx that omits the tip keeps
-  // cap statistics working while tip statistics skip it (honest absence —
-  // a tip of 0 must come from the node, never from a missing field).
   const maxPriorityFeePerGas = parseQuantity(tx.maxPriorityFeePerGas);
   if (maxPriorityFeePerGas !== null) entry.maxPriorityFeePerGas = maxPriorityFeePerGas;
   return entry;
 };
 
-/**
- * Assemble the view's data model from a raw txpool_content payload. Pure
- * and total: absent maps (Geth omits them on empty pools) and non-map
- * shapes degrade to zero counts, individual malformed entries are skipped,
- * and the order is fully determined — account asc case-insensitively (raw
- * string as the case tiebreak), then account nonce asc — so a re-fetch of
- * an unchanged pool cannot reshuffle the listing.
- */
 export function buildPoolSnapshot(raw: unknown): PoolSnapshot {
   const root = isRecord(raw) ? raw : null;
   const pendingEntries: PoolEntry[] = [];
@@ -168,8 +100,6 @@ export function buildPoolSnapshot(raw: unknown): PoolSnapshot {
     }
   }
 
-  // The queued side is only counted (the view lists pending); entries pass
-  // the same identity rule so garbage cannot inflate the count.
   const queuedMap = root !== null && isRecord(root.queued) ? root.queued : null;
   if (queuedMap !== null) {
     for (const byNonce of Object.values(queuedMap)) {
@@ -199,63 +129,29 @@ export function buildPoolSnapshot(raw: unknown): PoolSnapshot {
   };
 }
 
-// --- failure classification ---
-
-// The info-state message the view shows verbatim for unsupported nodes.
 const TXPOOL_UNSUPPORTED_MESSAGE =
   'This RPC does not expose the transaction pool (txpool_* is not supported)';
 
-// "Method not found" and its provider phrasings. Bare "not found" is
-// deliberately excluded — a missing something-else is a different
-// (retryable) failure, not evidence the pool is unsupported.
 const TXPOOL_UNSUPPORTED_PATTERN =
   /(method[^\n]*not[^\n]*(found|exist|available|support))|not[^\n]*supported|does not exist|unimplemented/i;
 
-/**
- * Did the txpool_content request fail because the endpoint does not
- * implement the txpool_* namespace? Drives the honest "not supported by
- * this RPC" info state instead of a fetch-error card.
- */
 export function isTxPoolUnsupportedError(error: unknown): boolean {
-  // Bare string rejections (no Error wrapper) still classify by text.
   const text = typeof error === 'string' ? error : errorChainText(error);
   return TXPOOL_UNSUPPORTED_PATTERN.test(text) || text.includes('-32601');
 }
 
-// --- fetch + hook ---
-
-// A node that never answers txpool_content (some providers black-hole the
-// namespace instead of rejecting it) must not hold the page in a
-// first-load skeleton forever: race the request against a fixed budget
-// (util/withTimeout) and settle the honest failed state with Retry.
 const TXPOOL_REQUEST_BUDGET_MS = 8_000;
 
-/**
- * Fetch the node's transaction pool over the shared browser RPC client.
- * Never throws: failures (including createRpcClient itself rejecting for
- * unknown chains) settle as an explicit state — unsupported when the node
- * refuses the txpool_* namespace, failed otherwise, with a static message.
- */
 export async function fetchPendingTransactions(chainId: number): Promise<TxPoolResult> {
-  // Same invalid-arg guard the other RPC services use: a non-positive or
-  // non-finite id resolves without touching an endpoint.
   if (!Number.isFinite(chainId) || chainId <= 0) {
     return { status: 'failed', chainId, message: 'Unknown chain' };
   }
   try {
-    // txpool_content is outside viem's typed RPC schema, so the request
-    // rides the shared untyped cast (util/callTraceRpc rpcRequest — same
-    // route the Call Trace card's debug_traceTransaction takes). The
-    // budget race covers providers that accept the POST but never answer
-    // it (and now client creation too, which rides the same promise).
     const raw = await withTimeout(
       rpcRequest(chainId, { method: 'txpool_content', params: [] }),
       TXPOOL_REQUEST_BUDGET_MS,
       'txpool_content',
     );
-    // A 200 whose body is not a txpool object is a failure, not an empty
-    // pool: Geth omits maps when a side is empty but always answers with
-    // an object.
     if (!isRecord(raw)) {
       return {
         status: 'failed',
@@ -272,7 +168,7 @@ export async function fetchPendingTransactions(chainId: number): Promise<TxPoolR
   }
 }
 
-export const txpoolCache = createQueryCache<TxPoolResult, [number]>('txpool');
+const txpoolCache = createQueryCache<TxPoolResult, [number]>('txpool');
 
 const queryTxPool = bindQueryFn(fetchPendingTransactions, txpoolCache);
 
@@ -281,12 +177,6 @@ const useTxPoolQuery = createPolledQueryHook({
   interval: TXPOOL_INTERVAL,
 });
 
-/**
- * Polled mempool snapshot for a chain (5s cadence, hidden-tab ticks skipped
- * per the polledQuery factory defaults). Chain switches land on a fresh
- * cache key, so the view resets to its first-load state instead of showing
- * the previous chain's pool.
- */
 export function usePendingTransactions(chainId: number): PolledQueryResult<TxPoolResult> {
   return useTxPoolQuery([chainId]);
 }

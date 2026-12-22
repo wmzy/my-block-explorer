@@ -1,7 +1,3 @@
-// Leaf tests for util/adminGate: the admin gate's two 403 faces and the
-// limiter's "retry after Ns" wait parse — shared by the Ops dashboard
-// and the SQL console (each view keeps its own recovery copy; the view
-// tests pin that copy, these pin the parse itself).
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/util/apiError';

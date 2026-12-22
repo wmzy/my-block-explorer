@@ -1,9 +1,3 @@
-// Adapter column-type contract, through the REAL DuckDB adapter and
-// drizzle (the same path production reads/writes use). The adapter is the
-// riskiest hand-written component in the repo: it converts driver value
-// objects and date shapes on the way out, and stringifies bigints on the
-// way in. These assertions pin the round-trip for every column family the
-// schema actually uses.
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 
@@ -84,15 +78,10 @@ describe('DuckDB adapter column-type round-trip', () => {
       expect(layout.isProxy).toBe(true);
       expect(layout.createdAt).toBeInstanceOf(Date);
 
-      // TIMESTAMP_S column contract: JS data is a SECONDS NUMBER. The
-      // adapter normalizes the driver's timestamp object to a UTC Date and
-      // `timestamp()`'s fromDriver turns it back into seconds — a local-time
-      // misparse or a millisecond mixup moves this value by hours/years.
       const [block] = await db.select().from(blocks).where(eq(blocks.chainId, CHAIN));
       expect(block.number).toBe(42n);
       expect(typeof block.timestamp).toBe('number');
       expect(block.timestamp).toBe(1_759_324_823);
-      // 0 is a VALUE on a bignum column, never "absent".
       expect(block.gasUsed).toBe(0n);
     } finally {
       await cleanup();

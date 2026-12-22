@@ -1,39 +1,9 @@
-// Approval-scan service: the address-level token-approval surface.
-//
-// Read-only discovery over public RPC (no indexer behind it): an adaptive
-// eth_getLogs sweep of the standard approval events — the Approval
-// signature (which ERC-20 and ERC-721 SHARE: same topic0, distinguished
-// by indexed-topic count — ERC-20 indexes owner+spender with the value in
-// data, ERC-721 indexes owner+approved+tokenId) plus ERC-1155's
-// ApprovalForAll — with the viewed address pinned into the indexed owner
-// topic slot, derives DISTINCT approvals, then one batched Multicall3
-// read per approval at the head block reports the CURRENT state:
-// allowance(owner, spender) for ERC-20, getApproved(tokenId) for ERC-721
-// (live only while it still names the discovered spender), and
-// isApprovedForAll(owner, operator) for ERC-1155. Honesty contract
-// (project-wide): discovery is window-limited — `windowBlocks` says how
-// deep the sweep went and coverage says whether it finished; a missing
-// approval is never proof of absence. ERC-20 allowances are BigInt-exact
-// decimal strings; values at or above 2^128 (the common "unlimited"
-// convention, max-uint included) are flagged isMax.
-//
-// The adaptive chunk sweep (halve on provider range caps, double on clean
-// chunks, provider-ceiling memory against succeed→double→fail
-// oscillation) mirrors TokenTransferService's scan; its retryable-error
-// classification is reused by import (isRetryableChunkError) so the two
-// scans classify provider limits identically, and its window/chunk
-// ladder + honesty budgets are single-sourced in util/scanLadder. The
-// generic loop itself is module-private there, and the Approval query
-// shape (args.owner filter, two events) does not fit its Transfer-only
-// query table, so the loop is re-stated here against the shared ladder.
 import { getEventSelector, parseAbi, type AbiEvent, type Address, type Hex } from 'viem';
 import { rpcManager } from './RpcManager';
-import {
-  getProviderSpanCeiling,
-  recordProviderSpanCeiling,
-  recordProviderSpanSuccess,
-} from './providerCeilings';
-import { isRetryableChunkError, type ScanLog } from './TokenTransferService';
+import { getProviderSpanCeiling } from './providerCeilings';
+import type { ScanLog } from './TokenTransferService';
+import { isRetryableChunkError } from '../util/providerErrors';
+import { buildScanWalkOptions } from './scanWalk';
 import { createLogger } from '../server/logger';
 import {
   DEFAULT_MAX_SCAN_CALLS,
@@ -47,132 +17,52 @@ import { chunk } from '../util/chunk';
 import { isAddressShape } from '../util/address';
 import { errorMessage } from '../util/errorHandler';
 import { MULTICALL3_ADDRESS, readMulticallResult } from '../util/multicall';
-import { TimeoutError, withTimeout } from '../util/withTimeout';
+import { withTimeoutFallback } from '../util/withTimeout';
 
-// The scan-log shape is shared with the transfers scan — re-exported so
-// consumers (and tests) of the approvals surface import one canonical type.
 export type { ScanLog } from './TokenTransferService';
 
 const logger = createLogger('approval-scan-service');
 
-/** Approval standard a discovered row belongs to. */
-export type ApprovalKind = 'erc20' | 'erc721' | 'erc1155';
+type ApprovalKind = 'erc20' | 'erc721' | 'erc1155';
 
-/**
- * One live approval row (API contract, additive across kinds):
- * - erc20: a distinct (token, spender) pair with its current allowance.
- * - erc721: a distinct (token, spender, tokenId) triple whose current
- *   getApproved(tokenId) still names the spender.
- * - erc1155: a distinct (token, operator) pair currently approved for all.
- * ERC-20 rows are byte-compatible with the pre-kind response modulo the
- * added `kind` field. `allowance`/`isMax` are REQUIRED for wire-shape
- * stability but their semantics are kind-dependent SCOPE values, not
- * chain-read amounts, for the NFT kinds (views must render per kind —
- * this explorer never shows them for 721/1155 rows):
- * - erc20: the exact current allowance; isMax = grant >= 2^128.
- * - erc721: '1' — the approval covers exactly one token id; isMax false.
- * - erc1155: '1' — the operator grant is binary; isMax true because its
- *   scope spans EVERY token id of the contract (unbounded).
- */
 export type DiscoveredApproval = {
   kind: ApprovalKind;
-  // Lowercase contract addresses (API contract; checksumming is a view concern).
   token: string;
-  // Approved address — spender (erc20/erc721) or operator (erc1155).
   spender: string;
-  // ERC-721 only: the approved token id (decimal string, BigInt-exact).
   tokenId?: string;
-  // See the type doc: exact ERC-20 amount, or the per-kind scope value.
   allowance: string;
   isMax: boolean;
 };
 
-/**
- * One raw approval event from the sweep, retained for the history
- * timeline (a DIFFERENT projection of the same discovery: not deduped to
- * distinct pairs, so repeated grants each keep their own row). Newest
- * block first, capped at MAX_APPROVAL_HISTORY_EVENTS with
- * `historyTruncated` saying so — the same window-bounded honesty as the
- * pair list, never a claim of complete history.
- *
- * Honesty note on revocations: an ApprovalForAll log with approved=false
- * in its data (and an ERC-721 Approval naming the zero address) is a
- * REVOCATION, not a grant — the field set below cannot represent that
- * distinction, so ApprovalForAll revocations are excluded at decode time
- * rather than rendered as grants. ERC-20 revocations stay: their value
- * ('0') is carried and visible.
- */
 export type ApprovalHistoryEvent = {
   kind: ApprovalKind;
-  // 'Approval' for the ERC-20/ERC-721 signature, 'ApprovalForAll' for
-  // ERC-1155 (its own topic0).
   approvalEvent: 'Approval' | 'ApprovalForAll';
-  // Lowercase contract address (API contract; checksumming is a view
-  // concern).
   token: string;
-  // The indexed owner (topic1) — lowercase; equals the scanned address.
   owner: string;
-  // The approved address (topic2): spender (erc20/erc721) or operator
-  // (erc1155) — lowercase.
   spender: string;
   blockNumber: number;
   txHash: string;
-  // ERC-20 only: the granted amount from the log data, BigInt-exact
-  // decimal string ('0' for a revocation). null for the NFT kinds —
-  // their grant scope is not a value.
   value: string | null;
 };
 
-/**
- * Scan coverage honesty:
- * - 'complete': the whole requested window was swept. NEVER a claim about
- *   full chain history — the window limit is the caveat, carried by
- *   windowBlocks.
- * - 'partial': the call/time budget ran out mid-window — older approvals
- *   inside the window may be missing.
- * - 'scan-failed': the scan aborted (hard provider error or a hung call).
- *   Rows, if any, are what earlier chunks found before the abort.
- */
 export type ApprovalScanCoverage = 'complete' | 'partial' | 'scan-failed';
 
 export type ApprovalsResult = {
   approvals: DiscoveredApproval[];
-  // Raw approval events retained from the SAME sweep (no re-scan):
-  // newest-first, capped at MAX_APPROVAL_HISTORY_EVENTS. Same
-  // window-bounded honesty as the pairs — never a complete history.
   history: ApprovalHistoryEvent[];
-  // True when the sweep saw more raw events than the history cap keeps.
   historyTruncated: boolean;
-  // First-scan time of the ~60s cache entry (a cache hit does not reset
-  // it; freshness = scan age, not serve age).
   scannedAt: string;
-  // Effective discovery window in blocks (clamped 1..50M).
   windowBlocks: number;
   coverage: ApprovalScanCoverage;
-  // TOTAL distinct approvals discovered in the window across ALL kinds,
-  // before the read cap — the honest denominator for the truncation note.
   pairCount: number;
-  // True when pairCount exceeded the read cap (only the first
-  // MAX_APPROVAL_PAIRS approvals, newest-first, are read and returned).
   truncated: boolean;
-  // Present when approvals were discovered but the current-state reads
-  // (allowance / getApproved / isApprovedForAll) failed at transport
-  // level — approvals is then empty, honestly. The literal is pinned by
-  // the route/view contract and predates the NFT kinds.
   reason?: 'allowance-read-failed';
 };
 
-// Minimal structural slice of viem's PublicClient consumed by the scan
-// and the allowance reads. Same philosophy as TokenTransferService's
-// TransferScanClient: tests inject plain stub objects, and viem's getLogs
-// has NO raw `topics` parameter (silently dropped → unfiltered firehose),
-// so topic filtering happens exclusively via `event` + `args`.
 export type ApprovalLogsArgs = {
   fromBlock: bigint;
   toBlock: bigint;
   event: AbiEvent;
-  // Owner filter: viem pads the viewed address into the indexed owner
-  // topic slot (topic1) of whichever event signature the query carries.
   args?: { owner?: Address };
 };
 
@@ -193,43 +83,14 @@ export type ApprovalScanClient = {
   }) => Promise<unknown[]>;
 };
 
-// Window + chunk ladder + honesty budgets: single-sourced in
-// util/scanLadder (shared with TokenTransferService — tune both there).
-// The call budget counts ACTUAL getLogs calls issued: each scan step
-// fires two (Approval plus ApprovalForAll), so the default 40 means 20
-// steps, the same per-scan RPC ceiling the transfers scan documents.
-// Grace for the hard race guard: SCAN_TIMEOUT_GRACE_MS (scanLadder) —
-// the cooperative elapsed check fires first whenever time progresses.
-// Deterministic response cache: one canonical result per
-// (chain, address, window) for ~60s, like the transfers scan cache.
 const APPROVALS_CACHE_TTL_MS = 60_000;
 const APPROVALS_CACHE_MAX_ENTRIES = 20;
-// Allowance-read cap: the first MAX_APPROVAL_PAIRS discovered approvals
-// (newest-first, across ALL kinds) get a current-state read; beyond that
-// the response is truncated=true and pairCount carries the honest total.
 export const MAX_APPROVAL_PAIRS = 100;
-// Raw-event history cap: the newest MAX_APPROVAL_HISTORY_EVENTS approval
-// events from the sweep are retained for the timeline; historyTruncated
-// says when more were seen. Events are NOT deduped to pairs, so the cap
-// is what keeps the payload bounded on approval-heavy addresses.
 export const MAX_APPROVAL_HISTORY_EVENTS = 200;
-// Multicall3 batch size for the current-state reads: 100 aggregated calls
-// in one eth_call can exceed some providers' response budgets, so the cap
-// is split into batches of 50 (mixed-kind batches — ordering follows the
-// discovered-pair order).
 const MULTICALL_BATCH_SIZE = 50;
 
-// "Unlimited" threshold: grants at or above 2^128 read as Max. Covers the
-// max-uint sentinel (2^256-1) and the large fixed "infinite" values some
-// routers write; anything below still fits a plausible human-typed amount.
 const MAX_ALLOWANCE_THRESHOLD = 2n ** 128n;
 
-// The two query shapes, parsed once. viem's getLogs builds the on-wire
-// topic vector from `event` + `args` (topic0 from the signature, the
-// owner into topic1). The ERC-20-shaped Approval query ALSO returns
-// ERC-721 Approval logs: providers prefix-match topic vectors, and both
-// standards share topic0 — classification by topic count happens below.
-// The ApprovalForAll query is separate (its own topic0).
 const APPROVAL_EVENT = parseAbi([
   'event Approval(address indexed owner, address indexed spender, uint256 value)',
 ])[0] as AbiEvent;
@@ -237,40 +98,23 @@ const APPROVAL_FOR_ALL_EVENT = parseAbi([
   'event ApprovalForAll(address indexed owner, address indexed operator, bool approved)',
 ])[0] as AbiEvent;
 
-// ApprovalForAll's own topic0: keccak of the ERC-1155 signature.
 const APPROVAL_TOPIC0: Hex = getEventSelector('Approval(address,address,uint256)');
 const APPROVAL_FOR_ALL_TOPIC0: Hex = getEventSelector('ApprovalForAll(address,address,bool)');
 
-// A well-formed 32-byte log topic.
 const TOPIC_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 
-// The indexed address living in one topic slot (lowercase), or null when
-// the topic is not a well-formed padded address.
 const addressFromTopic = (topic: Hex): Address | null => {
   const address = `0x${topic.slice(-40)}`.toLowerCase();
   return /^0x[0-9a-f]{40}$/.test(address) ? (address as Address) : null;
 };
 
-/** One approval log classified purely from its topic vector. */
-export type ClassifiedApprovalLog = {
+type ClassifiedApprovalLog = {
   kind: ApprovalKind;
-  // The indexed owner (topic1) — lowercase.
   owner: Address;
-  // The approved address (topic2): spender for ERC-20/ERC-721, operator
-  // for ERC-1155 — lowercase.
   spender: Address;
-  // ERC-721 only: the approved token id from topic3, decimal string.
   tokenId?: string;
 };
 
-/**
- * Pure kind classification of one approval-family log by (topic0, indexed
- * topic count): the shared Approval topic0 with 3 topics is an ERC-20
- * Approval (value rides in data), with 4 topics an ERC-721 Approval
- * (owner, approved, tokenId all indexed); ApprovalForAll's topic0 with 3
- * topics is ERC-1155. Anything else — foreign topic0, wrong topic count,
- * malformed topics — is null, never a throw.
- */
 export const classifyApprovalTopics = (topics: readonly Hex[]): ClassifiedApprovalLog | null => {
   const [topic0, ownerTopic, spenderTopic, tokenIdTopic] = topics;
   if (topic0 === undefined || !TOPIC_PATTERN.test(topic0)) return null;
@@ -282,19 +126,16 @@ export const classifyApprovalTopics = (topics: readonly Hex[]): ClassifiedApprov
 
   if (topic0 === APPROVAL_TOPIC0) {
     if (tokenIdTopic === undefined) {
-      // 3 topics: owner + spender indexed, value in data → ERC-20.
       return { kind: 'erc20', owner, spender };
     }
     if (topics.length !== 4 || !TOPIC_PATTERN.test(tokenIdTopic)) return null;
     try {
-      // 4 topics: owner + approved + tokenId indexed → ERC-721.
       return { kind: 'erc721', owner, spender, tokenId: BigInt(tokenIdTopic).toString() };
     } catch {
       return null;
     }
   }
   if (topic0 === APPROVAL_FOR_ALL_TOPIC0) {
-    // operator + bool approved: the operator is indexed, the flag in data.
     if (topics.length !== 3) return null;
     return { kind: 'erc1155', owner, spender };
   }
@@ -311,31 +152,20 @@ const ERC1155_IS_APPROVED_FOR_ALL_ABI = parseAbi([
   'function isApprovedForAll(address owner, address operator) view returns (bool)',
 ]);
 
-// One decoded approval log → a distinct-approval contribution, or null
-// for pending/malformed logs (pure defense — topic0-filtered scans only
-// see matching signatures; the classifier does the shape work).
 type DiscoveredPair = {
   kind: ApprovalKind;
   token: string;
   spender: string;
-  // ERC-721 only: decimal string token id.
   tokenId?: string;
-  // Newest block this approval was last seen at (ordering for the read
-  // cap: the most recent approvals are the ones worth showing first).
   lastBlock: number;
 };
 
 const pairMapKey = (pair: DiscoveredPair): string =>
   `${pair.kind}:${pair.token}:${pair.spender}:${pair.tokenId ?? ''}`;
 
-// Deterministic tiebreak for same-block discoveries (the cap keeps the
-// first MAX_APPROVAL_PAIRS — equal recency must not be arbitrary).
 const pairSortKey = (pair: DiscoveredPair): string =>
   `${pair.token}:${pair.spender}:${pair.tokenId ?? ''}`;
 
-// One classified log → a distinct-approval contribution (the classifier
-// has done the shape work; pending/malformed logs were filtered before
-// this point).
 const pairFromLog = (log: ScanLog, classified: ClassifiedApprovalLog): DiscoveredPair => ({
   kind: classified.kind,
   token: log.address.toLowerCase(),
@@ -344,16 +174,8 @@ const pairFromLog = (log: ScanLog, classified: ClassifiedApprovalLog): Discovere
   lastBlock: Number(log.blockNumber ?? 0),
 });
 
-// A well-formed 32-byte data word (the non-indexed ERC-20 amount / the
-// ERC-1155 bool). Anything else is malformed on the wire.
 const DATA_WORD_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 
-// One classified log → a raw history event, or null when it cannot be
-// placed on the timeline honestly: pending logs (no block/tx), an
-// ApprovalForAll REVOCATION (approved=false rides in the data — see the
-// ApprovalHistoryEvent doc: never rendered as a grant), malformed data
-// words, or an ERC-20 amount that did not decode (value stays null only
-// for shape-level failures; a decoded '0' is a visible revocation).
 const historyEventFromLog = (
   log: ScanLog,
   classified: ClassifiedApprovalLog,
@@ -382,7 +204,6 @@ const historyEventFromLog = (
 
 type ScanOutcome = {
   pairs: DiscoveredPair[];
-  // Raw events retained at the sweep boundary (newest-first, capped).
   history: ApprovalHistoryEvent[];
   historyTruncated: boolean;
   covered: boolean;
@@ -401,12 +222,7 @@ type ApprovalsCacheEntry = {
 };
 
 type ApprovalScanServiceDeps = {
-  // Structural rpcManager stand-in (TokenTransferService pattern): the
-  // real RpcManager's getClient returns viem's PublicClient whose method
-  // types are wider than this scan needs — the singleton wiring narrows
-  // through one cast, and tests inject plain stub clients directly.
   rpcManager: { getClient: (chainId: number) => Promise<ApprovalScanClient> };
-  // Deterministic-budget injection points for tests.
   now?: () => number;
   maxScanCalls?: number;
   scanTimeoutMs?: number;
@@ -418,10 +234,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
   const maxScanCalls = deps.maxScanCalls ?? DEFAULT_MAX_SCAN_CALLS;
   const scanTimeoutMs = deps.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
 
-  // Deterministic response cache (util/ttlLruCache): one canonical scan
-  // per (chain, address, window) for ~60s, bounded to 20 entries —
-  // hit-validity here is pure freshness, so the shared cache IS the read
-  // path (the transfers cache shape).
   const approvalsCache = createTtlLruCache<ApprovalsCacheEntry>({
     ttlMs: APPROVALS_CACHE_TTL_MS,
     maxEntries: APPROVALS_CACHE_MAX_ENTRIES,
@@ -435,21 +247,11 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     key: string,
     entry: Omit<ApprovalsCacheEntry, 'scannedAt'>,
   ): string => {
-    // Scan time is captured once per entry: later cache hits keep
-    // reporting it (freshness = scan age, not serve age).
     const scannedAt = new Date(now()).toISOString();
     approvalsCache.set(key, { ...entry, scannedAt });
     return scannedAt;
   };
 
-  // On-demand eth_getLogs sweep, newest chunk first, over
-  // [latest - window + 1 .. latest]: TWO owner-filtered queries per chunk
-  // (the shared Approval signature + ERC-1155 ApprovalForAll). Halves the
-  // chunk on provider range/cap errors (via the SHARED
-  // isRetryableChunkError classification), doubles it after clean chunks
-  // under the provider ceiling, stops at the call/time budget.
-  // A non-retryable provider error breaks out with failed=true instead of
-  // throwing, so the approvals earlier chunks found are not lost.
   const scanApprovalPairs = async (
     client: ApprovalScanClient,
     chainId: number,
@@ -461,30 +263,17 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     const oldest = latest >= window ? latest - window + 1n : 0n;
     const owner = address.toLowerCase() as Address;
     const discovered = new Map<string, DiscoveredPair>();
-    // Raw-event retention (same sweep, no re-scan): events buffer per
-    // STEP (one chunk = the Approval query + the ApprovalForAll query)
-    // and flush once both returned, merging the two interleaved result
-    // sets into ONE desc (block, logIndex) ordering. Steps cover
-    // disjoint descending ranges, so flushed appends keep the running
-    // list newest-first. The seen-key set makes re-delivered logs
-    // idempotent — halved retries re-query overlapping ranges.
     const history: ApprovalHistoryEvent[] = [];
     let historyTruncated = false;
     const seenEventKeys = new Set<string>();
     type StepEvent = { event: ApprovalHistoryEvent; order: number; key: string };
     const flushStepEvents = (events: StepEvent[]): void => {
       if (events.length === 0) return;
-      // Provider responses are ascending; the timeline is desc.
       events.sort((a, b) => b.event.blockNumber - a.event.blockNumber || b.order - a.order);
       for (const { event, key } of events) {
         if (seenEventKeys.has(key)) continue;
         seenEventKeys.add(key);
         if (history.length >= MAX_APPROVAL_HISTORY_EVENTS) {
-          // Older than (or displacing past) the cap: dropped, and the
-          // flag says so. (Deliberate non-goal: a halved retry can
-          // surface newer ApprovalForAll events after the cap filled
-          // with Approval ones — those drop too, flagged, never
-          // fabricated.)
           historyTruncated = true;
           continue;
         }
@@ -492,42 +281,26 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
       }
     };
     const startedAt = now();
-    // Shared persisted getLogs ceiling (provider_limits_by_kind): the
-    // same learned span indexing and the transfer scan use.
     const learnedCeiling = await getProviderSpanCeiling(chainId, 'getLogs');
     let calls = 0;
     let failed = false;
 
-    // One step of the shared newest-first walk: both owner-pinned queries
-    // for the chunk, the pairs recorded the moment each query returns, and
-    // the step's history buffer flushed only when the whole chunk settled.
     const walk = await walkNewestFirstChunks({
       latest,
       oldest,
-      initialCeiling: learnedCeiling !== undefined ? Number(learnedCeiling) : undefined,
-      exceedsBudget: () => calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs,
-      isRetryable: isRetryableChunkError,
-      onShrink: chunkSize => {
-        recordProviderSpanCeiling(chainId, 'getLogs', BigInt(chunkSize));
-      },
-      onChunkSuccess: chunkSize => {
-        recordProviderSpanSuccess(chainId, 'getLogs', BigInt(chunkSize));
-      },
-      onRetry: (error, chunkSize) => {
-        logger.warn(
-          `Approval scan chunk for ${address} on chain ${chainId} rejected ` +
-          `(${errorMessage(error)}); halving to ${chunkSize} blocks`,
-        );
-      },
+      ...buildScanWalkOptions({
+        chainId,
+        learnedCeiling,
+        exceedsBudget: () => calls >= maxScanCalls || now() - startedAt >= scanTimeoutMs,
+        onRetry: (error, chunkSize) => {
+          logger.warn(
+            `Approval scan chunk for ${address} on chain ${chainId} rejected ` +
+            `(${errorMessage(error)}); halving to ${chunkSize} blocks`,
+          );
+        },
+      }),
       step: async (fromBlock, toBlock) => {
-        // This step's raw-event buffer: flushed once both queries of the
-        // chunk returned. A retryable rejection throws, discarding the
-        // buffer (the halved retry re-delivers the range; dedupe keys
-        // absorb the overlap). A hard provider error keeps what earlier
-        // chunks found and stops the walk honestly (failed=true).
         const stepEvents: StepEvent[] = [];
-        // The step-local recorder: pairs land immediately; events buffer
-        // until the chunk is fully read.
         const record = (logs: readonly ScanLog[]): void => {
           for (const log of logs) {
             if (log.blockNumber === null) continue;
@@ -536,30 +309,18 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
             const pair = pairFromLog(log, classified);
             const key = pairMapKey(pair);
             const existing = discovered.get(key);
-            // Chunks walk newest-first, so the first sighting is already
-            // the newest; keep it (lastBlock only matters for ordering).
             if (existing === undefined) discovered.set(key, pair);
             const event = historyEventFromLog(log, classified);
             if (event !== null) {
               stepEvents.push({
                 event,
-                // (block, logIndex) orders events deterministically
-                // WITHIN the step — the two queries interleave there.
-                // Pending shapes were filtered above; the fallback only
-                // defensive-orders a log without an index.
                 order: log.logIndex ?? Number.MAX_SAFE_INTEGER,
-                // A log's identity: block + logIndex + tx. The spender is
-                // deliberately NOT in the key — two same-kind grants in
-                // one tx are two events — while logIndex keeps
-                // re-delivered logs (halved retries) idempotent.
                 key: `${event.blockNumber}:${log.logIndex ?? ''}:${event.txHash}`,
               });
             }
           }
         };
         try {
-          // The call budget counts ACTUAL getLogs calls issued (+1 as each
-          // is dispatched, so in-flight calls are included) — not steps.
           calls += 1;
           record(
             await client.getLogs({ fromBlock, toBlock, event: APPROVAL_EVENT, args: { owner } }),
@@ -592,9 +353,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     });
     const covered = walk.covered;
 
-    // Newest approval first (the most recent approvals are the ones worth
-    // showing when the read cap truncates); token:spender:tokenId as the
-    // deterministic tiebreak.
     const pairs = [...discovered.values()].sort(
       (a, b) =>
         b.lastBlock - a.lastBlock ||
@@ -609,9 +367,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     return { pairs, history, historyTruncated, covered, failed };
   };
 
-  // The Multicall3 current-state read one discovered approval maps onto
-  // (per kind); null only for an internally inconsistent pair (721
-  // without a token id — the classifier guarantees one).
   const pairReadSpec = (
     pair: DiscoveredPair,
     owner: Address,
@@ -650,15 +405,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     };
   };
 
-  // Narrows one current-state outcome to a live row, per kind:
-  // - erc20: allowance(owner, spender) — a zero grant is an approval that
-  //   is not currently live; omitted (documented in the UI caveat).
-  // - erc721: getApproved(tokenId) — live only while it still names the
-  //   discovered spender (zero address or another address = revoked).
-  // - erc1155: isApprovedForAll(owner, operator) — live only on true.
-  // Per-call reverts (the read is not standard on the discovered token)
-  // decode to null and the approval is dropped — pairCount still counts
-  // it (the same honesty rule across kinds).
   const rowForOutcome = (pair: DiscoveredPair, outcome: unknown): DiscoveredApproval | null => {
     const result = readMulticallResult(outcome);
     if (pair.kind === 'erc721') {
@@ -669,7 +415,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
         token: pair.token,
         spender: pair.spender,
         tokenId: pair.tokenId ?? '0',
-        // Scope values (see DiscoveredApproval): one token id granted.
         allowance: '1',
         isMax: false,
       };
@@ -680,8 +425,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
         kind: 'erc1155',
         token: pair.token,
         spender: pair.spender,
-        // Scope values (see DiscoveredApproval): binary grant over every
-        // token id — unbounded scope reads as Max.
         allowance: '1',
         isMax: true,
       };
@@ -696,9 +439,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
     };
   };
 
-  // Batched Multicall3 current-state reads for the given approvals at
-  // head — one mixed-kind list per batch (per-kind read specs merged into
-  // the existing batching).
   const readCurrentValues = async (
     client: ApprovalScanClient,
     owner: Address,
@@ -727,33 +467,16 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
   };
 
   const service = {
-    /**
-     * On-demand approval list for an address: distinct approvals across
-     * ERC-20, ERC-721 and ERC-1155 discovered in the window's approval
-     * logs, each with its CURRENT state read at head through Multicall3
-     * (allowance / getApproved / isApprovedForAll per kind).
-     * No DuckDB writes, no token metadata reads — symbol/decimals are
-     * the frontend's job (services/tokenMetadata.ts is React/frontend-
-     * RPC bound, deliberately not reused server-side; the response
-     * carries raw lowercase token addresses).
-     *
-     * `refresh` bypasses the cache read (a fresh scan even while a
-     * not-yet-expired entry exists) and overwrites the entry — the
-     * semantic behind an explicit Retry.
-     */
     getApprovals: async (
       chainId: number,
       address: Address,
       windowBlocks?: number,
       refresh = false,
     ): Promise<ApprovalsResult> => {
-      // Window policy (clamp + default) is single-sourced in scanLadder.
       const effectiveWindow = clampWindowBlocks(windowBlocks);
       const owner = address.toLowerCase() as Address;
       const cacheKey = `${chainId}:${owner}:${effectiveWindow}`;
 
-      // Cache-bypass refresh: skip the read entirely so an explicit
-      // Retry always re-scans.
       const cached = refresh ? null : readApprovalsCache(cacheKey);
       if (cached) {
         logger.info(`Serving cached approval scan for ${address} on chain ${chainId}`);
@@ -771,26 +494,19 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
       }
 
       const client = await rpcManager.getClient(chainId);
-      const outcome = await withTimeout(
+      const outcome = await withTimeoutFallback(
         scanApprovalPairs(client, chainId, owner, effectiveWindow),
         scanTimeoutMs + SCAN_TIMEOUT_GRACE_MS,
         'Approval scan',
-      ).catch((error: unknown): ScanOutcome => {
-        // A hung provider call is a budget outcome, not a server error:
-        // report an honest empty scan-failed instead of failing the
-        // request (TokenTransferService pattern).
-        if (error instanceof TimeoutError) {
+        (): ScanOutcome => {
           logger.warn(
             `Approval scan for ${address} on chain ${chainId} hung; ` +
             `returning empty scan-failed result`,
           );
           return { pairs: [], history: [], historyTruncated: false, covered: false, failed: true };
-        }
-        throw error;
-      });
+        },
+      );
 
-      // The read cap applies to the current-state reads, newest-first
-      // across all kinds; the honest totals ride pairCount/truncated.
       const readPairs = outcome.pairs.slice(0, MAX_APPROVAL_PAIRS);
       const truncated = outcome.pairs.length > readPairs.length;
       let approvals: DiscoveredApproval[] = [];
@@ -799,9 +515,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
         try {
           approvals = await readCurrentValues(client, owner, readPairs);
         } catch (error) {
-          // Transport-level multicall failure: the discovery stands, the
-          // current values do not — say so instead of serving a list
-          // that would read as "no live approvals".
           const detail = errorMessage(error);
           logger.warn(
             `Current-state reads for ${address} on chain ${chainId} failed (${detail}); ` +
@@ -838,7 +551,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
       };
     },
 
-    /** Drop all cached scan results (test isolation). */
     clearApprovalsCache: (): void => {
       approvalsCache.clear();
     },
@@ -847,7 +559,6 @@ const createApprovalScanService = (deps: ApprovalScanServiceDeps) => {
   return service;
 };
 
-export type ApprovalScanService = ReturnType<typeof createApprovalScanService>;
 export { createApprovalScanService };
 
 export const approvalScanService = createApprovalScanService({

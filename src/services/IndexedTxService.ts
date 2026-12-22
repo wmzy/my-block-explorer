@@ -1,11 +1,3 @@
-// Etherscan-compatible `txlist` client for the opt-in indexed source.
-//
-// Contract: `GET <base>?module=account&action=txlist&address=…&page=1&
-// offset=<limit>&sort=desc` → `{status:'1', result:[{hash, blockNumber,
-// timeStamp, from, to, value, input, …}]}`. Anything else (HTTP failure,
-// `status:'0'`, non-array, unparseable row) resolves null and the caller
-// falls back to the RPC heuristic — an indexed source may only ever ADD
-// provenance, never become a new failure mode.
 import type { IndexedTxSource } from '../config/indexedSources';
 import type { DiscoveredTransaction } from './AddressService';
 import { isRecord } from '../util/isRecord';
@@ -35,7 +27,6 @@ function parseRow(row: Record<string, unknown>): DiscoveredTransaction | null {
     hash,
     blockNumber: BigInt(block),
     fromAddress: from,
-    // Creation transactions have no `to`; the project convention is ''.
     toAddress: to,
     value,
     timestamp: new Date(seconds * 1000).toISOString(),
@@ -72,8 +63,6 @@ export async function fetchIndexedTransactions(
       const parsed = parseRow(row);
       if (parsed !== null) transactions.push(parsed);
     }
-    // A non-empty answer where NOTHING parses is a contract mismatch, not
-    // data — let the caller fall back rather than serve a fabricated empty.
     if (body.result.length > 0 && transactions.length === 0) return null;
     return { transactions, total: transactions.length };
   } catch {

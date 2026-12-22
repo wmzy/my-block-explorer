@@ -1,8 +1,3 @@
-// createTtlLruCache contract tests, against the exact semantics the scan
-// services' response caches relied on: expiry computed at WRITE time and
-// enforced lazily on read (a stale read deletes the entry), Map insertion
-// order as LRU recency (reads and re-writes refresh it; oversize writes
-// evict the oldest), and an injectable clock for deterministic TTLs.
 import { describe, it, expect } from 'vitest';
 import { createTtlLruCache } from '@/util/ttlLruCache';
 
@@ -14,15 +9,12 @@ describe('createTtlLruCache', () => {
     cache.set('a', 1);
     expect(cache.get('a')).toBe(1);
 
-    // Expiry is computed at WRITE time: the entry dies 1s after its
-    // write, however often it is read.
     t = 999;
     expect(cache.get('a')).toBe(1);
-    t = 1_000; // exactly at the boundary: still live (strictly-greater rule)
+    t = 1_000;
     expect(cache.get('a')).toBe(1);
     t = 1_001;
     expect(cache.get('a')).toBeUndefined();
-    // The stale read deleted the entry, not just hid it.
     expect(cache.size()).toBe(0);
   });
 
@@ -32,9 +24,8 @@ describe('createTtlLruCache', () => {
 
     cache.set('a', 'A');
     cache.set('b', 'B');
-    // Reading 'a' makes 'b' the least recently used.
     expect(cache.get('a')).toBe('A');
-    cache.set('c', 'C'); // evicts 'b', not 'a'
+    cache.set('c', 'C');
 
     expect(cache.get('b')).toBeUndefined();
     expect(cache.get('a')).toBe('A');
@@ -48,18 +39,16 @@ describe('createTtlLruCache', () => {
 
     cache.set('a', 'A');
     cache.set('b', 'B');
-    cache.set('a', 'A2'); // delete-then-set: refreshes recency, no dupes
-    cache.set('c', 'C'); // evicts 'b' (now the oldest)
+    cache.set('a', 'A2');
+    cache.set('c', 'C');
 
     expect(cache.size()).toBe(2);
     expect(cache.get('a')).toBe('A2');
     expect(cache.get('b')).toBeUndefined();
 
-    // The overwrite also restarts the TTL: 'a' expires from ITS write,
-    // not from the original one.
     t = 5_000;
     cache.set('a', 'A3');
-    t = 12_000; // past the original write's TTL, inside the overwrite's
+    t = 12_000;
     expect(cache.get('a')).toBe('A3');
   });
 
@@ -74,7 +63,6 @@ describe('createTtlLruCache', () => {
     cache.delete('a');
     expect(cache.get('a')).toBeUndefined();
     expect(cache.size()).toBe(1);
-    // Deleting an absent key is a no-op.
     cache.delete('nope');
     expect(cache.size()).toBe(1);
 

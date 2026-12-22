@@ -1,10 +1,3 @@
-// Contract view smoke tests: the view rendered under a minimal native-router
-// harness (the route table Wave 4 wires will mount the same two C5 paths —
-// /contract/:address and its /events subpath — onto this view). Services
-// and network-adjacent children are mocked; assertions cover the header +
-// info card + tab bar, the unsupported-chain branch, the /events default
-// tab, the ?tab= write path, and the chain-switch navigation. Router view
-// commits resolve asynchronously, so first paint assertions use findBy*.
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,8 +11,6 @@ import { EIP1967_BEACON_SLOT, EIP1967_IMPLEMENTATION_SLOT } from '@/util/proxyDe
 import type { PublicClient } from 'viem';
 import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
 
-// jsdom implements neither Element.scrollIntoView nor :focus scrolling; the
-// custom ABI panel's focus signal calls both.
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -30,10 +21,6 @@ vi.mock('@/services/contracts', () => ({
   useStorageLayout: vi.fn(),
 }));
 
-// The view's on-chain proxy probe reaches the browser RPC client (code +
-// storage slots + the beacon's implementation() static call). The factory
-// mock keeps the real module (and its RPC config loading) out of jsdom;
-// per-test mocks below shape the probe's answers.
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
 }));
@@ -80,8 +67,6 @@ vi.mock('@/components/events/EventStatistics', async () => {
 vi.mock('@/components/events/EventTable', async () => {
   const React = await import('react');
   return {
-    // Echoes the decoded event names so tests can assert which abiEvents
-    // reached the table.
     default: (props: { abiEvents?: Array<{ name?: string }> }) =>
       React.createElement(
         'div',
@@ -94,8 +79,6 @@ vi.mock('@/components/events/EventTable', async () => {
 vi.mock('@/views/Contract/ContractInteract', async () => {
   const React = await import('react');
   return {
-    // Echoes the abiOverride prop so tests can assert the paste-ABI handoff
-    // without depending on ContractInteract's own data loading.
     ContractInteract: (props: { abiOverride?: string }) =>
       React.createElement('div', {
         'data-testid': 'contract-interact',
@@ -105,8 +88,6 @@ vi.mock('@/views/Contract/ContractInteract', async () => {
 });
 
 vi.mock('@/util/http', async importOriginal => {
-  // Keep the real isBackendUnreachable: a pure predicate over the error
-  // class, needed by the view's backend-offline attribution branch.
   const actual = await importOriginal<typeof import('@/util/http')>();
   return {
     ...actual,
@@ -115,11 +96,6 @@ vi.mock('@/util/http', async importOriginal => {
   };
 });
 
-// The view reaches the discovery layer for backend-offline recovery (the
-// same reconnect the connection badge uses); the harness has no provider,
-// so the context hook is mocked at module level. Typed structurally to the
-// real reconnect(): Promise<ServiceInfo | null> — the view only checks
-// whether a service came back.
 const mockReconnect = vi.fn(async (): Promise<{ url: string } | null> => null);
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
   useServiceDiscovery: () => ({ reconnect: mockReconnect }),
@@ -143,8 +119,6 @@ const verifiedSourceResponse = {
   },
 };
 
-// Unverified contract: verification services know nothing, so the server
-// answers without an ABI and the paste-ABI unlock takes over.
 const unverifiedSourceResponse = {
   contractSource: {
     chainId: 1,
@@ -157,9 +131,6 @@ const unverifiedSourceResponse = {
   },
 };
 
-// Verified contract whose ABI carries functions but no events: the Events
-// tab must stay rendered (indexed ranges remain queryable) while the table
-// loses decoding/filtering.
 const noEventsSourceResponse = {
   contractSource: {
     ...verifiedSourceResponse.contractSource,
@@ -169,9 +140,6 @@ const noEventsSourceResponse = {
   },
 };
 
-// Pasted-ABI fixture: an event (gates the Events tab), a function (for
-// Interact) and a name-less constructor entry — name is optional per the
-// ABI spec, so validation must accept it.
 const CUSTOM_ABI = JSON.stringify([
   {
     type: 'event',
@@ -194,26 +162,19 @@ const CUSTOM_ABI = JSON.stringify([
 
 const CUSTOM_ABI_STORAGE_KEY = `custom-abi:1:${ADDRESS}`;
 
-// The three query hooks share one result shape; cast through unknown+never
-// so a single helper serves every mockReturnValue (each hook's exact
-// QueryResult is enforced by mockReturnValue itself).
 const mockHookResult = (data: unknown) =>
   ({ data, loading: false, error: undefined, refetch: vi.fn() }) as unknown as never;
 
-// Failure shape for the error-path tests; exposes the refetch spy so the
-// reconnect flow can assert the post-recovery reload.
 const mockHookError = (error: unknown) => {
   const refetch = vi.fn();
   return { result: { data: undefined, loading: false, error, refetch } as never, refetch };
 };
 
-// Exposes the current search string so URL writes are observable.
 function SearchProbe() {
   const [searchParams] = useSearchParams();
   return <div data-testid="search-probe">{searchParams.toString()}</div>;
 }
 
-// Minimal harness: the C5 contract routes (both paths render the same view).
 function renderAt(path: string) {
   const routes = createRoutes([
     { path: '/chain/:chainId/contract/:address', component: () => Contract },
@@ -250,7 +211,6 @@ describe('Contract view', () => {
     expect(screen.getByText(ADDRESS)).toBeInTheDocument();
     expect(screen.getByText('TestToken')).toBeInTheDocument();
     expect(screen.getByText('verified')).toBeInTheDocument();
-    // Source tab active: viewer mounted, tab bar complete (ABI has 1 event).
     expect(screen.getByTestId('source-viewer')).toBeInTheDocument();
     for (const label of ['Source Code', 'ABI', 'Events (1)', 'Storage', 'Interact']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
@@ -260,14 +220,11 @@ describe('Contract view', () => {
   it('renders the unsupported-chain recovery state instead of a dead end', async () => {
     renderAt('/chain/1234567/contract/0xdead');
 
-    // Same UnsupportedChainState as Home/Blocks: names the requested id and
-    // offers the deterministic recovery CTAs.
     expect(
       await screen.findByText(/Chain not supported: this explorer has no configuration/),
     ).toBeInTheDocument();
     expect(screen.getByText(/chain ID 1234567/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to Mainnet' })).toBeInTheDocument();
-    // In-card chain list replaces the old '/' bounce CTA.
     expect(screen.getByRole('heading', { name: 'Open a supported chain' })).toBeInTheDocument();
     expect(screen.queryByText('Contract Source Code')).not.toBeInTheDocument();
   });
@@ -289,9 +246,6 @@ describe('Contract view', () => {
 
     expect(await screen.findByRole('heading', { name: 'Contract ABI' })).toBeInTheDocument();
     expect(screen.getByTestId('search-probe')).toHaveTextContent('tab=abi');
-    // Panel switched: the ABI tab defaults to the categorized list (the
-    // fixture's read function and event render as selectable rows), not
-    // the Solidity source.
     expect(screen.getByRole('checkbox', { name: 'name()' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'event Transfer()' })).toBeInTheDocument();
     expect(screen.queryByText(/pragma solidity/)).not.toBeInTheDocument();
@@ -303,9 +257,6 @@ describe('Contract view', () => {
 
     await user.click(await screen.findByTestId('top-navigation'));
 
-    // Chain switched: nav reflects 137 and the header chain name changed
-    // (Polygon also matches the external PolygonScan tool link, so assert
-    // presence, not uniqueness).
     expect(screen.getAllByText(/Polygon/).length).toBeGreaterThan(0);
     expect(screen.getByTestId('top-navigation')).toHaveAttribute('data-chain-id', '137');
   });
@@ -317,9 +268,6 @@ describe('Contract view custom ABI unlock', () => {
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
     expect(await screen.findByRole('heading', { name: 'Use custom ABI' })).toBeInTheDocument();
-    // The Events tab stays rendered without any ABI (indexed ranges are
-    // queryable regardless — no count badge until events can be decoded),
-    // and Apply stays disabled until something is pasted.
     expect(screen.getByRole('button', { name: 'Events' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
@@ -328,7 +276,6 @@ describe('Contract view custom ABI unlock', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // A JSON object instead of the required array of entries.
     fireEvent.change(await screen.findByLabelText('Custom ABI JSON'), {
       target: { value: '{"type":"function"}' },
     });
@@ -352,18 +299,14 @@ describe('Contract view custom ABI unlock', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    // Badge appears in the tab bar and the raw string is persisted in
-    // localStorage (and any legacy sessionStorage copy is dropped).
     expect(await screen.findByText('Custom ABI')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Events (1)' })).toBeInTheDocument();
     expect(localStorage.getItem(CUSTOM_ABI_STORAGE_KEY)).toBe(CUSTOM_ABI);
     expect(sessionStorage.getItem(CUSTOM_ABI_STORAGE_KEY)).toBeNull();
 
-    // The custom events reach the event table.
     await user.click(screen.getByRole('button', { name: 'Events (1)' }));
     expect(await screen.findByTestId('event-table')).toHaveTextContent('Transfer');
 
-    // Interact receives the pasted ABI while no server ABI exists.
     await user.click(screen.getByRole('button', { name: 'Interact' }));
     expect(await screen.findByTestId('contract-interact')).toHaveAttribute(
       'data-abi-override',
@@ -377,15 +320,12 @@ describe('Contract view custom ABI unlock', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Lazy-initialised from localStorage without any typing.
     expect(await screen.findByRole('button', { name: 'Events (1)' })).toBeInTheDocument();
     expect(screen.getByLabelText('Custom ABI JSON')).toHaveValue(CUSTOM_ABI);
-    // No server ABI exists here, so the paste is in use — no shadow notice.
     expect(screen.queryByText(/no longer used/)).not.toBeInTheDocument();
 
     await user.click(await screen.findByRole('button', { name: 'Clear custom ABI' }));
 
-    // The tab itself stays (ranges remain queryable) but loses its count.
     expect(screen.getByRole('button', { name: 'Events' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Events (1)' })).not.toBeInTheDocument();
     expect(screen.queryByText('Custom ABI')).not.toBeInTheDocument();
@@ -395,8 +335,6 @@ describe('Contract view custom ABI unlock', () => {
   });
 
   it('adopts a legacy sessionStorage entry into localStorage on load', async () => {
-    // Pre-persistence browsers only had sessionStorage: the first load
-    // after the upgrade migrates the entry instead of losing the unlock.
     sessionStorage.setItem(CUSTOM_ABI_STORAGE_KEY, CUSTOM_ABI);
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
@@ -411,8 +349,6 @@ describe('Contract view custom ABI shadowed by a server ABI', () => {
   it('warns when verification supersedes a stored paste; Keep hides it for the session', async () => {
     const user = userEvent.setup();
     localStorage.setItem(CUSTOM_ABI_STORAGE_KEY, CUSTOM_ABI);
-    // verifiedSourceResponse is the beforeEach default: the server ABI is
-    // back, so the stored paste is silently unused.
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
     const banner = await screen.findByRole('status');
@@ -420,18 +356,13 @@ describe('Contract view custom ABI shadowed by a server ABI', () => {
       'This contract is now verified server-side — your pasted custom ABI is no longer used.',
     );
 
-    // The tab-bar badge stays visible and names the unused state.
     expect(screen.getByTitle(/not used while a verified source is available/)).toHaveTextContent(
       'Custom ABI',
     );
 
-    // The server ABI drives the tabs (the paste does not shadow it back),
-    // and the paste-ABI panel is not offered while a server ABI exists.
     expect(screen.getByRole('button', { name: 'Events (1)' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Use custom ABI' })).not.toBeInTheDocument();
 
-    // Keep only dismisses for this session: the banner stays hidden across
-    // tab switches while the stored paste remains untouched.
     await user.click(within(banner).getByRole('button', { name: 'Keep' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Events (1)' }));
@@ -452,7 +383,6 @@ describe('Contract view custom ABI shadowed by a server ABI', () => {
     expect(localStorage.getItem(CUSTOM_ABI_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(CUSTOM_ABI_STORAGE_KEY)).toBeNull();
     expect(screen.queryByText('Custom ABI')).not.toBeInTheDocument();
-    // The server ABI keeps driving the tabs after the paste is gone.
     expect(screen.getByRole('button', { name: 'Events (1)' })).toBeInTheDocument();
   });
 
@@ -473,20 +403,15 @@ describe('Contract view locked tabs and force refresh', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // ABI tab: unlock pointer instead of the bare "No ABI available".
     await user.click(await screen.findByRole('button', { name: 'ABI' }));
     expect(
       await screen.findByRole('heading', { name: 'Paste an ABI to unlock this tab' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open custom ABI panel' })).toBeInTheDocument();
 
-    // The pointer focuses the panel's textarea (the panel sits below the
-    // tab bar).
     await user.click(screen.getByRole('button', { name: 'Open custom ABI panel' }));
     expect(screen.getByLabelText('Custom ABI JSON')).toHaveFocus();
 
-    // Interact tab: same pointer, and the interact panel itself is not
-    // mounted with nothing to render.
     await user.click(screen.getByRole('button', { name: 'Interact' }));
     expect(
       screen.getByRole('heading', { name: 'Paste an ABI to unlock this tab' }),
@@ -532,8 +457,6 @@ describe('Contract view Events tab visibility', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(noEventsSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Tab present without a count badge; the panel below keeps the full
-    // indexing surface reachable.
     const eventsTab = await screen.findByRole('button', { name: 'Events' });
     expect(screen.queryByRole('button', { name: 'Events (1)' })).not.toBeInTheDocument();
 
@@ -543,8 +466,6 @@ describe('Contract view Events tab visibility', () => {
       await screen.findByRole('heading', { name: 'Paste an ABI with event definitions' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/current ABI has no event definitions/)).toBeInTheDocument();
-    // A usable server ABI means no custom ABI panel is rendered, so the
-    // hint has no focus-jump button to offer.
     expect(screen.queryByRole('button', { name: 'Open custom ABI panel' })).not.toBeInTheDocument();
     expect(screen.getByTestId('indexing-range-manager')).toBeInTheDocument();
     expect(screen.getByTestId('event-statistics')).toBeInTheDocument();
@@ -561,8 +482,6 @@ describe('Contract view Events tab visibility', () => {
     expect(
       await screen.findByRole('heading', { name: 'Paste an ABI with event definitions' }),
     ).toBeInTheDocument();
-    // The custom ABI panel's own copy also says "No ABI is available…", so
-    // match the event-specific part of the hint message.
     expect(
       screen.getByText(/paste an ABI with event definitions to decode and filter events/),
     ).toBeInTheDocument();
@@ -588,8 +507,6 @@ describe('Contract view proxy implementation rendering', () => {
     lastChecked: '2026-01-01T00:00:00Z',
   });
 
-  // Fresh-fetch diamond payload: Sourcify resolves the proxy to multiple
-  // facets and the backend forwards the whole list.
   const diamondSourceResponse = {
     contractSource: {
       ...verifiedSourceResponse.contractSource,
@@ -601,7 +518,6 @@ describe('Contract view proxy implementation rendering', () => {
     },
   };
 
-  // Ordinary single-implementation proxy (no facet list from the cache).
   const singleProxySourceResponse = {
     contractSource: {
       ...verifiedSourceResponse.contractSource,
@@ -616,23 +532,16 @@ describe('Contract view proxy implementation rendering', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(diamondSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Amber banner above the tab bar names the diamond limitation and the
-    // one exception (Interact merges every facet's ABI).
     expect(
       await screen.findByText(
         'Diamond proxy — 2 facets. Source, ABI, Events and Storage below show facet[0] only; Interact merges every facet\'s ABI.',
       ),
     ).toBeInTheDocument();
 
-    // The Facets row links every facet to its own contract page; facet[0]
-    // keeps the implementation-name prefix it had as a plain link.
     expect(screen.getByText(`DiamondCutFacet (${FACET_0})`)).toBeInTheDocument();
     const facet1 = screen.getByRole('link', { name: new RegExp(FACET_1) });
     expect(facet1).toHaveAttribute('href', `/chain/1/contract/${FACET_1}`);
 
-    // No single-Implementation row masquerading as the whole diamond (the
-    // Implementation *toggle* in the tab bar still renders — scoped here
-    // to the info card's label).
     expect(
       screen.queryByText('Implementation', { selector: 'span' }),
     ).not.toBeInTheDocument();
@@ -666,8 +575,6 @@ describe('Contract view unverified guidance', () => {
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    // The loop closer: the hint points at the Force Refresh that bypasses
-    // the backend's unverified cache immediately.
     expect(screen.getByText(/Force Refresh above pulls it in immediately/)).toBeInTheDocument();
   });
 
@@ -686,8 +593,6 @@ describe('Contract view backend-offline attribution', () => {
     );
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Not the raw message: the offline state names the cause, the start
-    // command, and the setup entry points.
     expect(
       await screen.findByText(/Backend offline — indexed data unavailable/),
     ).toBeInTheDocument();
@@ -745,20 +650,16 @@ describe('Contract view not-a-contract 404 (P1-2 / C-1)', () => {
     );
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Dedicated state, not the raw error strip.
     expect(
       await screen.findByRole('heading', { name: 'This address is not a contract on this chain' }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Error:/)).not.toBeInTheDocument();
 
-    // The escape hatch: the address page where balances and transactions
-    // live, plus the one-sentence explanation of both possible causes.
     const link = screen.getByRole('link', { name: /View as address/ });
     expect(link).toHaveAttribute('href', `/chain/1/address/${ADDRESS}`);
     expect(screen.getByText(/externally owned account \(EOA\)/)).toBeInTheDocument();
     expect(screen.getByText(/no on-chain code/)).toBeInTheDocument();
 
-    // The contract surfaces stay hidden: there is no contract to show.
     expect(screen.queryByRole('button', { name: 'ABI' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Interact' })).not.toBeInTheDocument();
   });
@@ -779,9 +680,6 @@ describe('Contract view not-a-contract 404 (P1-2 / C-1)', () => {
 describe('Contract view proxy with unverified implementation (B2)', () => {
   const IMPL = '0x1110000000000000000000000000000000001111';
 
-  // Proxy verified (its own ABI carries the Transfer event from the shared
-  // verified fixture) while the implementation answers the way the backend
-  // reports unverified contracts: empty source, abi '[]'.
   const proxyVerifiedImplUnverified = {
     contractSource: {
       ...verifiedSourceResponse.contractSource,
@@ -805,16 +703,10 @@ describe('Contract view proxy with unverified implementation (B2)', () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(proxyVerifiedImplUnverified));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // Events is the default landing (always queryable), written to the URL
-    // like any explicit tab choice; Interact is not auto-selected into its
-    // locked state.
     expect(await screen.findByTestId('event-table')).toBeInTheDocument();
     expect(await screen.findByTestId('search-probe')).toHaveTextContent('tab=events');
     expect(screen.queryByTestId('contract-interact')).not.toBeInTheDocument();
 
-    // The landing surface carries the implementation-tier copy (hint and
-    // custom ABI panel note alike) — never the blanket "no ABI anywhere"
-    // claim — and offers the way out.
     expect(screen.getAllByText(/Implementation not verified/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Switch to Proxy view' })).toBeInTheDocument();
     expect(screen.queryByText(/No ABI is available for this contract/)).not.toBeInTheDocument();
@@ -832,8 +724,6 @@ describe('Contract view proxy with unverified implementation (B2)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/No ABI is available for this contract/)).not.toBeInTheDocument();
 
-    // One click on the hint reuses the proxy/impl toggle: the proxy's own
-    // server ABI unlocks the tab without any pasting.
     await user.click(screen.getByRole('button', { name: 'Switch to Proxy view' }));
     expect(await screen.findByRole('heading', { name: 'Proxy Contract ABI' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'event Transfer()' })).toBeInTheDocument();
@@ -856,8 +746,6 @@ describe('Contract view proxy with unverified implementation (B2)', () => {
   });
 
   it('keeps the blanket no-ABI copy for a contract with no ABI anywhere', async () => {
-    // Plain unverified contract: no proxy, so no second tier exists — the
-    // original message must survive verbatim, without a switch button.
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}?tab=abi`);
 
@@ -875,8 +763,6 @@ describe('Contract view custom ABI on the ABI tab (B3)', () => {
   it('renders the pasted ABI with its provenance annotation instead of the server []', async () => {
     const user = userEvent.setup();
     localStorage.setItem(CUSTOM_ABI_STORAGE_KEY, CUSTOM_ABI);
-    // The real unverified payload answers abi '[]' — the exact shape that
-    // used to render as a bare [] while the paste did all the work.
     vi.mocked(useContractSource).mockReturnValue(
       mockHookResult({
         contractSource: { ...unverifiedSourceResponse.contractSource, abi: '[]' },
@@ -886,21 +772,17 @@ describe('Contract view custom ABI on the ABI tab (B3)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'ABI' }));
 
-    // The paste's entries render as the categorized list with the
-    // annotation naming where they come from.
     expect(await screen.findByText('Custom ABI (this browser)')).toBeInTheDocument();
     expect(
       screen.getByRole('checkbox', { name: 'event Transfer(address, address, uint256)' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'name() returns (string)' })).toBeInTheDocument();
 
-    // The raw view still renders the paste exactly as stored.
     await user.click(screen.getByRole('button', { name: 'Raw JSON' }));
     const viewer = screen.getByTestId('source-viewer');
     expect(viewer).toHaveTextContent('"type":"event"');
     expect(viewer).toHaveTextContent('"name":"Transfer"');
     expect(viewer.textContent).toBe(CUSTOM_ABI);
-    // The server's empty placeholder never reaches the viewer.
     expect(viewer.textContent).not.toBe('[]');
   });
 
@@ -911,8 +793,6 @@ describe('Contract view custom ABI on the ABI tab (B3)', () => {
     await user.click(await screen.findByRole('button', { name: 'ABI' }));
 
     expect(screen.queryByText('Custom ABI (this browser)')).not.toBeInTheDocument();
-    // The server ABI's raw view is the same pretty-printed JSON as before
-    // (behind the toggle; the list is the new default surface).
     await user.click(screen.getByRole('button', { name: 'Raw JSON' }));
     expect(screen.getByTestId('source-viewer')).toHaveTextContent('"type": "event"');
   });
@@ -935,7 +815,6 @@ describe('Contract view creation gas honesty', () => {
     vi.mocked(useContractCreation).mockReturnValue(mockHookResult(creationResponse('0')));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // A deployment cannot cost 0 gas: the zero answers as data missing.
     const gasValue = await screen.findByText('Unknown');
     expect(gasValue).toHaveAttribute('title', 'Creation gas not recorded by the indexer');
     expect(screen.queryByText(/0 gas/)).not.toBeInTheDocument();
@@ -956,7 +835,6 @@ describe('Contract view verification source provenance', () => {
 
     const label = await screen.findByText('Sourcify — independent verification');
     expect(label).toHaveAttribute('title', expect.stringContaining('verify.sourcify.dev'));
-    // The raw enum value no longer reads as the whole story.
     expect(screen.queryByText(/^sourcify$/)).not.toBeInTheDocument();
   });
 
@@ -976,8 +854,6 @@ describe('Contract view verification source provenance', () => {
   });
 
   it('renders provenance values outside the friendly table as-is', async () => {
-    // 'none' (unverified answer) has no friendly label: honesty over
-    // invention — the raw value stays.
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
@@ -986,26 +862,16 @@ describe('Contract view verification source provenance', () => {
 });
 
 describe('Contract view on-chain proxy detection', () => {
-  // Detection targets: a plain implementation and a beacon contract. Both
-  // are all-hex addresses whose viem checksum form is the identity (no
-  // letters to case-fold), so link href assertions stay literal.
   const IMPL = '0x1110000000000000000000000000000000001111';
   const BEACON = '0xbea000000000000000000000000000000000bea0';
-  // viem's checksum form of BEACON (letters do case-fold here): the
-  // resolver passes checksummed addresses to readContract.
   const BEACON_CHECKSUM = '0xBea000000000000000000000000000000000BeA0';
 
-  // A 32-byte storage value holding `address` (left-padded with zeros).
   const paddedSlotAddress = (address: string) =>
     `0x${'0'.repeat(24)}${address.slice(2).toLowerCase()}`;
   const ZERO_SLOT = `0x${'0'.repeat(64)}`;
 
-  // Non-proxy runtime bytecode (a plain solc prologue): every slot probe
-  // answers zero unless a test says otherwise.
   const PLAIN_RUNTIME = '0x608060405234801561001157600080fd5b50';
 
-  // Minimal structural stand-in for the viem PublicClient the probe uses;
-  // each call is observable so tests can assert which probes fired.
   const rpcClientMock = (behavior: {
     code?: string;
     storageBySlot?: Record<string, string>;
@@ -1038,17 +904,12 @@ describe('Contract view on-chain proxy detection', () => {
     expect(screen.getByText('EIP-1967 Proxy')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: IMPL });
     expect(link).toHaveAttribute('href', `/chain/1/contract/${IMPL}`);
-    // The method row names the concrete slot (pinned from the shared
-    // constants, so a slot-constant regression fails here too).
     expect(screen.getByText(new RegExp(EIP1967_IMPLEMENTATION_SLOT.slice(2)))).toBeInTheDocument();
-    // The honest provenance footnote.
     expect(
       screen.getByText(
         /Detected on-chain via implementation storage slot — not verified source data/,
       ),
     ).toBeInTheDocument();
-    // Only the first storage probe ran: the 1967 implementation slot hit,
-    // so the EIP-1822 and beacon slots were never read.
     expect(client.getStorageAt).toHaveBeenCalledTimes(1);
   });
 
@@ -1084,8 +945,6 @@ describe('Contract view on-chain proxy detection', () => {
       'href',
       `/chain/1/contract/${IMPL}`,
     );
-    // The static call targeted the beacon (checksummed by the slot
-    // decoder), not the proxy itself.
     expect(client.readContract).toHaveBeenCalledWith(
       expect.objectContaining({ address: BEACON_CHECKSUM, functionName: 'implementation' }),
     );
@@ -1093,8 +952,6 @@ describe('Contract view on-chain proxy detection', () => {
 
   it('renders no card when every probe honestly answers nothing', async () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
-    // A live RPC answering "plain contract, zero slots": the probe ran
-    // (all three slots read) but has nothing honest to show.
     const client = rpcClientMock({ code: PLAIN_RUNTIME });
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
@@ -1110,8 +967,6 @@ describe('Contract view on-chain proxy detection', () => {
     vi.mocked(createRpcClient).mockRejectedValueOnce(new Error('no rpc for chain'));
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
-    // No card, no error strip — the page simply stays on its
-    // server-provided content.
     expect(
       await screen.findByRole('heading', { name: 'Contract Information' }),
     ).toBeInTheDocument();
@@ -1120,9 +975,6 @@ describe('Contract view on-chain proxy detection', () => {
   });
 
   it('never probes and renders unchanged when the server resolved the proxy', async () => {
-    // Server-resolved transparent proxy (the same payload shape as the
-    // proxy-rendering suite above): the implementation row comes from the
-    // server and the on-chain probe must not even create a client.
     vi.mocked(useContractSource).mockReturnValue(
       mockHookResult({
         contractSource: {
@@ -1152,14 +1004,11 @@ describe('Contract view on-chain proxy detection', () => {
       'href',
       `/chain/1/contract/${IMPL}`,
     );
-    // Byte-identical DOM: no detection card, and the probe never fired.
     expect(screen.queryByRole('heading', { name: 'Proxy Detection' })).not.toBeInTheDocument();
     expect(vi.mocked(createRpcClient)).not.toHaveBeenCalled();
   });
 
   it('never probes plain verified contracts either (no layout shift)', async () => {
-    // beforeEach default: verified non-proxy source. The gate keys on the
-    // verification verdict, not just on missing implementation fields.
     renderAt(`/chain/1/contract/${ADDRESS}`);
 
     expect(await screen.findByText('TestToken')).toBeInTheDocument();

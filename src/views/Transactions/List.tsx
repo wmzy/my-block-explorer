@@ -21,10 +21,10 @@ import { NewBlocksNotice } from '@/components/ui/NewBlocksNotice';
 import { noticeBarStyle } from '@/components/ui/noticeBar';
 import { TxStatusBadge } from '@/components/ui/TxStatusBadge';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
-import { getChainInfo, getChainName, getChainSymbol } from '@/config/chains';
+import { getChainInfo, getChainSymbol } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
-import { chainRedirect } from '@/views/chainNav';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
+import { chainPageInfo, chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { useLatestTransactions } from '@/services/chainRpc';
 import { useLiveHeadGap } from '@/services/homeFeed';
 import { useSignaturesBatched } from '@/services/signatures';
@@ -39,16 +39,8 @@ import {
 
 const LIMIT = 20;
 
-// ENS enrichment applies to at most this many rows of the current page
-// (by row index), bounding the reverse-resolution fan-out no matter how
-// large a page future callers render. The session-level ensNameCache
-// dedupes repeat addresses, so this is a ceiling, not a request count.
 const ENS_ROW_LIMIT = 25;
 
-// Header row: the page title on the left, the Refresh control on the right
-// (re-anchors the walk at the live chain head). At the established 768px
-// breakpoint the controls stack under the title (Contract header pattern)
-// instead of squeezing both onto one ~340px line.
 const listToolbar = css`
   display: flex;
   justify-content: space-between;
@@ -61,33 +53,19 @@ const listToolbar = css`
   }
 `;
 
-// Header controls (anchored views get "Show latest" beside Refresh).
 const toolbarActions = css`
   display: flex;
   align-items: center;
   gap: var(--haze-space-2);
 `;
 
-// Search params: an optional ?block=N deep link starts the walk at block N;
-// ?page=K is the pagination index (1 when absent or garbage). Exported for
-// unit tests of the malformed-?block= detection contract (a value the
-// schema drops must parse to undefined).
 export const searchSchema = z.object({
   block: z.coerce.number().int().min(0).optional().catch(undefined),
   page: z.coerce.number().int().min(1).catch(1),
 });
 
-// Anchor notice the list owes the user when the ?block= deep link is not
-// usable as given. Pure logic, exported for focused unit tests.
 export type TxAnchorNotice = { kind: 'invalid-block' } | { kind: 'future-anchor'; block: number };
 
-// Pure: which anchor notice (if any) applies. Priority is invalid-block >
-// future-anchor > none. A malformed ?block= the schema dropped outranks
-// everything; a future anchor needs a known live head to compare against
-// (no head → no verdict, never a guess — strictly greater, an anchor AT
-// the head is the newest produced block and needs no note). The two param
-// conditions are exclusive by construction (invalid means the parse
-// dropped the value), but the ordering lives here in one place anyway.
 export function resolveAnchorNotice(input: {
   invalidBlockDropped: boolean;
   blockParam: number | undefined;
@@ -104,9 +82,6 @@ export function resolveAnchorNotice(input: {
   return null;
 }
 
-// Pure: the URL still carries a ?block= key the schema dropped — the raw
-// param is the only witness that a malformed value was ever there (zod's
-// .catch(undefined) erases it from the parsed output).
 export function isDroppedBlockParam(
   rawBlockParam: string | null,
   blockParam: number | undefined,
@@ -114,15 +89,10 @@ export function isDroppedBlockParam(
   return rawBlockParam !== null && blockParam === undefined;
 }
 
-// TxStatusBadge (components/ui) owns the status wording; -1 (no receipt
-// verdict) is "Pending" only for a block-less tx.
-
 export default function TransactionsList() {
   const { params, router } = useMatched();
   const setSearch = useSetSearch(searchSchema);
   const { block: blockParam, page: pageParam } = useSearch(searchSchema);
-  // Raw search params (pre-schema): the only witness that a ?block= value
-  // the schema's .catch(undefined) dropped was ever in the URL.
   const [rawSearchParams] = useSearchParams();
   const rawBlockParam = rawSearchParams.get('block');
 
@@ -130,23 +100,11 @@ export default function TransactionsList() {
   const chainInfo = getChainInfo(currentChainId);
   const symbol = getChainSymbol(currentChainId);
 
-  // Cursor pagination: page 1 is the head — or the ?block=N deep-link seed
-  // (cursor = (N+1, 0): start at block N and walk down); every older page
-  // resumes from the nextCursor its predecessor returned, so pages tile the
-  // (blockNumber, transactionIndex) sequence with no duplicate and no gap.
-  // The page INDEX lives in the URL (?page= — back/forward and deep links
-  // work); the discovered continuation cursors are component state that
-  // only grows as pages are actually visited.
   const initialCursor = blockParam !== undefined ? txCursorFromBlock(blockParam) : undefined;
   const [cursorStack, setCursorStack] = useState<readonly (bigint | undefined)[]>([initialCursor]);
 
-  // The rendered page is the URL page clamped to the walked depth; a URL
-  // page beyond the stack advances below once cursors are discovered.
   const page = Math.min(pageParam, cursorStack.length);
 
-  // The deep link seeds page 1 only; a changed ?block param re-seeds the
-  // walk at page 1. A ref distinguishes a genuine seed change from the
-  // mount pass so an initial ?page=K deep link is left intact.
   const seededCursorRef = useRef(initialCursor);
   useEffect(() => {
     if (seededCursorRef.current === initialCursor) return;
@@ -157,12 +115,6 @@ export default function TransactionsList() {
     }
   }, [initialCursor, pageParam, setSearch]);
 
-  // Malformed ?block= deep link (e.g. ?block=abc): the schema already
-  // degraded it to "no anchor", so the walk serves the latest transactions.
-  // Latch a one-time notice (state below survives the URL strip) and
-  // replace the URL without the key so a refresh does not re-trigger the
-  // notice. A later VALID ?block= deep link clears the latch — the notice
-  // belongs to the URL it explained, not to the view.
   const [invalidBlockDropped, setInvalidBlockDropped] = useState(false);
   useEffect(() => {
     if (blockParam !== undefined) {
@@ -180,21 +132,12 @@ export default function TransactionsList() {
     );
   }, [blockParam, rawBlockParam, invalidBlockDropped, setSearch]);
 
-  // Head entry (no cursor): the Refresh vehicle at the live head. Its key
-  // never changes, so headQuery.refetch() always targets the live head,
-  // and page 1 at the head rides this instance so the refetched answer is
-  // displayed immediately (a second hook instance on the same key would
-  // settle on its own stores — see the polledQuery.ts header).
   const headQuery = useLatestTransactions(currentChainId, LIMIT);
 
-  // Page-1 entry under the current ?block= seed: the Refresh vehicle while
-  // anchored (mirrors headQuery's role at the live head).
   const seedQuery = useLatestTransactions(currentChainId, LIMIT, initialCursor);
 
   const pageCursor = cursorStack[page - 1];
   const pageQuery = useLatestTransactions(currentChainId, LIMIT, pageCursor);
-  // Page 1 rides its refresh vehicle — the live head when unanchored, the
-  // seed entry when anchored — so a refresh's answer displays immediately.
   const query =
     page === 1 && pageCursor === undefined
       ? headQuery
@@ -204,21 +147,8 @@ export default function TransactionsList() {
   const { data, loading, error, refetch } = query;
   const transactions = data?.transactions ?? [];
 
-  // Method-column enrichment: every distinct selector visible on the page
-  // resolves through ONE batched openchain lookup (the service chunks at
-  // the API's 25-selector cap; a 20-row page fits a single request), and
-  // the session memo makes paging back over a seen page free. While the
-  // batch is in flight the cells keep their raw fallbacks — the lookup
-  // enhances, never blocks.
   const methodOutcomes = useSignaturesBatched(pageMethodSelectors(transactions));
 
-  // A URL page beyond the walked depth (deep link or reload mid-walk) is
-  // reached by walking: each loaded page's nextCursor extends the stack
-  // until it covers the requested page. When the chain runs out first, the
-  // URL is pinned (replaced) to the deepest reachable page so the address
-  // bar never reports a page the chain cannot produce. Gated while a
-  // Refresh re-anchor is in flight: the stale ?page= the replace is about
-  // to drop must not kick off a walk (and a wasted fetch) in the gap.
   const reanchorInFlightRef = useRef(false);
   const walkNextCursor = data?.nextCursor;
   useEffect(() => {
@@ -235,8 +165,6 @@ export default function TransactionsList() {
     const next = data?.nextCursor;
     if (next === undefined) return;
     setCursorStack(prev => (prev.length > page ? prev : [...prev, next]));
-    // Push, not replace: every page becomes a history entry, so browser
-    // back/forward steps between pages.
     void setSearch(prevSearch => ({ ...prevSearch, page: String(page + 1) }));
   };
 
@@ -245,20 +173,10 @@ export default function TransactionsList() {
     void setSearch(prevSearch => ({ ...prevSearch, page: String(page - 1) }));
   };
 
-  // Refresh re-pulls page 1 of the CURRENT anchor: at the live head it
-  // re-anchors (truncates the cursor stack — page 1 becomes the live head
-  // again, dropping every stale continuation cursor) exactly like
-  // Blocks/List; under a ?block= seed the anchor is the point of the page,
-  // so the seed entry is refetched instead and "Show latest" is the way
-  // out. The page-1 URL replaces the current entry (Refresh is a
-  // re-pull, not a navigation).
   const refreshQuery = initialCursor === undefined ? headQuery : seedQuery;
   const handleRefresh = () => {
-    // Suppress the walk until the page-1 URL lands (see walk effect).
     reanchorInFlightRef.current = true;
     setCursorStack([initialCursor]);
-    // setSearch's object form types as void | Promise<void>; normalize so
-    // the catch/finally chain typechecks.
     Promise.resolve(setSearch(prev => ({ ...prev, page: '1' }), { replace: true }))
       .catch(() => undefined)
       .finally(() => {
@@ -267,11 +185,6 @@ export default function TransactionsList() {
     void refreshQuery.refetch();
   };
 
-  // "Show latest" clears the ?block= anchor: the seed-change effect above
-  // re-seeds the walk at the live head (page 1, no cursor). The key is
-  // DELETED rather than set to undefined (SearchInput values are strings;
-  // stringifySearch drops null-ish entries, the type forbids them). Pushed,
-  // so the anchored view stays a history entry to come back to.
   const handleShowLatest = () => {
     void setSearch(prev => {
       const { block: _dropped, ...rest } = prev;
@@ -279,36 +192,22 @@ export default function TransactionsList() {
     });
   };
 
-  // The displayed page's head snapshot — the staleness anchor below.
   const anchorHead = data?.latestBlockNumber ?? null;
 
-  // Live head + staleness gap (useLiveHeadGap in services/homeFeed, the
-  // same polled feed as the Blocks list and Home): keeps reporting the
-  // chain head while the displayed page holds the snapshot it was
-  // fetched with. Strictly greater: a head at or below the snapshot is
-  // not stale news and renders nothing.
   const { liveHead, newBlockCount } = useLiveHeadGap(
     chainInfo ? currentChainId : 0,
     anchorHead,
   );
 
-  // Anchor notice for the header area (pure resolver above): a dropped
-  // malformed ?block= outranks a future anchor, which outranks silence.
   const anchorNotice = resolveAnchorNotice({
     invalidBlockDropped,
     blockParam,
     liveHead,
   });
 
-  // Chain switches replace the current entry via the shared Wave A helper;
-  // the list legitimately drops a ?block= deep-link param on switch (the
-  // seeded block belongs to the old chain).
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, '/transactions', { replace: true });
 
-  // Page title, hoisted so the header and the table's accessible caption
-  // share one wording — the screen-reader name of the table is exactly
-  // the context the visible header announces.
   const listTitle =
     blockParam !== undefined
       ? `Transactions · anchored at Block #${formatNumber(blockParam)}`
@@ -316,14 +215,7 @@ export default function TransactionsList() {
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          {/* Unsupported-chain deep link: recovery CTAs instead of a bare
-              error (Home/Blocks pattern). */}
-          <UnsupportedChainState chainId={currentChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
     );
   }
 
@@ -334,7 +226,7 @@ export default function TransactionsList() {
         <div className={listToolbar}>
           <PageHeader
             title={listTitle}
-            chainInfo={`${getChainName(currentChainId)} • Chain ID: ${currentChainId}`}
+            chainInfo={chainPageInfo(currentChainId)}
           />
           <div className={toolbarActions}>
             {blockParam !== undefined && (
@@ -346,10 +238,6 @@ export default function TransactionsList() {
           </div>
         </div>
 
-        {/* Anchor notice (malformed ?block= dropped / anchor beyond the live
-            head): an explained outcome in the page's notice family, never
-            an error palette. One bar — the resolver's priority contract
-            guarantees at most one notice. */}
         {anchorNotice !== null && (
           <div className={noticeBarStyle} role="status">
             {anchorNotice.kind === 'invalid-block'
@@ -367,9 +255,6 @@ export default function TransactionsList() {
           />
         )}
 
-        {/* Empty scan window is a normal business outcome, not a failure:
-            the info-toned EmptyState (Blocks/List family) — the red
-            ErrorState above stays reserved for fetch failures. */}
         {!loading && !error && transactions.length === 0 && (
           <EmptyState
             message={
@@ -381,11 +266,6 @@ export default function TransactionsList() {
         )}
 
         {transactions.length > 0 && (
-          /* aria-label reuses the hoisted page title: the table announces
-             itself with exactly the context the visible header carries.
-             An aria-label (not a caption) on purpose — the header already
-             renders the same words as visible text one section up, and a
-             caption would duplicate that string in the DOM. */
           <DataTable ariaLabel={listTitle}>
             <thead>
               <tr>
@@ -414,8 +294,6 @@ export default function TransactionsList() {
                   </td>
                   <td>
                     {tx.blockNumber === null ? (
-                      // Pending tx (no block position): plain Pending text,
-                      // never a /block/0 link.
                       'Pending'
                     ) : (
                       <TypedLink
@@ -427,10 +305,6 @@ export default function TransactionsList() {
                     )}
                   </td>
                   <td>{tx.timestamp ? formatRelativeTime(tx.timestamp) : 'N/A'}</td>
-                  {/* From/To: the address link upgrades in place to a verified
-                      ENS name when one resolves (full address stays one hover
-                      away via the title); rows past the ENS bound render the
-                      same link unenriched. */}
                   <td>
                     <EnsInline
                       address={tx.fromAddress}
@@ -446,8 +320,6 @@ export default function TransactionsList() {
                         enabled={index < ENS_ROW_LIMIT}
                       />
                     ) : (
-                      // Contract-creation row (no recipient): today's plain
-                      // rendering, no ENS surface for an empty address.
                       <CopyableHash
                         value={tx.toAddress}
                         truncated={shortAddress(tx.toAddress)}
@@ -467,11 +339,6 @@ export default function TransactionsList() {
           </DataTable>
         )}
 
-        {/* Staleness hint (Blocks/List pattern): the footer's "Latest
-            block" reports the displayed page's fetch-time snapshot, so
-            once the polled live head moves past it the page says so
-            instead of letting Age cells silently creep. One click on
-            Refresh re-pulls page 1 of the current anchor. */}
         {transactions.length > 0 && (
           <NewBlocksNotice
             count={newBlockCount === null ? null : Number(newBlockCount)}

@@ -1,19 +1,3 @@
-// Ops dashboard: a one-glance operator overview of THIS backend — storage
-// footprint, indexing/watch/deep-scan status and rate-limiter totals.
-// Deliberately NOT chain-scoped (same stance as the SQL console): it reads
-// the main DuckDB and the data/ directory, so no chain param is read.
-// Guarded server-side by the OPT-IN admin tier (requireAdminTokenIfConfigured
-// — open in a zero-config local session, x-admin-token enforced once
-// ADMIN_TOKEN is set), unlike the SQL console's fail-closed strict gate —
-// EXCEPT the uninstall danger zone, which strict-gates like the SQL console
-// (erasing all data must fail closed; its card explains the CLI fallback).
-//
-// Honesty rules: every response section may be degraded to
-// {error: 'unavailable'} by the backend; each section card renders that
-// state with its own Retry (the summary endpoint is one request — a retry
-// refetches the whole summary, and only the failing part may recover).
-// The react-toolroom cache holds errors, so the page-level failure states
-// (backend offline, admin gate, rate limit) carry retry affordances too.
 import { css, cx } from '@linaria/core';
 import { useChainlessNav } from '@/views/chainNav';
 import { Dialog, useToast } from 'haze-ui';
@@ -40,26 +24,8 @@ import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { formatDuration, formatFileSize, formatNumber } from '@/util/format';
 
-// --- Error classification (exported for the view tests) ---
-
-// The admin gate's two distinct 403 faces (same split as the SQL
-// console): 'unauthorized' = the server has an ADMIN_TOKEN and this
-// browser's stored token is missing or wrong. 'unconfigured' = the
-// server answered from the STRICT tier's "no ADMIN_TOKEN" rejection —
-// unreachable for the summary (its own opt-in gate passes tokenless
-// requests through) but the everyday zero-config face of the UNINSTALL
-// pair, which strict-gates because it erases all server data. The
-// recovery copy differs, so the distinction must survive.
 export type OpsAdminGate = 'unconfigured' | 'unauthorized';
 
-// The classification itself is the shared leaf (util/adminGate.ts) both
-// admin surfaces use.
-
-// --- Pure display helpers (exported for the view tests) ---
-
-// "8 completed, 2 error, 1 indexing" — stable status order (the states the
-// indexer/scan-writer actually use, then anything unknown alphabetically),
-// never fabricated: only statuses with a non-zero count are listed.
 const KNOWN_STATUSES = [
   'indexing',
   'paused',
@@ -84,29 +50,16 @@ export function formatStatusCounts(statuses: Record<string, number>): string {
   return entries.map(status => `${formatNumber(statuses[status])} ${status}`).join(', ');
 }
 
-// "Chain 1 · ethereum" — the id is the fact from the filename; a null id
-// (unparseable file name) renders as just the raw stem.
 export function formatChainLabel(name: string, chainId: number | null): string {
   return chainId === null ? name : `${name} (${formatNumber(chainId)})`;
 }
 
-// --- Copy-diagnostics builder (exported for the view tests) ---
-
-// The five summary sections that can degrade independently. The builder
-// below includes every one of them verbatim — degraded sections travel as
-// their honest {error:'unavailable'} shape, never silently dropped — plus
-// a `sections` verdict map so a bug-report reader sees at a glance which
-// parts of the snapshot are trustworthy.
 export type DiagnosticSection = 'storage' | 'indexing' | 'watch' | 'rateLimit' | 'deepScan';
 
 export type OpsDiagnostics = {
-  /** Client clock when Copy was clicked — correlates the snapshot with a report. */
   readonly generatedAt: string;
-  /** The backend version, single-sourced from the summary's meta (bug reports ask for it). */
   readonly appVersion: string;
-  /** The summary's own meta verbatim (version, uptime, snapshot timestamp). */
   readonly backend: OpsMeta;
-  /** Per-section verdict: 'ok' or the degraded marker the backend actually sent. */
   readonly sections: Record<DiagnosticSection, 'ok' | 'unavailable'>;
   readonly storage: OpsSummary['storage'];
   readonly indexing: OpsSummary['indexing'];
@@ -115,8 +68,6 @@ export type OpsDiagnostics = {
   readonly deepScan: OpsSummary['deepScan'];
 };
 
-// Pure: builds the clipboard payload from an already-fetched summary.
-// `now` is injectable so tests pin generatedAt deterministically.
 export function buildOpsDiagnostics(
   payload: OpsSummary,
   now: () => Date = () => new Date(),
@@ -141,8 +92,6 @@ export function buildOpsDiagnostics(
     deepScan: payload.deepScan,
   };
 }
-
-// --- Styles ---
 
 const grid = css`
   display: grid;
@@ -238,11 +187,6 @@ const pageError = css`
   max-width: 640px;
 `;
 
-// --- Components ---
-
-// The degraded-section body: what is known (the section key), why it might
-// be unavailable when the backend already said so (the watch section names
-// the pre-migration column), and a Retry that refetches the summary.
 function UnavailableSection({ hint, onRetry }: { hint: string; onRetry: () => void }) {
   return (
     <div className={unavailableBox}>
@@ -254,10 +198,6 @@ function UnavailableSection({ hint, onRetry }: { hint: string; onRetry: () => vo
   );
 }
 
-// The OPT-IN gate's setup card. The everyday face is 'unauthorized' (server
-// has a token, this browser does not); the 'unconfigured' face cannot come
-// from this endpoint's own gate and says so honestly instead of inventing a
-// setup step that would not fix it.
 function OpsGateCard({ gate }: { gate: OpsAdminGate }) {
   return (
     <AdminGateCard title="Ops dashboard is locked — admin token required.">
@@ -518,10 +458,6 @@ function DeepScanCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =
   );
 }
 
-// Static guidance card: the durability story of this deployment. Copy is
-// aligned with docs/INSTALLATION.md's three-modes wording (server files vs
-// browser-local data) — the two live in different places and back up
-// differently, which is the one fact an operator must not get wrong.
 function BackupCard() {
   return (
     <Card className={fullRow}>
@@ -551,15 +487,6 @@ function BackupCard() {
   );
 }
 
-// --- Uninstall (danger zone) ---
-
-// Failure → operator-ready sentence. The 403 faces reuse the page's gate
-// classification: the uninstall endpoints sit behind the STRICT gate (the
-// summary does not), so a zero-config server surfaces as 'unconfigured'
-// here — the copy must say the in-page action is disabled by design and
-// offer both real ways out (configure a token, or use the CLI). The 429
-// wait and backend-unreachable attribution follow the page's established
-// copy. Exported for the view tests.
 export function uninstallErrorText(error: unknown): string {
   const gate = adminGateFromError(error);
   if (gate === 'unauthorized') {
@@ -634,19 +561,8 @@ const uninstallInput = css`
   }
 `;
 
-// The danger zone: the in-server face of `my-block-explorer uninstall`.
-// STRICT-gated (fails closed with no ADMIN_TOKEN — the preview error face
-// then explains the terminal alternative). The preview lists exactly what
-// the backend would erase (the CLI and the endpoint share one
-// enumeration), the operator must TYPE the confirmation phrase the API
-// demands verbatim, and a 202 means the backend tears itself down — close
-// listeners, close DuckDB handles, delete, exit. The toast (not the
-// dialog) carries the terminal message: it survives this page flipping to
-// its backend-offline state when the process dies.
 function UninstallCard() {
   const toast = useToast();
-  // Control, never a plain boolean: haze-ui's Dialog treats a value prop
-  // as the INITIAL value only (the AddressQr regression pins this).
   const [, setOpen, openControl] = useControl(false);
   const [phase, setPhase] = useState<'loading' | 'confirm' | 'executing' | 'accepted'>('loading');
   const [preview, setPreview] = useState<UninstallPreview | null>(null);
@@ -814,24 +730,15 @@ function UninstallCard() {
 }
 
 export default function Ops() {
-  // Chain-less page: the topbar follows the remembered chain (hook home:
-  // views/chainNav.ts useChainlessNav, shared with the SQL console, Tools,
-  // Signatures and Help).
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   const summary = useOpsSummary();
   const retry = () => void summary.refetch();
 
-  // Backend-offline recovery for the page-level failure state: a plain
-  // retry fast-fails while the API base is unset, so the notice's button
-  // re-runs service discovery first (util/useReconnectRefetch).
   const { handleRetryConnection, retryingConnection } = useReconnectRefetch(() =>
     void summary.refetch(),
   );
 
-  // One-click diagnostics for bug reports: the already-fetched summary,
-  // serialized whole (per-section verdicts included) to the clipboard.
-  // Same helper + toast contract as the copy sites (util/clipboard toastCopy).
   const copyDiagnostics = async () => {
     if (summary.data === undefined) return;
     await toastCopy(JSON.stringify(buildOpsDiagnostics(summary.data), null, 2), {

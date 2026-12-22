@@ -1,14 +1,3 @@
-// Command palette contract: the pure action model (filter, keyboard-index
-// wrap, action list with admin chips + chain-scoped destinations), the
-// open paths (global Ctrl/Cmd+K listener and the exported
-// openCommandPalette control used by the topbar trigger), dialog a11y
-// semantics (role=dialog + aria-modal + labelled combobox input +
-// listbox/option with aria-activedescendant), Enter navigation, Escape
-// close, the remembered/preferred chain fallback order, and the theme
-// action reusing the shared themePreference cycle. The router is stubbed
-// (painless view-test style) so navigation stays observable without a
-// HistoryRouter; the remembered-chain reader is stubbed to pin the
-// fallback order without localStorage.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -34,9 +23,6 @@ vi.mock('@native-router/core', () => ({
   navigate: mockNavigate,
 }));
 
-// Pin the remembered/preferred chain inputs: the fallback ORDER is the
-// contract under test, not the localStorage reader itself (that has its
-// own coverage via the Landing tests).
 vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => mockReadRememberedChainId(),
   getPreferredChainId: () => 1,
@@ -63,13 +49,10 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-theme');
 });
 
-// --- Pure helpers ---
-
 describe('filterActions', () => {
   const actions = buildPaletteActions(1, 'Ethereum');
 
   it('returns the full list for an empty or whitespace-only query', () => {
-    // The palette opens as a browsable menu, not an empty box.
     expect(filterActions(actions, '')).toHaveLength(actions.length);
     expect(filterActions(actions, '   ')).toHaveLength(actions.length);
   });
@@ -81,8 +64,6 @@ describe('filterActions', () => {
   });
 
   it('matches on keywords beyond the title', () => {
-    // 'mempool' appears only as a Pending keyword; 'topic0' only as a
-    // Signatures keyword; 'faq' only as a Help keyword.
     expect(filterActions(actions, 'mempool').map(action => action.id)).toEqual(['pending']);
     expect(filterActions(actions, 'topic0').map(action => action.id)).toEqual(['signatures']);
     expect(filterActions(actions, 'duckdb').map(action => action.id)).toEqual(['sql']);
@@ -147,8 +128,6 @@ describe('buildPaletteActions', () => {
   });
 
   it('cycles the theme through the shared themePreference helpers', () => {
-    // Fresh storage reads as 'system'; the cycle pins 'light' on the
-    // document and persists it under the shared key the topbar uses.
     cycleThemePreference();
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
@@ -158,8 +137,6 @@ describe('buildPaletteActions', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
   });
 });
-
-// --- Component ---
 
 describe('CommandPalette', () => {
   it('renders nothing until opened, then opens on Cmd+K with dialog semantics', () => {
@@ -185,15 +162,11 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(paletteInput(), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // The topbar trigger path: the exported control opens the mounted
-    // palette (act-wrapped — it is a bare setState with no DOM event).
     act(() => {
       openCommandPalette();
     });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    // Unmount removes both the listener and the opener: neither open path
-    // may throw or resurrect anything afterwards.
     unmount();
     expect(() => {
       openWithMetaK();
@@ -230,7 +203,6 @@ describe('CommandPalette', () => {
     options = screen.getAllByRole('option');
     expect(options).toHaveLength(1);
     expect(options[0]).toHaveTextContent(/No matching action/);
-    // No activedescendant may point into an empty list.
     expect(paletteInput()).not.toHaveAttribute('aria-activedescendant');
   });
 
@@ -256,13 +228,11 @@ describe('CommandPalette', () => {
       'false',
     );
 
-    // Up twice from index 1 wraps 1 → 0 → last option (Toggle theme).
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     const last = screen.getAllByRole('option').length - 1;
     expect(input).toHaveAttribute('aria-activedescendant', `command-palette-option-${last}`);
 
-    // Down twice wraps last → 0 → 1 (Transactions); Enter navigates + closes.
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -274,8 +244,6 @@ describe('CommandPalette', () => {
     render(<CommandPalette />);
     openWithMetaK();
 
-    // Walk the highlight deep into the full list, then filter down to a
-    // single option: Enter must pick the survivor, never undefined.
     const input = paletteInput();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -302,8 +270,6 @@ describe('CommandPalette', () => {
   });
 
   it('resolves the effective chain as prop → remembered chain → preferred chain', () => {
-    // Remembered chain without a prop (one palette at a time: every
-    // mounted instance answers the global Cmd+K).
     mockReadRememberedChainId.mockReturnValue(137);
     const bare = render(<CommandPalette />);
     openWithMetaK();
@@ -311,7 +277,6 @@ describe('CommandPalette', () => {
     expect(mockNavigate).toHaveBeenCalledWith(mockRouter, '/chain/137/blocks');
     bare.unmount();
 
-    // An explicit prop outranks the remembered chain.
     render(<CommandPalette currentChainId={5000} />);
     openWithMetaK();
     fireEvent.keyDown(paletteInput(), { key: 'Enter' });

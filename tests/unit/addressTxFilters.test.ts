@@ -1,10 +1,3 @@
-// URL-driven state of the tx-tab advanced filters: the shared schema's
-// parse semantics for ?tfFrom=/?tfTo=/?tfMin=/?tfMax=/?tfMethod= plus
-// the pure effectiveTxFilters derivation the view consumes (absent vs
-// explicit vs invalid-degraded) and the active-count gate for the honest
-// filtered-empty state. The explicit-vs-absent distinction is
-// load-bearing (the ?tab= lesson): a .catch(default) would collapse it
-// and deadlock the filter bar's open/apply state machine.
 import { describe, it, expect } from 'vitest';
 import { getAddress } from 'viem';
 import {
@@ -13,17 +6,11 @@ import {
   hasActiveTxFilters,
 } from '@/views/Address/search';
 
-// Same input shape the router feeds the schema (parseSearchInput): a
-// plain object of string values from the query string.
 const parse = (search: string) =>
   addressSearchSchema.parse(Object.fromEntries(new URLSearchParams(search)));
 
 const VALID_FROM = '0x1111111111111111111111111111111111111111';
 const VALID_TO = '0x2222222222222222222222222222222222222222';
-// Mixed-case body that disagrees with its EIP-55 checksum (tier 2 of the
-// two-tier verdict): built from a real checksum form by uppercasing one
-// position where the checksum says lowercase — the same construction as
-// addressValidity.test.ts.
 const CHECKSUMMED_BASE = getAddress('0x5aaeb6053f3e94c9b9a09f33669495e3474963fe');
 const BAD_CHECKSUM = (() => {
   for (let i = 2; i < CHECKSUMMED_BASE.length; i++) {
@@ -46,7 +33,6 @@ describe('addressSearchSchema — tf params', () => {
 
     expect(parsed.tfFrom).toBe(VALID_FROM);
     expect(parsed.tfTo).toBe(VALID_TO);
-    // Wei amounts stay exact decimal strings — never coerced to Number.
     expect(parsed.tfMin).toBe('1');
     expect(parsed.tfMax).toBe('1000000000000000000000');
   });
@@ -190,10 +176,6 @@ describe('hasActiveTxFilters', () => {
   });
 });
 
-// The full URL round-trip the view performs: query string → schema
-// parse → effectiveTxFilters → the filters object handed to the query
-// layer (whose fetch spreads it into the request's query params, so the
-// backend receives ?method= exactly as derived here).
 describe('tfMethod URL round-trip', () => {
   it('a method deep link applies the filter end-to-end', () => {
     const parsed = addressSearchSchema.parse(
@@ -209,7 +191,6 @@ describe('tfMethod URL round-trip', () => {
 
     expect(filters).toEqual({ method: '0xa9059cbb' });
     expect(hasActiveTxFilters(filters)).toBe(true);
-    // The other tabs' keys ride along untouched (the ONE-schema rule).
     expect(parsed.tab).toBe('transactions');
   });
 

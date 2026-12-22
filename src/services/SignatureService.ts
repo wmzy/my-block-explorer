@@ -1,23 +1,6 @@
-// Signature lookup service: resolves unknown function selectors (4-byte)
-// and event topic0 hashes (32-byte) against the openchain signature
-// database, with DuckDB as the durable first layer.
-//
-// Cache semantics (mirroring ContractSourceService/StorageLayoutService):
-// - A resolved selector is immutable — the same bytes always hash the same
-//   canonical signature — so non-negative rows serve forever, no TTL.
-// - A NOT_FOUND answer is persisted as a null-signature row but only
-//   trusted for a bounded window (24h): signatures get submitted to
-//   openchain over time, so a miss must be re-askable, never sticky.
-// - An upstream failure (timeout, HTTP error, malformed payload) resolves
-//   as { unavailable: true } and persists NOTHING — the caller renders the
-//   retry-able unknown, exactly the pre-feature UI. Missing cache rows are
-//   never treated as data.
-// Multiple candidates keep openchain's order (most popular first).
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, signatureCache } from '../database/init';
 import { negativeEntryFresh, NOT_FOUND_CACHE_TTL_HOURS } from '../util/negativeCache';
-// Canonical record-shape guard (rejects arrays) + the shared fetch budget
-// wrapper — both import-free leaves.
 import { isRecord } from '../util/isRecord';
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
 import { createLogger } from '../server/logger';
@@ -26,10 +9,6 @@ const logger = createLogger('signature-service');
 
 const OPENCHAIN_LOOKUP_URL = 'https://api.openchain.xyz/signature-database/v1/lookup';
 const FETCH_TIMEOUT_MS = 5_000;
-
-// Negative-entry TTL: NOT_FOUND_CACHE_TTL_HOURS (util/negativeCache) —
-// shared with the storage-layout NOT_FOUND tier so the two negative
-// caches can never drift apart.
 
 export type SignatureKind = 'function' | 'event';
 
@@ -48,9 +27,6 @@ type QueuedLookup = {
   resolve: (outcome: SignatureLookupOutcome) => void;
 };
 
-// One openchain candidate entry: { name: "transfer(address,uint256)" }.
-// Anything else (missing/non-string/blank name) is dropped defensively —
-// the upstream payload is untrusted shape-wise.
 const extractNames = (entry: unknown): string[] => {
   if (!Array.isArray(entry)) return [];
   const names: string[] = [];
@@ -62,9 +38,6 @@ const extractNames = (entry: unknown): string[] => {
   return names;
 };
 
-// Stored payloads are JSON arrays of candidate strings. Returns null for a
-// corrupt/empty payload so the caller treats the row as a cache miss and
-// refetches (the upsert then overwrites the bad row).
 const parseStoredSignatures = (stored: string): string[] | null => {
   try {
     const parsed: unknown = JSON.parse(stored);
@@ -76,23 +49,12 @@ const parseStoredSignatures = (stored: string): string[] | null => {
   }
 };
 
-export class SignatureService {
-  // In-flight dedup per `${kind}:${selector}`: concurrent lookups asking
-  // for the same selector share one resolution instead of racing.
+class SignatureService {
   private readonly inflight = new Map<string, Promise<SignatureLookupOutcome>>();
 
-  // Queued lookups flushed in one microtask: every caller within the same
-  // tick (one HTTP request's selector list, or several concurrent ones)
-  // joins a single batched openchain round trip.
   private queue: QueuedLookup[] = [];
   private flushScheduled = false;
 
-  /**
-   * Resolve a batch of selectors. Every requested selector gets an entry
-   * in the returned map (keyed by selector string — the two shapes cannot
-   * collide). Never throws: upstream and database failures surface as
-   * { unavailable: true } outcomes.
-   */
   async lookup(requests: readonly SelectorLookup[]): Promise<Map<string, SignatureLookupOutcome>> {
     const settled = await Promise.all(
       requests.map(
@@ -112,9 +74,6 @@ export class SignatureService {
       this.scheduleFlush();
     });
     this.inflight.set(key, promise);
-    // Clear the dedup slot once settled so later calls retry rather than
-    // pinning a transient { unavailable } forever. The finally chain is
-    // discarded; callers await the original promise.
     void promise.finally(() => {
       if (this.inflight.get(key) === promise) this.inflight.delete(key);
     });
@@ -132,14 +91,9 @@ export class SignatureService {
   }
 
   private async runBatch(batch: readonly QueuedLookup[]): Promise<void> {
-    // resolveSelector dedupes through the inflight map, so batch keys are
-    // unique by construction; the map grouping stays as a cheap invariant.
     const byKey = new Map<string, QueuedLookup>();
     for (const entry of batch) byKey.set(`${entry.request.kind}:${entry.request.selector}`, entry);
 
-    // 1) Database first: resolved rows are immutable, negative rows are
-    // honored while younger than the TTL. A read failure degrades to
-    // "all misses" — the openchain round trip still answers honestly.
     const cachedRows = new Map<string, { signature: string | null; fetchedAt: Date | null }>();
     try {
       const selectors = [...byKey.values()].map(entry => entry.request.selector);
@@ -174,14 +128,9 @@ export class SignatureService {
           });
           continue;
         }
-        // Corrupt payload: fall through to a refetch that overwrites it.
         toFetch.push(entry);
         continue;
       }
-      // Negative row: only trust it inside the TTL window. An expired one
-      // is refetched (and the upsert below refreshes fetchedAt either way).
-      // A null fetchedAt reads as expired (util/negativeCache), so a row
-      // without a timestamp can never pin its miss in the cache.
       if (negativeEntryFresh(cached.fetchedAt, NOT_FOUND_CACHE_TTL_HOURS)) {
         entry.resolve({ kind: entry.request.kind, signatures: [], notFound: true });
         continue;
@@ -191,14 +140,8 @@ export class SignatureService {
 
     if (toFetch.length === 0) return;
 
-    // 2) One batched openchain round trip for everything the cache could
-    // not answer. A total failure marks the whole group unavailable.
     const fetched = await this.fetchFromOpenchain(toFetch.map(entry => entry.request));
 
-    // Outcomes are prepared first but resolved only AFTER the persist
-    // below settles: lookup() must not return while the cache write is
-    // still in flight, or an immediate repeat lookup could race past the
-    // cache and refetch upstream.
     const resolved: Array<{ entry: QueuedLookup; outcome: SignatureLookupOutcome }> = [];
     const upsertRows: Array<typeof signatureCache.$inferInsert> = [];
     for (const entry of toFetch) {
@@ -235,8 +178,6 @@ export class SignatureService {
       }
     }
 
-    // 3) Persist answers (candidates AND misses) so repeat lookups hit
-    // DuckDB, not openchain. Unavailable outcomes persist nothing.
     if (upsertRows.length > 0) {
       try {
         await db
@@ -258,8 +199,6 @@ export class SignatureService {
     for (const { entry, outcome } of resolved) entry.resolve(outcome);
   }
 
-  // Returns null on any upstream failure (timeout, HTTP error, bad JSON,
-  // wrong envelope) — the caller must not confuse that with "no match".
   private async fetchFromOpenchain(
     requests: readonly SelectorLookup[],
   ): Promise<Map<string, string[]> | null> {
@@ -309,7 +248,6 @@ export class SignatureService {
     }
   }
 
-  /** Test/debug helper: drop cached rows for the given selectors. */
   async clearCache(requests: readonly SelectorLookup[]): Promise<void> {
     try {
       for (const request of requests) {

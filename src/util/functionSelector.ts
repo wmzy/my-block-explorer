@@ -1,6 +1,6 @@
 import { toFunctionSelector } from 'viem';
 
-import type { ContractFunction } from './contractInteraction';
+import type { ContractFunction } from '@/types/contractInteraction';
 
 export function getFunctionSelector(func: ContractFunction): `0x${string}` | null {
   try {

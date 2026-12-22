@@ -1,16 +1,9 @@
-// External cross-verification links (G4): tx/block/contract detail pages
-// link out to the chain's explorer + Routescan (+ EVMole for contracts)
-// from the PAGE HEADER — reachable before/without the entity resolving,
-// unlike a placement buried in the loaded data card. The Address page
-// already carries its links (covered by addressPage tests) and stays
-// untouched here. Services and network-adjacent children are mocked; the
-// chains mock carries a blockExplorers.default entry so the explorer link
-// (not just Routescan) is asserted.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ComponentType } from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom';
+import './helpers/topNavigationMock';
 
 import TransactionDetail from '@/views/Transactions/Detail';
 import BlockDetail from '@/views/Blocks/Detail';
@@ -42,12 +35,6 @@ vi.mock('@/config/chains', () => ({
   POPULAR_CHAINS: [{ id: 137, name: 'Polygon' }],
 }));
 
-vi.mock('@/components/TopNavigation', () => ({
-  default: ({ currentChainId }: { currentChainId: number }) => (
-    <div data-testid="top-navigation">chain: {currentChainId}</div>
-  ),
-}));
-
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(async () => ({ call: vi.fn() })),
 }));
@@ -63,8 +50,6 @@ vi.mock('@/services/contracts', () => ({
   useStorageLayout: vi.fn(),
 }));
 
-// The contract view reaches the discovery layer for backend-offline
-// recovery; no provider in this harness.
 vi.mock('@/hooks/ServiceDiscoveryContext', () => ({
   useServiceDiscovery: () => ({ reconnect: vi.fn(async () => null) }),
 }));
@@ -96,8 +81,6 @@ vi.mock('@/views/Contract/ContractInteract', () => ({
   ContractInteract: () => <div data-testid="contract-interact" />,
 }));
 
-// Keep the finality badge's heads hook quiet; the pure label helper stays
-// real.
 vi.mock('@/services/blocks', async importOriginal => {
   const actual = await importOriginal<typeof import('@/services/blocks')>();
   return { ...actual, useFinalityHeads: vi.fn(() => ({ data: undefined })) };
@@ -118,7 +101,6 @@ function renderView(component: () => ComponentType, pattern: string, initialPath
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(post).mockResolvedValue({});
-  // Views call these unconditionally; tests override what they assert on.
   vi.mocked(useBlockByNumber).mockReturnValue(hookResult(undefined));
   vi.mocked(useTransactionByHash).mockReturnValue(hookResult(undefined));
   vi.mocked(useContractSource).mockReturnValue(hookResult(undefined));
@@ -168,8 +150,6 @@ describe('Transaction detail header cross-links', () => {
 
     renderView(() => TransactionDetail, '/chain/:chainId/tx/:txHash', txPath);
 
-    // The not-found card renders below; the cross-links must already be
-    // in the header without waiting for data.
     expect(await screen.findByRole('link', { name: /Routescan/i })).toHaveAttribute(
       'href',
       `https://routescan.io/tx/${TX_HASH}`,
@@ -255,8 +235,6 @@ describe('Contract header cross-links', () => {
   });
 
   it('keeps the header links available while the source is still loading (header placement)', async () => {
-    // Loading with no data: the old placement lived inside the loaded
-    // contract-source card and rendered nothing here.
     vi.mocked(useContractSource).mockReturnValue(hookResult(undefined, undefined, true));
     vi.mocked(useContractCreation).mockReturnValue(hookResult(undefined, undefined, true));
     vi.mocked(useStorageLayout).mockReturnValue(hookResult(undefined));

@@ -1,9 +1,3 @@
-// Docs-truth guard: docs/ARCHITECTURE.md claims to describe the system as
-// shipped, and README states a runtime fact about the job queue. Both have
-// drifted before (the route list once omitted nine routes; the README said
-// "one serial job per range" after the server moved to 2-concurrent FIFO
-// slots). These are cheap, high-signal assertions for an agent-maintained
-// repo: a stale doc is a stale instruction.
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,9 +11,6 @@ const routePaths = ((routes.children ?? []) as Array<{ path?: string }>)
   .map(route => route.path)
   .filter((path): path is string => path !== undefined);
 
-// The document lists chain-scoped paths without the /chain/:chainId prefix
-// (the prefix is stated once above the list), so both forms count as a
-// mention. Every other path must appear verbatim in backticks.
 const mentions = (doc: string, path: string): boolean => {
   if (doc.includes(`\`${path}\``)) return true;
   if (!path.startsWith('/chain/:chainId')) return false;

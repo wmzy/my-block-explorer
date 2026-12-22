@@ -1,25 +1,12 @@
-// Charts page (/chain/:chainId/charts): ~30 days of daily chain series —
-// blocks per day, average block time, sampled gas used, daily fee
-// averages, and extrapolated transactions per day — all derived
-// client-side from RPC block headers, chunked eth_feeHistory windows, and
-// sampled eth_getBlockTransactionCount probes (services/chartStats). The
-// page states its sampling basis up front and every chart carries its own
-// source label: the explorer's event tables only cover user-configured
-// ranges, so nothing here is presented as indexer truth. Gaps stay gaps —
-// a day the probes could not resolve is simply absent from a series,
-// never zero-filled — and the fee and tx sections degrade on their own
-// reasons while the boundary-derived charts keep rendering.
 import { useMemo } from 'react';
 import { css, cx } from '@linaria/core';
-import { useMatched } from '@native-router/react';
 
 import TopNavigation from '@/components/TopNavigation';
-import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
-import { chainRedirect } from '@/views/chainNav';
+import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
+import { useChainPage } from '@/views/chainNav';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
-import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { ownResult } from '@/util/useQuery';
 import { formatNumber } from '@/util/format';
 import { chartSkeletonShape, shimmerPulse } from '@/components/ui/skeleton';
@@ -34,7 +21,7 @@ import {
   type GasChartUnavailableReason,
   type TxChartUnavailableReason,
 } from '@/services/chartStats';
-import { getChainInfo, getChainName } from '@/config/chains';
+import { getChainName } from '@/config/chains';
 import {
   buildBars,
   buildLineSegments,
@@ -47,8 +34,6 @@ import {
   type GappedSeries,
 } from './chartSvg';
 
-// --- chart frame geometry (shared by every card's SVG) ---
-
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 216;
 const PLOT_LEFT = 46;
@@ -58,8 +43,6 @@ const PLOT_BOTTOM = 30;
 const TICK_TEXT_X = 42;
 const TICK_TEXT_Y = 202;
 
-// Why the whole page (boundary-derived charts) cannot render, in terms
-// the UI shows verbatim.
 const PAGE_UNAVAILABLE_COPY: Record<ChartsUnavailableReason, string> = {
   'unsupported-chain': 'Charts unavailable — this chain cannot be reached.',
   'rpc-error': 'Charts unavailable — the RPC did not answer the block probes.',
@@ -69,7 +52,6 @@ const PAGE_UNAVAILABLE_COPY: Record<ChartsUnavailableReason, string> = {
     'Charts unavailable — fewer than one complete day of blocks is resolvable on this chain yet.',
 };
 
-// Why the fee section alone cannot render while the rest of the page does.
 const GAS_UNAVAILABLE_COPY: Record<GasChartUnavailableReason, string> = {
   'rpc-cap':
     'Fee history unavailable — this RPC refuses fee-history windows even at the minimum size.',
@@ -80,7 +62,6 @@ const GAS_UNAVAILABLE_COPY: Record<GasChartUnavailableReason, string> = {
   'rpc-error': 'Fee history unavailable — the fee-history requests failed.',
 };
 
-// Why the sampled tx/day card alone cannot render while the rest does.
 const TX_UNAVAILABLE_COPY: Record<TxChartUnavailableReason, string> = {
   'method-not-supported':
     'Transaction counts unavailable — this endpoint does not implement eth_getBlockTransactionCount.',
@@ -88,8 +69,6 @@ const TX_UNAVAILABLE_COPY: Record<TxChartUnavailableReason, string> = {
     'Transaction counts unavailable — too few sampled blocks answered to extrapolate any day.',
 };
 
-// Source labels: what each series is actually derived from. These ride
-// the card headers verbatim — the honesty contract made visible.
 const LABEL_BLOCKS_PER_DAY = 'block numbers at day boundaries — derived from block timestamps';
 const LABEL_BLOCK_TIME = 'day-boundary block numbers — derived from block timestamps';
 const LABEL_GAS_USED = 'sampled: one block per day boundary';
@@ -98,16 +77,12 @@ const PAGE_SAMPLING_NOTE =
 const BURNT_FEES_NOTE =
   'Daily burnt-fee totals are not available without full indexing — they need every block\u2019s base fee \u00d7 gas used, not these samples.';
 
-// --- styles ---
-
 const samplingNote = css`
   margin: calc(-1 * var(--haze-space-3)) 0 var(--haze-space-4);
   color: var(--haze-color-text-muted);
   font-size: var(--haze-text-xs);
 `;
 
-// Two chart columns on wide screens; the app-wide 768px breakpoint stacks
-// them into one column.
 const cardsGrid = css`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -118,8 +93,6 @@ const cardsGrid = css`
   }
 `;
 
-// Card header row (title + source label): wraps on narrow screens so the
-// honest long labels never clip.
 const headerRow = css`
   display: flex;
   justify-content: space-between;
@@ -227,8 +200,6 @@ const unavailableStyle = css`
   text-align: center;
 `;
 
-// Chart-shaped first-load placeholder: the shared shimmer + chart shape
-// (components/ui/skeleton) with this surface's height.
 const skeletonChart = cx(
   shimmerPulse,
   chartSkeletonShape,
@@ -243,13 +214,9 @@ const daysNote = css`
   font-size: var(--haze-text-sm);
 `;
 
-// --- small pure helpers ---
-
 const meanOf = (values: readonly number[]): number | null =>
   values.length === 0 ? null : values.reduce((total, value) => total + value, 0) / values.length;
 
-// Compact y-tick text: block counts and gas figures are wide enough in
-// full grouping form to overflow the label gutter.
 const compactTick = (value: number): string => {
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${(value / 1e9).toFixed(1)}B`;
@@ -259,19 +226,11 @@ const compactTick = (value: number): string => {
   return `${Math.round(value)}`;
 };
 
-// --- chart renderer ---
-
 type SeriesSpec = {
   values: GappedSeries;
   tone: 'primary' | 'secondary';
 };
 
-/**
- * One day-indexed SVG chart: gapped line segments (or zero-baseline
- * bars), three y gridlines with value labels, up to five UTC day ticks.
- * The chart is aria-labelled as a whole — the card's source label beside
- * it carries the honest derivation text.
- */
 function DayChart({
   gridDayStarts,
   mode,
@@ -287,9 +246,6 @@ function DayChart({
 }) {
   const plotBottom = VIEW_HEIGHT - PLOT_BOTTOM;
   const plotRight = VIEW_WIDTH - PLOT_RIGHT;
-  // ONE frame for the axis and the data: the gridlines below and every
-  // mark mapped through the helpers must be rectangles in the same
-  // coordinate space, or no value can be read off its own axis.
   const frame = {
     width: VIEW_WIDTH,
     height: VIEW_HEIGHT,
@@ -298,9 +254,6 @@ function DayChart({
     top: PLOT_TOP,
     bottom: plotBottom,
   };
-  // Bars share a zero baseline; lines normalize over the extent of ALL
-  // series on the card (flat series draw the mid-line, same rule as the
-  // gas sparkline) so two lines under one axis are comparable.
   const extent =
     mode === 'bars'
       ? { min: 0, max: Math.max(0, seriesExtent(series.map(s => s.values))?.max ?? 1) }
@@ -397,7 +350,6 @@ function ChartLegend({
   );
 }
 
-/** Chart-shaped first-load placeholder card. */
 function ChartSkeletonCard({ title }: { title: string }) {
   return (
     <Card>
@@ -410,8 +362,6 @@ function ChartSkeletonCard({ title }: { title: string }) {
     </Card>
   );
 }
-
-// --- fee card (the only card with its own degradation states) ---
 
 function GasFeesCard({
   snapshot,
@@ -445,7 +395,6 @@ function GasFeesCard({
   const baseSeries = snapshot.gridDayStarts.map(day => baseByDay.get(day) ?? null);
   const prioritySeries: GappedSeries = snapshot.gridDayStarts.map(day => {
     const value = priorityByDay.get(day);
-    // A structurally-absent priority average is a gap, never a 0-gwei line.
     return value ?? null;
   });
   const priorityPresent = snapshot.gasDaily.filter(point => point.avgPriorityFeeGwei !== null);
@@ -502,8 +451,6 @@ function GasFeesCard({
     </div>
   );
 }
-
-// --- sampled tx/day card (own degradation states, like the fee card) ---
 
 function TxPerDayCard({
   snapshot,
@@ -568,27 +515,16 @@ function TxPerDayCard({
   );
 }
 
-// --- page ---
-
 export default function ChartsPage() {
-  const { params, router } = useMatched();
-
-  // Two-tier mainnet-default guard: the raw param travels on to the
-  // unsupported state.
-  const rawChainId = params.chainId;
-  const currentChainId = resolveMainnetDefaultChainId(rawChainId);
-  const chainInfo = getChainInfo(currentChainId);
-
-  const handleChainChange = (newChainId: number) => chainRedirect(router, newChainId, '/charts');
+  const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/charts');
 
   if (!chainInfo) {
     return (
-      <>
-        <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
-        <PageContainer>
-          <UnsupportedChainState chainId={currentChainId} rawChainId={rawChainId} />
-        </PageContainer>
-      </>
+      <UnsupportedChainPage
+        chainId={currentChainId}
+        onChainChange={handleChainChange}
+        rawChainId={rawChainId}
+      />
     );
   }
 
@@ -611,17 +547,9 @@ export default function ChartsPage() {
   );
 }
 
-/**
- * Feed-driven body, split out so the unsupported-chain early return above
- * keeps hook order stable regardless of the chain guard outcome.
- */
 function ChartsBody({ chainId }: { chainId: number }) {
   const feed = useChartStats(chainId);
 
-  // Cross-chain guard: the query layer's store keeps the last settle while
-  // the new chain's fetch runs, so another chain's result is treated as
-  // absent — the page pulses instead of flashing chain A's series under
-  // chain B's header.
   const own = ownResult(feed.data, { chainId });
 
   if (own === undefined && feed.loading) {
@@ -637,9 +565,6 @@ function ChartsBody({ chainId }: { chainId: number }) {
   }
 
   if (own === undefined || own.status === 'unavailable') {
-    // A settled unavailable result names its own reason; the defensive
-    // branch (own undefined, not loading — a hook-level error escape
-    // hatch) keeps the generic rpc-error copy.
     const settledUnavailable = own?.status === 'unavailable' ? own : null;
     const reason: ChartsUnavailableReason = settledUnavailable?.reason ?? 'rpc-error';
     return (
@@ -675,8 +600,6 @@ function ChartsCards({
   txUnavailableReason: TxChartUnavailableReason | null;
 }) {
   const grid = snapshot.gridDayStarts;
-  // Grid-aligned series builders: a day without a resolved point stays a
-  // null slot — the gap the chart renders.
   const blocksByDay = useMemo(
     () => new Map(snapshot.blocksPerDay.map(point => [point.dayStart, point.blocks])),
     [snapshot],

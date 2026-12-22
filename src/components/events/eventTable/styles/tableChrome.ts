@@ -1,16 +1,10 @@
 import { css, cx } from '@linaria/core';
 import { tableBaseStyle, tableShellStyle } from '@/components/ui/DataTable';
 
-// Styles: Linaria `css` classes over haze theme tokens (dark-theme safe).
-// DOM structure is unchanged from the former styled layer. The card shell
-// and table skeleton are the shared DataTable bases (single-sourced there);
-// only EventTable's deltas live here.
 export const tableContainer = cx(
   tableShellStyle,
   css`
     box-shadow: var(--haze-shadow-md);
-    /* The card never scrolls vertically — the pager below owns the page
-       height, and a second scroll pane would nest inside it. */
     overflow-y: hidden;
   `,
 );
@@ -40,7 +34,6 @@ export const tableHeaderCell = css`
   }
 `;
 
-// Sortable header cells add the pointer cursor; composed after tableHeaderCell.
 export const tableHeaderCellSortable = css`
   cursor: pointer;
 `;
@@ -76,8 +69,6 @@ export const eventNameCell = css`
   color: var(--haze-color-primary);
 `;
 
-// Muted marker for rows whose block is not finalized yet: the event may still
-// be reorged out until then.
 export const unfinalizedBadge = css`
   margin-left: 6px;
   padding: 1px 6px;
@@ -101,10 +92,6 @@ export const timestampCell = css`
   font-size: 12px;
 `;
 
-// ─── Raw-log disclosure ──────────────────────────────────────────────────────
-// Leading cell with the chevron toggle, plus the expandable detail row that
-// renders the verbatim indexed log fields (topics, data hex, log identity).
-
 export const loadingContainer = css`
   display: flex;
   justify-content: center;
@@ -113,10 +100,6 @@ export const loadingContainer = css`
   color: var(--haze-color-text-muted);
 `;
 
-// The events loading pane's spinner: the shared border-spinner base
-// (Button's spinnerBase export) at 24px, recolored to the table's muted
-// track and primary-lit quadrant — identical 2px geometry and 1s linear
-// cadence; only size and colors are site deltas.
 export const loadingSpinner = css`
   width: 24px;
   height: 24px;

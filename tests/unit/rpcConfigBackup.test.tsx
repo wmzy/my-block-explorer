@@ -1,12 +1,3 @@
-// Focused jsdom tests for the "Backup & restore" section of the RPC
-// settings modal: structure (export/restore controls), the export flow
-// (gather → download → honest toast, notes surfaced when server data
-// was skipped), and the import flow (parse rejection message vs the
-// confirmation listing exactly what will be restored, then execution
-// with the per-section summary rendered from the report). The backup
-// service is stubbed at its module boundary — the pure format layer
-// (util/localBackup.ts) runs real, so the plan handed to executeRestore
-// is asserted against actual merge-planner output.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -51,9 +42,6 @@ vi.mock('@/services/backupRestore', () => ({
   executeRestore: mockExecuteRestore,
 }));
 
-// RpcConfig takes a Control<boolean> for its open state. Wrapped in a
-// MemoryRouter with the coverage route registered because the modal's
-// footer now carries a TypedLink to /about/coverage (needs router context).
 const BlankPage = () => null;
 function OpenRpcConfig() {
   const [, , control] = useControl<boolean>(true);
@@ -143,7 +131,6 @@ describe('RpcConfig backup section — structure & export', () => {
     expect(mockCollectBackupParts).toHaveBeenCalledTimes(1);
     expect(mockExportBackupFile).toHaveBeenCalledWith(PARTS);
     expect(toast.success).toHaveBeenCalledWith('Backup exported to explorer-backup.json.');
-    // Back to idle once the download lands.
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Export backup' })).toBeEnabled(),
     );
@@ -180,9 +167,6 @@ describe('RpcConfig backup section — import', () => {
   it('rejects a wrong-version file with the unknown-version error', async () => {
     render(<OpenRpcConfig />);
 
-    // One past the highest supported version — pinned relative to the
-    // exporter so a future bump keeps this test a genuine reject case
-    // (a hardcoded 2 stopped being unsupported when v2 shipped).
     const future = { ...serializeBackup(PARTS), version: BACKUP_VERSION + 1 };
     await chooseFile(backupFileInput(), JSON.stringify(future));
 
@@ -205,7 +189,6 @@ describe('RpcConfig backup section — import', () => {
     });
     render(<OpenRpcConfig />);
 
-    // Empty browser → every browser part is a planned write.
     await chooseFile(backupFileInput(), JSON.stringify(serializeBackup(PARTS)));
 
     const confirm = await screen.findByTestId('restore-confirm');
@@ -236,9 +219,6 @@ describe('RpcConfig backup section — import', () => {
         },
       },
     ]);
-    // v3: the chain-less legacy watchlist and browser notes are no longer
-    // localStorage writes (notes restore as annotations; the watchlist is
-    // reported as skipped).
     expect(plan.storageWrites.map(w => w.key)).toEqual([
       'be:theme',
       'be:ipfsGateway',
@@ -252,7 +232,6 @@ describe('RpcConfig backup section — import', () => {
     expect(report).toHaveTextContent('Custom chains: 0 of 1 registered');
     expect(report).toHaveTextContent('Anvil: RPC probe failed');
     expect(report).toHaveTextContent('RPC endpoints: 1 of 1 saved');
-    // The confirmation is gone once the report lands.
     expect(screen.queryByTestId('restore-confirm')).toBeNull();
   });
 
@@ -267,7 +246,6 @@ describe('RpcConfig backup section — import', () => {
 
     const confirm = await screen.findByTestId('restore-confirm');
     expect(confirm).toHaveTextContent('server data skipped — backend unreachable');
-    // A plan with work stays actionable.
     expect(screen.getByRole('button', { name: 'Restore now' })).toBeEnabled();
   });
 
