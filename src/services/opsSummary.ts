@@ -50,6 +50,41 @@ export type OpsRateLimitBucket = {
 
 export type OpsDeepScan = { total: number; byStatus: Record<string, number> };
 
+export type OpsArtifactStatus = 'verified' | 'already-verified' | 'unmatched' | 'skipped' | 'error';
+
+export type OpsArtifactItem = {
+  dir: string;
+  path: string;
+  kind: 'foundry-artifact' | 'hardhat-build-info';
+  contractName: string;
+  compilerVersion?: string;
+  status: OpsArtifactStatus;
+  chainId?: number;
+  address?: string;
+  tier?: 'exact' | 'matches-metadata-only';
+  reason?: string;
+};
+
+export type OpsArtifacts = {
+  configured: boolean;
+  dirs: string[];
+  missingDirs: string[];
+  running: boolean;
+  lastScanAt: string | null;
+  durationMs: number | null;
+  counts: {
+    artifacts: number;
+    verified: number;
+    alreadyVerified: number;
+    unmatched: number;
+    skipped: number;
+    errors: number;
+  };
+  items: OpsArtifactItem[];
+  chainErrors: { chainId: number; message: string }[];
+  scanError?: string;
+};
+
 export type OpsSummary = {
   meta: OpsMeta;
   storage: OpsStorage | OpsDegradedSection;
@@ -57,6 +92,7 @@ export type OpsSummary = {
   watch: OpsWatch | OpsDegradedSection;
   rateLimit: { buckets: OpsRateLimitBucket[] } | OpsDegradedSection;
   deepScan: OpsDeepScan | OpsDegradedSection;
+  artifacts: OpsArtifacts | OpsDegradedSection;
 };
 
 async function fetchOpsSummary(signal?: AbortSignal): Promise<OpsSummary> {
@@ -116,4 +152,8 @@ export async function requestBackendUninstall(
     { confirm: confirmation },
     withSignal(api, signal),
   );
+}
+
+export async function rescanArtifacts(signal?: AbortSignal): Promise<OpsArtifacts> {
+  return post<OpsArtifacts>('/api/ops/artifacts/rescan', {}, withSignal(api, signal));
 }

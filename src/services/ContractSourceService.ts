@@ -310,6 +310,7 @@ export class ContractSourceService {
       optimizationRuns?: number;
       evmVersion?: string;
     },
+    verificationSource: 'local-compile' | 'artifact' = 'local-compile',
   ): Promise<ContractSource> {
     const now = new Date();
     const source: ContractSource = {
@@ -326,12 +327,16 @@ export class ContractSourceService {
       sourceFiles: input.sourceFiles,
       abi: input.abi,
       verificationStatus: 'verified',
-      verificationSource: 'local-compile',
+      verificationSource,
       verifiedAt: now,
       lastChecked: now,
     };
     await this.saveToDatabase(source);
     return source;
+  }
+
+  async getStoredSource(chainId: number, address: Address): Promise<ContractSource | null> {
+    return this.getFromDatabase(chainId, address);
   }
 
   async deleteManualVerification(chainId: number, address: Address): Promise<boolean> {

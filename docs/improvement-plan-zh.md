@@ -110,7 +110,7 @@ quadrantChart
 | 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）          | P0     | M–L       | —               |
 | 7.4  | 操作码追踪与 gas 剖析                           | P0     | L（可拆） | 7.3             |
 | 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24） | P0     | M         | —               |
-| 8.2  | 构建产物自动验证                                | P0     | S + M     | 建议在 8.1 之后 |
+| 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）       | P0     | S + M     | 建议在 8.1 之后 |
 | 8.3  | 本地节点控制台                                  | P0     | M–L       | —               |
 | 9.1  | 地址历史索引源产品化                            | P1     | M + M     | —               |
 | 9.2  | 读合约一次读全部 + ABI 推断                     | P1     | S–M       | —               |
@@ -383,7 +383,7 @@ quadrantChart
     未填充 `Proxy`/`Implementation`（恒为 `'0'`/`''`）；`getcontractcreation`
     的构造参数为空串。
 
-### 8.2 构建产物自动验证
+### 8.2 构建产物自动验证（已完成，2026-12-24）
 
 - **目标**：本地链上 `forge create` 或 `hardhat run`
   部署后，无需粘贴，explorer 自动识别并显示源码、ABI、存储布局。
@@ -415,11 +415,61 @@ quadrantChart
   依赖和 remappings 的解析是 Foundry 侧最复杂的部分。第二步先支持依赖都在同仓
   `lib/` 的项目，其余提示改用 8.1。
 - **验收**：
-  - Anvil 上 `forge create` 后以 `ARTIFACT_DIRS=./out` 启动，页面已验证；Hardhat
-    build-info 同样。
-  - 字节码不匹配的产物不写入，ops 页可见原因。
-  - 目录越界的路径被拒。
-  - 重复扫描不产生重复编译和重复写入。
+  - ✓ Anvil 上部署后以 `ARTIFACT_DIRS=./out`（并加 Hardhat
+    `artifacts/build-info`）启动：Foundry `Counter`（含 `lib/`
+    remapping 依赖）与 Hardhat `HHCounter` 均在启动扫描里以 `exact`
+    档落库，契约页 VERIFIED + "Build artifact — bytecode matched"，源码树可切到
+    `src/Counter.sol`。
+  - ✓ 未匹配的产物（`UnDeployed`、`Helper`）不落库，ops 页 Artifacts 卡片列出
+    `unmatched` 与原因"no matching deployment found on chain(s) 31337"。
+  - ✓ 目录越界：伪造 `../outside.sol` 源码键的产物得到 `error` 项"source path
+    rejected …"，不落库；单测另覆盖绝对路径与 `solidity-single-file` 场景。
+  - ✓ 重复扫描：第二次 `POST /api/ops/artifacts/rescan` 服务端 `durationMs`
+    从启动的 1481ms 降到 17ms/14ms，两张已验合约的 `verifiedAt`
+    不变；单测断言编译与写入各只调用一次。
+  - ✓ `CompileVerifyPanel`：真实浏览器上传 Foundry
+    `out/Counter.sol/UnDeployed.json`
+    加项目目录（`webkitdirectory`），2/2 源文件解析、去掉
+    `compilationTarget`、自动填合约名与编译器，提交后
+    `verified`（`local-compile`）；随后重扫把它标为 `already-verified`（"already
+    verified via local-compile"），不覆盖。
+- **实现记录（2026-12-24）**：
+  - 后端：`src/services/ArtifactVerifyService.ts`（1538 行；扫描、归一化、匹配、落库、摘要）、`CompileVerifyService.compileForVerification`（一次编译返回全部合约；`verifyByCompilation`
+    改为调用它，行为与既有测试不变）、`ContractSourceService.saveLocalCompileVerification`
+    增加 `verificationSource` 参数 +
+    `getStoredSource`（仅查库）、`src/types/contractSource.ts` 加
+    `'artifact'`、`src/server.ts` 在 listen 回调里
+    `void artifactVerifyService.startupScan()`、`src/routes/ops.ts` 加
+    `artifacts` 段与 `POST /ops/artifacts/rescan`（`ops-artifacts-rescan`
+    4/min·2）、OpenAPI `ops.ts`。
+  - 前端：`src/services/opsSummary.ts` 类型与
+    `rescanArtifacts`、`src/views/Ops.tsx`
+    的 Artifact 卡片（计数、目录、条目状态/原因/链路、重扫按钮与 403 管理员提示，`buildOpsDiagnostics`
+    增加 `artifacts` 段）、`ContractInfoCard` 的 `artifact`
+    chip、`CompileVerifyPanel`
+    的产物 + 源码目录选择器（元数据来源键直接匹配、显式 `remappings`、猜测的
+    `lib/<name>/src/`，第一个后缀匹配胜出）。
+  - 候选链：恒含 31337，加 `user_rpc_configs` 与
+    `custom_chains`；候选地址来自同项目根的 Foundry `broadcast/**/*.json`（按
+    `chain` 字段）与链上创建交易扫描（仅 `latest ≤ 10_000`
+    的链，扫最近 500 块，每链最多 100 个地址）。链 RPC 失败进
+    `chainErrors`，DB 读不到候选链进 `scanError`。
+  - 取代/保留顺序：已有 `sourcify` / `local-compile` / `artifact` 验证不覆盖，记
+    `already-verified`；`manual` 或未验证则写入
+    `artifact`。指纹（路径+mtime+size）复用：`skipped`
+    直接复用，已匹配项回查 DB（删行或新部署会重新验证），`unmatched`/`error`
+    重评（编译结果仍 memo 化）——避免 `forge create` 之后永久停在 unmatched。
+  - 发现的细节：Foundry 1.7.1 的 `out/build-info/*.json` 只有
+    `{id, language, source_id_to_path}` 没有
+    `input`，所以 Foundry 走产物 + 磁盘源文件，Hardhat 走 build-info（`solcLongVersion` +
+    `input`）；Foundry 元数据 `settings.compilationTarget` 不是合法的 Standard
+    JSON `settings` 键，构造输入时按白名单剔除，改由 `contractName` 传
+    `file:name`。多文件契约的默认展示文件是字典序第一个源文件（`SourceCodeViewer`
+    既有行为），源码树可切换。
+  - 没做到的：候选链不含未配置 RPC 的主网（大链不走链上扫描，只靠 broadcast 文件）；`lib/`
+    里需要复杂 remapping 的项目失败时给 `error` 原因，提示改用 8.1；B 的
+    `CompileVerifyPanel` 未做浏览器端对 `context:prefix=target`
+    remapping 的实测（单测覆盖）；全量构建 `pnpm build` 未跑。
 
 ### 8.3 本地节点控制台
 

@@ -1,17 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, View, createRoutes } from '@native-router/react';
 import '@testing-library/jest-dom/vitest';
 import Ops, { formatChainLabel, formatStatusCounts } from '@/views/Ops';
 import { adminGateFromError } from '@/util/adminGate';
 import { ApiError } from '@/util/apiError';
-import type { OpsSummary } from '@/services/opsSummary';
+import type { OpsArtifacts, OpsSummary } from '@/services/opsSummary';
 
-const { mockUseOpsSummary, mockFetchPreview, mockRequestUninstall } = vi.hoisted(() => ({
-  mockUseOpsSummary: vi.fn(),
-  mockFetchPreview: vi.fn(),
-  mockRequestUninstall: vi.fn(),
-}));
+const { mockUseOpsSummary, mockFetchPreview, mockRequestUninstall, mockRescanArtifacts } =
+  vi.hoisted(() => ({
+    mockUseOpsSummary: vi.fn(),
+    mockFetchPreview: vi.fn(),
+    mockRequestUninstall: vi.fn(),
+    mockRescanArtifacts: vi.fn(),
+  }));
 
 const { mockReconnect } = vi.hoisted(() => ({ mockReconnect: vi.fn() }));
 
@@ -29,6 +31,7 @@ vi.mock('@/services/opsSummary', async importOriginal => {
     useOpsSummary: (...args: unknown[]) => mockUseOpsSummary(...args),
     fetchUninstallPreview: (...args: unknown[]) => mockFetchPreview(...args),
     requestBackendUninstall: (...args: unknown[]) => mockRequestUninstall(...args),
+    rescanArtifacts: (...args: unknown[]) => mockRescanArtifacts(...args),
   };
 });
 
@@ -37,6 +40,56 @@ vi.mock('@/views/Home/Landing', () => ({
 }));
 
 const refetch = vi.fn();
+
+const FULL_ARTIFACTS: OpsArtifacts = {
+  configured: true,
+  dirs: ['/srv/app/out'],
+  missingDirs: ['/srv/app/missing-artifacts'],
+  running: false,
+  lastScanAt: '2026-09-25T09:59:00.000Z',
+  durationMs: 1840,
+  counts: { artifacts: 4, verified: 1, alreadyVerified: 1, unmatched: 1, skipped: 0, errors: 1 },
+  items: [
+    {
+      dir: '/srv/app/out',
+      path: '/srv/app/out/Counter.json',
+      kind: 'foundry-artifact',
+      contractName: 'Counter',
+      compilerVersion: '0.8.24+commit.e11b9ed9',
+      status: 'verified',
+      chainId: 31337,
+      address: '0xabc0000000000000000000000000000000000def',
+      tier: 'exact',
+    },
+    {
+      dir: '/srv/app/out',
+      path: '/srv/app/out/Token.json',
+      kind: 'foundry-artifact',
+      contractName: 'Token',
+      status: 'already-verified',
+      chainId: 31337,
+      address: '0xabc0000000000000000000000000000000000def',
+      tier: 'matches-metadata-only',
+    },
+    {
+      dir: '/srv/app/out',
+      path: '/srv/app/out/Orphan.json',
+      kind: 'foundry-artifact',
+      contractName: 'Orphan',
+      status: 'unmatched',
+      reason: 'No configured chain has a contract with matching runtime bytecode.',
+    },
+    {
+      dir: '/srv/app/out',
+      path: '/srv/app/out/Broken.json',
+      kind: 'hardhat-build-info',
+      contractName: 'Broken',
+      status: 'error',
+      reason: 'solc 0.8.99 is not available in the compiler cache.',
+    },
+  ],
+  chainErrors: [{ chainId: 8453, message: 'eth_getCode failed: 400 block range too large' }],
+};
 
 const FULL_SUMMARY: OpsSummary = {
   meta: { version: '1.2.3', uptimeSeconds: 3725, timestamp: '2026-09-25T10:00:00.000Z' },
@@ -84,6 +137,7 @@ const FULL_SUMMARY: OpsSummary = {
     ],
   },
   deepScan: { total: 2, byStatus: { running: 1, paused: 1 } },
+  artifacts: FULL_ARTIFACTS,
 };
 
 const summaryQuery = (data: OpsSummary | undefined, error: Error | undefined = undefined) => ({
@@ -209,6 +263,7 @@ describe('honest degraded and empty states', () => {
         watch: { error: 'unavailable' },
         rateLimit: { error: 'unavailable' },
         deepScan: { error: 'unavailable' },
+        artifacts: { error: 'unavailable' },
       }),
     );
     await renderOps();
@@ -218,6 +273,7 @@ describe('honest degraded and empty states', () => {
     expect(screen.getByText(/Watch status unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Rate-limit status unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Deep-scan status unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Artifact verification status unavailable/)).toBeInTheDocument();
     expect(screen.getByText('1.2.3')).toBeInTheDocument();
     expect(screen.getByText(/copy the data\/ directory/)).toBeInTheDocument();
   });
@@ -243,6 +299,246 @@ describe('honest degraded and empty states', () => {
     expect(screen.getByText(/No indexing ranges configured yet/)).toBeInTheDocument();
     expect(screen.getByText(/No watch subscriptions on this backend/)).toBeInTheDocument();
     expect(screen.getByText(/No deep-scan jobs recorded/)).toBeInTheDocument();
+  });
+});
+
+const zeroArtifactCounts: OpsArtifacts['counts'] = {
+  artifacts: 0,
+  verified: 0,
+  alreadyVerified: 0,
+  unmatched: 0,
+  skipped: 0,
+  errors: 0,
+};
+
+const artifactSummary = (overrides: Partial<OpsArtifacts>): OpsSummary => ({
+  ...FULL_SUMMARY,
+  artifacts: { ...FULL_ARTIFACTS, ...overrides },
+});
+
+describe('artifact verification card', () => {
+  beforeEach(() => {
+    mockRescanArtifacts.mockReset();
+  });
+
+  it('renders the scan state, counts, dirs, chain errors and every item with its status and reason', async () => {
+    await renderOps();
+
+    const card = screen.getByTestId('ops-artifacts-card');
+    expect(within(card).getByText('Artifact verification')).toBeInTheDocument();
+    expect(within(card).getByTitle('2026-09-25T09:59:00.000Z')).toHaveTextContent(/Sep 25, 2026/);
+    expect(within(card).getByText('1,840 ms')).toBeInTheDocument();
+    expect(within(card).getByTestId('ops-artifacts-running')).toHaveTextContent('idle');
+    expect(within(card).getByTestId('ops-artifacts-count-artifacts')).toHaveTextContent('4');
+    expect(within(card).getByTestId('ops-artifacts-count-verified')).toHaveTextContent('1');
+    expect(within(card).getByTestId('ops-artifacts-count-alreadyVerified')).toHaveTextContent('1');
+    expect(within(card).getByTestId('ops-artifacts-count-unmatched')).toHaveTextContent('1');
+    expect(within(card).getByTestId('ops-artifacts-count-skipped')).toHaveTextContent('0');
+    expect(within(card).getByTestId('ops-artifacts-count-errors')).toHaveTextContent('1');
+    expect(within(card).getByText('/srv/app/out')).toBeInTheDocument();
+    expect(within(card).getByText('/srv/app/missing-artifacts')).toBeInTheDocument();
+    expect(within(card).getByText('missing — not found on disk')).toBeInTheDocument();
+    expect(within(card).getByText('chain 8,453')).toBeInTheDocument();
+    expect(
+      within(card).getByText(/eth_getCode failed: 400 block range too large/),
+    ).toBeInTheDocument();
+
+    const items = within(card).getAllByTestId('ops-artifact-item');
+    expect(items).toHaveLength(4);
+    expect(within(items[0]).getByText('Counter')).toBeInTheDocument();
+    expect(within(items[0]).getByText('foundry-artifact')).toBeInTheDocument();
+    expect(within(items[0]).getByText('/srv/app/out/Counter.json')).toBeInTheDocument();
+    expect(within(items[0]).getByTestId('ops-artifact-status')).toHaveTextContent('verified');
+    expect(within(items[0]).getByText('tier: exact')).toBeInTheDocument();
+    const link = within(items[0]).getByRole('link');
+    expect(link).toHaveAttribute(
+      'href',
+      '/chain/31337/contract/0xabc0000000000000000000000000000000000def',
+    );
+    expect(link).toHaveTextContent('chain 31,337 · 0xabc000...000def');
+    expect(within(items[0]).queryByText(/No configured chain/)).not.toBeInTheDocument();
+
+    expect(within(items[1]).getByTestId('ops-artifact-status')).toHaveTextContent(
+      'already-verified',
+    );
+    expect(within(items[1]).getByText('tier: matches-metadata-only')).toBeInTheDocument();
+
+    expect(within(items[2]).getByTestId('ops-artifact-status')).toHaveTextContent('unmatched');
+    expect(
+      within(items[2]).getByText(
+        /No configured chain has a contract with matching runtime bytecode\./,
+      ),
+    ).toBeInTheDocument();
+
+    expect(within(items[3]).getByTestId('ops-artifact-status')).toHaveTextContent('error');
+    expect(within(items[3]).getByText('hardhat-build-info')).toBeInTheDocument();
+    expect(
+      within(items[3]).getByText(/solc 0\.8\.99 is not available in the compiler cache\./),
+    ).toBeInTheDocument();
+  });
+
+  it('explains that ARTIFACT_DIRS is unset and disables Rescan when unconfigured', async () => {
+    mockUseOpsSummary.mockReturnValue(
+      summaryQuery(
+        artifactSummary({
+          configured: false,
+          dirs: [],
+          missingDirs: [],
+          lastScanAt: null,
+          durationMs: null,
+          counts: zeroArtifactCounts,
+          items: [],
+          chainErrors: [],
+        }),
+      ),
+    );
+    await renderOps();
+
+    const note = screen.getByTestId('ops-artifacts-unconfigured');
+    expect(note).toHaveTextContent(/ARTIFACT_DIRS is not set/);
+    expect(note).toHaveTextContent(/Foundry out\/ or Hardhat/);
+    expect(screen.getByTestId('ops-artifacts-rescan')).toBeDisabled();
+    expect(screen.queryByTestId('ops-artifact-item')).not.toBeInTheDocument();
+    expect(screen.queryByText('No scan yet')).not.toBeInTheDocument();
+  });
+
+  it('says "No scan yet" before the first scan and reports an empty scan afterwards', async () => {
+    mockUseOpsSummary.mockReturnValue(
+      summaryQuery(
+        artifactSummary({
+          lastScanAt: null,
+          durationMs: null,
+          missingDirs: [],
+          counts: zeroArtifactCounts,
+          items: [],
+          chainErrors: [],
+        }),
+      ),
+    );
+    await renderOps();
+    expect(screen.getByText('No scan yet')).toBeInTheDocument();
+    expect(screen.queryByText(/No build artifacts found/)).not.toBeInTheDocument();
+
+    mockUseOpsSummary.mockReturnValue(
+      summaryQuery(
+        artifactSummary({
+          missingDirs: [],
+          counts: zeroArtifactCounts,
+          items: [],
+          chainErrors: [],
+        }),
+      ),
+    );
+    await renderOps();
+    expect(
+      screen.getByText(/No build artifacts found in the configured directories/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the running indicator and disables Rescan while a server scan is running', async () => {
+    mockUseOpsSummary.mockReturnValue(summaryQuery(artifactSummary({ running: true })));
+    await renderOps();
+
+    expect(screen.getByTestId('ops-artifacts-running')).toHaveTextContent('running');
+    expect(screen.getByTestId('ops-artifacts-rescan')).toBeDisabled();
+  });
+
+  it('shows scanError verbatim and the "showing first N of M" line when items are truncated', async () => {
+    mockUseOpsSummary.mockReturnValue(
+      summaryQuery(
+        artifactSummary({
+          scanError: 'EACCES: permission denied, scandir /srv/app/out',
+          counts: { ...zeroArtifactCounts, artifacts: 120, errors: 1 },
+        }),
+      ),
+    );
+    await renderOps();
+
+    expect(screen.getByTestId('ops-artifacts-scan-error')).toHaveTextContent(
+      'Last scan failed: EACCES: permission denied, scandir /srv/app/out',
+    );
+    expect(screen.getByTestId('ops-artifacts-truncated')).toHaveTextContent(
+      'Showing first 4 of 120 artifacts.',
+    );
+  });
+
+  it('surfaces a degraded artifact section as unavailable with its own Retry', async () => {
+    mockUseOpsSummary.mockReturnValue(
+      summaryQuery({ ...FULL_SUMMARY, artifacts: { error: 'unavailable' } }),
+    );
+    await renderOps();
+
+    const card = screen.getByTestId('ops-artifacts-card');
+    expect(within(card).getByText(/Artifact verification status unavailable/)).toBeInTheDocument();
+    expect(within(card).queryByTestId('ops-artifacts-rescan')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rescan success: calls rescanArtifacts once, reports the result and refetches the summary', async () => {
+    mockRescanArtifacts.mockResolvedValue({
+      ...FULL_ARTIFACTS,
+      counts: {
+        artifacts: 4,
+        verified: 2,
+        alreadyVerified: 1,
+        unmatched: 0,
+        skipped: 0,
+        errors: 1,
+      },
+    });
+    await renderOps();
+
+    fireEvent.click(screen.getByTestId('ops-artifacts-rescan'));
+
+    await waitFor(() => expect(mockRescanArtifacts).toHaveBeenCalledTimes(1));
+    expect(mockRescanArtifacts).toHaveBeenCalledWith();
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('ops-artifacts-rescan-note')).toHaveTextContent(
+      'Rescan finished — 4 artifacts checked: 2 verified, 1 already verified, 0 unmatched, 0 skipped, 1 error.',
+    );
+  });
+
+  it('rescan admin-gated failure: shows a readable admin-token hint instead of the raw 403', async () => {
+    mockRescanArtifacts.mockRejectedValue(new ApiError('Invalid admin token.', 403));
+    await renderOps();
+
+    fireEvent.click(screen.getByTestId('ops-artifacts-rescan'));
+
+    const error = await screen.findByTestId('ops-artifacts-error');
+    expect(error).toHaveTextContent(/requires an admin token/);
+    expect(error).toHaveTextContent(/RPC\/settings modal/);
+    expect(error.textContent ?? '').not.toBe('Invalid admin token.');
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('rescan with ADMIN_TOKEN unset on the server: explains the disabled gate', async () => {
+    mockRescanArtifacts.mockRejectedValue(
+      new ApiError(
+        'Admin operations are disabled. Set ADMIN_TOKEN on the server to enable them.',
+        403,
+      ),
+    );
+    await renderOps();
+
+    fireEvent.click(screen.getByTestId('ops-artifacts-rescan'));
+
+    expect(await screen.findByTestId('ops-artifacts-error')).toHaveTextContent(
+      /ADMIN_TOKEN is unset/,
+    );
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('rescan plain failure: shows the error text verbatim and does not refetch', async () => {
+    mockRescanArtifacts.mockRejectedValue(new ApiError('Disk full while scanning', 500));
+    await renderOps();
+
+    fireEvent.click(screen.getByTestId('ops-artifacts-rescan'));
+
+    expect(await screen.findByTestId('ops-artifacts-error')).toHaveTextContent(
+      'Disk full while scanning',
+    );
+    expect(refetch).not.toHaveBeenCalled();
   });
 });
 

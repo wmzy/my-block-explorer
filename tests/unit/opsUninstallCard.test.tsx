@@ -48,6 +48,17 @@ const FULL_SUMMARY: OpsSummary = {
   watch: { total: 0, subscriptions: [] },
   rateLimit: { buckets: [] },
   deepScan: { total: 0, byStatus: {} },
+  artifacts: {
+    configured: false,
+    dirs: [],
+    missingDirs: [],
+    running: false,
+    lastScanAt: null,
+    durationMs: null,
+    counts: { artifacts: 0, verified: 0, alreadyVerified: 0, unmatched: 0, skipped: 0, errors: 0 },
+    items: [],
+    chainErrors: [],
+  },
 };
 
 const PREVIEW: UninstallPreview = {

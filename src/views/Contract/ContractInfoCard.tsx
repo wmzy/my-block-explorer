@@ -116,6 +116,11 @@ const VERIFICATION_SOURCE_META: Record<string, { label: string; title: string }>
     title:
       'Source recompiled locally with the official solc build and matched against the on-chain runtime bytecode (a metadata-hash difference alone was tolerated and reported)',
   },
+  'artifact': {
+    label: 'Build artifact — bytecode matched',
+    title:
+      'Source auto-matched from a local Foundry/Hardhat build artifact (ARTIFACT_DIRS): recompiled with the official solc build and matched against the on-chain runtime bytecode — no pasting needed',
+  },
 };
 
 type ContractInfoCardProps = {

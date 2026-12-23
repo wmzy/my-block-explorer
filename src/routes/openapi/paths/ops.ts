@@ -1,6 +1,42 @@
 import type { PathItemObject } from '../builder';
 import { AUTH_OPT_IN, AUTH_STRICT, arr, bool, chainIdParam, error, fields, int, jsonBody, ok, str } from '../builder';
 
+const artifactItemSchema = fields({
+  dir: str('Configured artifact dir, as written in ARTIFACT_DIRS'),
+  path: str('Artifact file path relative to dir'),
+  kind: str('foundry-artifact | hardhat-build-info'),
+  contractName: str('File.sol:Name'),
+  compilerVersion: str('solc long version the artifact targets'),
+  status: str('verified | already-verified | unmatched | skipped | error'),
+  chainId: int('Chain the matching deployment was found on'),
+  address: str('Checksummed deployed address'),
+  tier: str('exact | matches-metadata-only'),
+  reason: str('Why this artifact ended in its status'),
+});
+
+const artifactSummarySchema = fields(
+  {
+    configured: bool('ARTIFACT_DIRS is configured'),
+    dirs: arr(str(), 'Configured dirs, as written'),
+    missingDirs: arr(str(), 'Configured entries that do not exist or are not directories'),
+    running: bool('A scan is in flight'),
+    lastScanAt: str('ISO-8601 UTC scan start time of the last completed scan (null before it)'),
+    durationMs: int('Last scan duration in milliseconds (null before the first scan)'),
+    counts: fields({
+      artifacts: int('Items found by the last scan, before the 100-item display cap'),
+      verified: int(),
+      alreadyVerified: int(),
+      unmatched: int(),
+      skipped: int(),
+      errors: int(),
+    }),
+    items: arr(artifactItemSchema, 'First 100 items sorted by dir then path'),
+    chainErrors: arr(fields({ chainId: int(), message: str() }), 'Per-chain RPC failures'),
+    scanError: str('Top-level scan errors, e.g. an unreadable directory (absent when none)'),
+  },
+  'Artifact auto-verification snapshot — always an object, never degraded.',
+);
+
 export const opsPaths: Record<string, PathItemObject> = {
   '/ops/summary': {
     get: {
@@ -8,7 +44,8 @@ export const opsPaths: Record<string, PathItemObject> = {
       summary: 'Operator dashboard snapshot',
       description:
           `Sections assemble with Promise.allSettled — a failing section degrades to ` +
-          `{error: "unavailable"} for that key only, never a 500. Rate limit 6/min · ` +
+          `{error: "unavailable"} for that key only, never a 500. \`artifacts\` is the ` +
+          `ARTIFACT_DIRS auto-verification snapshot and never degrades. Rate limit 6/min · ` +
           `burst 3. ${AUTH_OPT_IN}`,
       operationId: 'getOpsSummary',
       responses: {
@@ -43,8 +80,25 @@ export const opsPaths: Record<string, PathItemObject> = {
             }),
             rateLimit: fields({}, 'Per-bucket hits/rejected totals — no per-client data'),
             deepScan: fields({ total: int(), byStatus: fields({}) }),
+            artifacts: artifactSummarySchema,
           }),
         ),
+      },
+    },
+  },
+
+  '/ops/artifacts/rescan': {
+    post: {
+      tags: ['Ops'],
+      summary: 'Rescan ARTIFACT_DIRS and return the artifact verification snapshot',
+      description:
+          `Walks every configured artifact dir, compiles each new artifact once, matches its ` +
+          `runtime bytecode against candidate chains and persists matches with ` +
+          `verificationSource "artifact". A rescan while a scan is already running shares that ` +
+          `scan instead of starting a second one. Rate limit 4/min · burst 2. ${AUTH_OPT_IN}`,
+      operationId: 'rescanOpsArtifacts',
+      responses: {
+        200: ok(artifactSummarySchema),
       },
     },
   },

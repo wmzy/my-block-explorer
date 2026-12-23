@@ -15,6 +15,7 @@ export type VerificationSource =
   | 'blockscan'
   | 'manual'
   | 'local-compile'
+  | 'artifact'
   | 'unknown'
   | 'none';
 

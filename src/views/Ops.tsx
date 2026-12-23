@@ -1,4 +1,5 @@
 import { css, cx } from '@linaria/core';
+import { TypedLink } from '@native-router/react';
 import { useChainlessNav } from '@/views/chainNav';
 import { Dialog, useToast } from 'haze-ui';
 import { useControl } from 'react-use-control';
@@ -14,6 +15,9 @@ import {
   UNINSTALL_CONFIRM_PHRASE,
   fetchUninstallPreview,
   requestBackendUninstall,
+  rescanArtifacts,
+  type OpsArtifactItem,
+  type OpsArtifacts,
   type UninstallPreview,
 } from '@/services/opsSummary';
 import { adminGateFromError, rateLimitWaitSeconds } from '@/util/adminGate';
@@ -22,7 +26,13 @@ import { AdminErrorNotice, AdminGateCard, gateText } from '@/views/adminConsoleS
 import { toastCopy } from '@/util/clipboard';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
-import { formatDuration, formatFileSize, formatNumber } from '@/util/format';
+import {
+  formatAddress,
+  formatDateTime,
+  formatDuration,
+  formatFileSize,
+  formatNumber,
+} from '@/util/format';
 
 export type OpsAdminGate = 'unconfigured' | 'unauthorized';
 
@@ -54,7 +64,8 @@ export function formatChainLabel(name: string, chainId: number | null): string {
   return chainId === null ? name : `${name} (${formatNumber(chainId)})`;
 }
 
-export type DiagnosticSection = 'storage' | 'indexing' | 'watch' | 'rateLimit' | 'deepScan';
+export type DiagnosticSection =
+  'storage' | 'indexing' | 'watch' | 'rateLimit' | 'deepScan' | 'artifacts';
 
 export type OpsDiagnostics = {
   readonly generatedAt: string;
@@ -66,6 +77,7 @@ export type OpsDiagnostics = {
   readonly watch: OpsSummary['watch'];
   readonly rateLimit: OpsSummary['rateLimit'];
   readonly deepScan: OpsSummary['deepScan'];
+  readonly artifacts: OpsSummary['artifacts'];
 };
 
 export function buildOpsDiagnostics(
@@ -84,12 +96,14 @@ export function buildOpsDiagnostics(
       watch: degraded(payload.watch),
       rateLimit: degraded(payload.rateLimit),
       deepScan: degraded(payload.deepScan),
+      artifacts: degraded(payload.artifacts),
     },
     storage: payload.storage,
     indexing: payload.indexing,
     watch: payload.watch,
     rateLimit: payload.rateLimit,
     deepScan: payload.deepScan,
+    artifacts: payload.artifacts,
   };
 }
 
@@ -458,6 +472,326 @@ function DeepScanCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =
   );
 }
 
+const artifactList = css`
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--haze-space-2);
+  font-size: var(--haze-text-sm);
+`;
+
+const artifactItem = css`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--haze-space-1) var(--haze-space-3);
+  padding: var(--haze-space-2) 0;
+  border-top: 1px solid var(--haze-color-border);
+  min-width: 0;
+  word-break: break-word;
+`;
+
+const artifactReason = css`
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--haze-color-text-muted);
+  font-size: var(--haze-text-xs);
+`;
+
+const artifactBadge = css`
+  padding: 1px var(--haze-space-2);
+  border-radius: 999px;
+  border: 1px solid var(--haze-color-border);
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+`;
+
+const artifactBadgeOk = css`
+  background: var(--haze-color-success-subtle);
+  border-color: color-mix(in srgb, var(--haze-color-success) 25%, transparent);
+  color: var(--haze-color-success);
+`;
+
+const artifactBadgeBad = css`
+  background: var(--haze-color-danger-subtle);
+  border-color: color-mix(in srgb, var(--haze-color-danger) 25%, transparent);
+  color: var(--haze-color-danger);
+`;
+
+const rescanError = css`
+  margin: var(--haze-space-2) 0 0 0;
+  font-size: var(--haze-text-sm);
+  color: var(--haze-color-danger);
+`;
+
+const sectionSpacer = css`
+  margin-top: var(--haze-space-3);
+`;
+
+function artifactRescanErrorText(error: unknown): string {
+  const gate = adminGateFromError(error);
+  if (gate === 'unauthorized') {
+    return 'The server requires an admin token for this action. Set it in the RPC/settings modal (⚙) and retry.';
+  }
+  if (gate !== null) {
+    return 'This backend rejects admin operations while ADMIN_TOKEN is unset. Start the server with ADMIN_TOKEN set, store that token in this browser (⚙ RPC → Admin token) and retry.';
+  }
+  const wait = rateLimitWaitSeconds(error);
+  if (wait !== null) return `Too many requests — retry after ${wait}s.`;
+  if (isBackendUnreachable(error)) {
+    return 'The backend is unreachable — nothing was rescanned.';
+  }
+  return errorMessage(error);
+}
+
+function artifactRescanSummary(result: OpsArtifacts): string {
+  const { counts } = result;
+  return `Rescan finished — ${formatNumber(counts.artifacts)} artifact${counts.artifacts === 1 ? '' : 's'} checked: ${formatNumber(counts.verified)} verified, ${formatNumber(counts.alreadyVerified)} already verified, ${formatNumber(counts.unmatched)} unmatched, ${formatNumber(counts.skipped)} skipped, ${formatNumber(counts.errors)} error${counts.errors === 1 ? '' : 's'}.`;
+}
+
+function artifactStatusClass(status: OpsArtifactItem['status']): string {
+  if (status === 'verified' || status === 'already-verified') return artifactBadgeOk;
+  if (status === 'unmatched' || status === 'error') return artifactBadgeBad;
+  return '';
+}
+
+const ARTIFACT_COUNT_FIELDS: { key: keyof OpsArtifacts['counts']; label: string }[] = [
+  { key: 'artifacts', label: 'Artifacts' },
+  { key: 'verified', label: 'Verified' },
+  { key: 'alreadyVerified', label: 'Already verified' },
+  { key: 'unmatched', label: 'Unmatched' },
+  { key: 'skipped', label: 'Skipped' },
+  { key: 'errors', label: 'Errors' },
+];
+
+function ArtifactItemRow({ item }: { item: OpsArtifactItem }) {
+  const displayPath = item.path.startsWith(item.dir) ? item.path : `${item.dir}/${item.path}`;
+  return (
+    <li className={artifactItem} data-testid="ops-artifact-item">
+      <strong>{item.contractName}</strong>
+      <span className={mono}>{item.kind}</span>
+      <span className={mono} title={displayPath}>
+        {displayPath}
+      </span>
+      <span
+        className={cx(artifactBadge, artifactStatusClass(item.status))}
+        data-testid="ops-artifact-status"
+      >
+        {item.status}
+      </span>
+      {item.tier !== undefined && <span>tier: {item.tier}</span>}
+      {item.chainId !== undefined && item.address !== undefined ? (
+        <TypedLink className={refreshHint} to={`/chain/${item.chainId}/contract/${item.address}`}>
+          chain {formatNumber(item.chainId)} · {formatAddress(item.address)}
+        </TypedLink>
+      ) : (
+        item.chainId !== undefined && <span>chain {formatNumber(item.chainId)}</span>
+      )}
+      {item.reason !== undefined && item.status !== 'verified' && (
+        <span className={artifactReason}>{item.reason}</span>
+      )}
+    </li>
+  );
+}
+
+type RescanState =
+  | { phase: 'idle' }
+  | { phase: 'running' }
+  | { phase: 'done'; text: string }
+  | { phase: 'failed'; text: string };
+
+function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry: () => void }) {
+  const [rescan, setRescan] = useState<RescanState>({ phase: 'idle' });
+
+  const rescanBusy = rescan.phase === 'running' || artifacts.running;
+
+  const runRescan = async () => {
+    if (!artifacts.configured || rescanBusy) return;
+    setRescan({ phase: 'running' });
+    try {
+      const result = await rescanArtifacts();
+      setRescan({ phase: 'done', text: artifactRescanSummary(result) });
+      onRetry();
+    } catch (err) {
+      setRescan({ phase: 'failed', text: artifactRescanErrorText(err) });
+    }
+  };
+
+  const rescanHint =
+    artifacts.running || rescan.phase === 'running'
+      ? 'Scanning…'
+      : rescan.phase === 'done'
+        ? 'Rescan complete — the summary refreshes next.'
+        : artifacts.configured
+          ? 'Scans ARTIFACT_DIRS on the server now.'
+          : 'Disabled — set ARTIFACT_DIRS on the server first.';
+
+  return (
+    <>
+      {artifacts.configured ? (
+        <>
+          <dl className={metaGrid}>
+            <div className={metaItem}>
+              <dt className={metaLabel}>Last scan</dt>
+              <dd className={metaValue} title={artifacts.lastScanAt ?? undefined}>
+                {artifacts.lastScanAt === null
+                  ? 'No scan yet'
+                  : formatDateTime(artifacts.lastScanAt)}
+              </dd>
+            </div>
+            <div className={metaItem}>
+              <dt className={metaLabel}>Scan duration</dt>
+              <dd className={metaValue}>
+                {artifacts.durationMs === null ? '—' : `${formatNumber(artifacts.durationMs)} ms`}
+              </dd>
+            </div>
+            <div className={metaItem}>
+              <dt className={metaLabel}>Scan state</dt>
+              <dd className={metaValue} data-testid="ops-artifacts-running">
+                {artifacts.running ? 'running' : 'idle'}
+              </dd>
+            </div>
+          </dl>
+          <div className={sectionSpacer}>
+            <p className={metaLabel}>Counts</p>
+            <dl className={metaGrid}>
+              {ARTIFACT_COUNT_FIELDS.map(field => (
+                <div key={field.key} className={metaItem}>
+                  <dt className={metaLabel}>{field.label}</dt>
+                  <dd className={metaValue} data-testid={`ops-artifacts-count-${field.key}`}>
+                    {formatNumber(artifacts.counts[field.key])}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          {(artifacts.dirs.length > 0 || artifacts.missingDirs.length > 0) && (
+            <div className={sectionSpacer}>
+              <p className={metaLabel}>Directories</p>
+              <ul className={sectionList} data-testid="ops-artifacts-dirs">
+                {artifacts.dirs.map(dir => (
+                  <li key={`dir:${dir}`} className={sectionRow}>
+                    <span className={mono}>{dir}</span>
+                    <span>watched</span>
+                  </li>
+                ))}
+                {artifacts.missingDirs.map(dir => (
+                  <li key={`missing:${dir}`} className={sectionRow}>
+                    <span className={mono}>{dir}</span>
+                    <span>missing — not found on disk</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {artifacts.scanError !== undefined && (
+            <p className={rescanError} role="alert" data-testid="ops-artifacts-scan-error">
+              Last scan failed: {artifacts.scanError}
+            </p>
+          )}
+          {artifacts.chainErrors.length > 0 && (
+            <div className={sectionSpacer}>
+              <p className={metaLabel}>Chain errors</p>
+              <ul className={sectionList} data-testid="ops-artifacts-chain-errors">
+                {artifacts.chainErrors.map(chainError => (
+                  <li key={`${chainError.chainId}:${chainError.message}`} className={sectionRow}>
+                    <span className={mono}>chain {formatNumber(chainError.chainId)}</span>
+                    <span>{chainError.message}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {artifacts.items.length > 0 ? (
+            <div className={sectionSpacer}>
+              <p className={metaLabel}>Artifacts</p>
+              <ul className={artifactList} data-testid="ops-artifact-list">
+                {artifacts.items.map(item => (
+                  <ArtifactItemRow
+                    key={`${item.dir}|${item.path}|${item.contractName}`}
+                    item={item}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : artifacts.lastScanAt !== null ? (
+            <p className={cx(emptyNote, sectionSpacer)}>
+              No build artifacts found in the configured directories.
+            </p>
+          ) : null}
+          {artifacts.counts.artifacts > artifacts.items.length && (
+            <p className={cx(emptyNote, sectionSpacer)} data-testid="ops-artifacts-truncated">
+              Showing first {formatNumber(artifacts.items.length)} of{' '}
+              {formatNumber(artifacts.counts.artifacts)} artifacts.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className={emptyNote} data-testid="ops-artifacts-unconfigured">
+          Artifact auto-verification is off — <code>ARTIFACT_DIRS</code> is not set on the server.
+          Set it to a comma-separated list of Foundry <code>out/</code> or Hardhat{' '}
+          <code>artifacts/build-info</code> directories and restart to have local builds matched
+          against on-chain bytecode.
+        </p>
+      )}
+      <div className={refreshRow}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void runRescan()}
+          disabled={!artifacts.configured || rescanBusy}
+          loading={rescan.phase === 'running'}
+          data-testid="ops-artifacts-rescan"
+        >
+          Rescan artifact directories
+        </Button>
+        <span className={refreshHint}>{rescanHint}</span>
+      </div>
+      {rescan.phase === 'done' && (
+        <p className={cx(refreshHint, sectionSpacer)} data-testid="ops-artifacts-rescan-note">
+          {rescan.text}
+        </p>
+      )}
+      {rescan.phase === 'failed' && (
+        <p role="alert" className={rescanError} data-testid="ops-artifacts-error">
+          {rescan.text}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ArtifactCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  const artifacts = summary.artifacts;
+  return (
+    <div className={fullRow} data-testid="ops-artifacts-card">
+      <Card>
+        <CardHeader>
+          <CardTitle>Artifact verification</CardTitle>
+          <CardDescription>
+            Local Foundry <code>out/</code> and Hardhat <code>build-info</code> artifacts under the
+            server&apos;s ARTIFACT_DIRS, recompiled and matched against each configured chain&apos;s
+            runtime bytecode. Only a bytecode match is written to the database — an unmatched
+            artifact is reported and never stored.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {'error' in artifacts ? (
+            <UnavailableSection
+              hint="Artifact verification status unavailable — the artifact section of the ops summary could not be read."
+              onRetry={onRetry}
+            />
+          ) : (
+            <ArtifactBody artifacts={artifacts} onRetry={onRetry} />
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function BackupCard() {
   return (
     <Card className={fullRow}>
@@ -755,7 +1089,7 @@ export default function Ops() {
       <PageContainer>
         <PageHeader
           title="Ops Dashboard"
-          chainInfo="Operator overview of this backend — storage, indexing, watch subscriptions, deep scans and rate limiting. Not chain-scoped: it reads the main DuckDB and the data/ directory, like the SQL console."
+          chainInfo="Operator overview of this backend — storage, indexing, watch subscriptions, deep scans, build-artifact verification and rate limiting. Not chain-scoped: it reads the main DuckDB and the data/ directory, like the SQL console."
         />
         {gate !== null ? (
           <OpsGateCard gate={gate} />
@@ -822,6 +1156,7 @@ export default function Ops() {
               <WatchCard summary={summary.data} onRetry={retry} />
               <RateLimitCard summary={summary.data} onRetry={retry} />
               <DeepScanCard summary={summary.data} onRetry={retry} />
+              <ArtifactCard summary={summary.data} onRetry={retry} />
               <BackupCard />
               <UninstallCard />
             </div>

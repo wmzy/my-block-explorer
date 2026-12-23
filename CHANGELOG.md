@@ -9,6 +9,37 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 automatic verification from build artifacts** — new
+  `ARTIFACT_DIRS` (comma-separated Foundry `out/` and Hardhat
+  `artifacts/build-info` dirs) scanned non-blocking at startup and on demand via
+  `POST /api/ops/artifacts/rescan`; results appear as an Artifacts card on the
+  Ops page. Foundry artifacts resolve their metadata sources through
+  `foundry.toml` (`src`, `libs`, remappings, `remappings.txt`, lib
+  auto-remappings; every path contained in the project root), Hardhat build-info
+  carries source inline; both are compiled once via the shared
+  `compileForVerification` batch API (deduped per input, unchanged files reuse
+  their fingerprint outcome). Candidate deployments come from Foundry
+  `broadcast/` files and a contract-creation scan of the last 500 blocks on
+  chains up to block 10,000, on chain 31337 plus `user_rpc_configs` /
+  `custom_chains`; the compiled runtime bytecode must match (exact or
+  metadata-stripped) before anything is written. Matches persist as the new
+  `verificationSource: 'artifact'` (chip "Build artifact — bytecode matched");
+  existing `sourcify` / `local-compile` / `artifact` rows are preserved
+  (`already-verified`), unmatched/skipped/failed items are reported with
+  reasons and never stored. The in-page compile panel now accepts a Foundry
+  `out/<Contract>.json` plus the project directory, assembling the Standard
+  JSON input in the browser instead of manual pasting. **Verification**:
+  typecheck, eslint (0 errors), `vitest run --changed`, full
+  `vitest run --maxWorkers=4`; real smoke on Anvil 1.7.1 with a throwaway DB —
+  Foundry `out/` (Counter with a `lib/` remapped import) and Hardhat
+  `build-info` (HHCounter) both verified `exact` at startup; undeployed
+  artifacts reported unmatched and not written; rescan 17 ms with `verifiedAt`
+  unchanged; a `../` source key rejected as an error item; a later rescan
+  preserved a local-compile verification (`already-verified`); Ops card and
+  contract page checked at 1280px and 390px; browser upload of the Foundry
+  artifact + source directory in the compile panel resolved 2/2 sources and
+  verified on-chain.
+
 - **2026-12-24 Etherscan-compatible verification API** — new route
   `GET/POST /api/chains/:chainId/etherscan` (`src/routes/etherscan.ts`) speaking
   the Etherscan `module=contract` protocol so `forge verify-contract`,

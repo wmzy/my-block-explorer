@@ -39,8 +39,10 @@ own server): https://wmzy.github.io/my-block-explorer/
 - **Contract tools** — verified source & ABI (Sourcify → Blockscan fallback),
   storage layout + slot reads, `read`/`simulate`/`estimate-gas`, in-page
   Sourcify verification, local compile verification, `cast` command export from
-  the Interact form, and an Etherscan-compatible verification API for
-  `forge verify-contract` / `hardhat-verify`
+  the Interact form, an Etherscan-compatible verification API for
+  `forge verify-contract` / `hardhat-verify`, and auto-verification from local
+  Foundry/Hardhat build artifacts (`ARTIFACT_DIRS`; scan results on the Ops
+  page)
 - **Token pages (lightweight)** — ERC-20 detection on contract addresses
   (name/symbol/decimals/totalSupply via Multicall3), token-centric transfer scan
   (filter by emitting contract), and discovered top holders with explicit "may
@@ -249,6 +251,7 @@ the DB — not from env):
 | `ADMIN_TOKEN`                | `src/middleware/admin-token.ts`  | When set, gates core-workflow writes (event ranges, scans, labels, watch, verify, rpc-configs, cache clears) and is required by the fail-closed SQL console / debug surface (see above) |
 | `HOST`                       | `src/server.ts`                  | Bind address; unset = `127.0.0.1` (loopback only) |
 | `SERVE_STATIC_DIR`           | `src/server.ts`                  | SPA directory served by the API process. The CLI resolves the packaged `dist/client` automatically; `null`/unset keeps API-only when embedding `createServer` |
+| `ARTIFACT_DIRS`              | `src/services/ArtifactVerifyService.ts` | Comma-separated Foundry `out/` / Hardhat `artifacts/build-info` dirs scanned at startup and on rescan: compile + runtime-bytecode match against chain 31337 and configured chains, persisted as `verificationSource: 'artifact'`; unmatched items reported on the Ops page |
 | `CORS_ALLOWED_ORIGINS`       | `src/middleware/cors-origins.ts` | Extra allowed CORS origins (comma-separated), in addition to loopback and `FRONTEND_URL`                                                                                    |
 | `ENABLE_DEBUG_API`           | `src/api-app.ts`                 | `1` mounts `/debug/db/query` (raw SQL) — dev only                                                                                                                           |
 | `LOG_LEVEL`                  | logger                           | pino level (default `info`)                                                                                                                                                 |

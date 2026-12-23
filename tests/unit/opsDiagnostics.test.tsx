@@ -33,6 +33,7 @@ vi.mock('@/components/TopNavigation', () => ({
 
 vi.mock('@/services/opsSummary', () => ({
   useOpsSummary: (...args: unknown[]) => mockUseOpsSummary(...args),
+  rescanArtifacts: vi.fn(),
 }));
 
 vi.mock('@/views/Home/Landing', () => ({
@@ -71,6 +72,28 @@ const FULL_SUMMARY: OpsSummary = {
     buckets: [{ name: 'ops-summary', capacity: 6, requestsPerMinute: 6, hits: 10, rejected: 1 }],
   },
   deepScan: { total: 2, byStatus: { complete: 1, error: 1 } },
+  artifacts: {
+    configured: true,
+    dirs: ['/srv/app/out'],
+    missingDirs: [],
+    running: false,
+    lastScanAt: '2026-09-26T09:58:00.000Z',
+    durationMs: 420,
+    counts: { artifacts: 1, verified: 1, alreadyVerified: 0, unmatched: 0, skipped: 0, errors: 0 },
+    items: [
+      {
+        dir: '/srv/app/out',
+        path: '/srv/app/out/Counter.json',
+        kind: 'foundry-artifact',
+        contractName: 'Counter',
+        status: 'verified',
+        chainId: 31337,
+        address: '0xabc0000000000000000000000000000000000def',
+        tier: 'exact',
+      },
+    ],
+    chainErrors: [],
+  },
 };
 
 const stubClipboard = (writeText?: (text: string) => Promise<void>) => {
@@ -122,12 +145,14 @@ describe('buildOpsDiagnostics', () => {
       watch: 'ok',
       rateLimit: 'ok',
       deepScan: 'ok',
+      artifacts: 'ok',
     });
     expect(diag.storage).toEqual(FULL_SUMMARY.storage);
     expect(diag.indexing).toEqual(FULL_SUMMARY.indexing);
     expect(diag.watch).toEqual(FULL_SUMMARY.watch);
     expect(diag.rateLimit).toEqual(FULL_SUMMARY.rateLimit);
     expect(diag.deepScan).toEqual(FULL_SUMMARY.deepScan);
+    expect(diag.artifacts).toEqual(FULL_SUMMARY.artifacts);
   });
 
   it('marks degraded sections unavailable in the verdict map and keeps their error payload — omits nothing silently', () => {
@@ -135,6 +160,7 @@ describe('buildOpsDiagnostics', () => {
       ...FULL_SUMMARY,
       watch: { error: 'unavailable' },
       rateLimit: { error: 'unavailable' },
+      artifacts: { error: 'unavailable' },
     };
     const diag = buildOpsDiagnostics(degraded);
 
@@ -144,9 +170,11 @@ describe('buildOpsDiagnostics', () => {
       watch: 'unavailable',
       rateLimit: 'unavailable',
       deepScan: 'ok',
+      artifacts: 'unavailable',
     });
     expect(diag.watch).toEqual({ error: 'unavailable' });
     expect(diag.rateLimit).toEqual({ error: 'unavailable' });
+    expect(diag.artifacts).toEqual({ error: 'unavailable' });
   });
 
   it('defaults generatedAt to the current clock', () => {
@@ -175,6 +203,7 @@ describe('Copy diagnostics button', () => {
       watch: 'ok',
       rateLimit: 'ok',
       deepScan: 'ok',
+      artifacts: 'ok',
     });
     expect(payload.storage.mainDbBytes).toBe(21_840_000);
     await waitFor(() =>

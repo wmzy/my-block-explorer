@@ -201,6 +201,30 @@ instead of a 500. Vyper (`codeformat=vyper-json`) is honestly unsupported. The
 `apikey` field is still required by hardhat's config for a custom chain — any
 value works while `ADMIN_TOKEN` is unset.
 
+## Auto-verifying local build artifacts
+
+Set `ARTIFACT_DIRS` to comma-separated Foundry `out/` and/or Hardhat
+`artifacts/build-info` directories. On startup (non-blocking) and on the Ops
+page's Rescan button (`POST /api/ops/artifacts/rescan`) the server compiles each
+artifact with the local solc path, matches the runtime bytecode against
+deployments on chain 31337 plus any chain configured in the explorer, and
+persists a match as `verificationSource: 'artifact'` — the contract page shows
+"Build artifact — bytecode matched". Unmatched or failed artifacts are reported
+on the Ops page (with the reason) and never written.
+
+```bash
+ARTIFACT_DIRS=./out,./artifacts/build-info pnpm start
+```
+
+Foundry artifacts need `foundry.toml` at (or up to four levels above) the
+artifact dir, with every metadata source resolvable from the project (`src/`,
+`lib/` remappings, or `remappings.txt`); Hardhat build-info files carry their
+sources inline. On-chain discovery scans the last 500 blocks of chains up to
+block 10,000 and Foundry `broadcast/` files for every chain; anything older is
+better verified through the Etherscan-compatible endpoint above. The in-page
+compile panel also accepts a Foundry `out/<Contract>.json` plus the project
+directory directly (no hand-built Standard JSON).
+
 ## Data management
 
 - `data/blockchain.db` — the single main DB (contract sources, labels,

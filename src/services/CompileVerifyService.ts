@@ -333,9 +333,12 @@ export function buildCompileInput(input: StandardJsonInput): StandardJsonInput {
   return { language: input.language, sources: input.sources, settings };
 }
 
-type CompiledContract = {
+export type CompiledContractRef = {
   key: string;
   name: string;
+};
+
+type CompiledContract = CompiledContractRef & {
   contract: Record<string, unknown>;
 };
 
@@ -354,10 +357,10 @@ export function flattenCompiledContracts(contracts: unknown): CompiledContract[]
 
 const MAX_CANDIDATES = 10;
 
-export function selectCompiledContract(
-  contracts: readonly CompiledContract[],
+export function selectCompiledContract<T extends CompiledContractRef>(
+  contracts: readonly T[],
   contractName: string | undefined,
-): CompiledContract {
+): T {
   if (contractName !== undefined && typeof contractName !== 'string') {
     throw invalidInput('contractName must be a string when present');
   }
@@ -688,6 +691,33 @@ type CompilerListResult = {
   degraded?: string;
 };
 
+export type CompileVerificationPayload = {
+  name: string;
+  abi: string;
+  sourceFiles: { filename: string; content: string }[];
+  sourceCode: string;
+  compilerVersion: string;
+  optimizationEnabled?: boolean;
+  optimizationRuns?: number;
+  evmVersion?: string;
+};
+
+export type CompileBatchContract = CompiledContractRef & {
+  abi: string;
+  runtimeBytecode: string | null;
+  saved: CompileVerificationPayload;
+};
+
+export type CompileBatchOutcome =
+  | {
+    ok: true;
+    compilerVersion: string;
+    warnings: string[];
+    contracts: CompileBatchContract[];
+  }
+  | { ok: false; kind: 'compile_error'; errors: string[] }
+  | { ok: false; kind: 'no_contracts'; message: string };
+
 type CompileVerifySuccess = {
   ok: true;
   tier: 'exact' | 'matches-metadata-only';
@@ -695,16 +725,7 @@ type CompileVerifySuccess = {
   compilerVersion: string;
   comparison: BytecodeComparison;
   warnings: string[];
-  saved: {
-    name: string;
-    abi: string;
-    sourceFiles: { filename: string; content: string }[];
-    sourceCode: string;
-    compilerVersion: string;
-    optimizationEnabled?: boolean;
-    optimizationRuns?: number;
-    evmVersion?: string;
-  };
+  saved: CompileVerificationPayload;
 };
 
 type CompileVerifyFailure =
@@ -925,17 +946,13 @@ export class CompileVerifyService {
     }
   }
 
-  async verifyByCompilation(
-    chainId: number,
-    address: Address,
-    input: { compilerVersion: unknown; standardJsonInput: unknown; contractName?: unknown },
-  ): Promise<CompileVerifyOutcome> {
+  async compileForVerification(input: {
+    compilerVersion: unknown;
+    standardJsonInput: unknown;
+  }): Promise<CompileBatchOutcome> {
     const compilerVersion = asString(input.compilerVersion);
     if (compilerVersion === undefined || compilerVersion.trim() === '') {
       throw invalidInput('compilerVersion is required and must be a non-empty string');
-    }
-    if (input.contractName !== undefined && typeof input.contractName !== 'string') {
-      throw invalidInput('contractName must be a string when present');
     }
     const validation = normalizeStandardJsonInput(input.standardJsonInput);
     if (!validation.ok) {
@@ -989,9 +1006,59 @@ export class CompileVerifyService {
         message: 'The input compiled without errors but produced no contracts',
       };
     }
-    const selected = selectCompiledContract(contracts, input.contractName);
 
-    const runtimeCode = extractRuntimeBytecode(selected.contract);
+    const settings = validation.input.settings;
+    const optimizer = isRecord(settings.optimizer) ? settings.optimizer : undefined;
+    const optimizerEnabled =
+      optimizer !== undefined && typeof optimizer.enabled === 'boolean'
+        ? optimizer.enabled
+        : undefined;
+    const optimizerRuns =
+      optimizer !== undefined && typeof optimizer.runs === 'number' ? optimizer.runs : undefined;
+    const evmVersion = asString(settings.evmVersion);
+    const sourceFiles = collectSourceFiles(validation.input.sources);
+    const sharedSaved = {
+      sourceFiles,
+      sourceCode: sourceFiles[0]?.content ?? '',
+      compilerVersion: versionEntry.longVersion,
+      ...(optimizerEnabled !== undefined ? { optimizationEnabled: optimizerEnabled } : {}),
+      ...(optimizerRuns !== undefined ? { optimizationRuns: optimizerRuns } : {}),
+      ...(evmVersion !== undefined ? { evmVersion } : {}),
+    };
+
+    return {
+      ok: true,
+      compilerVersion: versionEntry.longVersion,
+      warnings,
+      contracts: contracts.map(contract => {
+        const abi = extractAbi(contract.contract);
+        return {
+          key: contract.key,
+          name: contract.name,
+          abi,
+          runtimeBytecode: extractRuntimeBytecode(contract.contract),
+          saved: { name: contract.name, abi, ...sharedSaved },
+        };
+      }),
+    };
+  }
+
+  async verifyByCompilation(
+    chainId: number,
+    address: Address,
+    input: { compilerVersion: unknown; standardJsonInput: unknown; contractName?: unknown },
+  ): Promise<CompileVerifyOutcome> {
+    if (input.contractName !== undefined && typeof input.contractName !== 'string') {
+      throw invalidInput('contractName must be a string when present');
+    }
+    const batch = await this.compileForVerification({
+      compilerVersion: input.compilerVersion,
+      standardJsonInput: input.standardJsonInput,
+    });
+    if (!batch.ok) return batch;
+
+    const selected = selectCompiledContract(batch.contracts, input.contractName);
+    const runtimeCode = selected.runtimeBytecode;
     if (runtimeCode === null) {
       return {
         ok: false,
@@ -1016,52 +1083,25 @@ export class CompileVerifyService {
         kind: 'mismatch',
         message: `Recompiled runtime bytecode does not match the on-chain code (first difference at byte ${comparison.firstDiffByteOffset}; on-chain ${comparison.onChainBytes} bytes vs recompiled ${comparison.compiledBytes} bytes after metadata strip)`,
         comparison,
-        warnings,
+        warnings: batch.warnings,
       };
     }
 
-    const settings = validation.input.settings;
-    const optimizer = isRecord(settings.optimizer) ? settings.optimizer : undefined;
-    const optimizerEnabled =
-      optimizer !== undefined && typeof optimizer.enabled === 'boolean'
-        ? optimizer.enabled
-        : undefined;
-    const optimizerRuns =
-      optimizer !== undefined && typeof optimizer.runs === 'number' ? optimizer.runs : undefined;
-    const evmVersion = asString(settings.evmVersion);
-
-    const sourceFiles = Object.entries(validation.input.sources)
-      .filter(([, source]) => typeof source.content === 'string')
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([filename, source]) => ({ filename, content: source.content as string }));
-    const unsafeFilename = sourceFiles.find(
-      f =>
-        f.filename === '' || path.isAbsolute(f.filename) || f.filename.split(/[\\/]/).includes('..'),
-    );
-    if (unsafeFilename) {
+    const unsafeFilename = findUnsafeSourceFilename(selected.saved.sourceFiles);
+    if (unsafeFilename !== undefined) {
       throw invalidInput(
-        `Source filename must be a relative path without '..' segments: ${unsafeFilename.filename}`,
+        `Source filename must be a relative path without '..' segments: ${unsafeFilename}`,
       );
     }
-    const abi = extractAbi(selected.contract);
 
     return {
       ok: true,
       tier: comparison.tier,
       contractName: selected.key,
-      compilerVersion: versionEntry.longVersion,
+      compilerVersion: batch.compilerVersion,
       comparison,
-      warnings,
-      saved: {
-        name: selected.name,
-        abi,
-        sourceFiles,
-        sourceCode: sourceFiles[0]?.content ?? '',
-        compilerVersion: versionEntry.longVersion,
-        ...(optimizerEnabled !== undefined ? { optimizationEnabled: optimizerEnabled } : {}),
-        ...(optimizerRuns !== undefined ? { optimizationRuns: optimizerRuns } : {}),
-        ...(evmVersion !== undefined ? { evmVersion } : {}),
-      },
+      warnings: batch.warnings,
+      saved: selected.saved,
     };
   }
 
@@ -1106,6 +1146,22 @@ const extractAbi = (contract: Record<string, unknown>): string => {
   const abi = contract.abi;
   return Array.isArray(abi) ? JSON.stringify(abi) : '[]';
 };
+
+const collectSourceFiles = (
+  sources: Record<string, { content?: string }>,
+): { filename: string; content: string }[] =>
+  Object.entries(sources)
+    .filter(([, source]) => typeof source.content === 'string')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([filename, source]) => ({ filename, content: source.content as string }));
+
+export const findUnsafeSourceFilename = (
+  sourceFiles: readonly { filename: string }[],
+): string | undefined =>
+  sourceFiles.find(
+    f =>
+      f.filename === '' || path.isAbsolute(f.filename) || f.filename.split(/[\\/]/).includes('..'),
+  )?.filename;
 
 const defaultFetchJson = (url: string, timeoutMs: number): Promise<unknown> =>
   fetchJson(url, timeoutMs);

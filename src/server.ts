@@ -13,6 +13,7 @@ import { db } from './database/init';
 import { abortAllJobs } from './services/jobRuntime';
 import { watchService } from './services/WatchService';
 import { startReorgReconciler, stopReorgReconciler } from './services/reorgReconciler';
+import { artifactVerifyService } from './services/ArtifactVerifyService';
 import { registerSelfDestructCloser } from './services/selfDestruct';
 import { runStartupSecurityChecks } from './startupChecks';
 import { setRateLimitPosture } from './middleware/rate-limit';
@@ -156,6 +157,7 @@ export async function createServer(options: ServerOptions = {}) {
       }
 
       startupSweep = startStartupReorgSweep();
+      void artifactVerifyService.startupScan();
     },
   );
 

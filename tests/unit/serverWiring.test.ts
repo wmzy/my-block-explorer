@@ -5,6 +5,7 @@ import { request } from 'undici';
 const mocks = vi.hoisted(() => ({
   reconcile: vi.fn(async (): Promise<void> => {}),
   sweep: vi.fn(async (): Promise<void> => {}),
+  artifactScan: vi.fn(async (): Promise<void> => {}),
   apiFetch: vi.fn(
     async () =>
       new Response(JSON.stringify({ status: 'ok' }), {
@@ -37,6 +38,9 @@ vi.mock('@/services/reorgReconciler', () => ({
 }));
 vi.mock('@/services/jobRuntime', () => ({ abortAllJobs: mocks.abortJobs }));
 vi.mock('@/services/selfDestruct', () => ({ registerSelfDestructCloser: mocks.registerCloser }));
+vi.mock('@/services/ArtifactVerifyService', () => ({
+  artifactVerifyService: { startupScan: mocks.artifactScan },
+}));
 
 const { createServer } = await import('@/server');
 const { getRateLimitPosture } = await import('@/middleware/rate-limit');
@@ -80,6 +84,7 @@ beforeEach(() => {
   vi.stubEnv('SERVE_STATIC_DIR', '');
   mocks.reconcile.mockReset().mockImplementation(async () => {});
   mocks.sweep.mockReset().mockImplementation(async () => {});
+  mocks.artifactScan.mockReset().mockImplementation(async () => {});
   mocks.dbEnd.mockClear();
   mocks.watchStop.mockClear();
   mocks.watchStart.mockClear();
@@ -149,12 +154,14 @@ describe('createServer — boot ordering', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(mocks.reconcile).toHaveBeenCalledTimes(1);
     expect(mocks.sweep).not.toHaveBeenCalled();
+    expect(mocks.artifactScan).not.toHaveBeenCalled();
 
     resolveReconcile();
     const booted = await booting;
     started.push(booted);
     await awaitListening(booted.server);
     await vi.waitFor(() => expect(mocks.sweep).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(mocks.artifactScan).toHaveBeenCalledTimes(1), { timeout: 5000 });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('Server is running'));
     log.mockRestore();
   });
@@ -165,6 +172,18 @@ describe('createServer — boot ordering', () => {
     started.push(booted);
     await awaitListening(booted.server);
     await vi.waitFor(() => expect(mocks.sweep).toHaveBeenCalledTimes(1), { timeout: 5000 });
+
+    const response = await request(`http://127.0.0.1:${portOf(booted.server)}/api/health`);
+    expect(response.statusCode).toBe(200);
+    expect(await response.body.json()).toEqual({ status: 'ok' });
+  });
+
+  it('listens even while the initial artifact scan is still running', async () => {
+    mocks.artifactScan.mockImplementationOnce(() => new Promise<void>(() => {}));
+    const booted = await createServer({ port: 0 });
+    started.push(booted);
+    await awaitListening(booted.server);
+    await vi.waitFor(() => expect(mocks.artifactScan).toHaveBeenCalledTimes(1), { timeout: 5000 });
 
     const response = await request(`http://127.0.0.1:${portOf(booted.server)}/api/health`);
     expect(response.statusCode).toBe(200);

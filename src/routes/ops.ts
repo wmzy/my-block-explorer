@@ -20,6 +20,7 @@ import {
   collectStorageSummary,
   collectWatchSummary,
 } from '../services/OpsService';
+import { artifactVerifyService } from '../services/ArtifactVerifyService';
 
 const logger = createLogger('ops-routes');
 
@@ -62,7 +63,20 @@ app.get('/ops/summary', opsSummaryLimiter, async c => {
     watch: sectionValue(settled[2], 'watch'),
     rateLimit: { buckets: getRateLimitStats() },
     deepScan: sectionValue(settled[3], 'deepScan'),
+    artifacts: artifactVerifyService.getSummary(),
   });
+});
+
+const opsArtifactsRescanLimiter = createRateLimiter({
+  name: 'ops-artifacts-rescan',
+  requestsPerMinute: 4,
+  burst: 2,
+});
+
+app.post('/ops/artifacts/rescan', opsArtifactsRescanLimiter, async c => {
+  const summary = await artifactVerifyService.scan();
+  c.header('Cache-Control', 'no-store');
+  return c.json(summary);
 });
 
 const opsUninstallLimiter = createRateLimiter({
