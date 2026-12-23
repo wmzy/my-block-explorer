@@ -39,6 +39,10 @@ util/
 │                          #   StateDiff (pure; shared by the tx card and MCP)
 ├── balanceChanges.ts      # buildBalanceChanges → BalanceChangeGroup[] (pure: net
 │                          #   native + token deltas per touched address; tx card)
+├── traceDecode.ts         # decodeTrace (pure sync): frame-level ABI decode (args,
+│                          #   outputs, revert, direct-child bytes pairing) +
+│                          #   collectTraceAbiTargets/abiHasFunctionSelector
+│                          #   (shared by the tx card and MCP)
 ├── withTimeout.ts         # TimeoutError + withTimeout / withTimeoutOrNull
 ├── ttlLruCache.ts         # createTtlLruCache (TTL + LRU, injectable clock)
 ├── scanLadder.ts          # getLogs chunk-ladder constants + provider-ceiling

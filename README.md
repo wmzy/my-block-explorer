@@ -74,6 +74,11 @@ own server): https://wmzy.github.io/my-block-explorer/
   ERC-20 / 721 / 1155 Transfer events into one address × asset × change table
   (net deltas, before → after for the native coin, USD where a price exists),
   sharing the state-diff request with the State changes card
+- **Decoded call traces** — each call-trace frame shows its function name, named
+  args, return values and revert reason when an ABI is known (verified source,
+  proxy implementation or a pasted custom ABI), pairs `bytes` args with the
+  child call they encode (`execTransaction.data`, multicall `callData`), and
+  toggles Decoded / Raw; frames without an ABI stay selector-only
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

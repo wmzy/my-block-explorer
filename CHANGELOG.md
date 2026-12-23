@@ -9,6 +9,24 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 decoded call traces** — the Call Trace card now decodes every
+  frame against the contract ABI (verified source, a proxy's implementation ABI
+  via browser proxy resolution, or a pasted custom ABI): function name, named
+  args, return values, and decoded revert reason (`Error(string)`, `Panic`,
+  custom errors; generic ones also without an ABI). `bytes` args equal to a
+  direct child's calldata are paired and rendered as `→ call #N` (Safe-style
+  `execTransaction.data`, `aggregate3` `callData[]`, Universal Router
+  `inputs[]`); colliding selectors show every candidate side by side with ABI
+  source chips, identical decodes are deduped. ABI lookups are deduped per
+  trace, cached 5 minutes, shared while in flight, capped at 4 concurrent and
+  10s total (late answers still fill in; timed-out addresses keep selectors and
+  say so). Decoded / Raw toggle, default Decoded. **Verification**: typecheck,
+  eslint (0 errors), `vitest run --changed` (19 files, 227 tests), full
+  `vitest run --maxWorkers=4`, real-browser smoke on Anvil 1.7.1 (aggregate3
+  multicall with two inner transfers, Safe-style proxy `execTransaction` →
+  implementation → token, and a reverting `execTransaction` decoding
+  `ExecFailed` and `InsufficientBalance(...)`; 1280px and 390px; no console
+  errors).
 - **2026-12-23 balance changes on tx details** — a lazy **Balance Changes**
   card rolls the state diff and the receipt's ERC-20 / 721 / 1155 Transfer
   events into one address × asset × change table: net deltas per asset,

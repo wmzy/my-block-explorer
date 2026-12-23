@@ -11,7 +11,7 @@ import { CUSTOM_ABI_STORAGE_PREFIX } from '@/util/storageKeys';
 const customAbiStorageKey = (chainId: number, address: string) =>
   `${CUSTOM_ABI_STORAGE_PREFIX}${chainId}:${address.toLowerCase()}`;
 
-const readStoredCustomAbi = (chainId: number, address: string): string | null => {
+export function readStoredCustomAbi(chainId: number, address: string): string | null {
   const key = customAbiStorageKey(chainId, address);
   const stored = readStorageItem(key);
   if (stored !== null) return stored;
@@ -21,7 +21,7 @@ const readStoredCustomAbi = (chainId: number, address: string): string | null =>
     return legacy;
   }
   return null;
-};
+}
 
 export function useStoredCustomAbi(chainId: number, address: string) {
   const [customAbiRaw, setCustomAbiRaw] = useState<string | null>(() =>

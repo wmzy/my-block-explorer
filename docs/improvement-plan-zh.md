@@ -103,20 +103,20 @@ quadrantChart
 规模：S = 一两个模块加单测；M = 新模块 + 视图 + 若干测试；L
 = 多模块，需要拆成多波。
 
-| 编号 | 条目                                | 优先级 | 规模      | 依赖            |
-| ---- | ----------------------------------- | ------ | --------- | --------------- |
-| 7.1  | ~~State Diff~~（已完成 2026-12-23） | P0     | M         | —               |
-| 7.2  | ~~余额变化表~~（已完成 2026-12-23） | P0     | S         | 7.1             |
-| 7.3  | 帧级 ABI 解码                       | P0     | M–L       | —               |
-| 7.4  | 操作码追踪与 gas 剖析               | P0     | L（可拆） | 7.3             |
-| 8.1  | Etherscan 兼容验证端点              | P0     | M         | —               |
-| 8.2  | 构建产物自动验证                    | P0     | S + M     | 建议在 8.1 之后 |
-| 8.3  | 本地节点控制台                      | P0     | M–L       | —               |
-| 9.1  | 地址历史索引源产品化                | P1     | M + M     | —               |
-| 9.2  | 读合约一次读全部 + ABI 推断         | P1     | S–M       | —               |
-| 9.3  | 代理解析补齐与冲突告警              | P1     | M         | —               |
-| 9.4  | MCP 工具面                          | P1     | 每工具 S  | 7.1、7.3、7.4   |
-| 9.5  | 元数据：logo、ENS 头像、标签包      | P1     | M         | —               |
+| 编号 | 条目                                   | 优先级 | 规模      | 依赖            |
+| ---- | -------------------------------------- | ------ | --------- | --------------- |
+| 7.1  | ~~State Diff~~（已完成 2026-12-23）    | P0     | M         | —               |
+| 7.2  | ~~余额变化表~~（已完成 2026-12-23）    | P0     | S         | 7.1             |
+| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24） | P0     | M–L       | —               |
+| 7.4  | 操作码追踪与 gas 剖析                  | P0     | L（可拆） | 7.3             |
+| 8.1  | Etherscan 兼容验证端点                 | P0     | M         | —               |
+| 8.2  | 构建产物自动验证                       | P0     | S + M     | 建议在 8.1 之后 |
+| 8.3  | 本地节点控制台                         | P0     | M–L       | —               |
+| 9.1  | 地址历史索引源产品化                   | P1     | M + M     | —               |
+| 9.2  | 读合约一次读全部 + ABI 推断            | P1     | S–M       | —               |
+| 9.3  | 代理解析补齐与冲突告警                 | P1     | M         | —               |
+| 9.4  | MCP 工具面                             | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.5  | 元数据：logo、ENS 头像、标签包         | P1     | M         | —               |
 
 ## 6. 通用约束
 
@@ -222,7 +222,7 @@ quadrantChart
   - 没做到的：Anvil 没有 Multicall3，代币符号和精度的真实读取是靠临时部署在 Multicall3 地址上的替代合约验证的；"不支持"分支只有单测覆盖；价格快照超过 10 分钟时 USD 单元格为空而不是"—"（沿用
     `UsdValue` 的既有行为）。
 
-### 7.3 帧级 ABI 解码
+### 7.3 帧级 ABI 解码（已完成，2026-12-24）
 
 - **目标**：调用树每个帧显示函数名、已解码参数、返回值和 revert 原因；支持 Safe、multicall、Universal
   Router 的一层嵌套解码。
@@ -249,10 +249,38 @@ quadrantChart
 - **诚实度**：找不到 ABI 的帧保持现状（仅 selector）；使用自定义 ABI 时显示来源 chip；"未找到 ABI"不等于"不是函数调用"。
 - **风险**：一棵树可能涉及几十个地址，ABI 读取要去重、缓存并设总预算；错误 ABI 解出乱码时回退为原始 hex，不抛错。
 - **验收**：
-  - 纯函数单测：嵌套配对、代理、选择器冲突、revert。
-  - 超时回归测试。
-  - Anvil 上一笔 Safe 和一笔 multicall 的浏览器冒烟。
-  - MCP 的 `trace_transaction` 复用同一模块（见 9.4）。
+  - ✓ 纯函数单测（14 例）：嵌套配对、代理候选、选择器冲突、revert、未命名参数/返回值路径。
+  - ✓ 解析器单测（12 例）：代理探测、自定义 ABI 回退、去重/缓存/共享请求、超时与迟到结果。
+  - ✓ 卡片单测（15 例，含既有 6 例）：解码渲染、来源 chip、冲突并列、超时说明、Decoded
+    / Raw 切换、换交易后的迟到结果丢弃。
+  - ✓ Anvil 1.7.1 浏览器冒烟：aggregate3
+    multicall（两个内层 transfer）、Safe 风格 proxy `execTransaction` → 实现 →
+    token、失败回滚（`ExecFailed` 与
+    `InsufficientBalance(...)`）；1280px 与 390px。注：Safe 风格用 EIP-1967 代理承载（`resolveProxyImplementation`
+    目前不识别 Safe 槽 0 单例，见 9.3）。
+  - 未做：MCP 的 `trace_transaction`
+    复用（9.4 落地时接入；本模块保持纯函数、无浏览器依赖）。
+- **实现记录（2026-12-24）**：
+  - 文件：`src/util/traceDecode.ts`（纯同步解码）、`src/views/Transactions/CallTrace.tsx`（Decoded
+    /
+    Raw 视图）、`src/views/Transactions/traceAbi.ts`（浏览器 ABI 解析器）、`src/views/Contract/useStoredCustomAbi.ts`（导出
+    `readStoredCustomAbi`）。
+  - ABI 来源顺序：`fetchContractAbi`（后端已验证来源，标签取
+    `verificationStatus`）→ 代理探测（`resolveProxyImplementation`，仅在 ABI 缺失或帧选择器未覆盖时探测；命中后取实现合约 ABI，chip 为
+    `implementation 0x…`）→ 本地自定义 ABI（仅当前两者都没有时，chip 为
+    `custom ABI`）。`fetchContractAbi` 本身无缓存，解析器自带 5 分钟 TTL
+    LRU（500 条）加同键 in-flight 共享，空结果也缓存；每棵调用树的 ABI 读取并发上限 4、总预算 10 秒，到点未完成的地址保留 selector 并显示超时说明，迟到结果仍会填充。
+  - 嵌套配对只对直接子帧：`execTransaction.data`
+    的配对出现在 DELEGATECALL 实现帧（其直接子帧是内层调用），代理根帧的 `data`
+    只做缩短显示；重复的相同子帧输入按顺序一一消费。
+  - 冲突与去重：同一选择器命中多个候选 ABI 且解出不同结果时并列显示并各带来源 chip；解出完全相同的结果只保留第一个（已验证优先于实现、再优先于自定义）。
+  - 返回值和 revert：成功帧按该候选 ABI 的 outputs 解码；失败帧先按候选 ABI 解自定义 error，再退回内置
+    `Error(string)` / `Panic`。未命名参数路径为 `arg<i>`，未命名单返回值为
+    `return`、多返回值为 `return[i]`。
+  - Raw 模式保持改动前的渲染（帧行只显示 selector 等基础信息），Decoded 为默认并保留 selector；树先渲染，ABI 逐个解析后渐进填充。
+  - 没做到的：`resolveProxyImplementation`
+    不识别 Safe 槽 0 单例（9.3）；代理实现地址大小写不同会导致一次重复的 `/abi`
+    请求（无害）；线上验证用本地手动验证写入 ABI 模拟，未连 Sourcify。
 
 ### 7.4 操作码追踪与 gas 剖析
 
