@@ -9,6 +9,21 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-23 balance changes on tx details** — a lazy **Balance Changes**
+  card rolls the state diff and the receipt's ERC-20 / 721 / 1155 Transfer
+  events into one address × asset × change table: net deltas per asset,
+  before → after for the native coin, USD only where a price exists. Token
+  rows are deltas only (before/after is not read and says so); the zero
+  address sorts last; net-zero rows stay as `0`. The card shares the state
+  diff with the State Changes card through one cached request per tx
+  (in-flight + resolved, 5 min / 32 entries, failures never cached). Amounts
+  below 0.0001 now keep three significant digits (`formatAmountPrecise` /
+  `formatValuePrecise`, e.g. `0.0000345 ETH`) in both cards instead of
+  `<0.0001`. **Verification**: typecheck, eslint (0 errors),
+  `vitest --changed` (159 files, 2100 tests), real-browser smoke on Anvil
+  1.7.1 (ETH transfer, ERC-20 in and back, zero-amount transfer, ERC-721
+  mint; 1280px and 390px; one `debug_traceTransaction` with both cards
+  expanded).
 - **2026-12-23 state changes on tx details** — a lazy **State Changes** card
   lists every balance / nonce / code / storage change a transaction made, read
   in the browser from `debug_traceTransaction` (prestateTracer, diff mode) with

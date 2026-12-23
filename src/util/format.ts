@@ -70,6 +70,31 @@ export function formatTokenAmount(
   return shown;
 }
 
+// Below the 4-decimal floor of formatValueAmount an amount collapses to "<0.0001";
+// for a delta or a before/after pair keep three significant digits there.
+export function formatAmountPrecise(magnitude: bigint, decimals: number): string {
+  if (magnitude === 0n) return '0';
+  const floor = 10n ** BigInt(Math.max(decimals - 4, 0));
+  if (magnitude >= floor) {
+    return formatFixedDecimals(magnitude, decimals, 4) ?? magnitude.toString();
+  }
+  const width = decimals + 1;
+  const digits = magnitude.toString().padStart(width, '0');
+  const end = Math.min(digits.search(/[1-9]/) + 3, width);
+  let kept = digits.slice(0, end);
+  if (end < width && digits[end] >= '5') {
+    kept = (BigInt(kept) + 1n).toString().padStart(end, '0');
+  }
+  const full = kept.padEnd(width, '0');
+  const whole = full.slice(0, full.length - decimals) || '0';
+  const fraction = full.slice(full.length - decimals).replace(/0+$/, '');
+  return fraction === '' ? whole : `${whole}.${fraction}`;
+}
+
+export function formatValuePrecise(wei: bigint, symbol: string, decimals = 18): string {
+  return `${formatAmountPrecise(wei, decimals)} ${symbol}`;
+}
+
 export function truncateMiddle(s: string, lead: number, tail: number): string {
   if (s.length <= lead + tail + 3) return s;
   return `${s.slice(0, lead)}...${s.slice(-tail)}`;

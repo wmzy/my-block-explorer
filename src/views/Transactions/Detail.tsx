@@ -52,6 +52,7 @@ import { decodeLogSignature } from './detail/logSignature';
 import { RevertReasonCard } from './detail/RevertReasonCard';
 import { SafeMultisigCard } from './detail/SafeMultisigCard';
 import { StateDiffCard } from './detail/StateDiffCard';
+import { BalanceChangesCard } from './detail/BalanceChangesCard';
 import {
   approxHintStyle,
   blobHashListStyle,
@@ -492,6 +493,11 @@ export default function TransactionDetail() {
                   chainId={currentChainId}
                   txHash={txInfo.hash}
                   txGasUsed={txInfo.gasUsed ?? null}
+                />
+                <BalanceChangesCard
+                  chainId={currentChainId}
+                  txHash={txInfo.hash}
+                  transfers={txInfo.tokenTransfers ?? []}
                 />
                 <StateDiffCard chainId={currentChainId} txHash={txInfo.hash} />
               </>

@@ -14,7 +14,7 @@ import { getChainSymbol, getNativeDecimals } from '@/config/chains';
 import { useStorageLayout } from '@/services/contracts';
 import type { StorageLayout, StorageMember } from '@/types/storage';
 import { HEX_ADDRESS_RE } from '@/util/address';
-import { formatValue } from '@/util/format';
+import { formatValuePrecise } from '@/util/format';
 import {
   countStorageChanges,
   type AccountStateChange,
@@ -88,7 +88,7 @@ const balanceDeltaLabel = (
   nativeDecimals: number,
 ): string => {
   const delta = change.to - change.from;
-  const magnitude = formatValue(delta < 0n ? -delta : delta, symbol, nativeDecimals);
+  const magnitude = formatValuePrecise(delta < 0n ? -delta : delta, symbol, nativeDecimals);
   return `(${delta < 0n ? '−' : '+'}${magnitude})`;
 };
 
@@ -237,11 +237,11 @@ function AccountChange({
         <div className={stateDiffRowStyle} data-testid="state-diff-balance">
           <span className={stateDiffLabelStyle}>balance</span>
           <span title={`${account.balance.from.toString()} wei`}>
-            {formatValue(account.balance.from, symbol, nativeDecimals)}
+            {formatValuePrecise(account.balance.from, symbol, nativeDecimals)}
           </span>
           <Arrow />
           <span title={`${account.balance.to.toString()} wei`}>
-            {formatValue(account.balance.to, symbol, nativeDecimals)}
+            {formatValuePrecise(account.balance.to, symbol, nativeDecimals)}
           </span>
           <span className={stateDiffMutedStyle}>
             {balanceDeltaLabel(account.balance, symbol, nativeDecimals)}

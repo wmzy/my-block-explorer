@@ -37,6 +37,8 @@ util/
 │                          #   one 10s budget; StateDiffUnsupportedError)
 ├── stateDiffFormat.ts     # normalizePrestateDiff / normalizeReplayStateDiff →
 │                          #   StateDiff (pure; shared by the tx card and MCP)
+├── balanceChanges.ts      # buildBalanceChanges → BalanceChangeGroup[] (pure: net
+│                          #   native + token deltas per touched address; tx card)
 ├── withTimeout.ts         # TimeoutError + withTimeout / withTimeoutOrNull
 ├── ttlLruCache.ts         # createTtlLruCache (TTL + LRU, injectable clock)
 ├── scanLadder.ts          # getLogs chunk-ladder constants + provider-ceiling

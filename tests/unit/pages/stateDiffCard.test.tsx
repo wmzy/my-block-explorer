@@ -6,7 +6,7 @@ import '@testing-library/jest-dom';
 import { StateDiffCard } from '@/views/Transactions/detail/StateDiffCard';
 import { createRpcClient } from '@/util/realTimeData';
 import { useStorageLayout } from '@/services/contracts';
-import { STATE_DIFF_BUDGET_MS } from '@/util/stateDiffRpc';
+import { resetStateDiffFor, STATE_DIFF_BUDGET_MS } from '@/util/stateDiffRpc';
 
 vi.mock('@/util/realTimeData', () => ({
   createRpcClient: vi.fn(),
@@ -89,6 +89,7 @@ const giveLayout = (layout: typeof counterLayout | undefined) => {
 describe('StateDiffCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetStateDiffFor(1, TX_HASH);
     vi.mocked(createRpcClient).mockResolvedValue({ request: requestMock } as never);
     giveLayout(undefined);
   });

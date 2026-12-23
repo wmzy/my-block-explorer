@@ -70,6 +70,10 @@ own server): https://wmzy.github.io/my-block-explorer/
   change a transaction made (`debug_traceTransaction` prestateTracer, falling
   back to `trace_replayTransaction`), typed by the cached storage layout where
   one exists, with the same honest "not supported by this RPC" degradation
+- **Balance changes** — tx details roll the state changes and the receipt's
+  ERC-20 / 721 / 1155 Transfer events into one address × asset × change table
+  (net deltas, before → after for the native coin, USD where a price exists),
+  sharing the state-diff request with the State changes card
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

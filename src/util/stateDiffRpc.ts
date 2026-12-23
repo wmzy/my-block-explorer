@@ -1,9 +1,22 @@
 import { rpcRequest } from './callTraceRpc';
 import { normalizePrestateDiff, normalizeReplayStateDiff, type StateDiff } from './stateDiffFormat';
+import { createTtlLruCache } from './ttlLruCache';
 import { errorChainText, isTraceUnsupportedError } from './traceFormat';
 import { withTimeout } from './withTimeout';
 
 export const STATE_DIFF_BUDGET_MS = 10_000;
+
+// One state diff per tx shared by every card that shows it (State Changes, Balance
+// Changes). A settled entry is served again; a failed, unsupported or timed-out request is
+// dropped so the next caller reaches the node again.
+const STATE_DIFF_CACHE_TTL_MS = 5 * 60_000;
+const STATE_DIFF_CACHE_MAX_ENTRIES = 32;
+const stateDiffRequests = createTtlLruCache<Promise<StateDiff>>({
+  ttlMs: STATE_DIFF_CACHE_TTL_MS,
+  maxEntries: STATE_DIFF_CACHE_MAX_ENTRIES,
+});
+
+const stateDiffKey = (chainId: number, txHash: string): string => `${chainId}:${txHash}`;
 
 export class StateDiffUnsupportedError extends Error {
   constructor() {
@@ -62,5 +75,17 @@ const requestWithFallback = async (chainId: number, txHash: string): Promise<Sta
 };
 
 export function fetchStateDiff(chainId: number, txHash: string): Promise<StateDiff> {
-  return withTimeout(requestWithFallback(chainId, txHash), STATE_DIFF_BUDGET_MS, 'State diff');
+  const key = stateDiffKey(chainId, txHash);
+  const cached = stateDiffRequests.get(key);
+  if (cached !== undefined) return cached;
+  const entry = withTimeout(requestWithFallback(chainId, txHash), STATE_DIFF_BUDGET_MS, 'State diff');
+  stateDiffRequests.set(key, entry);
+  entry.catch(() => {
+    if (stateDiffRequests.get(key) === entry) stateDiffRequests.delete(key);
+  });
+  return entry;
+}
+
+export function resetStateDiffFor(chainId: number, txHash: string): void {
+  stateDiffRequests.delete(stateDiffKey(chainId, txHash));
 }

@@ -192,3 +192,8 @@ export const stateDiffMutedStyle = css`
   margin: 0;
   color: var(--haze-color-text-muted);
 `;
+
+export const balanceChangesAmountStyle = css`
+  font-family: var(--haze-font-mono);
+  white-space: nowrap;
+`;
