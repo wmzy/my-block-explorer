@@ -1,0 +1,558 @@
+# 改进计划（竞品对比版）
+
+> **这是计划，不是已发布行为。** 文中"现状"对应 HEAD
+> `ece1665`（2026-12-23）；竞品信息是同一天的快照，动手前按 §14 重新核对。每做完一项：更新 README、CHANGELOG 和相关文档，再把这里的条目划掉；全部完成或被新计划取代后，把本文移入
+> `docs/archive/`。
+
+## 1. 结论
+
+本项目在"轻量、本地、零配置、多链、数据诚实"这条线上没有直接对手：Blockscout 需要归档节点加 Postgres/Redis（主网库约 21
+TB），Otterscan 绑定 Erigon，Ethernal 自托管是一整套 Compose 栈。差距集中在三处：
+
+1. **交易分析深度**——没有 State Diff，调用树不解码参数，没有操作码级追踪。
+2. **开发闭环**——没有构建产物自动验证，不能作为 forge /
+   hardhat-verify 的验证目标，没有本地节点控制台。
+3. **地址交易历史**——主网类链只能 `discovered`，外部索引源只能靠环境变量配置。
+
+前两处都能在现有"浏览器 ↔
+RPC"平面内完成，不需要索引器（§7、§8）。第三处需要一次产品化（§9.1）。
+
+## 2. 对标对象与定位
+
+| 项目                                  | 热度 / 活跃度（2026-12-23）                 | 数据来源                          | 运行门槛                                                                                                                |
+| ------------------------------------- | ------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Blockscout                            | 4.8k★ · v12.0.0（2026-10-07）               | 全量索引器                        | 每链一实例；全归档节点；4 核 / 8 GB 起；一组 Rust 微服务；2026-04-22 起改为非开源许可（自托管免费，需署名，禁衍生分发） |
+| Otterscan                             | 1.4k★ · v2.11.0（2025-11-06），之后无新版本 | 浏览器直连节点的 `ots_*` 原生索引 | 必须 Erigon ≥ 2.29（Anvil 可用）；Reth 仅部分实现，地址历史不可用                                                       |
+| Ethernal                              | 274★ · v5.19.36（2026-12-19）               | 自建索引（监听节点）              | 托管 SaaS（免费档 1 工作区 / 10 合约 / 7 天保留）或 Docker Compose（Postgres、Redis 等）+ 域名                          |
+| Rivet                                 | 929★ · 2025-03 后无提交                     | 纯 RPC                            | Anvil 专用 Chromium 扩展，已停更                                                                                        |
+| Xylem / ethui explorer / Anvil DevNet | 8★ / 8★ / 0★                                | 纯 RPC / Blockscout 叠加          | 无状态 SPA；Anvil DevNet 约 10 个容器、8–12 GB                                                                          |
+| Etherscan / Tenderly / Phalcon        | 托管闭源                                    | 自有索引与追踪集群                | 账号或 Key；仅作功能基准                                                                                                |
+
+小项目（Xylem、Anvil
+DevNet）只当作可行性佐证：它们证明 §7、§8 的几项能力不需要索引器也能做。
+
+```mermaid
+quadrantChart
+    title 数据依赖 vs 交易分析深度
+    x-axis "轻：纯 RPC、无索引" --> "重：全量索引 + 归档节点"
+    y-axis "浅" --> "深"
+    quadrant-1 "深分析 · 重依赖"
+    quadrant-2 "深分析 · 轻依赖 ← 目标"
+    quadrant-3 "浅分析 · 轻依赖"
+    quadrant-4 "浅分析 · 重依赖"
+    "my-block-explorer": [0.30, 0.42]
+    "my-block-explorer（目标）": [0.30, 0.80]
+    "Xylem / ethui explorer": [0.22, 0.36]
+    "Rivet（仅 Anvil）": [0.18, 0.22]
+    "Otterscan": [0.62, 0.55]
+    "Ethernal（自托管）": [0.74, 0.60]
+    "Blockscout": [0.90, 0.58]
+    "Tenderly / Phalcon（托管）": [0.80, 0.92]
+```
+
+改进方向是向上（分析更深），不是向右（加基础设施）。
+
+## 3. 能力矩阵
+
+✓ 具备 · ◐ 部分或受限 · ✗ 缺失 · ? 未核实。本项目一列逐项读代码确认。
+
+| 能力                         | 本项目                                            | Blockscout                                    | Otterscan                            | Ethernal                |
+| ---------------------------- | ------------------------------------------------- | --------------------------------------------- | ------------------------------------ | ----------------------- |
+| 零索引启动、任意 JSON-RPC    | ✓ `npx`，732 链一个实例                           | ✗                                             | ◐ 需 Erigon                          | ◐ 需监听同步            |
+| 地址交易历史完整性           | ◐ 启发式发现 + 深扫；可选 Etherscan 兼容源        | ✓                                             | ✓                                    | ✓ 同步后，无回填        |
+| 余额历史曲线                 | ✓                                                 | ✓                                             | ✗                                    | ?                       |
+| 调用树                       | ◐ 只有选择器，帧内参数不解码                      | ✓                                             | ✓ 参数名、返回值、revert 定位        | ✓                       |
+| 状态变更（余额 / 存储 diff） | ✗                                                 | ✓                                             | ✓                                    | ◐ 宣称支持              |
+| 操作码级追踪 / gas 剖析      | ✗                                                 | ✓                                             | ◐                                    | ?                       |
+| 内部交易                     | ✓                                                 | ✓                                             | ✓                                    | ✓                       |
+| 嵌套 / 协议感知解码          | ◐ 仅 Safe 外层 + 内层选择器                       | ◐                                             | ✓                                    | ✓                       |
+| EIP-7702 / ERC-4337          | ✓ / ✓                                             | ✓ / ✓（需 user-ops-indexer）                  | ✓ / ✗                                | ?                       |
+| Blob 内容                    | ✗ 外链 Blobscan                                   | ◐                                             | ✗                                    | —                       |
+| Vyper 验证                   | ✗                                                 | ✓                                             | ✓                                    | ?                       |
+| 构建产物自动验证             | ✗                                                 | ✓（eth-bytecode-db）                          | ✗                                    | ✓                       |
+| 作为 forge 的验证目标        | ✗                                                 | ✓                                             | ✗                                    | ◐                       |
+| 代理解析                     | ◐ 1167 / 1967 / 1822 / Beacon + Sourcify 类型映射 | ✓ 更多模式 + 冲突上报                         | ◐                                    | ?                       |
+| 读合约                       | ◐ 逐函数；有 simulate、estimate、state override   | ✓ 全部 getter 一次读                          | ✓ 一次读 + 自定义 block/sender/value | ✓                       |
+| 存储浏览器                   | ✓ 布局 + 槽读取 + 类型化解码                      | ◐                                             | ◐                                    | ✓ 变量监听              |
+| 代币 / NFT / 授权 / logo     | ◐ 发现式；无 logo                                 | ✓                                             | ✗（ots2 实验性）                     | ◐                       |
+| 标签                         | ◐ 私有标签 + 69 条内置                            | ✓ 公共 + 私有                                 | ✓ Kleros                             | ?                       |
+| 本地节点控制                 | ✗                                                 | ✗                                             | ✗                                    | ✓                       |
+| 监控 / 通知                  | ✓ SSE + webhook                                   | ✓ 邮件                                        | ✗                                    | ✓ WebSocket             |
+| 事件索引与查询               | ✓ 范围索引 + CSV + SQL 控制台                     | ✓ 全链                                        | ✗                                    | ◐                       |
+| API / MCP                    | REST + OpenAPI / 12 个只读工具（本地）            | REST v2 + GraphQL / 16 个（仅托管 + PRO key） | ✗                                    | Etherscan 兼容子集 / 无 |
+| 多链                         | ✓ 732 链 + 跨链探测                               | ◐ 每链一实例                                  | ✗                                    | ✓ 工作区                |
+| i18n                         | ✗                                                 | ✓                                             | ✓                                    | ?                       |
+| 覆盖度 / 诚实度标注          | ✓ 六级词汇 + 页面徽章                             | ◐ 索引进度横幅                                | ✗                                    | ✗                       |
+| 安全默认                     | ✓ 仅 loopback、Host 白名单、拒绝跨站写、Key 脱敏  | ◐                                             | ◐                                    | ◐                       |
+
+## 4. 不得倒退的领先面
+
+实现下面任何条目时，这些是约束而不是可交换的筹码：
+
+- **数据诚实度**：`live | cached-immutable | discovered | sampled | partial | unavailable`
+  六级词汇加每页徽章（ADR-0002）；同类里只有 Blockscout 有相近的索引进度横幅。
+- **分发与多链**：`npx` 一条命令、同源单进程、732 链。
+- **本地独有面**：SQL 控制台、备份恢复、ops、PWA、本地编译验证、state
+  override 模拟、AA / 7702 卡片。
+- **MCP**：本地、私有、免 key。维护中的本地浏览器类项目都没有产品级 MCP。
+- **安全默认**：自托管同类中最好。
+- **许可**：MIT。Blockscout 自 2026-04-22 起已非开源。
+
+## 5. 条目索引
+
+规模：S = 一两个模块加单测；M = 新模块 + 视图 + 若干测试；L
+= 多模块，需要拆成多波。
+
+| 编号 | 条目                                | 优先级 | 规模      | 依赖            |
+| ---- | ----------------------------------- | ------ | --------- | --------------- |
+| 7.1  | ~~State Diff~~（已完成 2026-12-23） | P0     | M         | —               |
+| 7.2  | 余额变化表                          | P0     | S         | 7.1             |
+| 7.3  | 帧级 ABI 解码                       | P0     | M–L       | —               |
+| 7.4  | 操作码追踪与 gas 剖析               | P0     | L（可拆） | 7.3             |
+| 8.1  | Etherscan 兼容验证端点              | P0     | M         | —               |
+| 8.2  | 构建产物自动验证                    | P0     | S + M     | 建议在 8.1 之后 |
+| 8.3  | 本地节点控制台                      | P0     | M–L       | —               |
+| 9.1  | 地址历史索引源产品化                | P1     | M + M     | —               |
+| 9.2  | 读合约一次读全部 + ABI 推断         | P1     | S–M       | —               |
+| 9.3  | 代理解析补齐与冲突告警              | P1     | M         | —               |
+| 9.4  | MCP 工具面                          | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.5  | 元数据：logo、ENS 头像、标签包      | P1     | M         | —               |
+
+## 6. 通用约束
+
+每个条目都要满足，验收时逐条对照：
+
+| 约束       | 出处                                      | 对实现的要求                                                                                                                     |
+| ---------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 平面归属   | ADR-0001、ADR-0007                        | 节点能力类数据只在浏览器对用户选的 RPC 读取，后端不代理、不索引；需要持久化的数据才经后端落 DuckDB                               |
+| 探测三件套 | ADR-0007                                  | 显式请求预算；"此 RPC 不支持"状态加 Retry；挂起供应商的回归测试                                                                  |
+| 懒加载     | ADR-0007                                  | 重请求（State Diff、操作码追踪）默认不发，卡片进入可视区或用户点击才发                                                           |
+| 诚实度     | ADR-0002                                  | 选定覆盖级别并接徽章；不补零，不把部分写成完整；文案改动是被测契约                                                               |
+| 写入层级   | ADR-0003                                  | 新写端点必须选层：非破坏性用 opt-in，原生权力用 strict                                                                           |
+| 验证来源   | ADR-0006                                  | 新来源要扩展 `src/types/contractSource.ts` 的联合类型、`ContractInfoCard` 的来源 chip，并声明取代顺序                            |
+| 路由与挂载 | ADR-0008                                  | 路由表和挂载由集成者统一接线；字面量先于 `:param`；gate 只作用于自身前缀                                                         |
+| API 文档   | `tests/unit/openapiRouteCoverage.test.ts` | 新 API 路由进 OpenAPI 和 `docs/API.md`                                                                                           |
+| 页面文档   | `tests/unit/docsTruth.test.ts`            | 新页面路由写进 `docs/ARCHITECTURE.md`                                                                                            |
+| 覆盖声明   | `tests/unit/dataCoverageManifest.test.ts` | 新页面在 `src/views/dataCoverage.ts` 声明级别，非 `live` 必须渲染徽章                                                            |
+| util 分层  | `src/util/AGENTS.md`                      | 新 util 只能深导入、不建 barrel；不 import database / server / routes / mcp                                                      |
+| MCP 边界   | AGENTS.md、`docs/MCP.md`                  | 独立进程：持久数据走 REST，链上读取用自带 viem client，不碰 DuckDB；工具保持只读                                                 |
+| 验证纪律   | AGENTS.md 不变量 10                       | `pnpm typecheck`、`pnpm lint`、`vitest --changed`、真实浏览器冒烟；动了 tests / package / lockfile 再加一次全量 `--maxWorkers=4` |
+
+## 7. P0-A 交易分析深度
+
+四项都在浏览器 ↔ RPC 平面。公共 RPC 对 `debug_*`
+支持参差，历史交易的 prestate 需要归档节点，所以本地节点（Anvil、Hardhat、自建 Geth）是主场景。
+
+### 7.1 State Diff（已完成，2026-12-23）
+
+- **目标**：交易页新增"状态变更"卡片，按地址列出原生币余额、nonce、code、storage 槽的前后值；拿到布局时存储值按类型解码。
+- **证据**：Blockscout 交易页的 State 标签；Otterscan 的 State
+  Diff（`trace_replayTransaction`）；Etherscan 团队说明其 state
+  changes 用 Erigon 的 `trace_replayTransaction`；Xylem 用 `prestateTracer`
+  的 diffMode；Tenderly、Phalcon 的核心面板。
+- **现状**：`src` 内 `prestate`、`trace_replayTransaction` 零命中；`stateDiff`
+  只出现在模拟用的 state override 解析（`src/util/stateOverride.ts`）。
+- **设计**：
+  - 新增 `src/util/stateDiffRpc.ts`，与 `callTraceRpc.ts` 同级同模式：先试
+    `debug_traceTransaction` +
+    `prestateTracer`（`tracerConfig: { diffMode: true }`；这个 tracer 只有
+    `diffMode`、`disableStorage`、`disableCode` 三个配置）；不支持时回退
+    `trace_replayTransaction(hash, ['stateDiff'])`。
+  - 新增
+    `src/util/stateDiffFormat.ts`（纯函数）：把两种返回形状归一成一个内部类型
+    `StateDiff`。
+  - 新增 `src/views/Transactions/detail/StateDiffCard.tsx`，挂进交易详情页，与
+    `CallTraceCard` 并列。
+  - 存储解码：用
+    `useStorageLayout`（`src/services/contracts.ts`）取布局，固定槽成员按类型显示；mapping 和动态数组的槽先原样显示并标注"计算槽"。
+- **降级**：预算 10 秒；不支持 tracer 的节点进入
+  `unsupported`；非归档节点上的历史交易失败时显示可重试的错误。无法从返回判断提供方是否关闭了 storage 采集，所以卡片常驻一行说明（采集被关闭的节点不报存储变更），不把它说成"无变化"。
+- **诚实度**：交易路由是 `live`，State
+  Diff 成功时不变；不支持和失败是状态，不是数据。
+- **风险**：大交易（如 DEX
+  swap）的 prestate 可达数千槽，响应体大且慢，需要按地址折叠并显示计数。
+- **验收**：
+  - ✓ 两种返回形状的归一化单测，含 0 值、被删除账户和单侧报告的槽（16 例）。
+  - ✓ 挂起供应商回归测试（假计时器，10 秒预算到点进入可重试的错误态）。
+  - ✓ 不支持文案被测试钉住。
+  - ✓ Anvil
+    1.7.1 真实浏览器冒烟：部署、转账、槽写入、计算槽写入四笔交易，1280px 与 390px。
+- **实现记录（2026-12-23）**：
+  - 文件：`src/util/stateDiffRpc.ts`、`src/util/stateDiffFormat.ts`、`src/views/Transactions/detail/StateDiffCard.tsx`（样式在
+    `detail/styles.ts`）。
+  - 实测 wire 形状（Anvil）：`{ pre, post }`，`nonce`
+    是 JSON 数字，storage 两侧只列变化的槽。所以一侧缺失的槽按零值读，而不是当作未知。
+  - 删除判定：post 缺失或为空，或显式清零形态（`code: "0x"`、余额 0）才算删除；只看到余额归零不判定为删除。
+  - Anvil 没有 `trace_replayTransaction`（-32601），回退路径只有单测覆盖。
+  - 类型化解码复用 `src/util/storageSlots.ts` 的 `formatInplaceWordValue`（从
+    `StorageLeafValue` 抽出，两处共用）。
+  - 没做到的：带存储布局的真实合约冒烟（Anvil 上的测试合约未验证，类型化显示只有单测）；超过 200 个槽时只显示前 200 行和剩余计数。
+
+### 7.2 余额变化表
+
+- **目标**：把 7.1 的原生币变化与收据里的 ERC-20 / 721 / 1155
+  Transfer 合成一张"地址 × 资产 × 前后值"的表。
+- **证据**：Phalcon 的 Balances changed（地址 × 代币 × Δ ×
+  USD）；Tenderly 的 Fund Flow。
+- **现状**：`TokenTransfersCard` 只列 Transfer 事件；原生币变化散在调用树里。
+- **设计**：新增 `src/util/balanceChanges.ts`（纯函数），输入 `StateDiff`
+  和已解码日志，输出按地址分组的行。USD 列用 `useTokenUsdPrices` /
+  `nativeAmountToUsd`（`src/services/prices.ts`），有价才显示，否则"—"。资金流图不在本条范围。
+- **诚实度**：卡片注明"仅含本交易触及的余额"；7.1 不可用时整卡
+  `unavailable`，不退回只列 Transfer。
+- **验收**：合成逻辑单测（同址多资产、0 值、无价）；浏览器冒烟。
+
+### 7.3 帧级 ABI 解码
+
+- **目标**：调用树每个帧显示函数名、已解码参数、返回值和 revert 原因；支持 Safe、multicall、Universal
+  Router 的一层嵌套解码。
+- **证据**：Otterscan 的调用树带参数名、返回值和 revert 源码定位；Ethernal 已解码参数；Phalcon、Tenderly 递归解码。
+- **现状**：`fetchCallTraceTree` 只发 `debug_traceTransaction` +
+  callTracer（`src/util/callTraceRpc.ts`），结果由 `src/util/traceFormat.ts`
+  归一；`CallTraceCard` 每帧只显示 selector 和 gas 占比；顶层 calldata 由
+  `FunctionCallCard` 解码（`decodeFunctionCall`）；Safe 只解外层
+  `execTransaction`（`src/util/safeDecode.ts`）。
+- **设计**：
+  - 新增 `src/util/traceDecode.ts`（纯函数，MCP 可复用）：输入 `CallTraceNode`
+    树和 `resolveAbi(address)`，输出逐帧解码结果。浏览器侧的 `resolveAbi` 用
+    `fetchContractAbi`（`src/services/contracts.ts`，含用户粘贴的自定义 ABI），按地址去重并走已有的一级缓存。
+  - 代理帧：`resolveProxyImplementation` 命中时同时尝试实现合约的 ABI。
+  - 嵌套规则：帧参数里有 `bytes` 且恰好等于某个子帧的 `input`
+    时，把该子帧按外层参数位置配对。这是一条通用规则，覆盖
+    `execTransaction.data`、`aggregate3(callData[])`、Universal Router 的
+    `execute(commands, inputs)`。
+  - 选择器命中多个候选 ABI 时并列展示，不静默取第一个。
+  - revert：子帧的 `output` / `error` 用 `describeRevertData(data, abi)` 解出
+    `Error(string)` 或自定义 error。
+  - 视图：`CallTraceCard` 加 Decoded /
+    Raw 切换；树先渲染，解码渐进填充，不阻塞首屏。
+- **诚实度**：找不到 ABI 的帧保持现状（仅 selector）；使用自定义 ABI 时显示来源 chip；"未找到 ABI"不等于"不是函数调用"。
+- **风险**：一棵树可能涉及几十个地址，ABI 读取要去重、缓存并设总预算；错误 ABI 解出乱码时回退为原始 hex，不抛错。
+- **验收**：
+  - 纯函数单测：嵌套配对、代理、选择器冲突、revert。
+  - 超时回归测试。
+  - Anvil 上一笔 Safe 和一笔 multicall 的浏览器冒烟。
+  - MCP 的 `trace_transaction` 复用同一模块（见 9.4）。
+
+### 7.4 操作码追踪与 gas 剖析
+
+- **目标**：交易页提供 (a) 失败帧及其 pc 列表（"跳到 revert"）；(b) 按操作码聚合的 gas 表和前 N 个热 pc；(c) 懒加载的反汇编 / 栈视图。源码映射后置：第一版接受没有源码映射（决策 7）。
+- **证据**：Blockscout 的 Raw Trace；Anvil
+  DevNet 的步进调试器和 gas 剖析；Tenderly 的火焰图；Phalcon 的 debugger。
+- **现状**：`structLog`、`opcode`、`disassem` 零命中。
+- **设计**：
+  - 新增 `src/util/opcodeTraceRpc.ts`：先用默认 tracer（关 stack / memory /
+    storage）取 structLogs 的
+    `pc`、`op`、`gas`、`gasCost`、`depth`；用户选中某帧后再请求保留 stack 的一段。
+  - 新增 `src/util/evmOpcodes.ts`：操作码表和推断器。
+  - 与 7.3 的帧按 depth 和 pc 区间对齐。
+- **降级**：structLogs 超过阈值（建议 20 万条）时只返回聚合并标
+  `partial`；预算建议 15 秒。
+- **诚实度**：没有源码映射时只显示 pc 和操作码，不假装对应到源码行。
+- **风险**：复杂交易的 trace 可达数十 MB；公共 RPC 普遍禁用或超时。
+- **验收**：操作码表单测；pc 与帧的对齐单测；大 trace 截断路径测试；Anvil 浏览器冒烟。
+- **拆分**：7.4a 聚合 + 失败 pc（先做）；7.4b 反汇编 / 栈；7.4c sourceMap。
+
+## 8. P0-B 开发闭环
+
+### 8.1 Etherscan 兼容验证端点
+
+- **目标**：`forge verify-contract --verifier blockscout --verifier-url <本地 explorer>`
+  和 `hardhat-verify --network localhost`
+  直接对本地 explorer 验证成功，页面立即显示源码。
+- **证据**：Blockscout 支持同样的 forge 用法，且该路由免 key；Anvil DevNet 让
+  `[etherscan] local = { key = "any", url = … }` 生效。
+- **现状**：验证来源的读取顺序是 DB → Sourcify → Blockscan →
+  Routescan（`fetchFromBlockscan` 用 Routescan 的
+  `module=contract&action=getsourcecode`，见
+  `src/services/contractSource/sourceFetch.ts`）；没有任何 Etherscan 格式的写入端点。
+- **设计**：
+  - 新路由模块 `src/routes/etherscan.ts`，挂在 `/api/chains/:chainId/`
+    下（最终路径见"风险"）。
+  - 写：`module=contract&action=verifysourcecode`，表单编码（`contractaddress`、`sourceCode`、`codeformat`、`contractname`、`compilerversion`、`optimizationUsed`、`runs`、`evmversion`、`constructorArguements`、`licenseType`
+    等）→ 组装 Standard JSON input → 走现有 `CompileVerifyService`，与
+    `POST …/verify/compile` 同一条路径。
+  - 轮询：按协议返回 guid，并实现
+    `checkverifystatus`（本地其实是同步完成的，但 forge / hardhat 都会轮询）。
+  - 读：`getsourcecode`、`getabi`、`getcontractcreation` 映射到
+    `ContractSourceService` 和创建信息。
+  - Vyper（`codeformat=vyper-*`）诚实返回不支持。
+- **权限**（决策 3）：opt-in 层。`ADMIN_TOKEN` 未配置时放行；已配置时 `apikey`
+  表单字段（或 `x-admin-token`）必须等于它，对应 forge 配置
+  `[etherscan.<chain>] key = "<ADMIN_TOKEN>"`。非浏览器客户端不带 Origin，`rejectCrossSiteWrites`
+  自然放行。
+- **约束**：独立子应用，gate 只作用于自身前缀，挂载顺序不遮蔽兄弟路由（ADR-0008），并给
+  `tests/unit/mountGateIsolation.test.ts` 补组合用例；进 OpenAPI；在
+  `docs/CONFIG.md`、`docs/INSTALLATION.md`、README 写明 foundry.toml 和 hardhat.config 的写法。
+- **风险**：forge 和 hardhat 的请求字段细节有差异；Foundry 文档要求 blockscout 的
+  `--verifier-url` 以 `/api?`
+  结尾。两种工具都要用真实版本打通，以抓包为准，然后把最终 URL 写进文档。
+- **验收**：
+  - Anvil 上 `forge create` 后 `forge verify-contract --verifier blockscout`
+    成功，页面显示源码。
+  - `forge script --verify` 经 `[etherscan] <chain>` 成功。
+  - `hardhat-verify` 成功。
+  - 错误的编译器版本返回 Etherscan 格式的失败，不是 500。
+  - 配置 `ADMIN_TOKEN` 后错误的 key 被拒。
+
+### 8.2 构建产物自动验证
+
+- **目标**：本地链上 `forge create` 或 `hardhat run`
+  部署后，无需粘贴，explorer 自动识别并显示源码、ABI、存储布局。
+- **证据**：Ethernal 的插件 / CLI 自动拾取 ABI 和源码；Xylem 挂载
+  `out/`、`artifacts/`
+  并以链上字节码门控；Blockscout 的 eth-bytecode-db 按字节码自动验证。
+- **现状**：三个面板都是手工提交——`SourcifyVerifyPanel`（metadata.json + 源文件，经后端提交 Sourcify）、`CompileVerifyPanel`（Standard
+  JSON input 或 Hardhat
+  build-info，本地编译比对）、`ManualVerifyPanel`（本地信任标记）。没有从本地产物目录自动发现，也没有工具链直连。
+- **设计**：
+  - 第一步（S）：`CompileVerifyPanel` 接受 Foundry 的
+    `out/<Contract>.json`。Foundry 产物不含源码正文，只有 `metadata.settings`
+    和源文件哈希，所以要同时让用户选项目根目录，再读 `src/**` 拼出 Standard JSON
+    input。`SourcifyVerifyPanel` 已有"metadata.json + 源文件"的组装逻辑可复用。
+  - 第二步（M）：配置项
+    `ARTIFACT_DIRS`（逗号分隔的目录，启动时扫描，另给一个手动重扫的端点）。服务端把每个产物归一成编译请求：Hardhat 取
+    `build-info/*.json`；Foundry 取 `out/*.json` 并按 `foundry.toml` 的
+    `src`、`lib`、remappings 解析源文件。路径必须落在配置目录内（沿用
+    `resolveContainedSourcePath` 的防护）。
+  - 链匹配：产物不含链 id。对每个候选链 `eth_getCode`，与编译出的 runtime
+    bytecode 按现有的 auxdata 剥离档位比对；都不匹配就报告"未找到匹配的部署"，绝不写入。
+  - 来源标记（决策 1）：新增 `verificationSource: 'artifact'`。按 ADR-0006 扩展
+    `src/types/contractSource.ts` 的 `VerificationSource`、`ContractInfoCard`
+    的来源 chip 和其他穷举该联合类型的地方；取代顺序建议与 `local-compile`
+    同级——比对通过即持久化并清空来源缓存。
+- **诚实度**：只有字节码比对通过才写入；`matches-metadata-only`
+  档沿用现有 tier 的展示。
+- **风险**：`lib/`
+  依赖和 remappings 的解析是 Foundry 侧最复杂的部分。第二步先支持依赖都在同仓
+  `lib/` 的项目，其余提示改用 8.1。
+- **验收**：
+  - Anvil 上 `forge create` 后以 `ARTIFACT_DIRS=./out` 启动，页面已验证；Hardhat
+    build-info 同样。
+  - 字节码不匹配的产物不写入，ops 页可见原因。
+  - 目录越界的路径被拒。
+  - 重复扫描不产生重复编译和重复写入。
+
+### 8.3 本地节点控制台
+
+- **目标**：对 Anvil / Hardhat 节点提供可视化控制——账户与 impersonation、余额 /
+  nonce / code / storage 写入、挖矿模式与时间、快照 / 回滚、交易池 drop /
+  replace、重置。
+- **证据**：Rivet（改余额 / nonce、模拟身份、自动挖矿开关）；Anvil
+  DevNet（setCode、存储写入、快照、时间旅行）；lazyevm、local-evm-studio 等小项目。
+- **现状**：只有 anvil 链常量和重置检测（`ChainResetBanner`、`src/services/chainReset.ts`）；`anvil_`、`hardhat_`、`evm_mine`
+  零命中。钱包写入走 `src/util/wallet.ts` 的 `eth_sendTransaction`。
+- **设计**：
+  - 链内新路由 `/chain/:chainId/dev`（名称待定）。探测：`web3_clientVersion`
+    含 anvil / hardhat，或 `anvil_nodeInfo`
+    成功，才显示入口；直达时显示"不是开发节点"。
+  - 实现用 viem 的 `anvilActions` /
+    `hardhatActions`（`viem/actions`，动手前确认当前 viem 版本的导出面）和
+    `evm_*` 方法。
+  - impersonation 与 `eth_sendTransaction`
+    写入路径衔接：impersonate 之后可以直接在合约 Write 面板以该账户发送。
+  - 快照清单只存浏览器本地（节点不返回快照列表），注明"本浏览器记录"。
+  - 重置和 revert 必须二次确认（haze-ui `Dialog` 的 `open` 传 `useControl`
+    返回的 Control，见 AGENTS.md 不变量 11），并衔接现有的 dev-chain
+    reset 清缓存流程。
+- **诚实度**：纯 `live`；每个操作显示节点返回或错误，不做"看起来成功"。
+- **约束**：新页面要进路由表（集成者接线）、`docs/ARCHITECTURE.md` 和
+  `dataCoverage.ts`。
+- **验收**：
+  - Anvil：`setBalance`
+    后地址页余额更新；impersonate 后 Write 面板发送成功；snapshot → 发交易 →
+    revert 后区块回退；drop 交易；切换 interval mining。
+  - Hardhat 节点上做等价冒烟。
+  - 非开发链不显示入口。
+
+## 9. P1
+
+### 9.1 地址历史索引源产品化
+
+- **目标**：主网类链的地址交易历史从"启发式 + 深扫"扩展到"可选的外部索引源"，并能在应用内配置。
+- **证据**：所有同类都有完整历史（自建索引或 `ots_`
+  原生索引）；本项目的地址路由声明为 `discovered`。
+- **现状**：`INDEXER_TX_APIS`
+  是纯环境变量（`src/config/indexedSources.ts`）。后端 `AddressService`
+  在配置了该链时调用
+  `fetchIndexedTransactions`（`src/services/IndexedTxService.ts`），只取第 1 页（最多 200 行）；失败回退启发式。两种方式的数据级 coverage 都是
+  `partial`，索引源结果带 `source: { kind: 'indexer', host }`。
+- **设计**：
+  - (a) 每链索引源存 DuckDB（沿 `user_rpc_configs` 的配置表模式）+
+    REST（opt-in 层）+ 地址页 `DiscoveryGate` 里的"添加索引源"入口。
+  - (b) 内置一份免 key 公共源目录（各链 Blockscout 公共实例、Routescan 免 key 档），只作建议，随包分发的只有目录和清单（决策 5）；用户点击才启用，启用前明示"地址将发送给
+    <host>"。
+  - (c) 添加时探测端点可用性。
+  - (d) 翻页：实时向外部源请求对应页，不落库（决策 2）。本波不做，先观察 (a)(b)(c) 的用量。
+- **诚实度**：外部索引的覆盖面无法由我们验证，页面级别仍是
+  `discovered`，徽章标注来源 host。接入索引源绝不升为 `complete`（`complete`
+  只来自创世锚定的深扫，ADR-0002）。不落库（决策 2）：没有新表，也没有迁移。
+- **验收**：
+  - 配置源后地址页历史明显变全，来源可见。
+  - 源故障时回退启发式，页面标明。
+  - 未配置时行为与现在完全一致。
+  - 探测失败的源不能启用。
+
+### 9.2 读合约：一次读全部 + 未验证 ABI 推断
+
+- **证据**：Etherscan、Blockscout、Otterscan 都一次渲染全部 getter；Otterscan 对未验证合约用 WhatsABI 并带显式警告。
+- **现状**：`ContractInteract.tsx` 是逐函数表单；`src/util/multicall.ts`
+  已有 Multicall3 地址和结果窄化器；`evmole` 已是依赖（后端
+  `StorageLayoutService` 用它取布局）。
+- **设计**：Read 区用 Multicall3 的 `aggregate3`
+  一次读全部零参 getter，失败的逐项显示原因。未验证合约在浏览器用 `evmole` 的
+  `contractInfo(code, { selectors: 'abi' })` 推断 ABI，标 guessed
+  chip。推断出的 ABI 不含状态可变性，所以在 Write 面板使用推断 ABI 前必须经过
+  `scanAbiRisks`（`src/util/abiRiskScan.ts`）的风险提示。
+- **验收**：
+  - 20 个 getter 的合约一次 RPC 完成（请求计数测试）。
+  - 任一 getter revert 不影响其他。
+  - 未验证合约显示 guessed 标记。
+  - 浏览器冒烟。
+
+### 9.3 代理解析补齐与冲突告警
+
+- **证据**：Blockscout 另有 clone-with-immutable-args、resolved_delegate_proxy、master_copy 等模式，并上报
+  `conflicting_implementations`（代理伪造攻击之后加的 PR #12846）。
+- **现状**：浏览器侧 `resolveProxyImplementation.ts` 的顺序是 1167 字节码 →
+  EIP-1967 实现槽 → EIP-1822 槽 → Beacon 槽 →
+  Beacon 字节码，首个命中即返回。后端 `mapSourcifyProxyType`
+  把 Sourcify 的代理类型映射成 9 种 `ProxyType`，用 `implementation()` /
+  `masterCopy()` 读取实现，最多解析 5 层。
+- **设计**：
+  - (a) 采集全部信号后再判定：出现多个不同的实现地址时并列展示并警示，不取第一个。
+  - (b) getter 调用失败的 Safe / 最小代理回退读槽 0。
+  - (c) 带不可变参数的 Clone：与候选实现的 runtime
+    code 取最长公共前缀匹配，标 inferred。
+  - (d) EIP-7702 委托账户（code 为 `0xef0100` 加地址）提供"按委托实现读取"。
+- **验收**：
+  - OpenZeppelin 的几种代理、Gnosis
+    Safe、Beacon、Diamond 在 Anvil 上的浏览器冒烟。
+  - 伪造的双信号合约显示冲突警示。
+  - 无冲突时结果与现在一致。
+
+### 9.4 MCP 工具面
+
+- **证据**：Etherscan 免 key 17 个工具（多出 internal txs、token
+  transfers、ENS、logs、gas oracle）；Tenderly 60 个；Blockscout 16 个但仅托管。
+- **现状**：12 个只读工具（见 `docs/MCP.md`），没有 trace、logs、gas、token 类。
+- **设计**：全部只读，复用已有能力——`trace_transaction`（复用 7.3 的
+  `traceDecode`）、`get_transaction_logs`、`get_state_changes`（7.1 之后）、`find_failures`（一笔交易内失败帧的列表）、`get_internal_transactions`、`get_token_transfers`（窗口扫描）、`get_gas_oracle`（feeHistory
+  → safe / proposed /
+  fast）、`resolve_ens_name`。MCP 永久只读（决策 4）：写入类和节点控制不进 MCP。
+- **验收**：每个新工具带诚实字段（覆盖级别、来源原样透传）；`docs/MCP.md`
+  的工具表同步；有契约测试。
+
+### 9.5 元数据：logo、ENS 头像、标签包
+
+- **证据**：Blockscout 有代币图标和公共标签；Otterscan 集成 Kleros；Etherscan 有 Label
+  Cloud。
+- **现状**：无代币 logo 渲染，无 ENS avatar（`avatar` 零命中），`BUILTIN_LABELS`
+  69 条，标签 API 只有逐地址的 `GET` / `PUT` / `DELETE` 和列表。
+- **设计**：可选的"数据包"导入（ops 或 tools 页，用户显式触发，显示来源、数量、许可；随包分发的只有清单，数据由用户触发下载——决策 5）：
+  - 代币 logo：TrustWallet assets，存文件缓存。
+  - 公共标签：`dawsbot/eth-labels`
+    的 CSV。标签要记录来源，以区别内置标签和用户标签；补 CSV 的导入 / 导出。
+  - 钓鱼地址集：Forta 的 `phishing_scams`，命中时显示风险警示。
+  - ENS 头像：viem 的 `getEnsAvatar`，只在 ENS 名称解析成功处显示。
+- **诚实度**：没有安装钓鱼标签包时不显示任何"安全"字样（无数据不等于安全）；标签显示来源和更新时间。
+- **验收**：导入后地址页 / 代币页显示对应信息；未导入时界面与现在一致；来源和时间可见。
+
+## 10. P2
+
+| 条目             | 现状                                                                            | 说明                                                                                                               | 前置     |
+| ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
+| i18n             | 没有任何 i18n 基础设施（`i18n`、`react-intl`、`lingui` 零命中）；文案被测试钉死 | 先做 zh-CN；先出文案外置与测试改造的设计（决策 6）                                                                 | 先出方案 |
+| Blob 内容内置    | 交易页只有版本化哈希和 Blobscan 外链                                            | `eth_getBlobSidecars` 或信标层 `blob_sidecars` 取保留期内的 blob，Blobscan API v2 回退；超出保留期标 `unavailable` | —        |
+| 离线签名库       | `SignatureService`：openchain 签名缓存，带负 TTL                                | openchain 导出端点、Sourcify 签名库 Parquet 一键导入 DuckDB；断网也能解方法名                                      | —        |
+| Vyper 验证       | 本地编译只支持 solc                                                             | 先经 Sourcify 透传；本地 vyper 编译后置                                                                            | 8.1      |
+| 人读交易摘要     | 无                                                                              | 只覆盖能由已解码数据生成的简单动作（转账、swap、approve）；生成不了就不显示                                        | 7.3      |
+| Node 引擎下限    | `engines.node >= 26`，CI 只有 26；运行时依赖里最低的是 `evmole` 的 22           | 加 22 / 24 的 CI 矩阵找出真实阻塞项，确认可降再改 engines（阻塞项未知，属推断）                                    | 需要调查 |
+| ERC-165 接口徽章 | 无                                                                              | 用 `supportsInterface` 批量探测（ERC-20 / 721 / 1155 / 1967 / 2981 等）                                            | 9.2      |
+
+## 11. 不做
+
+- **全量索引**：归档节点加 TB 级数据库，违背 ADR-0003。
+- **托管账号 / API Key 体系**：PM 已划为范围外（ADR-0003）。
+- **DEX 成交、跨链资金图谱**：依赖托管数据集。
+- **完整源码级步进调试器**：Tenderly 级别，投入远超 RPC 能提供的数据。
+
+## 12. 排期与依赖
+
+| 波次 | 条目            | 理由                                                               |
+| ---- | --------------- | ------------------------------------------------------------------ |
+| W1   | 7.1 → 7.2       | 新能力里证据最硬、同类普遍具备；7.2 和 9.4 依赖它                  |
+| W2   | 7.3             | 给 7.1 的"变了什么"补上"为什么变"；MCP 的 `trace_transaction` 靠它 |
+| W3   | 8.1 → 8.2       | 先打通 forge / hardhat 的官方验证入口（小而确定），再做零粘贴识别  |
+| W4   | 8.3             | 本地开发闭环的最后一块                                             |
+| W5   | 7.4（拆 a / b） | 最重，公共 RPC 受限最多，放在本地闭环之后                          |
+| 之后 | 9.1–9.5、§10    | 按容量                                                             |
+
+```mermaid
+flowchart LR
+    a[7.1 State Diff] --> b[7.2 余额变化表]
+    a --> m[9.4 MCP]
+    c[7.3 帧级解码] --> m
+    d[7.4 操作码追踪] --> m
+    e[8.1 Etherscan 端点] --> f[8.2 产物自动验证]
+    c --> s[P2 人读摘要]
+    g[9.2 读全部] --> h[P2 ERC-165]
+```
+
+## 13. 决策记录
+
+2026-12-23 由维护者确定。条目正文里的"决策 N"指下表。决策 4、5 是长期约定，实现对应条目时按
+`docs/adr/README.md` 的流程各记一条 ADR。
+
+| 编号 | 决策                                           | 影响条目 | 落地时要做的事                                                                             |
+| ---- | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| 1    | 新增 `verificationSource: 'artifact'`          | 8.2      | 扩展 `VerificationSource` 联合类型和来源 chip；声明取代顺序（建议与 `local-compile` 同级） |
+| 2    | 外部索引历史不落库                             | 9.1      | 没有新表和迁移；本波只做 (a)(b)(c)，翻页如做则实时请求外部源                               |
+| 3    | Etherscan 端点的 `apikey` 映射到 `ADMIN_TOKEN` | 8.1      | 未配置时放行，与现有 opt-in 写端点一致；文档写明 forge / hardhat 的配置方法                |
+| 4    | MCP 永久只读                                   | 9.4      | 写入类和节点控制永不进 MCP；`docs/MCP.md` 把只读写成长期规则                               |
+| 5    | 只分发目录和清单，不分发数据                   | 9.1、9.5 | 公共源目录和数据包清单随包；下载由用户触发                                                 |
+| 6    | i18n 先做中文，先出方案                        | §10      | 先出文案外置与测试改造的设计，范围 zh-CN                                                   |
+| 7    | 7.4 第一版接受没有源码映射                     | 7.4      | 第一版只到 pc + 操作码；sourceMap 是后续项                                                 |
+
+## 14. 核实方法与局限
+
+- **同类项目**：四份只读网络调研，带来源 URL；约 15 条关键事实另行检索交叉确认。其中一处把 Otterscan 的发布年份写成 2026，已按 GitHub
+  tags 页更正为 2025。
+- **生态数据源**（签名库、标签集、Routescan 限额）：专项调研没有完成，这部分来自检索摘要，未经全文核对。
+- **Blockscout 文档**：官方站点直连超时，调研读的是 GitHub 上的文档源。
+- **本项目**：只读代码与 grep，表中"现状"逐项对过符号和文件；标 ? 的格没有核实。
+- **刷新方法**：重读各项目的 releases 页和 §15 的来源，按 §3 的矩阵逐行更新，并改本文顶部的快照日期。已开工的条目不要因为竞品变化而重排，除非对应证据被证伪。
+
+## 15. 来源
+
+- Blockscout 许可：<https://docs.blockscout.com/devs/blockscout-license>
+- Blockscout 节点要求：<https://docs.blockscout.com/setup/requirements/client-settings>
+- Blockscout 微服务：<https://docs.blockscout.com/setup/microservices>
+- Blockscout 本地链 compose：<https://docs.blockscout.com/setup/deployment/docker-compose-deployment>
+- Blockscout
+  Foundry 验证：<https://docs.blockscout.com/devs/verification/foundry-verification>
+- Blockscout
+  eth-bytecode-db：<https://docs.blockscout.com/devs/verification/ethereum-bytecode-database-microservice>
+- Blockscout 代理冲突 PR：<https://github.com/blockscout/blockscout/pull/12846>
+- Blockscout MCP：<https://github.com/blockscout/mcp-server>
+- Otterscan `ots` API：<https://docs.otterscan.io/api-docs/ots-api>
+- Otterscan 发布：<https://github.com/otterscan/otterscan/tags>
+- Reth 的 `ots` 命名空间：<https://reth.rs/jsonrpc/ots/>
+- Ethernal：<https://github.com/tryethernal/ethernal>、<https://doc.tryethernal.com/getting-started/cli.md>
+- Rivet：<https://github.com/paradigmxyz/rivet>
+- Xylem：<https://github.com/arifintahu/xylem>
+- Anvil DevNet：<https://github.com/martianacademy/anvil-devnet-ui>
+- Geth 内置 tracer：<https://geth.ethereum.org/docs/developers/evm-tracing/built-in-tracers>
+- Anvil RPC：<https://www.getfoundry.sh/anvil/rpc-methods>
+- Foundry 验证器选项：<https://www.getfoundry.sh/reference/common/verifier-options>
+- Tenderly 检查交易：<https://docs.tenderly.co/developer-explorer/inspect-transaction/overview>
+- Phalcon：<https://docs.blocksec.com/phalcon/phalcon-explorer/quick-start>
+- Etherscan MCP：<https://docs.etherscan.io/build-with-ai/mcp>
+- Etherscan 识别的代理类型：<https://info.etherscan.com/types-of-proxy-contracts-detected-by-etherscan/>
+- Sourcify API：<https://docs.sourcify.dev/docs/api/>
+- Sourcify 签名库：<https://docs.sourcify.dev/docs/repository/signature-database/>
+- Routescan 限额：<https://docs.routescan.io/plans-and-limits/rate-limits>
+- eth-labels：<https://github.com/dawsbot/eth-labels>
+- Forta 标签集：<https://github.com/forta-network/labelled-datasets>
+- TrustWallet assets：<https://github.com/trustwallet/assets>
+- Blobscan API：<https://docs.blobscan.com/docs/api>

@@ -235,6 +235,7 @@ export default [
               group: [
                 '@/util/realTimeData',
                 '@/util/callTraceRpc',
+                '@/util/stateDiffRpc',
                 '@/util/contractInteraction',
                 '@/util/rpcConfigService',
                 '@/util/http',

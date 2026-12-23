@@ -1,11 +1,11 @@
 import { css } from '@linaria/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { concat, decodeAbiParameters, getAddress, hexToString, pad, slice, type Hex } from 'viem';
+import { concat, hexToString, pad, slice, type Hex } from 'viem';
 import type { StorageType } from '@/types/storage';
 import { useSlotValue } from '@/services/storageValues';
 import {
-  abiTypeForLabel,
   decodeBytesWord,
+  formatInplaceWordValue,
   slotAdd,
   type BytesWordLayout,
 } from '@/util/storageSlots';
@@ -84,54 +84,8 @@ export function StorageLeafValue({ slot, offset, type }: StorageLeafValueProps) 
 }
 
 function PrimitiveValue({ word, offset, label }: { word: Hex; offset: number; label: string }) {
-  let display: string;
-  try {
-    display = formatDecoded(decodeWordValue(word, offset, label), label);
-  } catch {
-    display = word;
-  }
+  const display = formatInplaceWordValue(word, offset, label) ?? word;
   return <span className={valueStyle}>{display}</span>;
-}
-
-function decodeWordValue(word: Hex, offset: number, label: string): unknown {
-  const bytes = labelToBytes(label);
-  if (offset < 0 || offset + bytes > 32) {
-    throw new Error(`value crosses the slot boundary: ${label} at offset ${offset}`);
-  }
-  const word32 = pad(word, { size: 32 });
-  const piece = slice(word32, 32 - (offset + bytes), 32 - offset);
-  const [decoded] = decodeAbiParameters(
-    [{ type: abiTypeForLabel(label) }],
-    pad(piece, { size: 32 }),
-  );
-  return decoded;
-}
-
-function labelToBytes(label: string): number {
-  if (label === 'address' || label.startsWith('contract ')) return 20;
-  if (label === 'bool') return 1;
-  if (label.startsWith('enum ')) return 1;
-  const width = /^(?:u?int|bytes)(\d+)$/.exec(label.trim());
-  if (width === null) throw new Error(`unsupported value label: ${label}`);
-  const size = Number(width[1]);
-  if (label.trim().startsWith('bytes')) return size;
-  return Math.max(1, Math.ceil(size / 8));
-}
-
-function formatDecoded(decoded: unknown, label: string): string {
-  if (typeof decoded === 'bigint') return decoded.toString();
-  if (typeof decoded === 'boolean') return String(decoded);
-  if (typeof decoded === 'string') {
-    if (label === 'address' || label.startsWith('contract ')) {
-      try {
-        return getAddress(decoded);
-      } catch {
-        return decoded;
-      }
-    }
-    return decoded;
-  }
-  return String(decoded);
 }
 
 function BytesValue({ word, slot, label }: { word: Hex; slot: Hex; label: string }) {

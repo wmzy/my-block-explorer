@@ -160,3 +160,35 @@ export const transferMetaStyle = css`
   font-size: var(--haze-text-xs);
   color: var(--haze-color-text-muted);
 `;
+
+export const stateDiffAccountStyle = css`
+  display: flex;
+  flex-direction: column;
+  gap: var(--haze-space-2);
+  padding-bottom: var(--haze-space-4);
+  border-bottom: 1px solid var(--haze-color-border);
+
+  &:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+`;
+
+export const stateDiffRowStyle = css`
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--haze-space-1) var(--haze-space-2);
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+`;
+
+export const stateDiffLabelStyle = css`
+  min-width: 4.5rem;
+  color: var(--haze-color-text-muted);
+`;
+
+export const stateDiffMutedStyle = css`
+  margin: 0;
+  color: var(--haze-color-text-muted);
+`;

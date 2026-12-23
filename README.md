@@ -66,6 +66,10 @@ own server): https://wmzy.github.io/my-block-explorer/
 - **Call traces** — `debug_traceTransaction` (callTracer) renders as an indented
   call tree on tx details when the RPC supports it, with honest "not supported
   by this RPC" degradation
+- **State changes** — tx details list every balance / nonce / code / storage
+  change a transaction made (`debug_traceTransaction` prestateTracer, falling
+  back to `trace_replayTransaction`), typed by the cached storage layout where
+  one exists, with the same honest "not supported by this RPC" degradation
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

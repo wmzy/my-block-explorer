@@ -17,6 +17,8 @@ it:
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — real deployment shapes + security warnings
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — setup, commands, testing discipline,
   conventions for contributors
+- [improvement-plan-zh.md](./improvement-plan-zh.md)
+  — 改进计划（中文，是计划而非已发布行为）：竞品对比得出的待办项、优先级、验收标准
 
 [adr/](./adr/) — architecture decision records (the durable _why_ behind the
 conventions CONTRIBUTING states as rules); [adr/README.md](./adr/README.md) is

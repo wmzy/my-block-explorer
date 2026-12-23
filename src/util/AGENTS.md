@@ -32,6 +32,11 @@ util/
 │                          #   DuckDB datetime parsing — the ONE home)
 ├── callTraceRpc.ts        # Trace family's browser RPC read: rpcRequest
 │                          #   (narrow untyped cast) + fetchCallTraceTree
+├── stateDiffRpc.ts        # State diff's browser RPC read: fetchStateDiff
+│                          #   (prestateTracer diffMode → trace_replayTransaction,
+│                          #   one 10s budget; StateDiffUnsupportedError)
+├── stateDiffFormat.ts     # normalizePrestateDiff / normalizeReplayStateDiff →
+│                          #   StateDiff (pure; shared by the tx card and MCP)
 ├── withTimeout.ts         # TimeoutError + withTimeout / withTimeoutOrNull
 ├── ttlLruCache.ts         # createTtlLruCache (TTL + LRU, injectable clock)
 ├── scanLadder.ts          # getLogs chunk-ladder constants + provider-ceiling
@@ -105,8 +110,8 @@ load.
 
 The old barrel's exclusion boundary survives as a convention: modules
 whose import graph reaches the browser RPC layer — `realTimeData`,
-`rpcConfigService`, `contractInteraction`, `callTraceRpc` — must never be
-re-exported through any future aggregation point.
+`rpcConfigService`, `contractInteraction`, `callTraceRpc`, `stateDiffRpc` — must
+never be re-exported through any future aggregation point.
 
 Layering rules (lint-enforced since the boundary sweep):
 

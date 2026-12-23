@@ -9,6 +9,19 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-23 state changes on tx details** — a lazy **State Changes** card
+  lists every balance / nonce / code / storage change a transaction made, read
+  in the browser from `debug_traceTransaction` (prestateTracer, diff mode) with
+  a `trace_replayTransaction` fallback. Storage words are typed by the cached
+  layout (fixed slots only; mapping and dynamic slots stay raw and are labelled
+  computed), the base-fee burn address sorts last, and zero is rendered as a
+  value. A 10s request budget settles hung providers into a retryable error;
+  when both methods are missing the card says so instead of failing. The
+  packed-member word decoder moved from `StorageLeafValue` into
+  `util/storageSlots` and is shared by both surfaces. **Verification**:
+  typecheck, eslint (0 errors), `vitest --changed` (23 files, 388 tests),
+  real-browser smoke on Anvil 1.7.1 (deploy, transfer, slot write,
+  computed-slot write; 1280px and 390px).
 - **2026-12-05 reliability/portability wave** — **single-writer safety**: a
   lock conflict is no longer classified as WAL corruption (`recoverWal`
   refuses to unlink a live peer's WAL and names the single-writer rule),

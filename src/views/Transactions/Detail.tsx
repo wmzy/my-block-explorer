@@ -51,6 +51,7 @@ import { TxNotFoundCard } from './detail/TxNotFoundCard';
 import { decodeLogSignature } from './detail/logSignature';
 import { RevertReasonCard } from './detail/RevertReasonCard';
 import { SafeMultisigCard } from './detail/SafeMultisigCard';
+import { StateDiffCard } from './detail/StateDiffCard';
 import {
   approxHintStyle,
   blobHashListStyle,
@@ -486,11 +487,14 @@ export default function TransactionDetail() {
             )}
 
             {txInfo.status !== -1 && (
-              <CallTraceCard
-                chainId={currentChainId}
-                txHash={txInfo.hash}
-                txGasUsed={txInfo.gasUsed ?? null}
-              />
+              <>
+                <CallTraceCard
+                  chainId={currentChainId}
+                  txHash={txInfo.hash}
+                  txGasUsed={txInfo.gasUsed ?? null}
+                />
+                <StateDiffCard chainId={currentChainId} txHash={txInfo.hash} />
+              </>
             )}
 
             <RawJsonCard

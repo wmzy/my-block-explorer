@@ -1,4 +1,14 @@
-import { concat, hexToBigInt, hexToNumber, keccak256, pad, slice, toHex } from 'viem';
+import {
+  concat,
+  decodeAbiParameters,
+  getAddress,
+  hexToBigInt,
+  hexToNumber,
+  keccak256,
+  pad,
+  slice,
+  toHex,
+} from 'viem';
 import type { Hex } from 'viem';
 import { HEX_ADDRESS_RE } from './address';
 
@@ -160,4 +170,55 @@ export function abiTypeForLabel(label: string): string {
 
 export function formatSlotDecimal(slot: Hex): string {
   return hexToBigInt(slot).toString();
+}
+
+export function labelToBytes(label: string): number {
+  if (label === 'address' || label.startsWith('contract ')) return 20;
+  if (label === 'bool') return 1;
+  if (label.startsWith('enum ')) return 1;
+  const width = /^(?:u?int|bytes)(\d+)$/.exec(label.trim());
+  if (width === null) throw new Error(`unsupported value label: ${label}`);
+  const size = Number(width[1]);
+  if (label.trim().startsWith('bytes')) return size;
+  return Math.max(1, Math.ceil(size / 8));
+}
+
+export function decodeInplaceWordValue(word: Hex, offset: number, label: string): unknown {
+  const bytes = labelToBytes(label);
+  if (offset < 0 || offset + bytes > 32) {
+    throw new Error(`value crosses the slot boundary: ${label} at offset ${offset}`);
+  }
+  const word32 = pad(word, { size: 32 });
+  const piece = slice(word32, 32 - (offset + bytes), 32 - offset);
+  const [decoded] = decodeAbiParameters(
+    [{ type: abiTypeForLabel(label) }],
+    pad(piece, { size: 32 }),
+  );
+  return decoded;
+}
+
+export function formatDecodedWordValue(decoded: unknown, label: string): string {
+  if (typeof decoded === 'bigint') return decoded.toString();
+  if (typeof decoded === 'boolean') return String(decoded);
+  if (typeof decoded === 'string') {
+    if (label === 'address' || label.startsWith('contract ')) {
+      try {
+        return getAddress(decoded);
+      } catch {
+        return decoded;
+      }
+    }
+    return decoded;
+  }
+  return String(decoded);
+}
+
+// Display text for one packed (inplace) member of a storage word; null when the
+// label is not an elementary value type (mapping, array, struct...).
+export function formatInplaceWordValue(word: Hex, offset: number, label: string): string | null {
+  try {
+    return formatDecodedWordValue(decodeInplaceWordValue(word, offset, label), label);
+  } catch {
+    return null;
+  }
 }
