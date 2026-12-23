@@ -38,7 +38,9 @@ own server): https://wmzy.github.io/my-block-explorer/
   query decoded events with argument filters, export CSV
 - **Contract tools** — verified source & ABI (Sourcify → Blockscan fallback),
   storage layout + slot reads, `read`/`simulate`/`estimate-gas`, in-page
-  Sourcify verification, `cast` command export from the Interact form
+  Sourcify verification, local compile verification, `cast` command export from
+  the Interact form, and an Etherscan-compatible verification API for
+  `forge verify-contract` / `hardhat-verify`
 - **Token pages (lightweight)** — ERC-20 detection on contract addresses
   (name/symbol/decimals/totalSupply via Multicall3), token-centric transfer scan
   (filter by emitting contract), and discovered top holders with explicit "may

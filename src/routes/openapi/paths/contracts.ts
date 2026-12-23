@@ -564,4 +564,91 @@ export const contractsPaths: Record<string, PathItemObject> = {
     },
   },
 
+  '/chains/{chainId}/etherscan': {
+    get: {
+      tags: ['Verification'],
+      summary: 'Etherscan-compatible contract API (read + status actions)',
+      description:
+        `One route for tools pointed at this explorer as a Blockscout-style verifier URL ` +
+        `(forge --verifier blockscout, hardhat-verify customChains): dispatched on ` +
+        `module=contract + action=… with the remaining fields in the query string. Read ` +
+        `actions: getsourcecode (address), getabi (address), getcontractcreation ` +
+        `(contractaddresses — up to 5, comma-separated) and checkverifystatus (guid). ` +
+        `Always HTTP 200 with the Etherscan envelope { status, message, result } — ` +
+        `status "1"/message "OK" on success, status "0"/message "NOTOK" with a readable ` +
+        `result otherwise (unknown action, unverified contract, unknown guid). Not rate ` +
+        `limited; clients poll it. verifysourcecode must be POSTed. ${AUTH_OPEN}`,
+      operationId: 'etherscanContractApiRead',
+      parameters: [
+        chainIdParam(),
+        q('module', 'Required — the Etherscan API module; only "contract" is understood'),
+        q(
+          'action',
+          'Required — getsourcecode | getabi | getcontractcreation | checkverifystatus (verifysourcecode only via POST)',
+        ),
+        q('address', 'Contract address — getsourcecode, getabi'),
+        q('guid', 'Verification guid returned by verifysourcecode — checkverifystatus'),
+        q(
+          'contractaddresses',
+          'Comma-separated contract addresses (up to 5) — getcontractcreation',
+        ),
+      ],
+      responses: {
+        200: ok(
+          fields({
+            status: str('\'1\' on success, \'0\' on any verification/validation failure'),
+            message: str('\'OK\' when status is \'1\', \'NOTOK\' otherwise'),
+            result: fields(
+              {},
+              'Action-specific: a guid, "Pass - Verified", a one-element source-code record array (SourceCode/ABI/ContractName/…), the ABI JSON string, a creation array, or a readable failure string',
+            ),
+          }),
+        ),
+        400: error('400', 'Unsupported chain, or an invalid address parameter.'),
+        500: error('500', 'internal_error — an unexpected failure outside the envelope.'),
+      },
+    },
+    post: {
+      tags: ['Verification'],
+      summary: 'Etherscan-compatible contract verification (verifysourcecode)',
+      description:
+        `Submits a contract for verification the way forge verify-contract and ` +
+        `hardhat-verify do: module=contract&action=verifysourcecode, with contractaddress, ` +
+        `sourceCode, compilerversion (a v-prefixed or plain solc version), optional ` +
+        `codeformat (solidity-standard-json-input or solidity-single-file), contractname, ` +
+        `optimizationUsed, runs and evmversion as urlencoded or multipart form fields ` +
+        `(query string wins when both carry a field). Compiles the exact solc build, ` +
+        `compares runtime bytecode against this chain's RPC, persists any match tier like ` +
+        `POST .../verify/compile and answers with a guid for checkverifystatus. ` +
+        `Always HTTP 200 with the Etherscan envelope { status, message, result }: ` +
+        `status "1" + guid, or status "0" with a readable result (compile error, bytecode ` +
+        `mismatch, unknown compiler version, Vyper unsupported, missing field). Shares the ` +
+        `3/min · burst 1 contract-verify bucket. An optional apikey field (or the ` +
+        `x-admin-token header) maps to the server's ADMIN_TOKEN: when ADMIN_TOKEN is set a ` +
+        `missing or wrong key answers status "0" / result "Invalid API Key". ${AUTH_OPT_IN}`,
+      operationId: 'etherscanContractApiWrite',
+      parameters: [
+        chainIdParam(),
+        q('module', 'Required — "contract"'),
+        q('action', 'Required — verifysourcecode (checkverifystatus is also accepted verbatim)'),
+        q('apikey', 'Mapped to the server\'s ADMIN_TOKEN when configured; query or body'),
+        q('guid', 'Verification guid — checkverifystatus'),
+      ],
+      responses: {
+        200: ok(
+          fields({
+            status: str('\'1\' verified (result is a guid), \'0\' otherwise'),
+            message: str('\'OK\' when status is \'1\', \'NOTOK\' otherwise'),
+            result: fields(
+              {},
+              'The guid on success, or a readable failure string (e.g. "Invalid API Key")',
+            ),
+          }),
+        ),
+        400: error('400', 'Unsupported chain, or an invalid contract address.'),
+        429: error('429', 'rate_limited — the 3/min · burst 1 contract-verify bucket.'),
+        500: error('500', 'internal_error — an unexpected failure outside the envelope.'),
+      },
+    },
+  },
 };

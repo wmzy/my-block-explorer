@@ -103,20 +103,20 @@ quadrantChart
 规模：S = 一两个模块加单测；M = 新模块 + 视图 + 若干测试；L
 = 多模块，需要拆成多波。
 
-| 编号 | 条目                                   | 优先级 | 规模      | 依赖            |
-| ---- | -------------------------------------- | ------ | --------- | --------------- |
-| 7.1  | ~~State Diff~~（已完成 2026-12-23）    | P0     | M         | —               |
-| 7.2  | ~~余额变化表~~（已完成 2026-12-23）    | P0     | S         | 7.1             |
-| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24） | P0     | M–L       | —               |
-| 7.4  | 操作码追踪与 gas 剖析                  | P0     | L（可拆） | 7.3             |
-| 8.1  | Etherscan 兼容验证端点                 | P0     | M         | —               |
-| 8.2  | 构建产物自动验证                       | P0     | S + M     | 建议在 8.1 之后 |
-| 8.3  | 本地节点控制台                         | P0     | M–L       | —               |
-| 9.1  | 地址历史索引源产品化                   | P1     | M + M     | —               |
-| 9.2  | 读合约一次读全部 + ABI 推断            | P1     | S–M       | —               |
-| 9.3  | 代理解析补齐与冲突告警                 | P1     | M         | —               |
-| 9.4  | MCP 工具面                             | P1     | 每工具 S  | 7.1、7.3、7.4   |
-| 9.5  | 元数据：logo、ENS 头像、标签包         | P1     | M         | —               |
+| 编号 | 条目                                            | 优先级 | 规模      | 依赖            |
+| ---- | ----------------------------------------------- | ------ | --------- | --------------- |
+| 7.1  | ~~State Diff~~（已完成 2026-12-23）             | P0     | M         | —               |
+| 7.2  | ~~余额变化表~~（已完成 2026-12-23）             | P0     | S         | 7.1             |
+| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）          | P0     | M–L       | —               |
+| 7.4  | 操作码追踪与 gas 剖析                           | P0     | L（可拆） | 7.3             |
+| 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24） | P0     | M         | —               |
+| 8.2  | 构建产物自动验证                                | P0     | S + M     | 建议在 8.1 之后 |
+| 8.3  | 本地节点控制台                                  | P0     | M–L       | —               |
+| 9.1  | 地址历史索引源产品化                            | P1     | M + M     | —               |
+| 9.2  | 读合约一次读全部 + ABI 推断                     | P1     | S–M       | —               |
+| 9.3  | 代理解析补齐与冲突告警                          | P1     | M         | —               |
+| 9.4  | MCP 工具面                                      | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.5  | 元数据：logo、ENS 头像、标签包                  | P1     | M         | —               |
 
 ## 6. 通用约束
 
@@ -303,7 +303,7 @@ quadrantChart
 
 ## 8. P0-B 开发闭环
 
-### 8.1 Etherscan 兼容验证端点
+### 8.1 Etherscan 兼容验证端点（已完成，2026-12-24）
 
 - **目标**：`forge verify-contract --verifier blockscout --verifier-url <本地 explorer>`
   和 `hardhat-verify --network localhost`
@@ -336,12 +336,52 @@ quadrantChart
   `--verifier-url` 以 `/api?`
   结尾。两种工具都要用真实版本打通，以抓包为准，然后把最终 URL 写进文档。
 - **验收**：
-  - Anvil 上 `forge create` 后 `forge verify-contract --verifier blockscout`
-    成功，页面显示源码。
-  - `forge script --verify` 经 `[etherscan] <chain>` 成功。
-  - `hardhat-verify` 成功。
-  - 错误的编译器版本返回 Etherscan 格式的失败，不是 500。
-  - 配置 `ADMIN_TOKEN` 后错误的 key 被拒。
+  - ✓ Anvil 上
+    `forge verify-contract --verifier blockscout --verifier-url 'http://localhost:8201/api/chains/31337/etherscan?'`
+    成功；契约页显示源码、ABI 与 "Local compile — bytecode
+    matched"（1280px 与 390px，无 console 错误）。
+  - ✓ `forge script --broadcast --verify` 经 foundry.toml
+    `[etherscan] 31337 = { key = "any", url = … }` 成功。
+  - ✓ `hardhat-verify --network localhost` 成功（硬编码 `apiKey` 即可）。
+  - ✓ 错误的编译器版本返回 Etherscan 格式的 `status: "0"` 失败，HTTP
+    200，不是 500；`vyper-json` 同样诚实返回 NOTOK。
+  - ✓ 配置 `ADMIN_TOKEN` 后错误的 key 被拒（curl 与 hardhat 均得到
+    `Invalid API Key`，HTTP 200 信封），正确的 `apikey`
+    通过；`forge --verifier etherscan` 从 foundry.toml 配置读取 key 后通过。
+- **实现记录（2026-12-24）**：
+  - 最终路径：`/api/chains/:chainId/etherscan`，`GET` 与 `POST`
+    走同一分发（`module`/`action`
+    先查 query 再查解析后的表单正文）。实测 wire 形状（forge 1.7.1 /
+    hardhat-verify 2.0.13）：POST 的 `module`/`action` 和 `checkverifystatus` 的
+    `guid` 在 `application/x-www-form-urlencoded`
+    正文里，不是在 query；`forge script` 的 `getsourcecode` 用 GET query 并带
+    `apikey`。因此"query 优先、正文兜底"的读取方式同时满足两种客户端。
+  - `apikey` 位置：hardhat 把它放在 `getsourcecode` query 与 `verifysourcecode`
+    正文；forge 的 `blockscout`/`custom` 验证器（1.7.1）完全不发送
+    `apikey`，配置了 `ADMIN_TOKEN` 时需用
+    `--verifier etherscan --verifier-url ...` 加 foundry.toml `[etherscan]` 的
+    `key`（实测通过）。`docs/INSTALLATION.md` 记了已验证的写法。
+  - 两种客户端默认都发 `codeformat=solidity-standard-json-input`，`contractname`
+    为 `src/Counter.sol:Counter` 这类完全限定名，`compilerversion` 带 `v`
+    前缀；`constructorArguements` 接受并忽略。`solidity-single-file`
+    只在单测覆盖。
+  - `adminTokenMatches(provided)`
+    从现有中间件抽出（未配置时返回 true 的 opt-in 语义；`requireAdminToken`
+    的 fail-closed 行为不变）。读取与轮询动作不设限流，`verifysourcecode` 用与
+    `verify/compile` 同名的 `contract-verify` 桶（3/min·1，超限为 429
+    JSON，不是信封）。
+  - `verify.ts` 未改，落库与回读序列在 `etherscan.ts`
+    里是一份等价副本（与 verify/compile 相同：clearCache →
+    saveLocalCompileVerification → 非致命回读）。
+  - `getsourcecode` / `getabi` 直接调用
+    `getContractSource`，冷地址会触发 Sourcify/Routescan 查询加
+    `eth_getCode`：冒烟里 hevm 作弊码地址 0x7109…
+    1.8 秒返回未验证记录；`forge script`
+    会对每个广播合约（包括脚本作弊码地址）先查 `getsourcecode`。未做缓存层优化。
+  - 未做：多文件 `SourceCode` 未按 Etherscan 的 `{{…}}`
+    双花括号包裹（输出纯 JSON；hardhat 只检查非空，forge 流程不读该字段）；`getabi`/`getsourcecode`
+    未填充 `Proxy`/`Implementation`（恒为 `'0'`/`''`）；`getcontractcreation`
+    的构造参数为空串。
 
 ### 8.2 构建产物自动验证
 

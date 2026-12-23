@@ -9,6 +9,30 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 Etherscan-compatible verification API** — new route
+  `GET/POST /api/chains/:chainId/etherscan` (`src/routes/etherscan.ts`) speaking
+  the Etherscan `module=contract` protocol so `forge verify-contract`,
+  `forge script --broadcast --verify` and `hardhat-verify` verify against this
+  explorer with no pasted build-info: `verifysourcecode` (urlencoded or
+  multipart, `solidity-standard-json-input` or `solidity-single-file`,
+  `v`-prefixed compiler versions, `constructorArguements` ignored) reuses the
+  local `CompileVerifyService` path and shares its 3/min limiter;
+  `checkverifystatus` polls a remembered guid; `getsourcecode`, `getabi` and
+  `getcontractcreation` read the existing cache. Always HTTP 200 with the
+  Etherscan envelope — unknown compiler versions, bytecode mismatches, Vyper
+  (`vyper-json` unsupported) and a wrong `apikey` answer `status: "0"`, never
+  500. `apikey` (or `x-admin-token`) maps to `ADMIN_TOKEN` when configured
+  (`adminTokenMatches` factored out of the existing middleware; behaviour
+  unchanged); reads and status polling are open and not rate-limited. OpenAPI,
+  `docs/API.md`, `docs/CONFIG.md`, `docs/INSTALLATION.md` (foundry.toml and
+  hardhat.config recipes) updated. **Verification**: typecheck, eslint (0
+  errors), `vitest run --changed`, full `vitest run --maxWorkers=4`;
+  real-tool smoke on Anvil 1.7.1 — forge 1.7.1 (`verify-contract --verifier
+  blockscout`, `forge script --verify` via `[etherscan]`, `--verifier
+  etherscan` with the token key), hardhat 2.22.17 + hardhat-verify 2.0.13
+  (zero-config and with ADMIN_TOKEN, wrong key rejected); contract page shows
+  the verified source at 1280px and 390px with no console errors.
+
 - **2026-12-24 decoded call traces** — the Call Trace card now decodes every
   frame against the contract ABI (verified source, a proxy's implementation ABI
   via browser proxy resolution, or a pasted custom ABI): function name, named

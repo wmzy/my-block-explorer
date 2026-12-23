@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
 import sqlRoutes from '@/routes/sql';
 import opsRoutes from '@/routes/ops';
+import etherscanRoutes from '@/routes/etherscan';
 
 const compose = (...subApps: Array<{ fetch: Hono['fetch'] }>) => {
   const parent = new Hono();
@@ -14,6 +15,10 @@ const dummy = (): Hono => {
   app.get('/sibling-route', c => c.json({ sibling: true }));
   return app;
 };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('mount gate isolation', () => {
   it('sql gate does not swallow a sibling mounted after it (zero-config)', async () => {
@@ -62,5 +67,31 @@ describe('mount gate isolation', () => {
     const app = compose(sqlRoutes, opsRoutes, dummy());
     const res = await app.request('/api/does-not-exist');
     expect(res.status).toBe(404);
+  });
+
+  it('etherscan apikey gate answers an envelope inside its handler and leaves siblings reachable', async () => {
+    vi.stubEnv('ADMIN_TOKEN', 'secret');
+    const app = compose(etherscanRoutes, dummy());
+    const verify = await app.request(
+      '/api/chains/1/etherscan?module=contract&action=verifysourcecode',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          apikey: 'wrong',
+          contractaddress: '0x1111111111111111111111111111111111111111',
+          sourceCode: 'contract Counter {}',
+          compilerversion: '0.8.20',
+        }).toString(),
+      },
+    );
+    expect(verify.status).toBe(200);
+    expect(await verify.json()).toEqual({
+      status: '0',
+      message: 'NOTOK',
+      result: 'Invalid API Key',
+    });
+    expect((await app.request('/api/sibling-route')).status).toBe(200);
+    expect((await app.request('/api/does-not-exist')).status).toBe(404);
   });
 });

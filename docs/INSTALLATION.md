@@ -146,6 +146,61 @@ Then open the frontend: `http://localhost:8201` for the one-origin server,
 the same-origin marker, so nothing is scanned). A static-hosted page is the
 exception: it auto-discovers a local backend or asks for the URL once.
 
+## Verifying from Foundry and Hardhat
+
+Contracts verified through the Etherscan-compatible API
+(`http://localhost:8201/api/chains/<chainId>/etherscan`) land in the same cache
+as the in-page compile verification: the contract page shows the source, ABI and
+"Local compile — bytecode matched". Replace `31337` / `localhost` with your chain
+id and host.
+
+Foundry (`forge` 1.7 verified). With `ADMIN_TOKEN` unset, `--verifier blockscout`
+works without a key — note the trailing `?`:
+
+```bash
+forge verify-contract --verifier blockscout \
+  --verifier-url 'http://localhost:8201/api/chains/31337/etherscan?' \
+  --constructor-args $(cast abi-encode "constructor(address)" $OWNER) \
+  --rpc-url http://127.0.0.1:8545 $ADDRESS src/Counter.sol:Counter --watch
+```
+
+`forge script --broadcast --verify` reads `foundry.toml`:
+
+```toml
+[etherscan]
+31337 = { key = "any", url = "http://localhost:8201/api/chains/31337/etherscan?" }
+```
+
+When `ADMIN_TOKEN` is set, put it in `key` and pass `--verifier etherscan
+--verifier-url 'http://localhost:8201/api/chains/31337/etherscan?'` to
+`forge verify-contract` (the `blockscout` and `custom` verifiers do not send
+`apikey` in forge 1.7, so a configured token rejects them with
+`Invalid API Key`).
+
+Hardhat (`hardhat` 2.22 + `@nomicfoundation/hardhat-verify` 2.0 verified):
+
+```js
+etherscan: {
+  apiKey: { localhost: process.env.ADMIN_TOKEN ?? 'any' },
+  customChains: [{
+    network: 'localhost',
+    chainId: 31337,
+    urls: {
+      apiURL: 'http://localhost:8201/api/chains/31337/etherscan',
+      browserURL: 'http://localhost:3000/chain/31337',
+    },
+  }],
+},
+```
+
+Then `npx hardhat verify --network localhost <address> [constructor args…]`.
+
+Every outcome is HTTP 200 with the Etherscan envelope `{ status, message, result }`;
+an invalid or unsupported compiler version answers `status: "0"` with the reason
+instead of a 500. Vyper (`codeformat=vyper-json`) is honestly unsupported. The
+`apikey` field is still required by hardhat's config for a custom chain — any
+value works while `ADMIN_TOKEN` is unset.
+
 ## Data management
 
 - `data/blockchain.db` — the single main DB (contract sources, labels,
