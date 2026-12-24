@@ -60,6 +60,21 @@ are not configured via env — see below.
   `searchChains`, per-chain DB path derivation
   (`data/chains/{type}/{name}-{id}.db`).
 
+## Local caches and optional metadata packs
+
+No third-party data is bundled (ADR-0010): token logos, public labels and the
+phishing address set are optional metadata packs whose catalog lives in
+`src/config/metadataPackCatalog.ts`. Packs are installed/removed from the Ops
+page (server-side downloads, user-triggered; admin-token gated only when
+`ADMIN_TOKEN` is set) and stored in DuckDB (`metadata_packs`,
+`token_logo_index`, `phishing_addresses`, plus `address_labels` rows with
+`source = 'pack'`). No new environment variables.
+
+Token-logo images are cached as files under `<db dir>/metadata/token-logo-cache`
+(`<dirname of the DATABASE_URL path>/metadata/token-logo-cache`; `:memory:` →
+`data/metadata/token-logo-cache`). The directory is disposable — deleting it
+only costs a re-fetch; removing the token-logos pack deletes it too.
+
 ## RPC endpoint configuration
 
 Per-chain RPC overrides live in the **database** (`user_rpc_configs` table),

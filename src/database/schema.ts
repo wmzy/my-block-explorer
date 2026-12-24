@@ -401,3 +401,38 @@ export const providerLimitsByKind = duckdbTable(
 
 export type ProviderLimitRecord = typeof providerLimitsByKind.$inferSelect;
 export type NewProviderLimit = typeof providerLimitsByKind.$inferInsert;
+
+// Install bookkeeping for the optional metadata packs (src/config/metadataPackCatalog.ts).
+export const metadataPacks = duckdbTable('metadata_packs', {
+  id: varchar({ length: 32 }).primaryKey(),
+  installedAt: datetime()
+    .notNull()
+    .default(sql`now()`),
+  updatedAt: datetime()
+    .notNull()
+    .default(sql`now()`),
+  itemCount: integer().notNull().default(0),
+  sourceUrl: text(),
+  license: varchar({ length: 64 }),
+  // JSON string: per-dataset accepted/skipped counts of the last install.
+  details: text(),
+});
+
+export const tokenLogoIndex = duckdbTable(
+  'token_logo_index',
+  {
+    chainId: integer().notNull(),
+    address: address().notNull(),
+    logoUri: text().notNull(),
+    updatedAt: datetime().default(sql`now()`),
+  },
+  table => [primaryKey({ columns: [table.chainId, table.address] })],
+);
+
+export const phishingAddresses = duckdbTable('phishing_addresses', {
+  address: address().primaryKey(),
+  chainId: integer().notNull(),
+  tag: varchar({ length: 128 }),
+  labels: varchar({ length: 64 }),
+  updatedAt: datetime().default(sql`now()`),
+});

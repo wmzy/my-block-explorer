@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { getAddress } from 'viem';
 import '@testing-library/jest-dom';
+import { getApiBase } from '@/util/apiBase';
 import { renderAt } from './helpers/testBed';
 import './helpers/topNavigationMock';
 import './helpers/copyableHashMock';
@@ -48,6 +49,39 @@ type ReadsHookResult = {
 const mockUseTokenDirectoryReads = vi.fn<(...args: unknown[]) => ReadsHookResult>();
 const mockUseTokenUsdPrices =
   vi.fn<(...args: unknown[]) => Map<string, { usd: number; fetchedAt: number }>>();
+const mockUseMetadataPacks = vi.fn();
+
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  return {
+    ...actual,
+    useMetadataPacks: (...args: unknown[]) => mockUseMetadataPacks(...args),
+  };
+});
+
+const tokenLogoPacks = (installed: boolean) => ({
+  data: {
+    packs: [
+      {
+        id: 'token-logos',
+        name: 'Token logos',
+        description: 'Token icons',
+        source: 'Trust Wallet',
+        sourceUrl: 'https://example.test/logos',
+        license: 'MIT',
+        notes: '',
+        datasets: [],
+        installed,
+        installedAt: installed ? '2026-12-24T10:00:00.000Z' : null,
+        updatedAt: installed ? '2026-12-24T10:00:00.000Z' : null,
+        itemCount: installed ? 10 : null,
+        inCatalog: true,
+      },
+    ],
+  },
+  loading: false,
+  error: undefined,
+});
 
 const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2';
 const WETH_LOWER = WETH.toLowerCase();
@@ -108,6 +142,7 @@ beforeEach(() => {
   seedViewedToken();
   mockUseTokenDirectoryReads.mockReturnValue({ data: undefined, loading: true });
   mockUseTokenUsdPrices.mockReturnValue(new Map());
+  mockUseMetadataPacks.mockReturnValue(tokenLogoPacks(false));
 });
 
 describe('Tokens directory page', () => {
@@ -134,6 +169,32 @@ describe('Tokens directory page', () => {
     expect(screen.getAllByText('—')).toHaveLength(16);
 
     expect(screen.getByText(CAVEAT)).toBeInTheDocument();
+  });
+
+  it('shows no token logos while the token-logos pack is not installed', async () => {
+    echoSettle(baseReads());
+
+    renderTokensList('/chain/1/tokens');
+
+    expect(await screen.findByText('WETH')).toBeInTheDocument();
+    expect(screen.queryByTestId('token-logo')).not.toBeInTheDocument();
+  });
+
+  it('prefixes each token cell with a 20px logo once the token-logos pack is installed', async () => {
+    echoSettle(baseReads());
+    mockUseMetadataPacks.mockReturnValue(tokenLogoPacks(true));
+
+    renderTokensList('/chain/1/tokens');
+
+    const wethLink = await screen.findByRole('link', { name: 'WETH' });
+    const cell = wethLink.closest('td');
+    expect(cell).not.toBeNull();
+    const logo = within(cell as HTMLElement).getByTestId('token-logo');
+    expect(logo).toHaveAttribute('width', '20');
+    expect(logo).toHaveAttribute('height', '20');
+    expect(logo).toHaveAttribute('src', `${getApiBase()}/api/chains/1/tokens/${WETH}/logo`);
+    // One logo per rendered row: 16 curated + 1 viewed token.
+    expect(screen.getAllByTestId('token-logo')).toHaveLength(17);
   });
 
   it('deep-links ?q= to a filtered shareable view with the count note', async () => {

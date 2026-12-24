@@ -8,6 +8,14 @@ import type { TokenOverviewReads } from '@/services/tokenMetadata';
 
 import TokenPage from '@/views/Token';
 
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  return {
+    ...actual,
+    useMetadataPacks: () => ({ data: undefined, loading: false, error: undefined }),
+  };
+});
+
 const mocks = vi.hoisted(() => {
   const testAddress = '0x1234567890abcdef1234567890abcdef12345678';
   const initialContractCode: string | undefined = '0x600a';

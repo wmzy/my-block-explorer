@@ -39,6 +39,9 @@ export function proxyDispatcherOptions(
 }
 
 export const SECURE_HEADERS: NonNullable<Parameters<typeof secureHeaders>[0]> = {
+  // Keep security headers a route sets itself (the token-logo endpoint serves bytes with
+  // `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`).
+  overwrite: false,
   contentSecurityPolicy: { frameAncestors: ['\'none\''] },
   xFrameOptions: 'DENY',
   xContentTypeOptions: 'nosniff',

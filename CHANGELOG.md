@@ -9,6 +9,49 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 metadata packs (token logos, public labels, phishing set), label
+  CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
+  `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet
+  per-chain token logos (10 chains), `dawsbot/eth-labels` `accounts.csv`
+  (multi-chain public labels) and Forta `labels/1/phishing_scams.csv` — and
+  nothing is downloaded until the user clicks Install on the new Ops page
+  **Metadata packs** card (admin-opt-in gated; `POST /api/metadata-packs/:id/install`
+  downloads datasets in a bounded parallel pool with a 300 s budget and 3 attempts
+  on network-level failures, parses and validates every row, then replaces the
+  pack's rows in one DuckDB transaction; reinstall keeps `installed_at`). New
+  tables `metadata_packs`, `token_logo_index`,
+  `phishing_addresses` (migration 0025). Public labels are stored with
+  `source: 'pack'` (`onConflictDoNothing` so built-in and user labels win;
+  reinstall replaces only pack rows); label GET/list responses now include
+  `updatedAt` and the `pack` source, the address label row shows `public pack`
+  and the updated time. `GET /api/labels/export` / `POST /api/labels/import`
+  (CSV `chainId,address,label,note,source,updatedAt`; import validates rows and
+  upserts as user labels, 2 MB / 50,000-row caps) are wired into the same Ops
+  card; backup JSON keeps only built-in/user labels and notes skipped pack rows.
+  Label rows now carry explicit `createdAt`/`updatedAt` timestamps (the DuckDB
+  adapter rewrites INSERT `default` tokens to NULL, so defaults never fired).
+  Token logos: `GET /api/chains/:chainId/tokens/:address/logo` serves a
+  file-cached image fetched on demand from the tokenlist's https logoURI (10 s
+  budget, 1 MB cap, PNG/JPEG/GIF/WebP magic-byte sniffing, 10-minute negative
+  cache, single-flight writes; one network-level retry; cache dir
+  `<db dir>/metadata/token-logo-cache`), served with
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` — the
+  root `secureHeaders` middleware now uses `overwrite: false` so a route-set
+  CSP survives,
+  and the browser shows `TokenLogo` beside tokens on the tokens directory, token
+  page and address holdings only when the pack is installed (identical UI
+  otherwise). Phishing: `GET /api/chains/:chainId/addresses/:address` carries an
+  optional `phishing: {tag, labels, sourceChainId}`; the address page shows a
+  red warning only on a match and never a "safe" label. ENS avatar:
+  `useEnsAvatar` (`getEnsAvatar` on mainnet) renders a round avatar next to the
+  address title only when an ENS name resolves. Tests: new `csvParse` (19),
+  `metadataPackParsers` (27), `metadataPackService` (45, real DuckDB),
+  `metadataPackRoutes`, `metadataPacksCard`, `tokenLogo`, `ensAvatar`,
+  `labelsService`, `metadataPacksService`; extended `labelsRoutes` (54),
+  `addressServiceSimple`, `addressPage`, `addressLabelEditor`, `opsView`,
+  `tokenPage`, `tokensListPage`, `backupRestore`; OpenAPI documents all new
+  routes (coverage test green). Browser smoke on Anvil 1.7.1 with real pack
+  installs (Ops card → token logos, labels, phishing warning, CSV round-trip).
 - **2026-12-24 proxy detection parity, conflict warnings and EIP-7702
   delegation** — proxy detection now collects every on-chain signal in one
   shared collector (`src/util/proxyDetection.ts` `detectProxyOnChain`, used by

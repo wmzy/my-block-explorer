@@ -10,8 +10,17 @@ export function parseHttpErrorBody(e: ff.HTTPError): {
   code?: string;
   details?: unknown;
 } {
+  // A text reader leaves the error body as a raw string; the API still answers errors as JSON.
+  let data: unknown = e.data;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      // Not a JSON error body (plain text / HTML) — fall back to the status line.
+    }
+  }
   const body: Record<string, unknown> =
-    typeof e.data === 'object' && e.data !== null ? (e.data as Record<string, unknown>) : {};
+    typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
   return {
     message: typeof body.message === 'string' ? body.message : undefined,
     errorText: typeof body.error === 'string' ? body.error : undefined,
@@ -48,6 +57,9 @@ export type ApiClient = ff.Options & ff.Pipe & { readonly [apiBrand]: never };
 export const api: ApiClient = base as unknown as ApiClient;
 
 export const longRunningApi: ApiClient = api.pipe(ff.timeout, 35_000);
+
+// Metadata-pack installs download and parse remote CSVs on the server (minutes).
+export const packDownloadApi: ApiClient = api.pipe(ff.timeout, 600_000);
 
 function based(o: ApiClient): ff.Options {
   let chain = ff.baseUrl(o, getApiBase());
@@ -102,4 +114,24 @@ function sendJSON<T>(m: string, url: string, data: unknown, o: ApiClient): Promi
   return ff.fetchJSON<T>(
     ff.body(ff.method(ff.url(based(o), url), m), JSON.stringify(data)),
   ) as Promise<T>;
+}
+
+/** GET whose body is returned as raw text (CSV exports); a non-2xx status maps to ApiError. */
+export function getText(url: string, accept: string, o: ApiClient = api): Promise<string> {
+  if (getApiBase() === '') return backendUnconnected<string>();
+  // Same lowercase key as the client's default, so the header is replaced, not duplicated.
+  const withAccept = ff.header(ff.method(based(o), 'get'), 'accept', accept);
+  return ff.fetchData<string>(ff.text(ff.url(withAccept, url)));
+}
+
+/** POST a raw text body verbatim (no JSON encoding); the response is parsed as JSON. */
+export function postText<T = unknown>(
+  url: string,
+  text: string,
+  contentType: string,
+  o: ApiClient = api,
+): Promise<T> {
+  if (getApiBase() === '') return backendUnconnected<T>();
+  const withType = ff.header(ff.method(based(o), 'post'), 'content-type', contentType);
+  return ff.fetchJSON<T>(ff.body(ff.url(withType, url), text)) as Promise<T>;
 }

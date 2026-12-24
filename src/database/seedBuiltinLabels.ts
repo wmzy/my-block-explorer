@@ -15,6 +15,8 @@ export async function seedBuiltinLabels(db: LabelSeedDb): Promise<void> {
       .limit(1);
     if (existing.length > 0) return;
 
+    // Explicit timestamps: the DuckDB adapter rewrites `default` INSERT tokens to NULL.
+    const seededAt = new Date();
     await db
       .insert(addressLabels)
       .values(
@@ -24,6 +26,8 @@ export async function seedBuiltinLabels(db: LabelSeedDb): Promise<void> {
           label: entry.label,
           note: entry.note ?? null,
           source: 'builtin',
+          createdAt: seededAt,
+          updatedAt: seededAt,
         })),
       )
       .onConflictDoNothing({

@@ -15,7 +15,19 @@ export const addressesPaths: Record<string, PathItemObject> = {
         200: ok(
           fields({
             ...chainProps,
-            address: fields({}, 'Persistent address record (labels, contract metadata, …)'),
+            address: fields(
+              {
+                phishing: fields(
+                  {
+                    tag: str('Dataset tag (e.g. Fake_Phishing3901)'),
+                    labels: str('Dataset label column (e.g. phish-hack)'),
+                    sourceChainId: int('Chain the dataset entry came from'),
+                  },
+                  'Present only when an installed phishing-addresses pack flags the address',
+                ),
+              },
+              'Persistent address record (labels, contract metadata, …, optional phishing flag)',
+            ),
             timestamp: tsProp,
           }),
         ),

@@ -10,6 +10,7 @@ import { createRpcClient } from '@/util/realTimeData';
 import { formatBigInt, formatRawUnits } from '@/util/format';
 import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
 import { linkStyle } from '@/components/ui/DataTable';
+import { TokenLogo } from '@/components/ui/TokenLogo';
 import { holdingsMuted, holdingsRow } from '@/views/Address/addressView/styles/holdings';
 
 function holdingRowContent(
@@ -134,7 +135,8 @@ export function HoldingsList({
             className={cx(holdingsRow, linkStyle)}
             title={title}
           >
-            {text}
+            <TokenLogo chainId={chainId} address={holding.token} size={16} />
+            <span>{text}</span>
           </TypedLink>
         );
       })}

@@ -38,6 +38,10 @@ util/
 │                          #   (transfers/approvals shared query params)
 ├── dbTime.ts              # secondsToDate + toIsoTimestamp (naive-UTC-safe
 │                          #   DuckDB datetime parsing — the ONE home)
+├── csvParse.ts            # parseCsv: dependency-free RFC 4180 CSV parser
+│                          #   (quotes, doubled quotes, embedded newlines,
+│                          #   CRLF/LF/CR, BOM, blank lines; CsvParseError with
+│                          #   line) — metadata pack parsers + labels CSV import
 ├── proxyDetection.ts      # Proxy slots/selectors + bytecode decoders
 │                          #   (EIP-1167, CWIA, EIP-7702, Safe, getters) +
 │                          #   detectProxyOnChain signal collector shared by the

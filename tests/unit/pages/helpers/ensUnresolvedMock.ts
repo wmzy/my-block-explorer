@@ -5,4 +5,5 @@ import { vi } from 'vitest';
 // lives in the EnsInline component tests).
 vi.mock('@/services/ens', () => ({
   useEnsName: () => ({ data: null, loading: false }),
+  useEnsAvatar: () => ({ data: null, loading: false }),
 }));

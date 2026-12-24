@@ -3,6 +3,7 @@ import { css } from '@linaria/core';
 export const holdingsRow = css`
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--haze-space-1) var(--haze-space-2);
   font-family: var(--haze-font-mono);

@@ -162,6 +162,13 @@
       "when": 1798103526420,
       "tag": "0024_opposite_mandarin",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798109313181,
+      "tag": "0025_metadata_packs",
+      "breakpoints": true
     }
   ]
 }

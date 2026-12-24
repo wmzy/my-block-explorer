@@ -1,5 +1,6 @@
 import type { Transaction } from '@/types/blockchain';
 import type { AddressContractSnapshot } from '@/types/address';
+import type { PhishingFlag } from '@/types/metadata';
 
 import { api, get, longRunningApi, withSignal } from '@/util/http';
 import { bindQueryFn, createQueryCache, createQueryHook } from '@/util/useQuery';
@@ -29,7 +30,12 @@ export type AddressInfoResponse = {
   chainId: number;
   chainName: string;
   timestamp: string;
-  address: AddressContractSnapshot<string> & { address: string; lastQueried?: string };
+  address: AddressContractSnapshot<string> & {
+    address: string;
+    lastQueried?: string;
+    /** Present only when the installed phishing pack flags this address — absent is not a safety claim. */
+    phishing?: PhishingFlag;
+  };
 };
 
 export function fetchAddressInfo(
@@ -113,4 +119,10 @@ export function useAddressTransactions(
  * changes, so a list never mixes pages from two sources. */
 export function clearAddressTransactionsCache(): void {
   addressTransactionsCache.clear();
+}
+
+/** Drops every cached address info record — call after a pack install/remove changes
+ * label provenance or phishing flags. */
+export function clearAddressInfoCache(): void {
+  addressInfoCache.clear();
 }

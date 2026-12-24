@@ -2,6 +2,8 @@ import { db, indexedAddresses, addressIndexSources } from '../database/init';
 import { eq, and } from 'drizzle-orm';
 import { rpcManager } from './RpcManager';
 import { contractSourceService } from './ContractSourceService';
+import { metadataPackService } from './MetadataPackService';
+import type { PhishingFlag } from '../types/metadata';
 import type { Address, PublicClient } from 'viem';
 import { selectorOf } from '../util/txDecode';
 import { withOneRetry } from '../util/rpcReadRetry';
@@ -24,6 +26,7 @@ export type AddressInfo = PersistentAddressData & {
   chainId: number;
   address: Address;
   lastQueried: Date;
+  phishing?: PhishingFlag;
 };
 
 export type DiscoveredTransaction = {
@@ -329,10 +332,13 @@ type AddressServiceDeps = {
   contractSourceService: typeof import('./ContractSourceService').contractSourceService;
   now?: () => number;
   resolveIndexedSource?: (chainId: number) => Promise<IndexedTxSource | null>;
+  lookupPhishing?: (address: string) => Promise<PhishingFlag | null>;
 };
 
 const createAddressService = (deps: AddressServiceDeps) => {
   const { db, indexedAddresses, rpcManager, contractSourceService } = deps;
+  const lookupPhishing =
+    deps.lookupPhishing ?? ((address: string) => metadataPackService.lookupPhishing(address));
 
   const attachSourceInfo = async (
     persistentData: PersistentAddressData,
@@ -734,11 +740,18 @@ const createAddressService = (deps: AddressServiceDeps) => {
 
     getAddressInfo: async (chainId: number, address: Address): Promise<AddressInfo> => {
       const persistentData = await service.getPersistentAddressData(chainId, address);
+      let phishing: PhishingFlag | null = null;
+      try {
+        phishing = await lookupPhishing(address);
+      } catch (error) {
+        logger.warn({ err: error, address }, 'Failed to look up phishing flag');
+      }
 
       return {
         chainId,
         address,
         ...persistentData,
+        ...(phishing ? { phishing } : {}),
         lastQueried: new Date(),
       };
     },

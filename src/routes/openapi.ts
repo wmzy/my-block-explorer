@@ -6,6 +6,7 @@ import { addressesPaths } from './openapi/paths/addresses';
 import { contractsPaths } from './openapi/paths/contracts';
 import { eventsPaths } from './openapi/paths/events';
 import { configPaths } from './openapi/paths/config';
+import { metadataPacksPaths } from './openapi/paths/metadataPacks';
 import { opsPaths } from './openapi/paths/ops';
 
 export const openApiDocument: OpenApiDocument = {
@@ -68,6 +69,12 @@ export const openApiDocument: OpenApiDocument = {
       name: 'Labels',
       description: 'Per-address annotations pinned to a chain, plus the cross-chain list.',
     },
+    {
+      name: 'Metadata Packs',
+      description:
+        'Optional metadata packs (token logos, public labels, phishing addresses) — ' +
+        'catalog-only distribution, data downloaded only on explicit install.',
+    },
     { name: 'Custom Chains', description: 'User-registered EVM chains outside viem/chains.' },
     { name: 'Chains', description: 'Chain-scoped cache maintenance.' },
     {
@@ -100,6 +107,7 @@ export const openApiDocument: OpenApiDocument = {
     ...contractsPaths,
     ...eventsPaths,
     ...configPaths,
+    ...metadataPacksPaths,
     ...opsPaths,
   },
 };

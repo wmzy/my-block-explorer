@@ -8,6 +8,7 @@ import {
 } from '@/services/labels';
 import { Button } from '@/components/ui/Button';
 import { clearPrivateNote, readPrivateNote } from '@/util/privateNotes';
+import { formatDateTime } from '@/util/format';
 import {
   labelAddButton,
   labelBuiltinMark,
@@ -17,6 +18,8 @@ import {
   labelEditorRow,
   labelHint,
   labelInput,
+  labelPackMark,
+  labelUpdated,
 } from '@/views/Address/addressView/styles/overviewCard';
 
 const LABEL_MAX_CHARS = 64;
@@ -239,6 +242,20 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
           data-testid="label-builtin-mark"
         >
           built-in
+        </span>
+      )}
+      {saved.source === 'pack' && (
+        <span
+          className={labelPackMark}
+          title="From an installed public label pack — edit to make it yours"
+          data-testid="label-pack-mark"
+        >
+          public pack
+        </span>
+      )}
+      {saved.updatedAt != null && saved.updatedAt !== '' && (
+        <span className={labelUpdated} title={saved.updatedAt} data-testid="label-updated">
+          updated {formatDateTime(saved.updatedAt)}
         </span>
       )}
       <button

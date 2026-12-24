@@ -23,9 +23,12 @@ making stale data look authoritative.
 ## Decision
 
 - **The package ships directories and manifests only.** Today that is
-  `src/config/indexSourceCatalog.ts` (chain id, name, base URL, host, notes).
-  Future metadata packs ship a manifest describing where to fetch a pack, not
-  the pack.
+  `src/config/indexSourceCatalog.ts` (chain id, name, base URL, host, notes) and
+  `src/config/metadataPackCatalog.ts` (three optional metadata packs: token
+  logos from Trust Wallet assets, public labels from `dawsbot/eth-labels`,
+  phishing addresses from Forta labelled-datasets — each entry carries source,
+  license, notes and the dataset URLs). Future metadata packs ship a manifest
+  describing where to fetch a pack, not the pack.
 - **No third-party data is bundled**: no token logos, no label dumps, no address
   history, no indexer responses.
 - **Use is opt-in and explicit.** A catalog entry is enabled per chain by the
@@ -42,8 +45,12 @@ making stale data look authoritative.
 
 - Catalog entries can go stale — the probe, the fallback path and the visible
   source host are the mitigation; updating the list is an ordinary code change.
-- The package stays small and license-clean; data downloads (future 9.5 packs)
-  are user-triggered, not shipped.
+- The package stays small and license-clean; metadata pack downloads (9.5) are
+  user-triggered from the Ops page, never shipped. Installed pack data lives in
+  the local DuckDB (`metadata_packs`, `token_logo_index`, `phishing_addresses`,
+  `address_labels` rows with `source = 'pack'`) and the token-logo file cache
+  (`<db dir>/metadata/token-logo-cache`); removing a pack deletes its rows and
+  cache directory.
 - `docs/CONFIG.md` documents both the in-app source configuration and the legacy
   `INDEXER_TX_APIS` env var (still supported as a fallback for chains without a
   stored row).

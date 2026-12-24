@@ -2,8 +2,19 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as ff from 'fetch-fun';
 
 import { getApiBase, onApiBaseChange, setApiBase } from '@/util/apiBase';
+import { clearAdminToken, setAdminToken } from '@/util/adminAuth';
 import { ApiError } from '@/util/apiError';
-import { api, del, get, isBackendUnreachable, post, put, withSignal } from '@/util/http';
+import {
+  api,
+  del,
+  get,
+  getText,
+  isBackendUnreachable,
+  post,
+  postText,
+  put,
+  withSignal,
+} from '@/util/http';
 
 function mockResponse(body: unknown, ok = true, status = ok ? 200 : 500): Response {
   return {
@@ -140,6 +151,94 @@ describe('http utilities', () => {
       const init = fetchMock.mock.calls[0][1] as RequestInit;
       expect(init.method).toBe('delete');
       expect(init.body).toBeUndefined();
+    });
+  });
+
+  describe('getText / postText', () => {
+    it('getText returns the raw body text with the requested Accept and admin token', async () => {
+      const response = mockResponse('ignored');
+      response.text = vi.fn().mockResolvedValue('chainId,address\n1,0xabc\n');
+      fetchMock.mockResolvedValue(response);
+      setAdminToken('secret-token');
+
+      const text = await getText('/api/labels/export', 'text/csv');
+
+      expect(text).toBe('chainId,address\n1,0xabc\n');
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${DEFAULT_BASE}/api/labels/export`,
+        expect.objectContaining({ method: 'get' }),
+      );
+      const headers = sentHeaders(fetchMock);
+      expect(headers.get('accept')).toBe('text/csv');
+      expect(headers.get('x-admin-token')).toBe('secret-token');
+      clearAdminToken();
+    });
+
+    it('getText maps a non-2xx response to ApiError', async () => {
+      fetchMock.mockResolvedValue(
+        mockResponse({ message: 'Admin token required', code: 'forbidden' }, false, 403),
+      );
+
+      const error = (await getText('/api/labels/export', 'text/csv').catch(
+        (e: unknown) => e,
+      )) as ApiError;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(403);
+      expect(error.message).toBe('Admin token required');
+    });
+
+    it('postText sends the text body verbatim as text/csv (content-type replaced, not duplicated)', async () => {
+      fetchMock.mockResolvedValue(mockResponse({ imported: 1, invalid: 0, invalidRows: [] }));
+      setAdminToken('secret-token');
+
+      const result = await postText('/api/labels/import', 'chainId,address\n1,0xabc\n', 'text/csv');
+
+      expect(result).toEqual({ imported: 1, invalid: 0, invalidRows: [] });
+      const init = fetchMock.mock.calls[0][1] as RequestInit;
+      expect(init.method).toBe('post');
+      expect(init.body).toBe('chainId,address\n1,0xabc\n');
+      const headers = sentHeaders(fetchMock);
+      expect(headers.get('content-type')).toBe('text/csv');
+      expect(headers.get('x-admin-token')).toBe('secret-token');
+      const rawHeaderKeys = Object.keys(init.headers as Record<string, string>).map(key =>
+        key.toLowerCase(),
+      );
+      expect(rawHeaderKeys.filter(key => key === 'content-type')).toHaveLength(1);
+      clearAdminToken();
+    });
+
+    it('postText maps a 400 JSON error body to ApiError with its code', async () => {
+      fetchMock.mockResolvedValue(
+        mockResponse(
+          { message: 'CSV must have a chainId column', code: 'invalid_csv' },
+          false,
+          400,
+        ),
+      );
+
+      const error = (await postText('/api/labels/import', 'bad', 'text/csv').catch(
+        (e: unknown) => e,
+      )) as ApiError;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(400);
+      expect(error.code).toBe('invalid_csv');
+    });
+
+    it('getText / postText reject fast when no backend base is known', async () => {
+      setApiBase('');
+
+      const getError = (await getText('/api/labels/export', 'text/csv').catch(
+        (e: unknown) => e,
+      )) as ApiError;
+      const postError = (await postText('/api/labels/import', 'x', 'text/csv').catch(
+        (e: unknown) => e,
+      )) as ApiError;
+
+      expect(isBackendUnreachable(getError)).toBe(true);
+      expect(isBackendUnreachable(postError)).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

@@ -73,6 +73,22 @@ describe('createRootApp — response hardening', () => {
     expect(csp).toBe('frame-ancestors \'none\'');
     expect(csp).not.toContain('script-src');
   });
+
+  it('does not overwrite a Content-Security-Policy a route set itself', async () => {
+    const surface = new Hono();
+    surface.get('/api/logo', c =>
+      c.body(new Uint8Array([1, 2, 3]), 200, {
+        'content-type': 'image/png',
+        'content-security-policy': `default-src 'none'; frame-ancestors 'none'`,
+      }),
+    );
+    const response = await createRootApp(surface.fetch).request('/api/logo');
+    expect(response.headers.get('content-security-policy')).toBe(
+      `default-src 'none'; frame-ancestors 'none'`,
+    );
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+  });
 });
 
 describe('createRootApp — Host allowlist above the whole surface', () => {

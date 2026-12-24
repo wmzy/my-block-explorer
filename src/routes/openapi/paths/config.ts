@@ -49,8 +49,8 @@ export const configPaths: Record<string, PathItemObject> = {
             address: str(),
             label: str(),
             note: str(),
-            source: str('builtin | user'),
-            updatedAt: str(),
+            source: str('builtin | pack | user'),
+            updatedAt: str('ISO-8601 UTC; null when no row timestamp is recorded'),
           }),
         ),
         404: error('404', 'label_not_found.'),
@@ -104,12 +104,81 @@ export const configPaths: Record<string, PathItemObject> = {
                 address: str(),
                 label: str(),
                 note: str(),
-                source: str('builtin | user'),
+                source: str('builtin | pack | user'),
                 updatedAt: str(),
               }),
             ),
           }),
         ),
+      },
+    },
+  },
+  '/labels/export': {
+    get: {
+      tags: ['Labels'],
+      summary: 'Export every label as CSV',
+      description:
+          `All label rows ordered by (chainId, address) as \`text/csv; charset=utf-8\` with ` +
+          `header \`chainId,address,label,note,source,updatedAt\`; fields are RFC 4180 ` +
+          `escaped and sent as an attachment with no-store. Rate limit 10/min · burst 3. ` +
+          `${AUTH_OPT_IN}`,
+      operationId: 'exportLabelsCsv',
+      responses: {
+        200: {
+          description: 'CSV attachment (labels-<timestamp>.csv).',
+          content: {
+            'text/csv': {
+              schema: fields({}, 'CSV rows starting with chainId,address,label,note,source,updatedAt'),
+            },
+          },
+        },
+        500: error('500', 'internal_error.'),
+      },
+    },
+  },
+  '/labels/import': {
+    post: {
+      tags: ['Labels'],
+      summary: 'Import labels from CSV',
+      description:
+          `Body is raw CSV text (\`text/csv\`, ≤2,000,000 characters; larger → 413 ` +
+          `payload_too_large). The header must include chainId and address ` +
+          `(case-insensitive, trimmed; label and note are optional; other columns are ` +
+          `ignored). \`source\` is forced to user — imported rows overwrite existing ` +
+          `builtin, pack and user rows at the same (chainId, address). Invalid rows are ` +
+          `skipped and reported (first 20 with line + reason); >50,000 records → 400 ` +
+          `too_many_rows. Valid rows are upserted in one transaction. Rate limit 3/min ` +
+          `· burst 2. ${AUTH_OPT_IN}`,
+      operationId: 'importLabelsCsv',
+      requestBody: {
+        required: true,
+        description: 'Raw CSV text (text/csv).',
+        content: {
+          'text/csv': {
+            schema: fields(
+              {},
+              'CSV rows starting with chainId,address,label,note; source/updatedAt and extra columns are ignored',
+            ),
+          },
+        },
+      },
+      responses: {
+        200: ok(
+          fields({
+            imported: int('Valid rows upserted as user labels'),
+            invalid: int('Invalid rows skipped'),
+            invalidRows: arr(
+              fields({
+                line: int('1-based physical line of the first row of the record'),
+                reason: str(),
+              }),
+              'First 20 invalid rows',
+            ),
+          }),
+        ),
+        400: error('400', 'invalid_csv / too_many_rows.'),
+        413: error('413', 'payload_too_large.'),
+        500: error('500', 'internal_error.'),
       },
     },
   },

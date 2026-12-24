@@ -63,7 +63,28 @@ export async function collectBackupParts(): Promise<BackupParts> {
     if (rows === null) {
       note('labels skipped — the backend returned a malformed body');
     } else {
-      const parsedRows = rows.map(row => parseBackupLabelRow(row));
+      // Public-pack labels are re-installable from the metadata pack catalog — exporting
+      // them into a backup would turn tens of thousands of pack rows into user labels on
+      // restore. Only built-in and user labels belong in a backup.
+      let packRows = 0;
+      const exportable: unknown[] = [];
+      for (const row of rows) {
+        if (
+          typeof row === 'object' &&
+          row !== null &&
+          (row as Record<string, unknown>).source === 'pack'
+        ) {
+          packRows += 1;
+          continue;
+        }
+        exportable.push(row);
+      }
+      if (packRows > 0) {
+        note(
+          `${packRows} public-pack label(s) skipped — reinstall the metadata pack on the Ops page instead`,
+        );
+      }
+      const parsedRows = exportable.map(row => parseBackupLabelRow(row));
       if (parsedRows.some(row => row === null)) {
         note('some label rows skipped — malformed backend response');
       }

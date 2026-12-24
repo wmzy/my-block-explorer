@@ -116,7 +116,7 @@ quadrantChart
 | 9.2  | ~~读合约一次读全部 + ABI 推断~~（已完成 2026-12-24）       | P1     | S–M       | —               |
 | 9.3  | ~~代理解析补齐与冲突告警~~（已完成 2026-12-24）            | P1     | M         | —               |
 | 9.4  | ~~MCP 工具面~~（已完成 2026-12-24）                        | P1     | 每工具 S  | 7.1、7.3、7.4   |
-| 9.5  | 元数据：logo、ENS 头像、标签包                             | P1     | M         | —               |
+| 9.5  | ~~元数据：logo、ENS 头像、标签包~~（已完成 2026-12-24）    | P1     | M         | —               |
 
 ## 6. 通用约束
 
@@ -1001,11 +1001,11 @@ quadrantChart
     只覆盖 ERC-20/721/1155 标准 Transfer 事件且每次最多 5,000 块；未新增
     `get_balance_changes` 工具（计划清单外）。
 
-### 9.5 元数据：logo、ENS 头像、标签包
+### 9.5 元数据：logo、ENS 头像、标签包（已完成，2026-12-24）
 
 - **证据**：Blockscout 有代币图标和公共标签；Otterscan 集成 Kleros；Etherscan 有 Label
   Cloud。
-- **现状**：无代币 logo 渲染，无 ENS avatar（`avatar` 零命中），`BUILTIN_LABELS`
+- **现状（之前）**：无代币 logo 渲染，无 ENS avatar（`avatar` 零命中），`BUILTIN_LABELS`
   69 条，标签 API 只有逐地址的 `GET` / `PUT` / `DELETE` 和列表。
 - **设计**：可选的"数据包"导入（ops 或 tools 页，用户显式触发，显示来源、数量、许可；随包分发的只有清单，数据由用户触发下载——决策 5）：
   - 代币 logo：TrustWallet assets，存文件缓存。
@@ -1014,7 +1014,31 @@ quadrantChart
   - 钓鱼地址集：Forta 的 `phishing_scams`，命中时显示风险警示。
   - ENS 头像：viem 的 `getEnsAvatar`，只在 ENS 名称解析成功处显示。
 - **诚实度**：没有安装钓鱼标签包时不显示任何"安全"字样（无数据不等于安全）；标签显示来源和更新时间。
-- **验收**：导入后地址页 / 代币页显示对应信息；未导入时界面与现在一致；来源和时间可见。
+- **验收**：
+  - ✓ 导入后地址页 / 代币页显示对应信息（真实浏览器冒烟：token logo、公共标签、
+    钓鱼警示、CSV 导出 / 导入；见实现记录）。
+  - ✓ 未导入时界面与现在一致（`TokenLogo` 在 token-logos 未安装或状态查询失败时渲染 null；无钓鱼命中时不渲染任何风险文案）。
+  - ✓ 来源和时间可见（Ops 卡片显示每个包的 source / license / datasets / itemCount / installedAt+updatedAt；地址标签行显示 `built-in` / `public pack` 与 `updated …`）。
+- **实现记录（2026-12-24）**：
+  - **目录与分发（决策 5，ADR-0010）**：`src/config/metadataPackCatalog.ts` 随包分发三个包清单（源、许可、备注、数据集 URL）：`token-logos`（Trust Wallet assets 10 条链的 `blockchains/<chain>/tokenlist.json`，MIT）、`public-labels`（`dawsbot/eth-labels` v1 `data/csv/accounts.csv`，144,378 行，MIT）、`phishing-addresses`（Forta labelled-datasets `labels/1/phishing_scams.csv`，6,726 行，MIT）。不含任何数据；无新环境变量。
+  - **存储（迁移 0025）**：`metadata_packs`（id、installed_at、updated_at、item_count、source_url、license、details JSON）、`token_logo_index`（chain_id+address PK → logo_uri）、`phishing_addresses`（address PK、chain_id、tag、labels）；公共标签复用 `address_labels` 的 `source='pack'`。
+  - **`MetadataPackService`**（`src/services/MetadataPackService.ts` + 纯解析 `metadataPackParsers.ts` + `src/util/csvParse.ts`）：`listPacks`（含已不在目录里的已安装孤儿包 `inCatalog:false`）、`installPack`（同包 single-flight；数据集有界并发 4 下载，单数据集 300s 超时（网络级失败 3 次重试）/ 25MB 上限 + content-length 预检 + 流式截断；全部下载解析成功后才在**一个事务**里替换该包行；公共标签先删 `source='pack'` 再 `onConflictDoNothing` 插入 → 内置/用户标签胜出；重装保留 installed_at；行插入按 500 行分块；accepted 以事务后实际入库计数）、`removePack`（事务删行 + token-logos 同时删缓存目录，带目录形状保护）、`lookupPhishing`、`resolveTokenLogo`（按 `<db 目录>/metadata/token-logo-cache/<chainId>/<address>.img` 文件缓存；未命中则按 https logoURI 拉取：10s 超时（网络级失败重试 1 次）、1MB 上限、PNG/JPEG/GIF/WebP 魔数嗅探、拒绝 SVG、原子写入 tmp+rename、同 key 合并 in-flight、失败负缓存 10 分钟最多 500 条；读取缓存文件也做魔数校验，损坏则重拉）。
+  - **解析校验**：eth-labels 跳过截断/畸形地址（15 行）、空 nameTag（24,911 行）、按 (chainId, address) 去重（32,512 重复）；nameTag 截断到 64 字符，note 记 `eth-labels category: <label>`；TrustWallet tokenlist 兼容缺省 chainId 回退到数据集链、跳过零地址与非 https logoURI、按链+地址去重；Forta CSV 按地址去重、tag/labels 截断。
+  - **API**：`GET /api/metadata-packs`；`POST /api/metadata-packs/:packId/install`（admin opt-in + 2/min·1；404 `pack_not_found`、502 `pack_download_failed` / `pack_parse_failed`）；`DELETE /api/metadata-packs/:packId`（admin opt-in + 4/min·2；404 `pack_not_found` / `pack_not_installed`）；`GET /api/chains/:chainId/tokens/:address/logo`（120/min·30；命中缓存或按需拉取；`Content-Type` + `nosniff` + `CSP default-src 'none'` + `max-age=3600`；无索引/无可用图片 → 404 `logo_not_found`）。OpenAPI 新增 `Metadata Packs` tag 与四条路径，标签与地址 schema 同步。
+  - **标签 API**：`GET /chains/:chainId/labels/:address` 与 `GET /labels` 的 source 扩展为 `builtin | pack | user` 并返回 `updatedAt`；新增 `GET /api/labels/export`（admin opt-in + 10/min·3，CSV 附件 `chainId,address,label,note,source,updatedAt`，标准引号转义）与 `POST /api/labels/import`（admin opt-in + 3/min·2；原始 `text/csv` 请求体；2,000,000 字符 → 413、50,000 行 → 400 `too_many_rows`；表头需含 chainId+address；逐行校验、无效行计数 + 前 20 条 `{line, reason}`；有效行按 500 行分块在一个事务内 upsert 为 `source='user'`）。备份 JSON 只导出内置/用户标签，跳过 pack 行并在 notes 说明（避免恢复时把数万条 pack 行变成用户标签）。
+  - **钓鱼警示**：`GET /api/chains/:chainId/addresses/:address` 在命中时附带 `phishing: {tag, labels, sourceChainId}`（AddressService 注入 `lookupPhishing`，查询失败只告警不伪造"安全"）；地址页命中时在 coverage 徽章下显示红色 `role=alert` 警示（`data-testid="phishing-warning"`，写明 Forta 数据集与来源链），未命中不渲染任何相关文案。
+  - **UI**：Ops 页新增 `MetadataPacksCard`（位于 Artifact verification 与 Backup 之间）：每包名称/说明/source 链接/license 链接/数据集数量与链/备注/状态（installed · itemCount · updated 时间）/Install·Reinstall·Remove（403 / 429 / 不可达 / 其它错误分别文案；成功后 refetch；安装结果按数据集显示 accepted/skipped）；卡片内 **Labels CSV** 区：`Export labels CSV`（带 admin token 取文本后 Blob 下载为 `labels-YYYY-MM-DD.csv`）、`Import labels CSV…`（文件读取 → text/csv 上传 → `Imported N label(s) — M invalid row(s) skipped` + 前 3 条无效行原因）；packs 查询失败时卡片显示不可用 + Retry。`TokenLogo`（`src/components/ui/TokenLogo.tsx`）仅在 token-logos 已安装且查询正常时渲染 `<img>`（`getApiBase()/api/chains/:chainId/tokens/:address/logo`，装饰性 alt=""，懒加载，失败隐藏），接入地址页 holdings、Token 页标题旁（32px）与 Tokens 目录（20px）。地址标签行对 pack 行显示 `public pack` 徽章（`label-pack-mark`），对所有有 `updatedAt` 的标签显示 `updated <date>`（`label-updated`，title 为完整 ISO）。ENS 头像：`src/services/ens.ts` 新增 `fetchEnsAvatar`/`useEnsAvatar`（仅当 ENS 名称解析成功时调用 `getEnsAvatar`，使用已配置的 IPFS 网关），`EnsAvatar` 组件在地址页标题左侧（48px 圆形，失败隐藏）。
+  - **集成期修复**：(1) **网络级重试**——undici 默认连接超时 10s，慢速网络访问 raw.githubusercontent.com 会以 "Connect Timeout Error" 失败；数据集下载对网络级失败最多重试 3 次（示例性退避 750ms/1500ms），token logo 拉取重试 1 次；HTTP 错误状态 / 解析错误 / 超过大小上限不重试（保持原测试语义）。数据集默认超时提高到 300s（12MB CSV 在慢速链路上需要 >180s）；前端 `packDownloadApi` 超时 600s。(2) **CSP 被根中间件覆盖**——`src/server.ts` 的 `secureHeaders(SECURE_HEADERS)` 默认在响应后覆盖所有安全头，把 logo 路由的 `Content-Security-Policy: default-src 'none'` 替换成了全局 `frame-ancestors 'none'`；改为 `overwrite: false`（保留路由自己设置的头），logo 路由的 CSP 设为 `default-src 'none'; frame-ancestors 'none'`，并补 `serverRootSurface` 测试。(3) **标签时间戳为空**——DuckDB 适配器 `rewriteInsertDefaultTokens` 会把 drizzle INSERT 里的 `default` 记号改写为 `NULL`，所以不显式写 `createdAt/updatedAt` 的行读回来都是 null；现在公共标签 pack 行、PUT 标签、CSV 导入行、内置种子行、`token_logo_index`/`phishing_addresses` 行都显式写入时间戳（如 `installTime` / `new Date()`），并补测试断言。(4) 备份 JSON 只导内置/用户标签（`collectBackupParts` 跳过 `source='pack'` 行并在 notes 说明，避免恢复时把数万条 pack 行变成用户标签）。
+  - **偏差 / 没做到的**：`token-logos` 用 Trust Wallet 各链 `tokenlist.json`（体量小、可一次装完，但列表偏旧，ethereum 289 个 token、部分链仅数个）；未下载 700MB 的 TrustWallet assets 全仓或在安装时批量拉图，图片改为首次查看时按需拉取并文件缓存；`TokenLogo` 在未安装 pack 时不发起任何请求（避免 404 噪音）；ENS 头像只加在地址页标题（未改 EnsInline 表格行）；钓鱼警示只加在地址页（交易列表/合约页地址未加）；`token_logo_index` 不含未在 tokenlist 里的 token，因此 Anvil 本地部署的 token 不会显示 logo；CSV 导入不区分 `source` 列（一律作为用户标签）；同文件内重复 (chainId, address) 以首行为准（DuckDB `ON CONFLICT DO UPDATE` 实测行为）；本地浏览器 `/api/labels/export` 下载需在无 ADMIN_TOKEN 或已配置 admin token 时可用。
+  - **测试**：新 `csvParse`（19）、`metadataPackParsers`（27）、`metadataPackService`（49，真实内存 DuckDB，覆盖安装/重装/移除/单飞/下载与解析失败/网络重试/大小截断/logo 拉取缓存与负缓存/魔数拒绝/钓鱼查询/行时间戳）、`metadataPackRoutes`（21，含 admin opt-in 与限流）、`metadataPacksService`（7）、`labelsService`（11）、`metadataPacksCard`（17）、`tokenLogo`（7）、`ensAvatar`（6）；更新 `labelsRoutes`（54，含 updatedAt/pack source/export/import）、`addressServiceSimple`（+3 phishing）、`addressPage`、`addressLabelEditor`、`opsView`、`tokenPage`、`tokensListPage`、`backupRestore`（含 pack 行排除）、`http`、`ens`、`seedBuiltinLabels`、`serverRootSurface`（路由 CSP 保留）；OpenAPI 路由覆盖测试通过。
+  - **冒烟**：Anvil 1.7.1（`--chain-id 1` + chain 1 RPC 覆盖到本地节点；`anvil_setCode` 注入 Multicall3 与常量 WETH 合约）与一次性 DuckDB 开发栈（`/tmp/be-95/db.db`）：
+    - 未安装时：Ops 卡片 3 个包均 "Not installed"（source/license 链接可见、无横向溢出）；Tokens 目录 / WETH token 页无 logo 元素（不发起 logo 请求）；钓鱼地址页无警示且无 "safe" 文案；未标注地址无 label。
+    - `token-logos` 经 Ops 卡片 **真实网络下载**安装：464 items（10 个数据集，zksync 零地址 1 条跳过）10.6s；预置文件缓存后 `/api/chains/1/tokens/WETH/logo` 200 `image/png`（字节一致，`default-src 'none'; frame-ancestors 'none'` + `nosniff` + `max-age=3600`），未知 token 404 `logo_not_found`；WETH token 页 32px 圆标、Tokens 目录 12 个已索引 token 显示 20px 图标（未索引 token 404 后隐藏无破图），390px 无溢出。
+    - `phishing-addresses` 经 Ops 卡片 **真实网络下载**安装：6,205 items（521 条重复地址跳过）34.8s；命中地址页红色警示 `Known phishing address — flagged by the Forta phishing dataset (Ethereum Mainnet): Fake_Phishing3901 (phish-hack). …`（`role=alert`），未命中地址无警示、全文无 safe/phishing 字样。
+    - `public-labels`：本环境 GitHub raw 限速（12MB gzip 后 4MB 需 ~3.5 分钟且多次连接超时），Opus 内两次真实下载尝试分别触发 502 `pack_download_failed`（180s/300s 超时）——随后用同一 `MetadataPackService.installPack` 配合本地完整 CSV（144,378 行）注入一次性 DB，**真实解析 + 真实 DuckDB 事务写入 93,196 行耗时 9.7s**（跳过 51,182 行：畸形/空 nameTag/重复/被内置与用户标签覆盖），说明代码路径本身正确、下载耗时是该环境的网络限制。之后浏览器验证：预置用户标签（0x01d9…）保持 `user`，内置 USDT 保持 `builtin`（37 条内置与 pack 重叠均未被覆盖）；pack 地址页显示 `0x: Allowance Holder` + `public pack` 徽章 + `updated Dec 24, 2026, 20:33:19`（title 为 ISO）；用户标签与导入标签显示 updated 时间；Ops 卡片状态 `Installed · 93,196 items · updated …`。
+    - Labels CSV：`GET /api/labels/export` 返回 93,266 行（header + 93,196 pack + 68 builtin + 1 user，RFC 4180 引号）；浏览器点击 Export 出现 "Labels CSV downloaded."；上传含 2 有效 + 2 无效行的 CSV → "Imported 2 label(s) — 2 invalid row(s) skipped" + `line 4: address must be…` / `line 5: label and note are both empty`，导入后 0x2222… 显示 `Imported Label` + updated 时间；note-only 行可读回。
+    - 移除：Ops 卡片点击 Remove 分别移除 Phishing（警示随之消失、`/addresses` 不再含 `phishing` 键）、Token logos（缓存目录删除、logo 端点 404）、Public labels（pack 行 404；builtin 68 / user 3 保留）；全程无 console 错误、1280/390 无横向溢出。
+    - 未在真实浏览器验证：ENS 头像（Anvil 无 ENS 名称解析，单测覆盖渲染/隐藏）；token logo 的远端 CDN 拉取（`assets-cdn.trustwallet.com` 在本环境不可达，单测用 mock 覆盖拉取/缓存/负缓存；浏览器验证的是文件缓存读取 + UI 渲染）；`public-labels` 的真实网络下载（见上，服务端网络受限，其余 2 个包是真实下载）。
 
 ## 10. P2
 

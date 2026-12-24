@@ -16,6 +16,7 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { EnsInline } from '@/components/ui/EnsInline';
+import { TokenLogo } from '@/components/ui/TokenLogo';
 import { UsdValue, formatUsd } from '@/components/ui/UsdValue';
 import { chartSkeletonShape, shimmerPulse } from '@/components/ui/skeleton';
 import { useContractCode } from '@/services/addressRealTime';
@@ -79,6 +80,18 @@ const headerRow = css`
 const titleStyle = css`
   & h1 {
     overflow-wrap: anywhere;
+  }
+`;
+
+const titleRow = css`
+  display: flex;
+  align-items: center;
+  gap: var(--haze-space-3);
+  min-width: 0;
+
+  & > :last-child {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 `;
 
@@ -829,11 +842,14 @@ export default function TokenPage() {
     <>
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
-        <PageHeader
-          title={title}
-          chainInfo={chainPageInfo(currentChainId)}
-          className={titleStyle}
-        />
+        <div className={titleRow}>
+          <TokenLogo chainId={currentChainId} address={address} size={32} />
+          <PageHeader
+            title={title}
+            chainInfo={chainPageInfo(currentChainId)}
+            className={titleStyle}
+          />
+        </div>
 
         <div className={addressRow}>
           <CopyableHash

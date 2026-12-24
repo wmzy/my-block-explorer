@@ -57,6 +57,20 @@ own server): https://wmzy.github.io/my-block-explorer/
   implementation from the contract page ("Read as Proxy") and linked from the
   address page ("Read via delegate →"); decoded call traces try every candidate
   proxy implementation
+- **Metadata packs, token logos & phishing warning** — the Ops page installs
+  user-triggered data packs from a catalog shipped with the package (no data is
+  bundled or downloaded automatically): Trust Wallet **token logos** (indexed
+  per chain, images fetched on demand from the token's logoURI host and cached
+  under the metadata cache directory; shown beside tokens in the directory,
+  token page and address holdings only once the pack is installed),
+  `dawsbot/eth-labels` **public address labels** (stored with `source: 'pack'`;
+  built-in and your own labels win; label rows show provenance and updated
+  time; the same Ops card exports and imports labels as CSV), and the Forta
+  **phishing address set** (a flagged address shows a risk warning on its
+  address page — no match is never worded as "safe"). Each pack shows its
+  source, license, dataset list, item count and install time; Remove deletes
+  the pack's rows and logo cache. **ENS avatars** (`getEnsAvatar`, mainnet) are
+  shown beside the address page title only when an ENS name resolves
 - **Read all getters & guessed ABI** — the Interact view reads every
   zero-argument getter in one Multicall3 `aggregate3` request (per-getter
   failure reasons; individual calls with a visible note where Multicall3 is not

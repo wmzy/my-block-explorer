@@ -40,6 +40,20 @@ vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => 1,
 }));
 
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  return {
+    ...actual,
+    useMetadataPacks: () => ({
+      data: { packs: [] },
+      loading: false,
+      error: undefined,
+      fetching: false,
+      refetch: vi.fn(),
+    }),
+  };
+});
+
 const refetch = vi.fn();
 
 const FULL_SUMMARY: OpsSummary = {

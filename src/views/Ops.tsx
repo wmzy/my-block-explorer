@@ -23,6 +23,7 @@ import {
 import { adminGateFromError, rateLimitWaitSeconds } from '@/util/adminGate';
 import { useReconnectRefetch } from '@/util/useReconnectRefetch';
 import { AdminErrorNotice, AdminGateCard, gateText } from '@/views/adminConsoleShared';
+import { MetadataPacksCard } from '@/views/OpsMetadataPacksCard';
 import { toastCopy } from '@/util/clipboard';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
@@ -1157,6 +1158,7 @@ export default function Ops() {
               <RateLimitCard summary={summary.data} onRetry={retry} />
               <DeepScanCard summary={summary.data} onRetry={retry} />
               <ArtifactCard summary={summary.data} onRetry={retry} />
+              <MetadataPacksCard />
               <BackupCard />
               <UninstallCard />
             </div>

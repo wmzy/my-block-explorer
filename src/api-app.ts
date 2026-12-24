@@ -20,6 +20,7 @@ import chainsRoutes from './routes/chains';
 import storageRoutes from './routes/storage';
 import signaturesRoutes from './routes/signatures';
 import labelsRoutes from './routes/labels';
+import metadataPacksRoutes from './routes/metadata-packs';
 import verifyRoutes from './routes/verify';
 import etherscanRoutes from './routes/etherscan';
 import approvalsRoutes from './routes/approvals';
@@ -45,6 +46,7 @@ export const API_ENDPOINT_DIRECTORY: readonly string[] = [
   '/api/search?q={query}',
   '/api/chains/{chainId}/addresses/{address}',
   '/api/chains/{chainId}/contracts/{address}/events',
+  '/api/metadata-packs',
 ];
 
 app.use('*', hostGuard);
@@ -119,6 +121,7 @@ app.route('/api', indexSourcesRoutes);
 app.route('/api', storageRoutes);
 app.route('/api', signaturesRoutes);
 app.route('/api', labelsRoutes);
+app.route('/api', metadataPacksRoutes);
 app.route('/api', verifyRoutes);
 app.route('/api', etherscanRoutes);
 app.route('/api', approvalsRoutes);

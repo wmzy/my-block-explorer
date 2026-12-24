@@ -38,6 +38,23 @@ export const addressTitleRow = css`
   gap: var(--haze-space-3);
 `;
 
+export const addressTitleGroup = css`
+  display: flex;
+  align-items: center;
+  gap: var(--haze-space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+
+  & > :last-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+`;
+
+export const phishingWarning = css`
+  margin: 0 0 var(--haze-space-4);
+`;
+
 export const tokenBadgeStyle = css`
   @media (max-width: 768px) {
     & > span {

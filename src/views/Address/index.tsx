@@ -77,6 +77,8 @@ import { Badge } from '@/components/ui/Badge';
 import { CoverageBadge } from '@/components/ui/CoverageBadge';
 import { Button } from '@/components/ui/Button';
 import { CopyableHash } from '@/components/ui/CopyableHash';
+import { EnsAvatar } from '@/components/ui/EnsAvatar';
+import type { PhishingFlag } from '@/types/metadata';
 import { ExternalLinks } from '@/components/ui/ExternalLinks';
 import { AddressQr } from '@/components/ui/AddressQr';
 import { InvalidAddressError } from '@/views/Address/addressView/InvalidAddressError';
@@ -89,10 +91,12 @@ import { useAddressTokenHoldings } from '@/views/Address/addressView/useAddressT
 import { useSectionPresence } from '@/views/Address/addressView/useSectionPresence';
 import {
   addressHeaderStyle,
+  addressTitleGroup,
   addressTitleRow,
   coverageBadgeRow,
   ensHeaderRow,
   headerRow,
+  phishingWarning,
   tokenBadgeStyle,
 } from '@/views/Address/addressView/styles/header';
 import { anchorGridRow, anchorTarget } from '@/views/Address/addressView/styles/anchors';
@@ -146,6 +150,17 @@ const activityTabs: ReadonlyArray<{ id: ActivityTabId; label: string }> = [
   { id: 'transfers', label: 'Token Transfers' },
   { id: 'internal', label: 'Internal Txns' },
 ];
+
+function phishingWarningText(phishing: PhishingFlag): string {
+  const source =
+    phishing.sourceChainId === 1
+      ? 'Ethereum Mainnet'
+      : (getChainInfo(phishing.sourceChainId)?.name ?? `chain ${phishing.sourceChainId}`);
+  const tag = phishing.tag.trim() === '' ? 'unnamed tag' : phishing.tag.trim();
+  const labels = phishing.labels.trim();
+  const detail = labels === '' ? tag : `${tag} (${labels})`;
+  return `Known phishing address — flagged by the Forta phishing dataset (${source}): ${detail}. Do not send funds to this address.`;
+}
 
 export default function Address() {
   const { params, router } = useMatched();
@@ -494,11 +509,14 @@ export default function Address() {
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
         <div className={addressTitleRow}>
-          <PageHeader
-            title={ensName ?? 'Address Details'}
-            chainInfo={chainPageInfo(currentChainId)}
-            className={addressHeaderStyle}
-          />
+          <div className={addressTitleGroup}>
+            {ensName && <EnsAvatar name={ensName} />}
+            <PageHeader
+              title={ensName ?? 'Address Details'}
+              chainInfo={chainPageInfo(currentChainId)}
+              className={addressHeaderStyle}
+            />
+          </div>
           <AddressQr address={address} />
         </div>
 
@@ -517,6 +535,12 @@ export default function Address() {
           detail={addressCoverage.detail}
           className={coverageBadgeRow}
         />
+
+        {persistent?.phishing !== undefined && (
+          <div className={phishingWarning} data-testid="phishing-warning">
+            <Alert variant="danger">{phishingWarningText(persistent.phishing)}</Alert>
+          </div>
+        )}
 
         {isInitialLoading && <LoadingState message="Loading address information..." />}
 

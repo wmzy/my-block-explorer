@@ -9,6 +9,7 @@ import TopNavigation from '@/components/TopNavigation';
 import { Badge } from '@/components/ui/Badge';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { DataTable, linkStyle } from '@/components/ui/DataTable';
+import { TokenLogo } from '@/components/ui/TokenLogo';
 import { EmptyState, ErrorState } from '@/components/ui/ErrorState';
 import { TableSkeleton } from '@/components/ui/LoadingState';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
@@ -45,6 +46,13 @@ const tokenCell = css`
 const tokenName = css`
   font-size: var(--haze-text-sm);
   color: var(--haze-color-text-secondary);
+`;
+
+const tokenPrimary = css`
+  display: flex;
+  align-items: center;
+  gap: var(--haze-space-2);
+  min-width: 0;
 `;
 
 const filterCountNote = css`
@@ -217,9 +225,16 @@ export default function TokensList() {
                   <tr key={row.address}>
                     <td>
                       <div className={tokenCell}>
-                        <TypedLink to={tokenHref} className={linkStyle}>
-                          {primaryLabel}
-                        </TypedLink>
+                        <span className={tokenPrimary}>
+                          <TokenLogo
+                            chainId={currentChainId}
+                            address={row.address}
+                            size={20}
+                          />
+                          <TypedLink to={tokenHref} className={linkStyle}>
+                            {primaryLabel}
+                          </TypedLink>
+                        </span>
                         {row.symbol !== null && row.name !== null && (
                           <span className={tokenName}>{row.name}</span>
                         )}

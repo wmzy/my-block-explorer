@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => {
     isProxy?: boolean;
     proxyType?: string;
     implementationAddress?: string;
+    phishing?: { tag: string; labels: string; sourceChainId: number };
   };
   type RealTimeResult = {
     data?: {
@@ -126,6 +127,7 @@ const mocks = vi.hoisted(() => {
     txRefetch: () => undefined,
     realTimeRefetch: () => undefined,
     ens: { data: null as string | null, loading: false },
+    ensAvatar: { data: null as string | null, loading: false },
     balanceHistoryPage: undefined as
     | {
       chainId: number;
@@ -238,6 +240,7 @@ vi.mock('@/services/addressRealTime', () => ({
 
 vi.mock('@/services/ens', () => ({
   useEnsName: () => mocks.ens,
+  useEnsAvatar: () => mocks.ensAvatar,
 }));
 
 vi.mock('@/services/addressScan', async importOriginal => {
@@ -381,6 +384,7 @@ describe('Address view', () => {
     };
     mocks.tokenTransfersLoading = false;
     mocks.ens = { data: null, loading: false };
+    mocks.ensAvatar = { data: null, loading: false };
   });
 
   it('renders TopNavigation', async () => {
@@ -414,6 +418,76 @@ describe('Address view', () => {
       await screen.findByRole('heading', { level: 1, name: 'Address Details' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('ENS')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ens-avatar')).not.toBeInTheDocument();
+  });
+
+  it('shows the ENS avatar beside a resolved ENS name', async () => {
+    mocks.ens = { data: 'vitalik.eth', loading: false };
+    mocks.ensAvatar = { data: 'https://example.test/vitalik-avatar.png', loading: false };
+
+    renderPage();
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'vitalik.eth' });
+    const avatar = screen.getByTestId('ens-avatar');
+    expect(avatar).toHaveAttribute('src', 'https://example.test/vitalik-avatar.png');
+    expect(avatar).toHaveAttribute('alt', '');
+    // Avatar sits in the same title row, before the heading.
+    expect(heading.parentElement?.parentElement).toContainElement(avatar);
+  });
+
+  it('renders no ENS avatar when the name has no avatar image', async () => {
+    mocks.ens = { data: 'vitalik.eth', loading: false };
+    mocks.ensAvatar = { data: null, loading: false };
+
+    renderPage();
+
+    await screen.findByRole('heading', { level: 1, name: 'vitalik.eth' });
+    expect(screen.queryByTestId('ens-avatar')).not.toBeInTheDocument();
+  });
+
+  it('shows a prominent phishing warning when the address info flags the address', async () => {
+    mocks.addressInfo.address = {
+      isContract: false,
+      phishing: {
+        tag: 'phishing',
+        labels: 'phishing; social-engineering',
+        sourceChainId: 1,
+      },
+    };
+
+    renderPage();
+
+    const warning = await screen.findByTestId('phishing-warning');
+    const alert = warning.querySelector('[data-testid="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert).toHaveAttribute('variant', 'danger');
+    expect(warning).toHaveTextContent(
+      'Known phishing address — flagged by the Forta phishing dataset (Ethereum Mainnet): phishing (phishing; social-engineering). Do not send funds to this address.',
+    );
+  });
+
+  it('names the source chain for a phishing flag that originated on another chain', async () => {
+    mocks.addressInfo.address = {
+      isContract: false,
+      phishing: { tag: 'phishing', labels: 'scam', sourceChainId: 137 },
+    };
+
+    renderPage();
+
+    const warning = await screen.findByTestId('phishing-warning');
+    expect(warning).toHaveTextContent(
+      'Known phishing address — flagged by the Forta phishing dataset (chain 137): phishing (scam). Do not send funds to this address.',
+    );
+  });
+
+  it('renders no phishing, safety or "not flagged" wording when the field is absent', async () => {
+    renderPage();
+
+    await screen.findByRole('heading', { level: 1, name: 'Address Details' });
+    expect(screen.queryByTestId('phishing-warning')).not.toBeInTheDocument();
+    expect(screen.queryByText(/phishing/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not flagged/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bsafe\b/i)).not.toBeInTheDocument();
   });
 
   it('Refresh refetches both the transaction history and the realtime balance read', async () => {

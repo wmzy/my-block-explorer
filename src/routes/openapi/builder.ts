@@ -37,7 +37,7 @@ export type ParameterObject = {
 type RequestBodyObject = {
   required: boolean;
   description?: string;
-  content: { 'application/json': { schema: ObjectSchema } };
+  content: Partial<Record<MediaTypeName, { schema: ObjectSchema }>>;
 };
 
 export type OperationObject = {

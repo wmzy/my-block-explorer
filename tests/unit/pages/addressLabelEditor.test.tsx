@@ -20,7 +20,8 @@ const mocks = vi.hoisted(() => {
         address: string;
         label: string | null;
         note: string | null;
-        source: 'builtin' | 'user';
+        source: 'builtin' | 'user' | 'pack';
+        updatedAt?: string | null;
       }
       | undefined,
       loading: false,
@@ -251,6 +252,7 @@ describe('Address label row', () => {
       label: 'Uniswap V3: SwapRouter02',
       note: null,
       source: 'builtin',
+      updatedAt: '2026-12-01T08:00:00.000Z',
     };
     renderPage();
     const mark = await screen.findByTestId('label-builtin-mark');
@@ -261,6 +263,53 @@ describe('Address label row', () => {
     );
     expect(screen.getByTestId('label-edit')).toBeInTheDocument();
     expect(screen.getByTestId('label-chip')).toHaveTextContent('Uniswap V3: SwapRouter02');
+    const updated = screen.getByTestId('label-updated');
+    expect(updated).toHaveAttribute('title', '2026-12-01T08:00:00.000Z');
+    expect(updated.textContent).toMatch(/^updated /);
+    expect(screen.queryByTestId('label-pack-mark')).not.toBeInTheDocument();
+  });
+
+  it('marks a pack-sourced label with "public pack" and shows the updated time', async () => {
+    mocks.labelQuery.data = {
+      chainId: 1,
+      address: mocks.testAddress,
+      label: 'Binance 14',
+      note: null,
+      source: 'pack',
+      updatedAt: '2026-12-24T10:00:00.000Z',
+    };
+    renderPage();
+
+    const mark = await screen.findByTestId('label-pack-mark');
+    expect(mark).toHaveTextContent('public pack');
+    expect(mark).toHaveAttribute(
+      'title',
+      'From an installed public label pack — edit to make it yours',
+    );
+    expect(screen.queryByTestId('label-builtin-mark')).not.toBeInTheDocument();
+    expect(screen.getByTestId('label-chip')).toHaveTextContent('Binance 14');
+    const updated = screen.getByTestId('label-updated');
+    expect(updated).toHaveAttribute('title', '2026-12-24T10:00:00.000Z');
+    expect(updated.textContent).toMatch(/^updated /);
+    expect(updated.textContent).not.toContain('—');
+    // Editing stays available: saving converts the row to a user label.
+    expect(screen.getByTestId('label-edit')).toBeInTheDocument();
+  });
+
+  it('omits the updated time when the label carries no timestamp', async () => {
+    mocks.labelQuery.data = {
+      chainId: 1,
+      address: mocks.testAddress,
+      label: 'Cold wallet',
+      note: null,
+      source: 'user',
+      updatedAt: null,
+    };
+    renderPage();
+
+    await screen.findByTestId('label-chip');
+    expect(screen.queryByTestId('label-updated')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('label-pack-mark')).not.toBeInTheDocument();
   });
 
   it('happy path: edit → save (trimmed) → refetch → chip appears', async () => {

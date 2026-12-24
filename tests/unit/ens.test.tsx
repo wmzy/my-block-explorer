@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { PublicClient } from 'viem';
 
 import { clearAllCaches } from '@/util/useQuery';
-import { fetchEnsName, useEnsName } from '@/services/ens';
+import { fetchEnsAvatar, fetchEnsName, useEnsAvatar, useEnsName } from '@/services/ens';
 import { resolveEnsAddress } from '@/services/ensForward';
 import { createRpcClient } from '@/util/realTimeData';
 
@@ -245,5 +245,92 @@ describe('useEnsName', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.data).toBeNull();
     expect(mockedCreateRpcClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchEnsAvatar', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const clientWithAvatar = (getEnsAvatar: PublicClient['getEnsAvatar']): PublicClient =>
+    ({ getEnsAvatar }) as unknown as PublicClient;
+
+  it('an absent name resolves undefined without touching the RPC', async () => {
+    expect(await fetchEnsAvatar(undefined)).toBeUndefined();
+    expect(await fetchEnsAvatar('')).toBeUndefined();
+    expect(mockedCreateRpcClient).not.toHaveBeenCalled();
+  });
+
+  it('a name with an avatar text record returns the resolved image URL', async () => {
+    const getEnsAvatar = vi.fn().mockResolvedValue('https://example.test/avatar.png');
+    mockedCreateRpcClient.mockResolvedValue(clientWithAvatar(getEnsAvatar));
+
+    expect(await fetchEnsAvatar('vitalik.eth')).toBe('https://example.test/avatar.png');
+    expect(mockedCreateRpcClient).toHaveBeenCalledWith(1);
+    expect(getEnsAvatar).toHaveBeenCalledWith({
+      name: 'vitalik.eth',
+      assetGatewayUrls: { ipfs: 'https://ipfs.io' },
+    });
+  });
+
+  it('a name without an avatar settles as null', async () => {
+    mockedCreateRpcClient.mockResolvedValue(clientWithAvatar(vi.fn().mockResolvedValue(null)));
+
+    expect(await fetchEnsAvatar('nobody.eth')).toBeNull();
+  });
+
+  it('an RPC failure settles as null — the lookup never throws', async () => {
+    mockedCreateRpcClient.mockResolvedValue(
+      clientWithAvatar(vi.fn().mockRejectedValue(new Error('ENS resolver down'))),
+    );
+
+    expect(await fetchEnsAvatar('vitalik.eth')).toBeNull();
+  });
+});
+
+describe('useEnsAvatar', () => {
+  beforeEach(() => {
+    clearAllCaches();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    clearAllCaches();
+  });
+
+  it('settles the resolved avatar URI for a resolved name', async () => {
+    const getEnsAvatar = vi.fn().mockResolvedValue('https://example.test/avatar.png');
+    mockedCreateRpcClient.mockResolvedValue({ getEnsAvatar } as unknown as PublicClient);
+
+    const { result } = renderHook(() => useEnsAvatar('vitalik.eth'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data).toBe('https://example.test/avatar.png');
+    expect(getEnsAvatar).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unresolved ENS name (null or empty) never resolves an avatar or touches the RPC', async () => {
+    const { result } = renderHook(() => useEnsAvatar(null));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data).toBeNull();
+    expect(mockedCreateRpcClient).not.toHaveBeenCalled();
+
+    const empty = renderHook(() => useEnsAvatar(''));
+    await waitFor(() => expect(empty.result.current.loading).toBe(false));
+    expect(empty.result.current.data).toBeNull();
+    expect(mockedCreateRpcClient).not.toHaveBeenCalled();
+  });
+
+  it('a name without an avatar settles as null', async () => {
+    mockedCreateRpcClient.mockResolvedValue({
+      getEnsAvatar: vi.fn().mockResolvedValue(null),
+    } as unknown as PublicClient);
+
+    const { result } = renderHook(() => useEnsAvatar('nobody.eth'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data).toBeNull();
   });
 });

@@ -88,6 +88,39 @@ describe('collectBackupParts — honest degradation', () => {
     ]);
   });
 
+  it('excludes public-pack labels from backups and explains why in the notes', async () => {
+    mockGet.mockResolvedValueOnce({
+      labels: [
+        {
+          chainId: 1,
+          address: '0x1234567890abcdef1234567890abcdef12345678',
+          label: 'Mine',
+          note: null,
+          source: 'user',
+          updatedAt: '2026-12-24T10:30:00.000Z',
+        },
+        {
+          chainId: 1,
+          address: '0x0000000000001ff3684f28c67538d4d072c22734',
+          label: '0x: Allowance Holder',
+          note: 'eth-labels category: 0x-protocol',
+          source: 'pack',
+          updatedAt: '2026-12-24T10:31:00.000Z',
+        },
+      ],
+    });
+    mockGet.mockResolvedValueOnce({ chains: [] });
+    mockGet.mockResolvedValueOnce({ configs: [] });
+
+    const parts = await collectBackupParts();
+
+    expect(parts.labels).toHaveLength(1);
+    expect(parts.labels[0]?.label).toBe('Mine');
+    expect(parts.notes).toEqual([
+      '1 public-pack label(s) skipped — reinstall the metadata pack on the Ops page instead',
+    ]);
+  });
+
   it('never writes a redacted RPC URL into a backup', async () => {
     mockGet.mockResolvedValueOnce({
       labels: [

@@ -10,6 +10,14 @@ import TokenPage from '@/views/Token';
 import { readViewedTokens } from '@/services/tokenDirectory';
 import type { TokenOverviewReads } from '@/services/tokenMetadata';
 
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  return {
+    ...actual,
+    useMetadataPacks: () => ({ data: undefined, loading: false, error: undefined }),
+  };
+});
+
 const TEST_ADDRESS = `0x${'a1'.repeat(20)}`;
 const TEST_CHECKSUMMED = getAddress(TEST_ADDRESS);
 

@@ -52,6 +52,8 @@ describe('seedBuiltinLabels', () => {
       expect(row.source).toBe('builtin');
       expect(row.address).toMatch(/^0x[0-9a-f]{40}$/);
       expect(typeof row.label).toBe('string');
+      expect(row.createdAt).toBeInstanceOf(Date);
+      expect(row.updatedAt).toBeInstanceOf(Date);
     }
     expect(inserts[0]?.conflict?.target).toEqual([addressLabels.chainId, addressLabels.address]);
   });

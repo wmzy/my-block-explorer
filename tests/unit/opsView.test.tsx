@@ -39,6 +39,35 @@ vi.mock('@/views/Home/Landing', () => ({
   readRememberedChainId: () => 1,
 }));
 
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  const pack = {
+    id: 'token-logos',
+    name: 'Token logos',
+    description: 'Token icons keyed by chain and address.',
+    source: 'Trust Wallet assets',
+    sourceUrl: 'https://github.com/trustwallet/assets',
+    license: 'MIT',
+    notes: 'Catalog-only; downloaded on demand.',
+    datasets: [{ label: 'ethereum tokenlist.json', chainId: 1, url: 'https://example.test/a' }],
+    installed: true,
+    installedAt: '2026-12-24T10:00:00.000Z',
+    updatedAt: '2026-12-24T10:00:00.000Z',
+    itemCount: 120,
+    inCatalog: true,
+  };
+  return {
+    ...actual,
+    useMetadataPacks: () => ({
+      data: { packs: [pack] },
+      loading: false,
+      error: undefined,
+      fetching: false,
+      refetch: vi.fn(),
+    }),
+  };
+});
+
 const refetch = vi.fn();
 
 const FULL_ARTIFACTS: OpsArtifacts = {
@@ -215,6 +244,21 @@ describe('cards render from a full summary', () => {
     expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '1' })).toBeInTheDocument();
     expect(screen.getByText(/no per-client data/i)).toBeInTheDocument();
+  });
+
+  it('renders the metadata packs card with the catalog-only install flow and labels CSV tools', async () => {
+    await renderOps();
+
+    const card = screen.getByTestId('ops-metadata-packs-card');
+    expect(card).toBeInTheDocument();
+    expect(within(card).getByText('Metadata packs')).toBeInTheDocument();
+    expect(within(card).getByTestId('ops-pack-row')).toBeInTheDocument();
+    expect(within(card).getByText('Token logos')).toBeInTheDocument();
+    expect(within(card).getByTestId('labels-csv-export')).toBeInTheDocument();
+    expect(within(card).getByTestId('labels-csv-import')).toHaveAttribute(
+      'accept',
+      '.csv,text/csv',
+    );
   });
 
   it('renders the mandatory Backup & Durability card with the three-modes copy', async () => {

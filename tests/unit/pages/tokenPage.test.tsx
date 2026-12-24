@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import '@testing-library/jest-dom/vitest';
 import TokenPage from '@/views/Token';
+import { getApiBase } from '@/util/apiBase';
 import { resetPricesForTests } from '@/services/prices';
 import type { TokenOverviewReads } from '@/services/tokenMetadata';
 import type { TokenTransfer, TokenTransferPage } from '@/services/tokenTransfers';
@@ -147,6 +148,40 @@ vi.mock('@/util/realTimeData', () => ({
   })),
 }));
 
+const { mockUseMetadataPacks } = vi.hoisted(() => ({ mockUseMetadataPacks: vi.fn() }));
+
+vi.mock('@/services/metadataPacks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/metadataPacks')>();
+  return {
+    ...actual,
+    useMetadataPacks: (...args: unknown[]) => mockUseMetadataPacks(...args),
+  };
+});
+
+const tokenLogoPack = (installed: boolean) => ({
+  data: {
+    packs: [
+      {
+        id: 'token-logos',
+        name: 'Token logos',
+        description: 'Token icons',
+        source: 'Trust Wallet',
+        sourceUrl: 'https://example.test/logos',
+        license: 'MIT',
+        notes: '',
+        datasets: [],
+        installed,
+        installedAt: installed ? '2026-12-24T10:00:00.000Z' : null,
+        updatedAt: installed ? '2026-12-24T10:00:00.000Z' : null,
+        itemCount: installed ? 10 : null,
+        inCatalog: true,
+      },
+    ],
+  },
+  loading: false,
+  error: undefined,
+});
+
 const renderPage = (path = `/chain/1/token/${mocks.testAddress}`) =>
   renderAtRoutes(path, [
     { path: '/chain/:chainId/token/:address', component: () => Promise.resolve(TokenPage) },
@@ -192,6 +227,7 @@ const STANDARD_ERC20_ABI = JSON.stringify([
 describe('Token page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseMetadataPacks.mockReturnValue(tokenLogoPack(false));
     mocks.contractCode = '0x608060405234801561000f57600080fd5b50';
     mocks.contractCodeLoading = false;
     mocks.contractCodeError = undefined;
@@ -228,6 +264,30 @@ describe('Token page', () => {
     expect(contractLink?.getAttribute('href')).toBe(`/chain/1/contract/${mocks.testAddress}`);
     const addressLink = screen.getByText('View as address →').closest('a');
     expect(addressLink?.getAttribute('href')).toBe(`/chain/1/address/${mocks.testAddress}`);
+  });
+
+  it('shows no token logo while the token-logos pack is not installed', async () => {
+    renderPage();
+
+    await screen.findByRole('heading', { level: 1, name: 'Mock Token (MCK)' });
+    expect(screen.queryByTestId('token-logo')).not.toBeInTheDocument();
+  });
+
+  it('renders a 32px token logo beside the title once the token-logos pack is installed', async () => {
+    mockUseMetadataPacks.mockReturnValue(tokenLogoPack(true));
+    renderPage();
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Mock Token (MCK)' });
+    const logo = await screen.findByTestId('token-logo');
+    expect(logo).toHaveAttribute('width', '32');
+    expect(logo).toHaveAttribute('height', '32');
+    expect(logo).toHaveAttribute(
+      'src',
+      `${getApiBase()}/api/chains/1/tokens/${mocks.testAddress}/logo`,
+    );
+    const titleRow = heading.parentElement?.parentElement;
+    expect(titleRow).not.toBeNull();
+    expect(titleRow).toContainElement(logo);
   });
 
   it('renders the overview grid with the existing honesty semantics', async () => {

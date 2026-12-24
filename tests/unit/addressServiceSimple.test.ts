@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createAddressService, addressService } from '@/services/AddressService';
 import { resetIndexedSourceCache } from '@/config/indexedSources';
+import type { PhishingFlag } from '@/types/metadata';
 
 describe('AddressService - Basic Tests', () => {
   describe('factory', () => {
@@ -27,12 +28,19 @@ describe('AddressService - Basic Tests', () => {
 
 const TEST_ADDRESS = '0x1234567890abcdef1234567890abcdef12345678' as const;
 
-const makeServiceWithClient = (client: Record<string, unknown>) =>
+// lookupPhishing is faked default-null so these service tests stay hermetic (no per-worker
+// DuckDB touch); individual tests override it to exercise the flagged/error paths.
+const makeServiceWithClient = (
+  client: Record<string, unknown>,
+  extra: { lookupPhishing?: (address: string) => Promise<PhishingFlag | null> } = {},
+) =>
   createAddressService({
     db: {} as any,
     indexedAddresses: {} as any,
     rpcManager: { getClient: vi.fn().mockResolvedValue(client) } as any,
     contractSourceService: {} as any,
+    lookupPhishing: vi.fn(async () => null),
+    ...extra,
   });
 
 describe('AddressService - getAddressTransactions coverage mapping', () => {
@@ -302,6 +310,49 @@ describe('AddressService - getAddressInfo payload contract', () => {
     });
     expect('balance' in result).toBe(false);
     expect('transactionCount' in result).toBe(false);
+  });
+
+  it('attaches the phishing flag when the lookup returns one', async () => {
+    const flag: PhishingFlag = { tag: 'Fake_Phishing3901', labels: 'phish-hack', sourceChainId: 1 };
+    const lookupPhishing = vi.fn(async () => flag);
+    const service = makeServiceWithClient(
+      { getCode: vi.fn().mockResolvedValue('0x') },
+      { lookupPhishing },
+    );
+
+    const result = await service.getAddressInfo(1, TEST_ADDRESS);
+
+    expect(lookupPhishing).toHaveBeenCalledWith(TEST_ADDRESS);
+    expect(result.phishing).toEqual(flag);
+  });
+
+  it('omits the phishing property entirely when the address is unflagged', async () => {
+    const lookupPhishing = vi.fn(async () => null);
+    const service = makeServiceWithClient(
+      { getCode: vi.fn().mockResolvedValue('0x') },
+      { lookupPhishing },
+    );
+
+    const result = await service.getAddressInfo(1, TEST_ADDRESS);
+
+    expect(lookupPhishing).toHaveBeenCalledWith(TEST_ADDRESS);
+    expect('phishing' in result).toBe(false);
+    expect(Object.hasOwn(result, 'phishing')).toBe(false);
+  });
+
+  it('omits the phishing property when the lookup throws — the lookup is advisory', async () => {
+    const lookupPhishing = vi.fn(async () => {
+      throw new Error('phishing table missing');
+    });
+    const service = makeServiceWithClient(
+      { getCode: vi.fn().mockResolvedValue('0x') },
+      { lookupPhishing },
+    );
+
+    const result = await service.getAddressInfo(1, TEST_ADDRESS);
+
+    expect(result).toMatchObject({ chainId: 1, address: TEST_ADDRESS, isContract: false });
+    expect('phishing' in result).toBe(false);
   });
 });
 

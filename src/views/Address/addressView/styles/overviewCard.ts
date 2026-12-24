@@ -48,6 +48,22 @@ export const labelBuiltinMark = css`
   white-space: nowrap;
 `;
 
+export const labelPackMark = css`
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-text-muted);
+  white-space: nowrap;
+`;
+
+export const labelUpdated = css`
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-text-muted);
+  white-space: nowrap;
+
+  @media (max-width: 768px) {
+    white-space: normal;
+  }
+`;
+
 export const labelAddButton = css`
   border: none;
   background: none;
