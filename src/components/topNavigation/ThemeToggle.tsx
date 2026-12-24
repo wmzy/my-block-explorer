@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t, useLocale } from '@/i18n';
 import {
   nextThemePreference,
   readThemePreference,
@@ -45,9 +46,13 @@ function ThemeIcon({ mode }: { mode: ThemePreference }) {
 }
 
 export function ThemeToggle() {
+  useLocale();
   const [mode, setMode] = useState<ThemePreference>(readThemePreference);
   const next = nextThemePreference(mode);
-  const label = `Theme: ${mode}. Switch to ${next}`;
+  const label = t('shell.themeToggle.label', {
+    mode: t(`shell.themeMode.${mode}`),
+    next: t(`shell.themeMode.${next}`),
+  });
 
   const cycleTheme = () => {
     setMode(next);

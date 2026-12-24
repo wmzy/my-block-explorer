@@ -1044,7 +1044,7 @@ quadrantChart
 
 | 条目             | 现状                                                                            | 说明                                                                                                               | 前置     |
 | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
-| i18n             | 基础设施 + 壳层 + 诚实度与状态层已落地（W0、W1，2026-12-24）：目录/运行时、`be:locale`、Settings 语言选择、haze-ui `LocaleProvider`、`nav.*`、coverage 词汇与路由 detail 双语、状态页/错误态/Setup/ChainResetBanner、通用 toast；其余文案待按波次外置 | 先做 zh-CN；方案见 [i18n-design-zh.md](./i18n-design-zh.md)，ADR [0011](./adr/0011-i18n-messages-zh-cn.md)（决策 6） | W2–W6 进行中 |
+| i18n             | 基础设施、诚实度与状态层、壳层 + Home/Blocks/Transactions/Search、Address 已落地（W0–W3，2026-12-24/25）：目录/运行时、`be:locale`、Settings 语言选择、haze-ui `LocaleProvider`、coverage 词汇与路由 detail 双语、状态页/错误态/Setup/ChainResetBanner、通用 toast、TopNavigation/CommandPalette/SearchBox/ChainSelector/ThemeToggle/ServiceSetup shell/RpcConfig、Home/Blocks/Transactions/交易详情卡片/Search 页、共享 UI 原语（`ui.*`）、地址页（概览/标签编辑器/覆盖度 detail/活动 tabs/筛选栏/TokenTransfers/InternalTxns/NftHoldings/BalanceHistory/Approvals/DeepScan/IndexSourceControl）；全目录 1,295 key；其余视图与动态文案待 W4–W6 | 先做 zh-CN；方案见 [i18n-design-zh.md](./i18n-design-zh.md)，ADR [0011](./adr/0011-i18n-messages-zh-cn.md)（决策 6） | W4–W6 进行中 |
 | Blob 内容内置    | 交易页只有版本化哈希和 Blobscan 外链                                            | `eth_getBlobSidecars` 或信标层 `blob_sidecars` 取保留期内的 blob，Blobscan API v2 回退；超出保留期标 `unavailable` | —        |
 | 离线签名库       | `SignatureService`：openchain 签名缓存，带负 TTL                                | openchain 导出端点、Sourcify 签名库 Parquet 一键导入 DuckDB；断网也能解方法名                                      | —        |
 | Vyper 验证       | 本地编译只支持 solc                                                             | 先经 Sourcify 透传；本地 vyper 编译后置                                                                            | 8.1      |
@@ -1086,6 +1086,26 @@ quadrantChart
 - **测试**：`dataCoverageManifest.test.ts` 改为双语 detail 非空 + `detailKey` 前缀；新 `i18nW1.test.tsx`（7：coverage 词/徽章实时切换、NotFound、Loading/Error/Empty/BackendOffline、ErrorBoundary、Setup HTTPS/复制、ChainResetBanner 中文 note/toast、useCopyLabel）、`i18nW1RouterError.test.tsx`（2）；`clipboard.test.ts` +2（zh 默认成功/失败文案）、`pwa.test.ts` +1（zh 更新提示）。英文断言零删除。
 - **偏差**：`Coverage/Legend` 的定义/示例正文与 `ServiceSetup` 的 DiscoveryGate/ScanningScreen/DegradedModeBanner/SwitchedBackendBanner/ConnectionStatus 留待 W2/W5；`adminGate` 常量与其他 403 调用点留待 W6；英文 coverage 词保持迁移前原文（`cached` 等），中文按 §8.1 的 `已缓存（不可变）`；`ErrorState`/`EmptyState` 默认值与 CopyButton 顺带外置。
 - **验证**：见交付说明（`pnpm typecheck`、`pnpm lint`、定向测试、`vitest --changed`、`pnpm build`、真实浏览器冒烟）。
+
+#### W2 壳层 + Blocks + Transactions（已完成，2026-12-24）
+
+- **目录**：新增 `shell`（52）、`home`（125）、`blocks`（90）、`transactions`（87）、`txCards`（168）、`rpcConfig`（91）、`palette`（27）、`search`（57）、`ui`（46），`common` 增 `chainPageInfo`；全目录 860 key。实测 JSON en 58.6 KB / zh 41.2 KB，gzip en 17.4 KB / zh 19.4 KB / 合并 36.9 KB（继续静态 import）。
+- **壳层**：`TopNavigation`（palette 触发器）、`ChainSelector` + `AddCustomChainForm`、`ThemeToggle`（zh mode 名也译为浅色/深色/跟随系统）、`BackendVersionChip`、`CommandPalette`（actions/filter 随 locale 重算）、`SearchBox`、`ServiceSetup` 其余壳层（ConnectionStatus/DegradedModeBanner/SwitchedBackendBanner/ScanningScreen）、`RpcConfig` 全量（保留 W0 的 `settings.language.*`）。
+- **Home + Blocks + Transactions + Search**：`Home`（hero/stats/Gas 面板/Watchlist/GettingStarted/UnsupportedChainState）、`Blocks`（列表/详情/内部交易 + `internalTxnsShared`，`TRUNCATED_LIST_NOTE` 常量改自订阅 `TruncatedListNote` 组件并做 Address 1 行切换）、`Transactions`（List/Pending/Detail/CallTrace/methodColumn/RawDataBlock）、`Transactions/detail/*` 13 张卡片、`/search` 页 + `degradedReasons`。
+- **共享 UI 原语**：`DataTable`/`Pagination`、`RefreshButton`、`TxStatusBadge`、`NewBlocksNotice`、`AddressQr`、`RawJson`、`UnitToggle`、`SegmentedProgressBar`、`TokenOverviewFacts`、`NftThumb`、`TracedProgress` 统一用 `ui.*`，供后续视图复用。
+- **提前落地的动态文案**：`gasWindowLabel()`（`services/gasHistory.ts`）改为调用期 `t()`（`home.gas.window.*` / `home.gas.windowNoBlocks`），en 输出逐字不变。
+- **浏览器冒烟抓到的布局修复**：中文「搜索」按钮因无断行点被 flex 压成两行（英文 Search 无此问题）→ `topNavigation/styles/search.ts` 加 `flex-shrink: 0; white-space: nowrap`。
+- **测试**：新 8 个文件 `tests/unit/i18nW2{Shell,Home,Blocks,TxCards,TxCore,RpcConfig,SearchPalette,Ui}.test.tsx`（48 用例）；既有 66 文件 762 用例零改动全绿；全量 `vitest --maxWorkers=4` 与 `pnpm build` 通过；真实浏览器（Anvil 1.7.1 + 一次性 DuckDB）验证中文页面、即时切换、命令面板/链选择器/Settings、390px 7 页面无溢出、无 console 错误。
+- **留待后续**：`Address` 自有文案（W3）、`Contract`（W4）、其余视图与 `Coverage/Legend` 正文（W5）；动态时间/错误/标题、`evmDisassemble` 描述、`UsdValue` title（W6）；`views/index.tsx` 的 `ContractSkeleton` 随 W4。
+
+#### W3 Address（已完成，2026-12-25）
+
+- **目录**：新增 `address`（200）、`addressActivity`（178）、`addressScan`（57）；全目录 1,295 key；JSON en 94.2 KB / zh 93.1 KB，gzip en 25.5 / zh 28.3 / 合并 53.8 KB（继续静态 import）。
+- **范围**：地址页 19 个源文件全部外置——`index.tsx`、`coverage.ts`、`summaryStats.ts`、`sectionAnchors.ts`、`addressView/*`、`CrossChainStrip`、`KnownTokens`、`TxFilterBar`、`TokenTransfers`、`InternalTxns`、`NftHoldings`、`BalanceHistory`、`approvals`、`DeepScan`、`IndexSourceControl`；顶层页面/面板自调 `useLocale()`；模块级标签表改调用期 `t()`。
+- **整合修正**：目录禁止前后空白 → 删除重复 `address.tokenOverview.rawUnitsNote` 改用 `ui.token.rawUnitsNote`（JSX 保留原空格）；InternalTxns scope note 合并为 `scopeNote` / `scopeNoteWithDeeper` 整句；zh 用词对齐（发送方/接收方、外部区块浏览器、浏览器后端本地数据库等）。
+- **测试**：新 `i18nW3Address`（6）+ `i18nW3Activity`（7）+ `i18nW3Scan`（16）= 29 用例；既有 19 文件 358 用例零改动绿；全量 `vitest --maxWorkers=4` 454 文件 6,163 通过 / 2 跳过；`pnpm typecheck`、`pnpm lint`（0 errors）、`pnpm build` 通过；真实浏览器（Anvil + 一次性 DuckDB，ERC-20/ERC-721 + Multicall3）验证即时切换、标签/审批/余额/NFT/筛选校验/内部交易/索引源/深度扫描完成态、390px 无溢出。
+- **既有缺陷（冒烟暴露，未修）**：深度扫描完成后后端 `reason: 'deep-scan'` 不被前端 `txUnavailabilityReasonSchema` 接受（地址交易/内部交易报 payload 错、覆盖度变不可用）；`POST .../scan` 的 pending 响应 `cursorBlock: -1` 被 `parseScanJob` 拒（界面报 `Malformed scan job response`，任务仍在跑）。两者在 HEAD 即存在（commit 137e80d）。
+- **留待后续**：`Contract`（W4）；Tokens/Token/Charts/Broadcast/Dev/Tools/Sql/Signatures/Ops/Coverage Legend/Help 索引（W5）；时间/错误/`metaDescribe`/Help 长文（W6）。
 
 ## 11. 不做
 

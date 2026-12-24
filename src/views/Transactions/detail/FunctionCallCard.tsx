@@ -5,6 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { monoStyle } from '@/components/ui/DataTable';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 
+import { t, useLocale } from '@/i18n';
+
 import { ProtocolRouterChip } from '@/views/Transactions/methodColumn';
 
 import type { SignatureOutcome } from '@/services/signatures';
@@ -26,6 +28,7 @@ export function FunctionCallCard({
   abi: Abi | null;
   resolvedFunction: SignatureOutcome | undefined;
 }) {
+  useLocale();
   const hasInput = inputData !== undefined && inputData !== '' && inputData !== '0x';
   if (!hasInput || !toAddress) return null;
 
@@ -35,11 +38,11 @@ export function FunctionCallCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Function Call</CardTitle>
+        <CardTitle>{t('txCards.call.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <InfoGrid>
-          <InfoItem label="Method">
+          <InfoItem label={t('txCards.label.method')}>
             <ProtocolRouterChip chainId={chainId} toAddress={toAddress} />
             {selector !== null ? (
               <>
@@ -47,18 +50,18 @@ export function FunctionCallCard({
                 {decoded === null && <ResolvedSignatureName outcome={resolvedFunction} />}
               </>
             ) : (
-              <span className={monoStyle}>Unknown</span>
+              <span className={monoStyle}>{t('ui.txStatus.unknown')}</span>
             )}
           </InfoItem>
           {decoded !== null && (
-            <InfoItem label="Function">
+            <InfoItem label={t('txCards.label.function')}>
               <span className={monoStyle}>
                 {`${decoded.functionName}(${formatCallArgs(decoded.args)})`}
               </span>
             </InfoItem>
           )}
         </InfoGrid>
-        <RawDataBlock title="Raw Input" data={inputData} />
+        <RawDataBlock title={t('txCards.call.rawInputTitle')} data={inputData} />
       </CardContent>
     </Card>
   );

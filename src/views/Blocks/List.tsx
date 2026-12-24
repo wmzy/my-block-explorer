@@ -23,6 +23,7 @@ import { describeBlockProducer } from '@/util/blockRpcData';
 import { cellText, formatNumber, formatRelativeTime } from '@/util/format';
 import { gasUsageShare } from '@/util/gasShare';
 import { errorMessage } from '@/util/errorHandler';
+import { t, useLocale } from '@/i18n';
 
 const LIMIT = 20;
 
@@ -59,6 +60,7 @@ export const formatGasUsage = (used: string, limit: string): string => gasUsageS
 const formatMiner = cellText;
 
 export default function BlocksList() {
+  useLocale();
   const { params, router } = useMatched();
   const setSearch = useSetSearch(searchSchema);
   const { page } = useSearch(searchSchema);
@@ -118,6 +120,13 @@ export default function BlocksList() {
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, '/blocks', { replace: true });
 
+  const pageInfoParts = [t('ui.pagination.page', { page })];
+  if (frameHead !== null) {
+    pageInfoParts.push(t('blocks.list.pageLatest', { block: formatNumber(Number(frameHead)) }));
+  }
+  if (reachedGenesis) pageInfoParts.push(t('blocks.list.reachedGenesis'));
+  const pageInfo = pageInfoParts.join(' • ');
+
   if (!chainInfo) {
     return (
       <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
@@ -131,12 +140,12 @@ export default function BlocksList() {
         <div className={listToolbar}>
           <div className={headerRow}>
             <PageHeader
-              title="Blocks"
+              title={t('nav.blocks')}
               chainInfo={chainPageInfo(currentChainId)}
             />
             {getChainType(currentChainId) === 'testnet' && (
               <Badge variant="warning" size="sm">
-                Testnet
+                {t('blocks.badge.testnet')}
               </Badge>
             )}
           </div>
@@ -147,22 +156,24 @@ export default function BlocksList() {
 
         {error && (
           <ErrorState
-            message={errorMessage(error, 'Failed to fetch blocks')}
+            message={errorMessage(error, t('blocks.list.fetchFailed'))}
             onRetry={refetch}
           />
         )}
 
-        {!loading && !error && blocks.length === 0 && <EmptyState message="No blocks found" />}
+        {!loading && !error && blocks.length === 0 && (
+          <EmptyState message={t('blocks.list.empty')} />
+        )}
 
         {blocks.length > 0 && (
-          <DataTable caption="Blocks">
+          <DataTable caption={t('nav.blocks')}>
             <thead>
               <tr>
-                <th>Block</th>
-                <th>Age</th>
-                <th>Txn</th>
-                <th>Gas Used</th>
-                <th>Miner</th>
+                <th>{t('blocks.field.block')}</th>
+                <th>{t('blocks.field.age')}</th>
+                <th>{t('blocks.field.txn')}</th>
+                <th>{t('blocks.field.gasUsed')}</th>
+                <th>{t('blocks.field.miner')}</th>
               </tr>
             </thead>
             <tbody>
@@ -181,7 +192,9 @@ export default function BlocksList() {
                         </TypedLink>
                         {finality && (
                           <Badge variant={finality === 'finalized' ? 'default' : 'info'} size="sm">
-                            {finality === 'finalized' ? 'Finalized' : 'Safe'}
+                            {finality === 'finalized'
+                              ? t('blocks.badge.finalized')
+                              : t('blocks.badge.safe')}
                           </Badge>
                         )}
                       </div>
@@ -198,7 +211,7 @@ export default function BlocksList() {
                         />
                       ) : (
                         <span className={minerNotExposedNote}>
-                          Validator not exposed by this chain’s RPC
+                          {t('blocks.validatorNotExposed')}
                         </span>
                       )}
                     </td>
@@ -220,16 +233,14 @@ export default function BlocksList() {
         {blocks.length > 0 && (
           <Pagination
             page={page}
-            pageInfo={`Page ${page}${
-              frameHead !== null ? ` • Latest block: ${formatNumber(Number(frameHead))}` : ''
-            }${reachedGenesis ? ' • Reached genesis' : ''}`}
+            pageInfo={pageInfo}
             hasPrev={page > 1}
             hasNext={blocks.length >= LIMIT && !reachedGenesis}
             onPrev={() =>
               void setSearch(prev => ({ ...prev, page: String(Math.max(1, page - 1)) }))}
             onNext={() => void setSearch(prev => ({ ...prev, page: String(page + 1) }))}
-            prevLabel="Newer"
-            nextLabel="Older"
+            prevLabel={t('blocks.list.newer')}
+            nextLabel={t('blocks.list.older')}
           />
         )}
       </PageContainer>

@@ -11,6 +11,7 @@ import {
   lazyHeaderTitleRowStyle,
 } from '@/components/ui/LazyCollapsibleHeader';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import { HEX_ADDRESS_RE } from '@/util/address';
 import { fetchCallTraceTree } from '@/util/callTraceRpc';
 import { formatNumber, formatPercentage, formatValue } from '@/util/format';
@@ -157,6 +158,16 @@ const gasShareLabel = (nodeGasUsed: bigint, txGasUsed: bigint): string => {
   return formatPercentage(percent, 1);
 };
 
+const traceHeaderMeta = (root: CallTraceNode): string => {
+  const base = t('transactions.trace.meta', { calls: countNodes(root), depth: maxDepth(root) });
+  const failed = countFailedCalls(root);
+  if (failed === 0) return base;
+  return t('txCards.opcode.metaJoin', {
+    first: base,
+    second: t('txCards.opcode.metaFailed', { count: failed }),
+  });
+};
+
 function DecodedArgValue({ value }: { value: string }) {
   const display = HEX_ADDRESS_RE.test(value) ? truncatedAddress(value) : shortenValue(value);
   if (display === value) return <span>{display}</span>;
@@ -175,7 +186,8 @@ function DecodedCallLine({ call, ambiguous }: { call: DecodedFrameCall; ambiguou
           <DecodedArgValue value={arg.value} />
           {arg.childIndex !== null && (
             <span data-testid="trace-nested-ref" className={traceNestedRefStyle} title={arg.value}>
-              {` → call #${arg.childIndex}`}
+              {' '}
+              {t('transactions.trace.nestedRef', { index: arg.childIndex })}
             </span>
           )}
         </span>
@@ -188,7 +200,8 @@ function DecodedCallLine({ call, ambiguous }: { call: DecodedFrameCall; ambiguou
       )}
       {call.outputs !== null && call.outputs.length > 0 && (
         <span data-testid="trace-return-values" className={traceReturnValuesStyle}>
-          {' → returns '}
+          {' '}
+          {t('transactions.trace.returns')}{' '}
           {call.outputs.map((output, index) => (
             <span key={`${output.path}#${index}`}>
               {index > 0 && ', '}
@@ -247,7 +260,7 @@ function TraceNodeRow({
             href={`/chain/${chainId}/address/${node.to}`}
           />
         ) : (
-          <span className={traceMutedStyle}>target not reported</span>
+          <span className={traceMutedStyle}>{t('transactions.trace.targetNotReported')}</span>
         )}
         {node.value !== null && node.value > 0n && (
           <span className={traceMutedStyle} title={`${node.value.toString()} wei`}>
@@ -271,15 +284,17 @@ function TraceNodeRow({
         ))}
       {(node.error !== null || node.revertReason !== null) && (
         <div className={traceErrorStyle}>
-          {node.error !== null && <div>{`error: ${node.error}`}</div>}
+          {node.error !== null && (
+            <div>{t('blocks.internalTxns.rowError', { message: node.error })}</div>
+          )}
           {decodedRevert === null && node.revertReason !== null && (
-            <div>{`revert: ${node.revertReason}`}</div>
+            <div>{t('blocks.internalTxns.rowRevert', { reason: node.revertReason })}</div>
           )}
         </div>
       )}
       {decodedRevert !== null && (
         <div data-testid="trace-decoded-revert" className={traceErrorStyle}>
-          {`revert: ${decodedRevert.text}`}
+          {t('blocks.internalTxns.rowRevert', { reason: decodedRevert.text })}
         </div>
       )}
       {node.calls.length > 0 && (
@@ -316,6 +331,7 @@ type CallTraceCardProps = {
 };
 
 export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps) {
+  useLocale();
   const [state, setState] = useState<TraceState>({ phase: 'idle' });
   const [mode, setMode] = useState<TraceMode>('decoded');
   const [abiMap, setAbiMap] = useState<ReadonlyMap<string, readonly TraceAbiCandidate[]>>(
@@ -388,12 +404,7 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
     [state, abiMap],
   );
 
-  const headerMeta =
-    state.phase === 'loaded'
-      ? `${countNodes(state.root)} calls · depth ${maxDepth(state.root)}${
-        countFailedCalls(state.root) > 0 ? ` · ${countFailedCalls(state.root)} failed` : ''
-      }`
-      : null;
+  const headerMeta = state.phase === 'loaded' ? traceHeaderMeta(state.root) : null;
 
   let txGasUsedBigint: bigint | null = null;
   if (txGasUsed !== undefined && txGasUsed !== null && txGasUsed !== '') {
@@ -414,28 +425,29 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
           testId="call-trace-header"
         >
           <div className={lazyHeaderTitleRowStyle}>
-            <CardTitle>Call Trace</CardTitle>
+            <CardTitle>{t('transactions.trace.title')}</CardTitle>
             {headerMeta !== null && <span className={lazyHeaderMetaStyle}>{headerMeta}</span>}
           </div>
         </LazyCollapsibleHeader>
       </CardHeader>
       {expanded && (
         <CardContent>
-          {state.phase === 'loading' && <p className={statusTextStyle}>Fetching call trace…</p>}
+          {state.phase === 'loading' && (
+            <p className={statusTextStyle}>{t('transactions.trace.fetching')}</p>
+          )}
           {state.phase === 'unsupported' && (
             <p className={statusTextStyle} data-testid="call-trace-unsupported">
-              Call trace not supported by this RPC — the endpoint does not implement
-              debug_traceTransaction. Everything else on this page is unaffected.
+              {t('transactions.trace.unsupported')}
             </p>
           )}
           {state.phase === 'empty' && (
             <p className={statusTextStyle} data-testid="call-trace-empty">
-              No calls recorded.
+              {t('transactions.trace.empty')}
             </p>
           )}
           {state.phase === 'error' && (
             <ErrorState
-              message="Failed to fetch the call trace from this RPC."
+              message={t('transactions.trace.fetchFailed')}
               onRetry={() => void runFetch()}
             />
           )}
@@ -449,7 +461,7 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
                   data-testid="call-trace-mode-decoded"
                   onClick={() => setMode('decoded')}
                 >
-                  Decoded
+                  {t('transactions.trace.mode.decoded')}
                 </button>
                 <button
                   type="button"
@@ -458,17 +470,20 @@ export function CallTraceCard({ chainId, txHash, txGasUsed }: CallTraceCardProps
                   data-testid="call-trace-mode-raw"
                   onClick={() => setMode('raw')}
                 >
-                  Raw
+                  {t('transactions.trace.mode.raw')}
                 </button>
               </div>
               {mode === 'decoded' && targets.length > 0 && abiTimedOut === null && (
                 <p className={statusTextStyle} data-testid="call-trace-abi-pending">
-                  Resolving contract ABIs…
+                  {t('transactions.trace.abiPending')}
                 </p>
               )}
               {mode === 'decoded' && abiTimedOut !== null && abiTimedOut.length > 0 && (
                 <p className={statusTextStyle} data-testid="call-trace-abi-timeout">
-                  {`ABI lookup stopped after ${TRACE_ABI_BUDGET_MS / 1000}s — ${abiTimedOut.length} address(es) show selectors only.`}
+                  {t('transactions.trace.abiTimeout', {
+                    seconds: TRACE_ABI_BUDGET_MS / 1000,
+                    count: abiTimedOut.length,
+                  })}
                 </p>
               )}
               <div className={traceTreeStyle}>

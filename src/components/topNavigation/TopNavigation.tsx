@@ -5,6 +5,7 @@ import { useControl } from 'react-use-control';
 import RpcConfig from '../RpcConfig';
 import { openCommandPalette } from '../CommandPalette';
 import { monoStyle } from '@/components/ui/DataTable';
+import { t, useLocale } from '@/i18n';
 import { goTo } from './goTo';
 import { nav, navInner, logoStyle, logoText, rightControls } from './styles/bar';
 import { paletteTrigger, paletteTriggerKey } from './styles/controls';
@@ -34,6 +35,7 @@ export default function TopNavigation({
   onSearch,
   searchPlaceholder,
 }: TopNavigationProps) {
+  useLocale();
   const router = useRouter();
   const [, setShowRpcConfig, rpcConfigControl] = useControl<boolean>(null, false);
   const navRef = React.useRef<HTMLElement>(null);
@@ -58,6 +60,9 @@ export default function TopNavigation({
   }, []);
 
   const paletteShortcut = paletteShortcutLabel();
+  const paletteTriggerLabel = t('shell.topNavigation.commandPaletteTrigger', {
+    shortcut: paletteShortcut,
+  });
 
   return (
     <>
@@ -78,8 +83,8 @@ export default function TopNavigation({
             <button
               type="button"
               className={cx(monoStyle, paletteTrigger)}
-              aria-label={`Command palette (${paletteShortcut})`}
-              title={`Command palette (${paletteShortcut})`}
+              aria-label={paletteTriggerLabel}
+              title={paletteTriggerLabel}
               onClick={openCommandPalette}
             >
               <span className={paletteTriggerKey} aria-hidden="true">

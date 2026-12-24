@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useSignaturesBatched } from '@/services/signatures';
 import type { SignatureOutcome } from '@/services/signatures';
 import { checkAddressValidity } from '@/util/addressValidity';
+import { t, useLocale } from '@/i18n';
 
 type TxFilterValues = {
   from: string;
@@ -24,8 +25,8 @@ const addressFieldError = (raw: string): string | undefined => {
   const verdict = checkAddressValidity(raw);
   if (verdict.valid) return undefined;
   return verdict.tier === 'format'
-    ? 'Invalid address format — expected 0x followed by 40 hex characters'
-    : 'Invalid address checksum — paste it in all lowercase to retry';
+    ? t('addressActivity.filter.error.addressFormat')
+    : t('addressActivity.filter.error.addressChecksum');
 };
 
 export const validateTxFilterValues = (values: TxFilterValues): TxFilterFieldErrors => {
@@ -39,13 +40,13 @@ export const validateTxFilterValues = (values: TxFilterValues): TxFilterFieldErr
     if (error !== undefined) errors.to = error;
   }
   if (values.min !== '' && !WEI_AMOUNT_RE.test(values.min)) {
-    errors.min = 'Invalid amount — wei must be a non-negative whole number';
+    errors.min = t('addressActivity.filter.error.amount');
   }
   if (values.max !== '' && !WEI_AMOUNT_RE.test(values.max)) {
-    errors.max = 'Invalid amount — wei must be a non-negative whole number';
+    errors.max = t('addressActivity.filter.error.amount');
   }
   if (values.method !== '' && !SELECTOR_RE.test(values.method)) {
-    errors.method = 'Invalid selector — expected 0x followed by 8 hex characters';
+    errors.method = t('addressActivity.filter.error.selector');
   }
   return errors;
 };
@@ -235,6 +236,7 @@ export function TxFilterBar({
   onClear,
   selectorOptions,
 }: TxFilterBarProps) {
+  useLocale();
   const [draft, setDraft] = useState<TxFilterValues>(values);
   const { from, to, min, max, method } = values;
   useEffect(() => {
@@ -324,16 +326,16 @@ export function TxFilterBar({
       testId,
       value: draft[field],
       onChange: setField(field),
-      placeholder: 'wei, e.g. 1000000000000000000',
+      placeholder: t('addressActivity.filter.weiPlaceholder'),
       error: errors[field],
       numeric: true,
-      hint: 'Amounts are in wei — 1 native unit = 10^18 wei.',
+      hint: t('addressActivity.filter.weiHint'),
     });
 
   const methodField = (
     <div className={fieldGroupStyle}>
       <label htmlFor="tx-filter-method" className={labelStyle}>
-        Method (selector)
+        {t('addressActivity.filter.field.method')}
       </label>
       <input
         id="tx-filter-method"
@@ -352,7 +354,7 @@ export function TxFilterBar({
           {errors.method}
         </p>
       ) : (
-        <p className={fieldHintStyle}>4-byte selector, e.g. 0xa9059cbb</p>
+        <p className={fieldHintStyle}>{t('addressActivity.filter.methodHint')}</p>
       )}
       {chips.length > 0 && (
         <div className={chipRowStyle} data-testid="tx-filter-method-chips">
@@ -384,7 +386,7 @@ export function TxFilterBar({
         className={headerStyle}
         data-testid="tx-filter-toggle"
       >
-        Filters
+        {t('addressActivity.filter.toggle')}
         {urlParamCount > 0 && (
           <span data-testid="tx-filter-count">
             <Badge variant="info" size="sm">
@@ -397,25 +399,24 @@ export function TxFilterBar({
       {open && (
         <div className={bodyStyle}>
           <div className={fieldsGridStyle}>
-            {addressInput('from', 'From', 'tx-filter-from')}
-            {addressInput('to', 'To', 'tx-filter-to')}
-            {valueInput('min', 'Min value', 'tx-filter-min')}
-            {valueInput('max', 'Max value', 'tx-filter-max')}
+            {addressInput('from', t('addressActivity.filter.field.from'), 'tx-filter-from')}
+            {addressInput('to', t('addressActivity.filter.field.to'), 'tx-filter-to')}
+            {valueInput('min', t('addressActivity.filter.field.min'), 'tx-filter-min')}
+            {valueInput('max', t('addressActivity.filter.field.max'), 'tx-filter-max')}
             {methodField}
           </div>
           <p className={scopeLineStyle} data-testid="tx-filter-scope">
-            Filters apply within the discovered transactions of the selected window — not a new
-            scan.
+            {t('addressActivity.filter.scope')}
           </p>
           <div className={actionsRowStyle}>
             <Button
               size="sm"
               onClick={handleApply}
               disabled={hasErrors}
-              title={hasErrors ? 'Fix the invalid fields first' : undefined}
+              title={hasErrors ? t('addressActivity.filter.fixFirst') : undefined}
               data-testid="tx-filter-apply"
             >
-              Apply
+              {t('addressActivity.filter.apply')}
             </Button>
             <Button
               variant="secondary"
@@ -423,7 +424,7 @@ export function TxFilterBar({
               onClick={handleClear}
               data-testid="tx-filter-clear"
             >
-              Clear
+              {t('addressActivity.filter.clear')}
             </Button>
           </div>
         </div>

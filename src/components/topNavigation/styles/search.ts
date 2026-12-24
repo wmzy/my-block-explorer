@@ -21,6 +21,11 @@ export const searchRow = css`
     min-width: 0;
   }
 
+  button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   @media (max-width: 768px) {
     input {
       min-height: 44px;

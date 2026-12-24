@@ -5,12 +5,12 @@ import {
   onlyUnsupported,
   partitionTraceOutcomes,
   selectTraceScope,
-  tracedSummary,
   type FailedTraceTx,
   type TraceTxOutcome,
 } from '@/util/internalTxScan';
 import { formatNumber } from '@/util/format';
 import type { CallTraceNode } from '@/util/traceFormat';
+import { t, tPlural } from '@/i18n';
 
 export const MAX_BLOCK_TRACED_TXS = 50;
 
@@ -115,12 +115,21 @@ export function groupBlockInternalTxns(
 }
 
 export function blockInternalTxnsSummary(aggregate: BlockInternalTxnsAggregate): string {
-  return tracedSummary(aggregate.totalRows, 'internal call', aggregate.tracedCount);
+  const { totalRows, tracedCount } = aggregate;
+  return t('blocks.internalTxns.summary', {
+    calls: formatNumber(totalRows),
+    callUnit: tPlural('blocks.internalTxns.unit.call', totalRows),
+    txs: formatNumber(tracedCount),
+    txUnit: tPlural('blocks.internalTxns.unit.tracedTx', tracedCount),
+  });
 }
 
 export function blockTraceTruncationLabel(tracedCount: number, totalCount: number): string | null {
   if (tracedCount >= totalCount) return null;
-  return `first ${formatNumber(tracedCount)} of ${formatNumber(totalCount)} transactions traced`;
+  return t('blocks.internalTxns.capLabel', {
+    traced: formatNumber(tracedCount),
+    total: formatNumber(totalCount),
+  });
 }
 
 export function selectBlockTraceScope<T extends { hash: string }>(

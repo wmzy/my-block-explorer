@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { css, cx } from '@linaria/core';
 import { navigate } from '@native-router/core';
 import { useRouter } from '@native-router/react';
 import { getChainName } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import { getPreferredChainId, readRememberedChainId } from '@/views/Home/Landing';
 import {
   nextThemePreference,
@@ -38,113 +39,117 @@ type PaletteAction = {
   keywords?: string[];
 };
 
+// Titles and hints are translated here (at call time, never at module scope) so the
+// list follows the current locale. Titles that name a top-nav section reuse `nav.*`;
+// the global Search action reuses `search.submit`. Keywords stay English match tokens
+// (not displayed): they keep matching English queries under zh-CN, whose titles match
+// Chinese queries on their own.
 export function buildPaletteActions(chainId: number, chainName: string): PaletteAction[] {
-  const on = `${chainName}`;
   return [
     {
       id: 'blocks',
-      title: 'Blocks',
-      hint: `Latest blocks on ${on}`,
+      title: t('nav.blocks'),
+      hint: t('palette.action.blocks.hint', { chain: chainName }),
       to: `/chain/${chainId}/blocks`,
       keywords: ['block list', 'height', 'finality'],
     },
     {
       id: 'transactions',
-      title: 'Transactions',
-      hint: `Recent transactions on ${on}`,
+      title: t('nav.transactions'),
+      hint: t('palette.action.transactions.hint', { chain: chainName }),
       to: `/chain/${chainId}/transactions`,
       keywords: ['tx list', 'txs', 'transfers'],
     },
     {
       id: 'pending',
-      title: 'Pending',
-      hint: `The node's pending pool on ${on} (live RPC)`,
+      title: t('nav.pending'),
+      hint: t('palette.action.pending.hint', { chain: chainName }),
       to: `/chain/${chainId}/pending`,
       keywords: ['mempool', 'txpool', 'pool', 'queued'],
     },
     {
       id: 'broadcast',
-      title: 'Broadcast',
-      hint: `Publish a signed raw transaction on ${on}`,
+      title: t('nav.broadcast'),
+      hint: t('palette.action.broadcast.hint', { chain: chainName }),
       to: `/chain/${chainId}/broadcast`,
       keywords: ['send', 'raw tx', 'publish', 'submit'],
     },
     {
       id: 'contracts',
-      title: 'Contracts',
-      hint: `Cached verified-contract directory on ${on}`,
+      title: t('nav.contracts'),
+      hint: t('palette.action.contracts.hint', { chain: chainName }),
       to: `/chain/${chainId}/contracts`,
       keywords: ['directory', 'verified', 'sources'],
     },
     {
       id: 'tokens',
-      title: 'Tokens',
-      hint: `Token directory on ${on}`,
+      title: t('nav.tokens'),
+      hint: t('palette.action.tokens.hint', { chain: chainName }),
       to: `/chain/${chainId}/tokens`,
       keywords: ['token list', 'erc20', 'erc721', 'nft'],
     },
     {
       id: 'charts',
-      title: 'Charts',
-      hint: `Daily charts sampled from RPC on ${on}`,
+      title: t('nav.charts'),
+      hint: t('palette.action.charts.hint', { chain: chainName }),
       to: `/chain/${chainId}/charts`,
       keywords: ['stats', 'history', 'fees'],
     },
     {
       id: 'search',
-      title: 'Search',
-      hint: 'Cross-chain search through the backend index',
+      title: t('search.submit'),
+      hint: t('palette.action.search.hint'),
       to: '/search',
       keywords: ['find', 'lookup', 'global'],
     },
     {
       id: 'signatures',
-      title: 'Signatures',
-      hint: 'Resolve function selectors and event topic0 hashes',
+      title: t('palette.action.signatures.title'),
+      hint: t('palette.action.signatures.hint'),
       to: '/signatures',
       keywords: ['selector', 'topic0', '4byte', 'abi'],
     },
     {
       id: 'tools',
-      title: 'Tools',
-      hint: 'Every tool on one page (the touch-friendly hub)',
+      title: t('nav.tools'),
+      hint: t('palette.action.tools.hint'),
       to: '/tools',
       keywords: ['hub', 'all tools', 'palette'],
     },
     {
       id: 'help',
-      title: 'Help',
-      hint: 'How this explorer works: topics, shortcuts, glossary, FAQ',
+      title: t('nav.help'),
+      hint: t('palette.action.help.hint'),
       to: '/help',
       keywords: ['docs', 'guide', 'faq', 'questions', 'how to'],
     },
     {
       id: 'coverage',
-      title: 'Coverage legend',
-      hint: 'What the live / cached / sampled chips mean',
+      title: t('palette.action.coverage.title'),
+      hint: t('palette.action.coverage.hint'),
       to: '/about/coverage',
       keywords: ['about', 'vocabulary', 'badge'],
     },
     {
       id: 'sql',
-      title: 'SQL console',
-      hint: 'Read-only admin-gated queries against the explorer\'s DuckDB',
+      title: t('palette.action.sql.title'),
+      hint: t('palette.action.sql.hint'),
       to: '/sql',
       admin: true,
       keywords: ['query', 'database', 'duckdb'],
     },
     {
       id: 'ops',
-      title: 'Ops',
-      hint: 'Operator dashboard: storage, indexing, watch, rate limits',
+      title: t('nav.ops'),
+      hint: t('palette.action.ops.hint'),
       to: '/ops',
       admin: true,
       keywords: ['operator', 'dashboard', 'storage', 'backup'],
     },
     {
       id: 'theme',
-      title: 'Toggle theme',
-      hint: 'Cycle Light → Dark → System',
+      title: t('palette.action.theme.title'),
+      hint: t('palette.action.theme.hint'),
       run: cycleThemePreference,
       keywords: ['dark', 'light', 'appearance', 'mode'],
     },
@@ -281,18 +286,24 @@ const NO_ACTIONS: PaletteAction[] = [];
 
 export default function CommandPalette({ currentChainId }: CommandPaletteProps = {}) {
   const router = useRouter();
+  useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const actions = useMemo(() => {
-    if (!open) return NO_ACTIONS;
-    const effectiveChainId = currentChainId ?? readRememberedChainId() ?? getPreferredChainId();
-    return buildPaletteActions(effectiveChainId, getChainName(effectiveChainId));
-  }, [currentChainId, open]);
+  // Built on each render rather than memoized: titles and hints are translated when
+  // buildPaletteActions runs, so the re-render a locale switch triggers (useLocale)
+  // must reach it again. The list is 15 small entries.
+  const effectiveChainId = open
+    ? (currentChainId ?? readRememberedChainId() ?? getPreferredChainId())
+    : undefined;
+  const actions =
+    effectiveChainId === undefined
+      ? NO_ACTIONS
+      : buildPaletteActions(effectiveChainId, getChainName(effectiveChainId));
 
-  const filtered = useMemo(() => filterActions(actions, query), [actions, query]);
+  const filtered = filterActions(actions, query);
 
   const effectiveActive = Math.min(activeIndex, Math.max(filtered.length - 1, 0));
 
@@ -363,14 +374,19 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
 
   return (
     <div className={overlay} onMouseDown={onOverlayMouseDown}>
-      <div className={dialogStyle} role="dialog" aria-modal="true" aria-label="Command palette">
+      <div
+        className={dialogStyle}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('palette.dialog.label')}
+      >
         <input
           ref={inputRef}
           className={inputStyle}
           type="text"
           value={query}
-          placeholder="Jump to a page or tool…"
-          aria-label="Search actions"
+          placeholder={t('palette.input.placeholder')}
+          aria-label={t('palette.input.label')}
           role="combobox"
           aria-expanded="true"
           aria-controls="command-palette-listbox"
@@ -381,7 +397,12 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
           }}
           onKeyDown={onInputKeyDown}
         />
-        <ul id="command-palette-listbox" role="listbox" aria-label="Actions" className={listStyle}>
+        <ul
+          id="command-palette-listbox"
+          role="listbox"
+          aria-label={t('palette.listbox.label')}
+          className={listStyle}
+        >
           {filtered.map((action, index) => (
             <li
               key={action.id}
@@ -394,11 +415,8 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
             >
               <span className={optionTitleStyle}>{action.title}</span>
               {action.admin === true && (
-                <span
-                  className={adminChipStyle}
-                  title="Admin-gated — requires the server's admin token where configured"
-                >
-                  admin
+                <span className={adminChipStyle} title={t('palette.adminChip.title')}>
+                  {t('palette.adminChip.text')}
                 </span>
               )}
               <span className={optionHintStyle}>{action.hint}</span>
@@ -406,11 +424,11 @@ export default function CommandPalette({ currentChainId }: CommandPaletteProps =
           ))}
           {filtered.length === 0 && (
             <li className={emptyStyle} role="option" aria-selected="false" aria-disabled="true">
-              No matching action — the Tools page lists every tool.
+              {t('palette.empty')}
             </li>
           )}
         </ul>
-        <div className={footnoteStyle}>↑ ↓ move · Enter open · Esc close</div>
+        <div className={footnoteStyle}>{t('palette.footnote')}</div>
       </div>
     </div>
   );

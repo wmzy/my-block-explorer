@@ -1,0 +1,32 @@
+import type { PaletteMessages } from '../en/palette';
+
+export const palette: { [K in keyof PaletteMessages]: string } = {
+  'palette.dialog.label': '命令面板',
+  'palette.input.placeholder': '跳转到页面或工具…',
+  'palette.input.label': '搜索操作',
+  'palette.listbox.label': '操作',
+  'palette.adminChip.text': '管理员',
+  'palette.adminChip.title': '需要管理员权限——服务器配置了管理员令牌时必须提供',
+  'palette.empty': '没有匹配的操作——工具页面列出了所有工具。',
+  'palette.footnote': '↑ ↓ 移动 · Enter 打开 · Esc 关闭',
+
+  'palette.action.blocks.hint': '{chain} 上的最新区块',
+  'palette.action.transactions.hint': '{chain} 上的最新交易',
+  'palette.action.pending.hint': '{chain} 上节点的待处理池（实时 RPC）',
+  'palette.action.broadcast.hint': '在 {chain} 上发布已签名的原始交易',
+  'palette.action.contracts.hint': '{chain} 上已缓存的已验证合约目录',
+  'palette.action.tokens.hint': '{chain} 上的代币目录',
+  'palette.action.charts.hint': '从 RPC 抽样得到的 {chain} 日线图',
+  'palette.action.search.hint': '通过后端索引进行跨链搜索',
+  'palette.action.signatures.title': '签名',
+  'palette.action.signatures.hint': '解析函数选择器与事件 topic0 哈希',
+  'palette.action.tools.hint': '所有工具集中在一页（适合触屏的工具中心）',
+  'palette.action.help.hint': '本浏览器的工作原理：主题、快捷键、术语表和常见问题',
+  'palette.action.coverage.title': '覆盖度图例',
+  'palette.action.coverage.hint': '实时 / 已缓存 / 抽样标签的含义',
+  'palette.action.sql.title': 'SQL 控制台',
+  'palette.action.sql.hint': '针对本浏览器 DuckDB 的只读查询，需管理员权限',
+  'palette.action.ops.hint': '运维面板：存储、索引、监听和速率限制',
+  'palette.action.theme.title': '切换主题',
+  'palette.action.theme.hint': '循环切换：浅色 → 深色 → 跟随系统',
+};

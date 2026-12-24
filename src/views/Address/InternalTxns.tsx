@@ -7,9 +7,7 @@ import { cellText, formatHash, formatNumber, formatValue } from '@/util/format';
 import {
   aggregateInternalTxns,
   flattenInternalTxTree,
-  internalTxSummary,
   runTracePool,
-  tracedScopeLabel,
   selectTraceScope,
   TRACE_CONCURRENCY,
   DEFAULT_INTERNAL_TX_DEPTH,
@@ -32,9 +30,11 @@ import {
   muted,
   summaryLine,
   traceOneTxOutcome,
-  TRUNCATED_LIST_NOTE,
   TraceUnsupportedNotice,
+  TruncatedListNote,
 } from '@/components/internalTxnsShared';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 const DEPTH_PRESETS = [DEFAULT_INTERNAL_TX_DEPTH, 50, 100, MAX_INTERNAL_TX_DEPTH];
 
@@ -130,6 +130,7 @@ export default function InternalTxns({
   onRefreshed,
   onTxRetry,
 }: InternalTxnsProps) {
+  useLocale();
   const setSearch = useSetSearch(addressSearchSchema);
   const { itDepth: itDepthParam } = useSearch(addressSearchSchema);
   const traceDepth = effectiveInternalTxDepth(itDepthParam);
@@ -220,15 +221,19 @@ export default function InternalTxns({
     <div data-testid="internal-txns">
       <div className={tabHeader}>
         <p className={scopeNote} data-testid="internal-txns-scope-note">
-          Internal transfers are traced on demand with <code>debug_traceTransaction</code> over the
-          first {formatNumber(traceDepth)} discovered transactions of the selected window
-          {windowDeeperThanTrace
-            ? ` (the window holds ${formatNumber(transactions.length)} — more than the depth covers)`
-            : ''}{' '}
-          — not full indexing, and discovery itself is heuristic.
+          {richMessage(
+            windowDeeperThanTrace
+              ? 'addressActivity.internalTxns.scopeNoteWithDeeper'
+              : 'addressActivity.internalTxns.scopeNote',
+            {
+              method: <code>debug_traceTransaction</code>,
+              depth: formatNumber(traceDepth),
+              ...(windowDeeperThanTrace ? { count: formatNumber(transactions.length) } : {}),
+            },
+          )}
         </p>
         <label className={depthControl}>
-          Trace depth
+          {t('addressActivity.internalTxns.traceDepth')}
           <select
             data-testid="internal-tx-depth"
             className={depthSelect}
@@ -245,25 +250,22 @@ export default function InternalTxns({
       </div>
 
       {recordsFailed && (
-        <p className={recordsErrorLine}>Deep-scan records are unavailable right now</p>
+        <p className={recordsErrorLine}>{t('addressActivity.internalTxns.recordsUnavailable')}</p>
       )}
 
       {records !== null && records.total > 0 && (
         <section className={recordsCard} data-testid="deep-scan-records">
-          <h4 className={recordsTitle}>Deep scan records</h4>
-          <p className={recordsScope}>
-            recorded while deep-scanning blocks where this address changed — internal calls to this
-            address inside unrelated transactions in non-scanned blocks are not included
-          </p>
+          <h4 className={recordsTitle}>{t('addressActivity.internalTxns.recordsTitle')}</h4>
+          <p className={recordsScope}>{t('addressActivity.internalTxns.recordsScope')}</p>
           <DataTable>
             <thead>
               <tr>
-                <th>Tx</th>
-                <th>Type</th>
-                <th>From</th>
-                <th>To</th>
-                <th>Value</th>
-                <th>Status</th>
+                <th>{t('addressActivity.internalTxns.col.tx')}</th>
+                <th>{t('addressActivity.internalTxns.col.type')}</th>
+                <th>{t('addressActivity.internalTxns.col.from')}</th>
+                <th>{t('addressActivity.internalTxns.col.to')}</th>
+                <th>{t('addressActivity.internalTxns.col.value')}</th>
+                <th>{t('addressActivity.internalTxns.col.status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -307,7 +309,7 @@ export default function InternalTxns({
                   <td>
                     {record.reverted ? (
                       <Badge variant="warning" size="sm">
-                        reverted
+                        {t('addressActivity.internalTxns.badge.reverted')}
                       </Badge>
                     ) : (
                       <span className={muted}>—</span>
@@ -319,28 +321,26 @@ export default function InternalTxns({
           </DataTable>
           {records.total > records.transactions.length && (
             <p className={recordsDisclosure}>
-              Showing {formatNumber(records.transactions.length)} of{' '}
-              {formatNumber(records.total)}
+              {t('addressActivity.internalTxns.recordsShowing', {
+                shown: formatNumber(records.transactions.length),
+                total: formatNumber(records.total),
+              })}
             </p>
           )}
         </section>
       )}
 
-      {txLoading && <LoadingState message="Scanning recent chain history..." />}
+      {txLoading && <LoadingState message={t('addressActivity.internalTxns.scanningHistory')} />}
 
       {!txLoading && txError !== undefined && (
         <ErrorState
-          message={`The discovered transaction list failed (${txError}) — internal tracing follows that list.`}
+          message={t('addressActivity.internalTxns.txListFailed', { error: txError })}
           onRetry={onTxRetry}
         />
       )}
 
       {!txLoading && txError === undefined && tracedTxs.length === 0 && (
-        <Alert variant="info">
-          No discovered transactions in the current window — there is nothing to trace. Internal
-          transfers live inside transactions, so an empty discovered set cannot say anything about
-          them.
-        </Alert>
+        <Alert variant="info">{t('addressActivity.internalTxns.nothingToTrace')}</Alert>
       )}
 
       {sourceReady && progress !== null && aggregate === null && (
@@ -354,26 +354,35 @@ export default function InternalTxns({
           ) : (
             <>
               <p className={summaryLine} data-testid="internal-txns-summary">
-                {internalTxSummary(aggregate)} · {tracedScopeLabel(tracedTxs.length, txPage)}
+                {t('addressActivity.internalTxns.summary', {
+                  rows: formatNumber(aggregate.rows.length),
+                  rowUnit: tPlural('addressActivity.internalTxns.unit.internalTransfer', aggregate.rows.length),
+                  traced: formatNumber(aggregate.tracedCount),
+                  txUnit: tPlural('addressActivity.internalTxns.unit.tracedTx', aggregate.tracedCount),
+                })}{' '}
+                ·{' '}
+                {txPage > 1
+                  ? t('addressActivity.internalTxns.scope.page', {
+                      count: formatNumber(tracedTxs.length),
+                      page: formatNumber(txPage),
+                    })
+                  : t('addressActivity.internalTxns.scope.first', {
+                      count: formatNumber(tracedTxs.length),
+                    })}
               </p>
-              {aggregate.truncated && (
-                <p className={summaryLine}>{TRUNCATED_LIST_NOTE}</p>
-              )}
+              {aggregate.truncated && <TruncatedListNote />}
               {aggregate.rows.length === 0 ? (
-                <Alert variant="info">
-                  No internal transfers found in the traced transactions. Only transactions the
-                  heuristic discovered were traced — this is not a claim that the address has none.
-                </Alert>
+                <Alert variant="info">{t('addressActivity.internalTxns.noInternalTransfers')}</Alert>
               ) : (
                 <DataTable>
                   <thead>
                     <tr>
-                      <th>Parent Tx</th>
-                      <th>Type</th>
-                      <th>From</th>
-                      <th>To</th>
-                      <th>Value</th>
-                      <th>Depth</th>
+                      <th>{t('addressActivity.internalTxns.col.parentTx')}</th>
+                      <th>{t('addressActivity.internalTxns.col.type')}</th>
+                      <th>{t('addressActivity.internalTxns.col.from')}</th>
+                      <th>{t('addressActivity.internalTxns.col.to')}</th>
+                      <th>{t('addressActivity.internalTxns.col.value')}</th>
+                      <th>{t('addressActivity.internalTxns.col.depth')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -399,7 +408,9 @@ export default function InternalTxns({
                               href={`/chain/${chainId}/address/${row.from}`}
                             />
                           ) : (
-                            <span className={muted}>not reported</span>
+                            <span className={muted}>
+                              {t('addressActivity.internalTxns.notReported')}
+                            </span>
                           )}
                         </td>
                         <td>
@@ -410,7 +421,9 @@ export default function InternalTxns({
                               href={`/chain/${chainId}/address/${row.to}`}
                             />
                           ) : (
-                            <span className={muted}>not reported</span>
+                            <span className={muted}>
+                              {t('addressActivity.internalTxns.notReported')}
+                            </span>
                           )}
                         </td>
                         <td className={monoStyle}>

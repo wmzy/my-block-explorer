@@ -1,9 +1,11 @@
+import { t, useLocale } from '@/i18n';
 import type { SectionAnchor } from '@/views/Address/sectionAnchors';
 import { anchorChip, anchorNavRow } from '@/views/Address/addressView/styles/anchors';
 
 export function SectionAnchorNav({ anchors }: { anchors: SectionAnchor[] }) {
+  useLocale();
   return (
-    <nav className={anchorNavRow} aria-label="Jump to sections">
+    <nav className={anchorNavRow} aria-label={t('address.anchorNav.label')}>
       {anchors.map(anchor => (
         <a
           key={anchor.id}

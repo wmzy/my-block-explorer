@@ -22,6 +22,7 @@ import { noticeBarStyle } from '@/components/ui/noticeBar';
 import { TxStatusBadge } from '@/components/ui/TxStatusBadge';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo, getChainSymbol } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import { parseChainIdParam } from '@/util/chainParam';
 import { chainPageInfo, chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
@@ -90,6 +91,7 @@ export function isDroppedBlockParam(
 }
 
 export default function TransactionsList() {
+  useLocale();
   const { params, router } = useMatched();
   const setSearch = useSetSearch(searchSchema);
   const { block: blockParam, page: pageParam } = useSearch(searchSchema);
@@ -210,14 +212,22 @@ export default function TransactionsList() {
 
   const listTitle =
     blockParam !== undefined
-      ? `Transactions · anchored at Block #${formatNumber(blockParam)}`
-      : 'Transactions';
+      ? t('transactions.list.titleAnchored', { block: formatNumber(blockParam) })
+      : t('nav.transactions');
 
   if (!chainInfo) {
     return (
       <UnsupportedChainPage chainId={currentChainId} onChainChange={handleChainChange} />
     );
   }
+
+  const pageInfoParts = [t('ui.pagination.page', { page })];
+  if (data?.latestBlockNumber !== undefined) {
+    pageInfoParts.push(
+      t('blocks.list.pageLatest', { block: formatNumber(data.latestBlockNumber) }),
+    );
+  }
+  const pageInfo = pageInfoParts.join(' • ');
 
   return (
     <>
@@ -231,7 +241,7 @@ export default function TransactionsList() {
           <div className={toolbarActions}>
             {blockParam !== undefined && (
               <Button variant="secondary" size="sm" onClick={handleShowLatest}>
-                Show latest
+                {t('transactions.list.showLatest')}
               </Button>
             )}
             <RefreshButton onClick={handleRefresh} fetching={refreshQuery.fetching} />
@@ -241,8 +251,10 @@ export default function TransactionsList() {
         {anchorNotice !== null && (
           <div className={noticeBarStyle} role="status">
             {anchorNotice.kind === 'invalid-block'
-              ? 'Invalid block parameter ignored — showing latest transactions'
-              : `Anchor block ${formatNumber(anchorNotice.block)} has not been produced yet — showing nearest earlier transactions`}
+              ? t('transactions.list.notice.invalidBlock')
+              : t('transactions.list.notice.futureAnchor', {
+                  block: formatNumber(anchorNotice.block),
+                })}
           </div>
         )}
 
@@ -250,7 +262,7 @@ export default function TransactionsList() {
 
         {error && (
           <ErrorState
-            message={errorMessage(error, 'Failed to fetch transactions')}
+            message={errorMessage(error, t('transactions.list.fetchFailed'))}
             onRetry={refetch}
           />
         )}
@@ -259,8 +271,8 @@ export default function TransactionsList() {
           <EmptyState
             message={
               data?.hasMore === true
-                ? 'No transactions in the scanned range — go older to continue'
-                : 'No transactions found'
+                ? t('transactions.list.empty.scannedRange')
+                : t('transactions.list.empty.none')
             }
           />
         )}
@@ -269,14 +281,14 @@ export default function TransactionsList() {
           <DataTable ariaLabel={listTitle}>
             <thead>
               <tr>
-                <th>Txn Hash</th>
-                <th className={methodColumnStyle}>Method</th>
-                <th>Block</th>
-                <th>Age</th>
-                <th>From</th>
-                <th>To</th>
-                <th>Value</th>
-                <th>Status</th>
+                <th>{t('transactions.field.txnHash')}</th>
+                <th className={methodColumnStyle}>{t('txCards.label.method')}</th>
+                <th>{t('blocks.field.block')}</th>
+                <th>{t('blocks.field.age')}</th>
+                <th>{t('blocks.internalTxns.col.from')}</th>
+                <th>{t('blocks.internalTxns.col.to')}</th>
+                <th>{t('blocks.internalTxns.col.value')}</th>
+                <th>{t('txCards.label.status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -294,7 +306,7 @@ export default function TransactionsList() {
                   </td>
                   <td>
                     {tx.blockNumber === null ? (
-                      'Pending'
+                      t('ui.txStatus.pending')
                     ) : (
                       <TypedLink
                         to={`/chain/${currentChainId}/block/${tx.blockNumber}`}
@@ -304,7 +316,9 @@ export default function TransactionsList() {
                       </TypedLink>
                     )}
                   </td>
-                  <td>{tx.timestamp ? formatRelativeTime(tx.timestamp) : 'N/A'}</td>
+                  <td>
+                    {tx.timestamp ? formatRelativeTime(tx.timestamp) : t('transactions.field.ageUnavailable')}
+                  </td>
                   <td>
                     <EnsInline
                       address={tx.fromAddress}
@@ -350,17 +364,13 @@ export default function TransactionsList() {
         {(transactions.length > 0 || data?.hasMore === true) && (
           <Pagination
             page={page}
-            pageInfo={`Page ${page}${
-              data?.latestBlockNumber !== undefined
-                ? ` • Latest block: ${formatNumber(data.latestBlockNumber)}`
-                : ''
-            }`}
+            pageInfo={pageInfo}
             hasPrev={page > 1}
             hasNext={data?.hasMore === true}
             onPrev={goNewer}
             onNext={goOlder}
-            prevLabel="Newer"
-            nextLabel="Older"
+            prevLabel={t('blocks.list.newer')}
+            nextLabel={t('blocks.list.older')}
           />
         )}
       </PageContainer>

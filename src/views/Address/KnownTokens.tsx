@@ -7,6 +7,7 @@ import { linkStyle } from '@/components/ui/DataTable';
 import { InfoItem } from '@/components/ui/InfoGrid';
 import { UsdValue } from '@/components/ui/UsdValue';
 import { knownTokensForChain } from '@/config/knownTokens';
+import { t, useLocale } from '@/i18n';
 import {
   capKnownTokenRows,
   filterNonZeroKnownTokenBalances,
@@ -67,11 +68,11 @@ function KnownTokenRow({
   const decimals = meta?.decimals;
   const amount =
     decimals !== undefined ? (
-      <span title={`${row.balance.toString()} base units`}>
+      <span title={t('address.knownTokens.baseUnitsTitle', { amount: row.balance.toString() })}>
         {formatRawUnits(row.balance, decimals)}
       </span>
     ) : (
-      <span title="Token decimals unknown — raw value">{row.balance.toString()}</span>
+      <span title={t('address.knownTokens.decimalsUnknownTitle')}>{row.balance.toString()}</span>
     );
 
   const usd =
@@ -98,6 +99,7 @@ type KnownTokensProps = {
 };
 
 function KnownTokens({ chainId, address }: KnownTokensProps): ReactNode {
+  useLocale();
   const curated = knownTokensForChain(chainId);
   const hints = useMemo(
     () => new Map(curated.map(token => [token.address.toLowerCase(), token.symbol])),
@@ -136,7 +138,7 @@ function KnownTokens({ chainId, address }: KnownTokensProps): ReactNode {
   if (data === undefined) return null;
 
   return (
-    <InfoItem label="Known Tokens">
+    <InfoItem label={t('address.section.knownTokens')}>
       <div>
         {capped.shown.map(row => {
           const lower = row.address.toLowerCase();
@@ -157,16 +159,16 @@ function KnownTokens({ chainId, address }: KnownTokensProps): ReactNode {
             search={{ tab: 'transfers' }}
             className={cx(linkStyle, moreLink)}
           >
-            and {capped.hidden} more →
+            {t('address.knownTokens.more', { count: capped.hidden })}
           </TypedLink>
         )}
         {rows.length === 0 && (
           <span className={knownTokensEmpty}>
-            None of the {data.checked} checked known tokens are held.
+            {t('address.knownTokens.empty', { count: data.checked })}
           </span>
         )}
         <p className={knownTokensCaveat}>
-          checked {data.checked} known tokens — live balances, not a complete asset list
+          {t('address.knownTokens.caveat', { count: data.checked })}
         </p>
       </div>
     </InfoItem>

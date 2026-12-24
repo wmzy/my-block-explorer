@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import type { IndexSourceCatalogEntry } from '@/config/indexSourceCatalog';
 import { addIndexSource, removeIndexSource, useIndexSources } from '@/services/indexSources';
 import { errorMessage } from '@/util/errorHandler';
+import { t, useLocale } from '@/i18n';
 
 type IndexSourceControlProps = {
   chainId: number;
@@ -130,6 +131,7 @@ const errorStyle = css`
 `;
 
 export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceControlProps) {
+  useLocale();
   const { data, loading, error, refetch } = useIndexSources();
   const [panelOpen, setPanelOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -144,14 +146,14 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
   const settingsUnavailable = error !== undefined;
 
   const statusText = loading
-    ? 'Checking index source…'
+    ? t('addressScan.source.checking')
     : settingsUnavailable
-      ? 'Index source settings unavailable'
+      ? t('addressScan.source.settingsUnavailable')
       : configured === undefined
-        ? 'History source: RPC heuristic scan'
+        ? t('addressScan.source.historyHeuristic')
         : configured.origin === 'env'
-          ? `Index source: ${configured.host} (set by INDEXER_TX_APIS on the server)`
-          : `Index source: ${configured.host} (external indexer)`;
+          ? t('addressScan.source.configuredByEnv', { host: configured.host })
+          : t('addressScan.source.configuredExternal', { host: configured.host });
 
   const enable = async (targetUrl: string) => {
     if (pending !== null || targetUrl === '') return;
@@ -160,7 +162,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
     try {
       await addIndexSource(chainId, targetUrl, address);
     } catch (err) {
-      setActionError(errorMessage(err, 'unknown error'));
+      setActionError(errorMessage(err, t('addressScan.source.unknownError')));
       setPending(null);
       return;
     }
@@ -178,7 +180,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
     try {
       await removeIndexSource(chainId);
     } catch (err) {
-      setActionError(errorMessage(err, 'unknown error'));
+      setActionError(errorMessage(err, t('addressScan.source.unknownError')));
       setPending(null);
       return;
     }
@@ -199,7 +201,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
             disabled={busy}
             onClick={() => void remove()}
           >
-            Remove
+            {t('addressScan.source.remove')}
           </Button>
         )}
         {!loading && !settingsUnavailable && (
@@ -214,22 +216,21 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
               setPanelOpen(prev => !prev);
             }}
           >
-            {configured !== undefined ? 'Change' : 'Add index source'}
+            {configured !== undefined
+              ? t('addressScan.source.change')
+              : t('addressScan.source.add')}
           </Button>
         )}
         {busy && (
           <span className={hintStyle} role="status" data-testid="index-source-busy">
-            {pending === 'add' ? 'Testing endpoint…' : 'Removing…'}
+            {pending === 'add' ? t('addressScan.source.testing') : t('addressScan.source.removing')}
           </span>
         )}
       </div>
       {panelOpen && !loading && !settingsUnavailable && (
         <div className={panelStyle} data-testid="index-source-panel">
           {catalog.length === 0 ? (
-            <p className={hintStyle}>
-              No built-in suggestions for this chain — enter an Etherscan-compatible endpoint URL
-              below.
-            </p>
+            <p className={hintStyle}>{t('addressScan.source.noSuggestions')}</p>
           ) : (
             <ul className={catalogListStyle}>
               {catalog.map(entry => (
@@ -244,8 +245,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
                     </p>
                     <p className={hintStyle}>{entry.notes}</p>
                     <p className={hintStyle}>
-                      Addresses on this chain will be sent to {entry.host} when an address page
-                      loads history.
+                      {t('addressScan.source.catalogConsent', { host: entry.host })}
                     </p>
                   </div>
                   <Button
@@ -255,7 +255,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
                     disabled={busy}
                     onClick={() => void enable(entry.baseUrl)}
                   >
-                    Enable
+                    {t('addressScan.source.enable')}
                   </Button>
                 </li>
               ))}
@@ -269,7 +269,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
             }}
           >
             <label className={labelStyle} htmlFor="index-source-url">
-              Custom Etherscan-compatible endpoint URL
+              {t('addressScan.source.urlLabel')}
             </label>
             <input
               id="index-source-url"
@@ -284,9 +284,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
               spellCheck={false}
               autoComplete="off"
             />
-            <p className={hintStyle}>
-              Addresses on this chain will be sent to that host when an address page loads history.
-            </p>
+            <p className={hintStyle}>{t('addressScan.source.customConsent')}</p>
             <div className={formActionsStyle}>
               <Button
                 size="sm"
@@ -294,7 +292,7 @@ export function IndexSourceControl({ chainId, address, onChanged }: IndexSourceC
                 disabled={busy || trimmedUrl === ''}
                 onClick={() => void enable(trimmedUrl)}
               >
-                Test &amp; enable
+                {t('addressScan.source.testAndEnable')}
               </Button>
             </div>
           </form>

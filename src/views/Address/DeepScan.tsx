@@ -28,6 +28,7 @@ import {
 } from '@/services/addressScan';
 import { parseScanStartBlock } from '@/views/Address/scanStartBlock';
 import { describeApiError } from '@/util/adminGate';
+import { t, useLocale } from '@/i18n';
 
 const isScanConflict = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.status === 400 && error.code === 'scan_conflict';
@@ -35,13 +36,16 @@ const isScanConflict = (error: unknown): error is ApiError =>
 const isAlreadyCaughtUp = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.status === 400 && error.code === 'already_caught_up';
 
-const STATUS_LINE: Record<ScanJobStatus, string> = {
-  pending: 'Pending — the backend has the job; the walk starts shortly',
-  running: 'Running — walking forward, verifying balance checkpoints',
-  paused: 'Paused — progress is kept on the server; resume to continue',
-  error: 'Errored — the walk stopped; see the message below',
-  complete: 'Complete — the walk reached its end bound',
-};
+const STATUS_LINE_KEY = {
+  pending: 'addressScan.status.pending',
+  running: 'addressScan.status.running',
+  paused: 'addressScan.status.paused',
+  error: 'addressScan.status.error',
+  complete: 'addressScan.status.complete',
+} as const satisfies Record<ScanJobStatus, string>;
+
+// Resolved at call time: a module-scope string table would freeze the import-time locale.
+const statusLine = (status: ScanJobStatus): string => t(STATUS_LINE_KEY[status]);
 
 const SEGMENT_STATUS: Record<ScanJobStatus, SegmentStatus> = {
   pending: 'pending',
@@ -197,7 +201,12 @@ type DeepScanProps = {
   txPayload: unknown;
 };
 
+// Client-authored catch-up notices are stored as message keys so a live language
+// switch re-renders the mounted notice.
+type CatchupNoticeKey = 'addressScan.catchingUp' | 'addressScan.alreadyAtChainHead';
+
 export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
+  useLocale();
   const scan = useScanJob(chainId, address);
   const payloadJob = useMemo(() => scanJobFromTxPayload(txPayload), [txPayload]);
 
@@ -219,7 +228,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
   const [action, setAction] = useState<ScanAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
-  const [catchupNotice, setCatchupNotice] = useState<string | null>(null);
+  const [catchupNotice, setCatchupNotice] = useState<CatchupNoticeKey | null>(null);
   const [fromBlockInput, , fromBlockControl] = useControl('');
   const [includeTraces, setIncludeTraces] = useState(false);
 
@@ -244,7 +253,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
           setConflictMessage(error.message);
         }
         else if (kind === 'catchup' && isAlreadyCaughtUp(error)) {
-          setCatchupNotice('Already at the chain head');
+          setCatchupNotice('addressScan.alreadyAtChainHead');
         } else {
           setActionError(describeApiError(error, fallback));
         }
@@ -261,7 +270,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
           ...(force ? { force: true } : {}),
           ...(includeTraces ? { includeTraces: true } : {}),
         }),
-      'Starting the deep scan failed.',
+      t('addressScan.startFailed'),
     );
   };
 
@@ -270,9 +279,9 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
       'catchup',
       async () => {
         const updated = await catchupScanJob(chainId, address);
-        if (updated !== null) setCatchupNotice('Catching up…');
+        if (updated !== null) setCatchupNotice('addressScan.catchingUp');
       },
-      'Catching up the deep scan failed.',
+      t('addressScan.catchupFailed'),
     );
   };
 
@@ -280,10 +289,10 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
     if (scan.error !== undefined) {
       return (
         <section className={panelStyle} data-testid="deep-scan-panel">
-          <h3 className={titleStyle}>Deep scan</h3>
+          <h3 className={titleStyle}>{t('addressScan.title')}</h3>
           <div className={blockStyle}>
             <Alert variant="warning">
-              Deep-scan status is unavailable right now — {scan.error.message}
+              {t('addressScan.statusUnavailable', { message: scan.error.message })}
             </Alert>
           </div>
         </section>
@@ -291,7 +300,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
     }
     return (
       <section className={panelStyle} data-testid="deep-scan-panel">
-        <LoadingState message="Checking for a deep-scan job…" />
+        <LoadingState message={t('addressScan.checking')} />
       </section>
     );
   }
@@ -300,17 +309,14 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
     return (
       <section className={panelStyle} data-testid="deep-scan-panel">
         <div className={titleRowStyle}>
-          <h3 className={titleStyle}>Deep scan</h3>
+          <h3 className={titleStyle}>{t('addressScan.title')}</h3>
         </div>
-        <p className={statusLineStyle}>
-          A deep scan walks the chain from a start block verifying balance checkpoints — it upgrades
-          this address&apos;s coverage from discovered to complete for genesis-anchored walks.
-        </p>
+        <p className={statusLineStyle}>{t('addressScan.intro')}</p>
         <div className={startRowStyle}>
           <Input
             className={fromBlockInputStyle}
-            aria-label="Deep scan start block"
-            placeholder="Start block (default: 0 — earliest)"
+            aria-label={t('addressScan.startBlockLabel')}
+            placeholder={t('addressScan.startBlockPlaceholder')}
             inputMode="numeric"
             value={fromBlockControl}
             disabled={action !== null}
@@ -322,7 +328,7 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
             loading={action === 'start'}
             data-testid="deep-scan-start"
           >
-            Start deep scan
+            {t('addressScan.start')}
           </Button>
           <label className={tracesToggleStyle}>
             <input
@@ -332,20 +338,17 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
               disabled={action !== null}
               data-testid="deep-scan-include-traces"
             />
-            Record internal transactions (slower — traces each block the walk stops on)
+            {t('addressScan.includeTraces')}
           </label>
           {!fromBlockValid && (
-            <span className={mutedStyle}>Start block must be a non-negative integer.</span>
+            <span className={mutedStyle}>{t('addressScan.startBlockInvalid')}</span>
           )}
         </div>
         {conflictMessage !== null && (
           <div className={blockStyle} data-testid="deep-scan-conflict">
             <Alert variant="warning">
               <p>{conflictMessage}</p>
-              <p>
-                Restarting replaces the job&apos;s bounds and resets all progress and findings for
-                this address.
-              </p>
+              <p>{t('addressScan.conflictNote')}</p>
               <Button
                 variant="danger"
                 size="sm"
@@ -353,29 +356,16 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
                 loading={action === 'force-start'}
                 data-testid="deep-scan-force-restart"
               >
-                Restart deep scan (reset progress)
+                {t('addressScan.forceRestart')}
               </Button>
             </Alert>
           </div>
         )}
         <ul className={hintListStyle}>
-          <li>
-            Non-genesis starts can never claim complete coverage — activity before the start block
-            stays unverifiable.
-          </li>
-          <li>
-            Record internal transactions captures internal calls only in blocks where this address
-            changed — internal calls inside unrelated transactions in non-scanned blocks are not
-            recorded.
-          </li>
-          <li>
-            Needs an archive-capable RPC: public non-archive nodes reject the historical balance
-            reads the walk depends on.
-          </li>
-          <li>
-            The walk runs only while the explorer backend runs; it pauses across restarts and
-            resumes.
-          </li>
+          <li>{t('addressScan.hint.nonGenesis')}</li>
+          <li>{t('addressScan.hint.traces')}</li>
+          <li>{t('addressScan.hint.archiveRpc')}</li>
+          <li>{t('addressScan.hint.backendLifetime')}</li>
         </ul>
         {actionError !== null && (
           <div className={blockStyle} data-testid="deep-scan-action-error">
@@ -386,18 +376,15 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
     );
   }
 
-  const deleteTitle =
-    'Deletes the scan job and its persisted findings (the merged transaction list loses them).';
-
   const progressPercent =
     job.blocksTotal > 0 ? Math.min(100, (job.blocksWalked / job.blocksTotal) * 100) : 0;
 
   return (
     <section className={panelStyle} data-testid="deep-scan-panel">
       <div className={titleRowStyle}>
-        <h3 className={titleStyle}>Deep scan</h3>
+        <h3 className={titleStyle}>{t('addressScan.title')}</h3>
         <span className={metaLineStyle} data-testid="deep-scan-status">
-          {STATUS_LINE[job.status]}
+          {statusLine(job.status)}
         </span>
       </div>
       <div className={progressBarWrapStyle}>
@@ -415,23 +402,30 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
         />
       </div>
       <p className={metaLineStyle} data-testid="deep-scan-progress">
-        Walked {formatNumber(job.blocksWalked)} / {formatNumber(job.blocksTotal)} blocks (
-        {progressPercent.toFixed(1)}%) — cursor at block {formatNumber(job.cursorBlock)}
+        {t('addressScan.progress', {
+          walked: formatNumber(job.blocksWalked),
+          total: formatNumber(job.blocksTotal),
+          percent: progressPercent.toFixed(1),
+          cursor: formatNumber(job.cursorBlock),
+        })}
       </p>
       <p className={metaLineStyle} data-testid="deep-scan-txs">
-        Transactions found: {formatNumber(job.txsFound)}
+        {t('addressScan.txsFound', { count: formatNumber(job.txsFound) })}
       </p>
       {job.tracesRequested && (
         <p className={metaLineStyle} data-testid="deep-scan-traces">
           {job.tracesSupported === false
-            ? 'traces unavailable on this RPC — the walk continued without them'
-            : `Internal transactions recorded: ${formatNumber(job.tracesRecorded)}`}
+            ? t('addressScan.tracesUnavailable')
+            : t('addressScan.tracesRecorded', { count: formatNumber(job.tracesRecorded) })}
         </p>
       )}
       <p className={metaLineStyle} data-testid="deep-scan-eta">
         {eta === null
-          ? 'Remaining time: no honest estimate yet (needs a measured walking rate)'
-          : `~${formatEtaDuration(eta.remainingMs)} remaining (est. — ${eta.blocksPerSec.toFixed(1)} blocks/s sampled)`}
+          ? t('addressScan.etaUnknown')
+          : t('addressScan.eta', {
+              duration: formatEtaDuration(eta.remainingMs),
+              rate: eta.blocksPerSec.toFixed(1),
+            })}
       </p>
       <div className={actionsRowStyle}>
         {job.status === 'running' && (
@@ -439,15 +433,11 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
             variant="secondary"
             size="sm"
             onClick={() =>
-              runAction(
-                'pause',
-                () => pauseScanJob(chainId, address),
-                'Pausing the deep scan failed.',
-              )}
+              runAction('pause', () => pauseScanJob(chainId, address), t('addressScan.pauseFailed'))}
             loading={action === 'pause'}
             data-testid="deep-scan-pause"
           >
-            Pause
+            {t('addressScan.pause')}
           </Button>
         )}
         {(job.status === 'paused' || job.status === 'error') && (
@@ -457,12 +447,12 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
               runAction(
                 'resume',
                 () => resumeScanJob(chainId, address),
-                'Resuming the deep scan failed.',
+                t('addressScan.resumeFailed'),
               )}
             loading={action === 'resume'}
             data-testid="deep-scan-resume"
           >
-            Resume
+            {t('addressScan.resume')}
           </Button>
         )}
         {(job.status === 'complete' || job.status === 'paused' || job.status === 'error') && (
@@ -473,28 +463,28 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
             loading={action === 'catchup'}
             data-testid="deep-scan-catchup"
           >
-            Catch up to latest
+            {t('addressScan.catchup')}
           </Button>
         )}
         <Button
           variant="ghost"
           size="sm"
-          title={deleteTitle}
+          title={t('addressScan.deleteTitle')}
           onClick={() =>
             runAction(
               'delete',
               () => deleteScanJob(chainId, address),
-              'Deleting the deep scan failed.',
+              t('addressScan.deleteFailed'),
             )}
           loading={action === 'delete'}
           data-testid="deep-scan-delete"
         >
-          Delete job
+          {t('addressScan.delete')}
         </Button>
       </div>
       {catchupNotice !== null && (
         <p className={mutedStyle} data-testid="deep-scan-catchup-notice">
-          {catchupNotice}
+          {t(catchupNotice)}
         </p>
       )}
       {job.status === 'error' && job.errorMessage !== null && (
@@ -504,17 +494,15 @@ export function DeepScan({ chainId, address, txPayload }: DeepScanProps) {
       )}
       {job.status === 'complete' && job.coverage === 'complete' && (
         <p className={completeLineStyle} data-testid="deep-scan-complete">
-          Deep scan complete — every block from genesis (0) to {formatNumber(job.toBlock)} was
-          walked and verified. No external transaction for this address exists outside this list:
-          this is the product&apos;s only provable &quot;complete&quot; coverage … up to block{' '}
-          {formatNumber(job.toBlock)}.
+          {t('addressScan.completeLine', { toBlock: formatNumber(job.toBlock) })}
         </p>
       )}
       {job.status === 'complete' && job.coverage === null && (
         <p className={mutedStyle}>
-          Walk finished (blocks {formatNumber(job.fromBlock)}–{formatNumber(job.toBlock)}),
-          but coverage stays discovered — a non-genesis start cannot prove there was no activity
-          before block {formatNumber(job.fromBlock)}.
+          {t('addressScan.finishedPartial', {
+            fromBlock: formatNumber(job.fromBlock),
+            toBlock: formatNumber(job.toBlock),
+          })}
         </p>
       )}
       {actionError !== null && (

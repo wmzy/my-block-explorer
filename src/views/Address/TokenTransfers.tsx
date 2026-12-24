@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { ExternalLinks } from '@/components/ui/ExternalLinks';
+import { t, useLocale } from '@/i18n';
 
 export const TRANSFER_LIMIT = 25;
 
@@ -79,12 +80,19 @@ const standardFilterRow = css`
   margin: 0 0 var(--haze-space-3);
 `;
 
-const STANDARD_FILTERS: readonly { id: TransferStandardId | undefined; label: string }[] = [
-  { id: undefined, label: 'All' },
-  { id: 'erc20', label: 'ERC-20' },
-  { id: 'erc721', label: 'ERC-721' },
-  { id: 'erc1155', label: 'ERC-1155' },
+const STANDARD_FILTERS: readonly (TransferStandardId | undefined)[] = [
+  undefined,
+  'erc20',
+  'erc721',
+  'erc1155',
 ];
+
+const standardFilterLabel = (id: TransferStandardId | undefined): string => {
+  if (id === 'erc20') return t('addressActivity.tokenTransfers.standard.erc20');
+  if (id === 'erc721') return t('addressActivity.tokenTransfers.standard.erc721');
+  if (id === 'erc1155') return t('addressActivity.tokenTransfers.standard.erc1155');
+  return t('addressActivity.tokenTransfers.standard.all');
+};
 
 const invalidAddressNote = css`
   margin: 0 0 var(--haze-space-3);
@@ -228,11 +236,11 @@ function StandardPill({
   meta: TokenMeta | undefined;
 }) {
   let label: string;
-  if (transfer.standard === 'erc1155-single') label = 'ERC-1155';
-  else if (transfer.standard === 'erc1155-batch') label = 'ERC-1155 Batch';
-  else if (meta?.decimals !== undefined) label = 'ERC-20';
-  else if (meta?.symbol !== undefined) label = 'ERC-721';
-  else label = 'ERC-20/721';
+  if (transfer.standard === 'erc1155-single') label = t('addressActivity.tokenTransfers.standard.erc1155');
+  else if (transfer.standard === 'erc1155-batch') label = t('addressActivity.tokenTransfers.standard.erc1155Batch');
+  else if (meta?.decimals !== undefined) label = t('addressActivity.tokenTransfers.standard.erc20');
+  else if (meta?.symbol !== undefined) label = t('addressActivity.tokenTransfers.standard.erc721');
+  else label = t('addressActivity.tokenTransfers.standard.erc20Or721');
   return (
     <Badge variant="default" size="sm">
       {label}
@@ -247,7 +255,10 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
     const amount = formatIntegerAmount(rawAmount);
     return (
       <td className={valueCell}>
-        {id !== undefined ? `ID ${id}` : 'ID ?'} ×{' '}
+        {id !== undefined
+          ? t('addressActivity.tokenTransfers.amount.tokenId', { id })
+          : t('addressActivity.tokenTransfers.amount.tokenIdUnknown')}{' '}
+        ×{' '}
         {amount !== rawAmount ? <span title={rawAmount}>{amount}</span> : amount}
       </td>
     );
@@ -257,10 +268,13 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
     return (
       <td className={valueCell}>
         {!ids || ids.length === 0
-          ? `${transfer.value} IDs`
+          ? t('addressActivity.tokenTransfers.amount.idsUnknown', { value: transfer.value })
           : ids.length === 1
-            ? `ID ${ids[0]}`
-            : `ID ${ids[0]} +${ids.length - 1} more`}
+            ? t('addressActivity.tokenTransfers.amount.tokenId', { id: ids[0] })
+            : t('addressActivity.tokenTransfers.amount.idBatch', {
+                id: ids[0],
+                more: ids.length - 1,
+              })}
       </td>
     );
   }
@@ -276,7 +290,10 @@ function AmountCell({ transfer, meta }: { transfer: TokenTransfer; meta: TokenMe
   if (meta !== undefined && meta.decimals === undefined && meta.symbol !== undefined) {
     return (
       <td className={valueCell}>
-        Token ID {transfer.value} {meta.symbol}
+        {t('addressActivity.tokenTransfers.amount.tokenIdValue', {
+          value: transfer.value,
+          symbol: meta.symbol,
+        })}
       </td>
     );
   }
@@ -314,23 +331,25 @@ function TransferRow({
           {formatNumber(transfer.blockNumber)}
         </TypedLink>
       </td>
-      <td title="Timestamps are not available for scan results">—</td>
+      <td title={t('addressActivity.tokenTransfers.timestampTitle')}>—</td>
       <td>
         {transfer.direction === 'none' ? (
-          <span title="The viewed token contract emitted this log; it is neither sender nor recipient">
+          <span title={t('addressActivity.tokenTransfers.direction.noneTitle')}>
             <Badge variant="default" size="sm">
               —
             </Badge>
           </span>
         ) : isSelfTransfer ? (
-          <span title="Sent to itself — the balance is unchanged">
+          <span title={t('addressActivity.tokenTransfers.direction.selfTitle')}>
             <Badge variant="default" size="sm">
-              SELF
+              {t('addressActivity.tokenTransfers.direction.self')}
             </Badge>
           </span>
         ) : (
           <Badge variant={transfer.direction === 'in' ? 'success' : 'error'} size="sm">
-            {transfer.direction === 'in' ? 'IN' : 'OUT'}
+            {transfer.direction === 'in'
+              ? t('addressActivity.tokenTransfers.direction.in')
+              : t('addressActivity.tokenTransfers.direction.out')}
           </Badge>
         )}
       </td>
@@ -378,6 +397,7 @@ export default function TokenTransfers({
   refreshSignal = 0,
   onRefreshed,
 }: TokenTransfersProps) {
+  useLocale();
   const setSearch = useSetSearch(addressSearchSchema);
   const {
     ttPage: ttPageParam,
@@ -442,6 +462,10 @@ export default function TokenTransfers({
   const windowBlocks = data?.windowBlocks;
   const scannedAt = data?.scannedAt;
   const windowLabel = windowBlocks !== undefined ? formatNumber(windowBlocks) : undefined;
+  const windowPhrase = (): string =>
+    windowLabel !== undefined
+      ? t('addressActivity.tokenTransfers.windowBlocks', { count: windowLabel })
+      : t('addressActivity.tokenTransfers.windowCappedBlocks');
   const hasNext = data ? data.nextCursor !== null : false;
   const externalToolLinks = getExternalToolLinks(chainId, address);
 
@@ -479,60 +503,69 @@ export default function TokenTransfers({
   }, [refreshSignal, query, onRefreshed, chainId, address, searchWindow, scanMode]);
 
   if (query.loading && !query.data) {
-    return <LoadingState message="Scanning token transfers..." />;
+    return <LoadingState message={t('addressActivity.tokenTransfers.scanning')} />;
   }
 
   return (
     <>
       {isTokenContract && (
-        <div className={modeToggle} role="group" aria-label="Token transfers scan mode">
+        <div
+          className={modeToggle}
+          role="group"
+          aria-label={t('addressActivity.tokenTransfers.modeGroupLabel')}
+        >
           <Button
             variant={scanMode === 'token' ? 'primary' : 'secondary'}
             size="sm"
             disabled={scanMode === 'token'}
-            title="Transfers emitted by this token contract"
+            title={t('addressActivity.tokenTransfers.mode.tokenTitle')}
             onClick={() => switchMode('token')}
           >
-            Transfers of this token
+            {t('addressActivity.tokenTransfers.mode.token')}
           </Button>
           <Button
             variant={scanMode === 'participant' ? 'primary' : 'secondary'}
             size="sm"
             disabled={scanMode === 'participant'}
-            title="Transfers where this address is sender or recipient"
+            title={t('addressActivity.tokenTransfers.mode.participantTitle')}
             onClick={() => switchMode('participant')}
           >
-            Transfers involving this address
+            {t('addressActivity.tokenTransfers.mode.participant')}
           </Button>
         </div>
       )}
 
-      <div className={standardFilterRow} role="group" aria-label="Token transfers standard filter">
+      <div
+        className={standardFilterRow}
+        role="group"
+        aria-label={t('addressActivity.tokenTransfers.standardGroupLabel')}
+      >
         {STANDARD_FILTERS.map(filter => (
           <Button
-            key={filter.label}
-            variant={standardFilter === filter.id ? 'primary' : 'secondary'}
+            key={String(filter)}
+            variant={standardFilter === filter ? 'primary' : 'secondary'}
             size="sm"
-            disabled={standardFilter === filter.id}
-            onClick={() => setStandardFilter(filter.id)}
+            disabled={standardFilter === filter}
+            onClick={() => setStandardFilter(filter)}
           >
-            {filter.label}
+            {standardFilterLabel(filter)}
           </Button>
         ))}
       </div>
 
-      {query.loading && query.data && <LoadingState message="Loading page..." />}
+      {query.loading && query.data && (
+        <LoadingState message={t('addressActivity.tokenTransfers.loadingPage')} />
+      )}
 
       {!query.loading && !query.error && scannedAt !== undefined && (
-        <p className={scanNote}>Scanned {formatRelativeTime(scannedAt)}</p>
+        <p className={scanNote}>
+          {t('addressActivity.tokenTransfers.scanned', { time: formatRelativeTime(scannedAt) })}
+        </p>
       )}
 
       {query.error &&
         (!checkAddressValidity(address).valid ? (
-          <p className={invalidAddressNote}>
-            Token transfers cannot be scanned for this address — see the address notice on this
-            page.
-          </p>
+          <p className={invalidAddressNote}>{t('addressActivity.tokenTransfers.invalidAddress')}</p>
         ) : (
           <ErrorState
             message={query.error.message}
@@ -546,18 +579,20 @@ export default function TokenTransfers({
         <>
           <Alert variant="warning">
             {transfers.length === 0
-              ? `Scan budget exhausted after the last ${windowLabel ?? 'capped'} blocks — no token transfers found within that range. This is not proof that none exist.`
-              : `Partial coverage — the scan budget ran out after the last ${windowLabel ?? 'capped'} blocks; older token transfers may be missing.`}
+              ? t('addressActivity.tokenTransfers.partialEmpty', { window: windowPhrase() })
+              : t('addressActivity.tokenTransfers.partial', { window: windowPhrase() })}
           </Alert>
           <div className={bannerLinks}>
             <Button variant="secondary" size="sm" loading={query.fetching} onClick={retryFresh}>
-              Retry
+              {t('common.retry')}
             </Button>
             <Button
               variant="secondary"
               size="sm"
               disabled={searchWindowAtCap}
-              title={searchWindowAtCap ? 'maximum RPC budget reached' : undefined}
+              title={
+                searchWindowAtCap ? t('addressActivity.tokenTransfers.searchDeeperCapTitle') : undefined
+              }
               loading={query.fetching}
               onClick={() => {
                 requestTokenTransfersRefresh(chainId, address, nextSearchWindow, scanMode);
@@ -568,21 +603,23 @@ export default function TokenTransfers({
                 }));
               }}
             >
-              Search deeper
+              {t('addressActivity.tokenTransfers.searchDeeper')}
             </Button>
           </div>
         </>
       )}
 
       {!query.loading && !query.error && coverage === 'complete' && windowLabel && (
-        <p className={windowNote}>Scanned within the last {windowLabel} blocks.</p>
+        <p className={windowNote}>
+          {t('addressActivity.tokenTransfers.completeWindow', { window: windowLabel })}
+        </p>
       )}
 
       {!query.loading &&
         !query.error &&
         transfers.length === 0 &&
         coverage === 'complete' &&
-        page === 1 && <Alert variant="info">No token transfers found</Alert>}
+        page === 1 && <Alert variant="info">{t('addressActivity.tokenTransfers.empty')}</Alert>}
 
       {!query.loading &&
         !query.error &&
@@ -590,10 +627,7 @@ export default function TokenTransfers({
         transfers.length === 0 &&
         coverage === undefined && (
         <>
-          <Alert variant="warning">
-            Token transfer data source unknown — scan coverage for this address is unknown, so
-            this is not proof that none exist. Verify on an external explorer.
-          </Alert>
+          <Alert variant="warning">{t('addressActivity.tokenTransfers.sourceUnknown')}</Alert>
           <div className={bannerLinks}>
             <ExternalLinks links={externalToolLinks} />
           </div>
@@ -603,7 +637,7 @@ export default function TokenTransfers({
       {!query.loading && !query.error && transfers.length === 0 && isContract === true && (
         <div className={bannerLinks}>
           <TypedLink to={`/chain/${chainId}/contract/${address}/events`} className={linkStyle}>
-            Index this contract's events for full history →
+            {t('addressActivity.tokenTransfers.indexContractEvents')}
           </TypedLink>
         </div>
       )}
@@ -612,22 +646,26 @@ export default function TokenTransfers({
         <>
           {standardFilter !== undefined && visibleTransfers.length === 0 && transfers.length > 0 ? (
             <EmptyState
-              message={`No ${STANDARD_FILTERS.find(f => f.id === standardFilter)?.label ?? standardFilter.toUpperCase()} transfers on this page`}
+              message={t('addressActivity.tokenTransfers.noStandardTransfers', {
+                standard: standardFilterLabel(standardFilter),
+              })}
             />
           ) : (
             <>
               <DataTable>
                 <thead>
                   <tr>
-                    <th>Tx Hash</th>
-                    <th>Block</th>
-                    <th title="Timestamps are not available for scan results">Age</th>
-                    <th>Direction</th>
-                    <th>Token</th>
-                    <th>Standard</th>
-                    <th>From</th>
-                    <th>To</th>
-                    <th>Amount</th>
+                    <th>{t('addressActivity.tokenTransfers.col.txHash')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.block')}</th>
+                    <th title={t('addressActivity.tokenTransfers.timestampTitle')}>
+                      {t('addressActivity.tokenTransfers.col.age')}
+                    </th>
+                    <th>{t('addressActivity.tokenTransfers.col.direction')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.token')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.standard')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.from')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.to')}</th>
+                    <th>{t('addressActivity.tokenTransfers.col.amount')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -642,18 +680,19 @@ export default function TokenTransfers({
                   {transfers.length === 0 && (
                     <tr>
                       <td className={emptyPageCell} colSpan={9}>
-                        No transfers on this page
+                        {t('addressActivity.tokenTransfers.emptyPage')}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </DataTable>
-              <p className={timestampLegend}>Timestamps are not available for scan results.</p>
+              <p className={timestampLegend}>
+                {t('addressActivity.tokenTransfers.timestampLegend')}
+              </p>
             </>
           )}
           <Pagination
             page={page}
-            pageInfo={`Page ${page}`}
             hasPrev={page > 1}
             hasNext={hasNext}
             onPrev={() => setPage(page - 1)}

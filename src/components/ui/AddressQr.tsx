@@ -7,6 +7,7 @@ import { toastCopy } from '@/util/clipboard';
 import { Button } from '@/components/ui/Button';
 import { checksummedAddressOrNull } from '@/util/addressValidity';
 import { errorMessage } from '@/util/errorHandler';
+import { t, useLocale } from '@/i18n';
 
 const qrButton = css`
   display: inline-flex;
@@ -83,9 +84,10 @@ function QrIcon() {
 }
 
 export function AddressQr({ address }: { address: string }) {
+  useLocale();
   const [open, setOpen, openControl] = useControl(false);
   const [svg, setSvg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errorReason, setErrorReason] = useState<string | null>(null);
 
   const payload = checksummedAddressOrNull(address);
 
@@ -93,7 +95,7 @@ export function AddressQr({ address }: { address: string }) {
     if (!open || payload === null) return;
     let cancelled = false;
     setSvg(null);
-    setError(null);
+    setErrorReason(null);
     void (async () => {
       try {
         const { default: QRCode } = await import('qrcode');
@@ -101,12 +103,7 @@ export function AddressQr({ address }: { address: string }) {
         if (!cancelled) setSvg(markup);
       } catch (err) {
         if (!cancelled) {
-          setError(
-            `The QR code could not be generated — ${errorMessage(
-              err,
-              'unknown error',
-            )}. Copy the address below instead.`,
-          );
+          setErrorReason(errorMessage(err, ''));
         }
       }
     })();
@@ -119,8 +116,8 @@ export function AddressQr({ address }: { address: string }) {
 
   const copyAddress = () =>
     toastCopy(payload, {
-      copied: 'Address copied to clipboard!',
-      failed: 'Failed to copy address',
+      copied: t('ui.qr.copied'),
+      failed: t('ui.qr.copyFailed'),
       copiedKind: 'info',
     });
 
@@ -130,8 +127,8 @@ export function AddressQr({ address }: { address: string }) {
         type="button"
         className={qrButton}
         onClick={() => setOpen(true)}
-        aria-label="Show QR code for this address"
-        title="Show QR code for this address"
+        aria-label={t('ui.qr.showAria')}
+        title={t('ui.qr.showAria')}
         data-testid="address-qr-button"
       >
         <QrIcon />
@@ -139,21 +136,23 @@ export function AddressQr({ address }: { address: string }) {
       <Dialog
         open={openControl}
         onClose={() => setOpen(false)}
-        title="Scan to open in a wallet"
+        title={t('ui.qr.dialogTitle')}
         className={dialogStyle}
       >
         <div className={qrPlate} data-testid="address-qr-plate">
           {svg !== null && (
             <div
               role="img"
-              aria-label={`QR code for ${payload}`}
+              aria-label={t('ui.qr.imageAria', { payload })}
               dangerouslySetInnerHTML={{ __html: svg }}
             />
           )}
         </div>
-        {error !== null && (
+        {errorReason !== null && (
           <p className={qrError} data-testid="address-qr-error" role="alert">
-            {error}
+            {t('ui.qr.error', {
+              reason: errorReason === '' ? t('ui.qr.unknownError') : errorReason,
+            })}
           </p>
         )}
         <p className={qrAddress} data-testid="address-qr-payload">
@@ -166,7 +165,7 @@ export function AddressQr({ address }: { address: string }) {
             onClick={() => void copyAddress()}
             data-testid="address-qr-copy"
           >
-            Copy address
+            {t('ui.qr.copyAddress')}
           </Button>
         </div>
       </Dialog>

@@ -5,6 +5,7 @@ import {
   formatSeenBoundary,
   type SummaryTxRow,
 } from '@/views/Address/summaryStats';
+import { t, useLocale } from '@/i18n';
 import { createRpcClient } from '@/util/realTimeData';
 import { formatDateTime, formatNumber } from '@/util/format';
 import {
@@ -43,6 +44,7 @@ export function SummaryStatsRow({
   decimals: number;
   discoveredTotal?: number;
 }) {
+  useLocale();
   const stats = useMemo(() => computeAddressSummaryStats(rows, address), [rows, address]);
 
   const pendingBlocks = [stats.firstSeen, stats.lastSeen].reduce<number[]>((acc, boundary) => {
@@ -88,16 +90,29 @@ export function SummaryStatsRow({
 
   const cells = [
     {
-      label: 'First Seen',
+      label: t('address.summaryStats.firstSeen'),
       value: formatSeenBoundary(withCachedTimestamp(chainId, stats.firstSeen), formatDateTime),
     },
     {
-      label: 'Last Seen',
+      label: t('address.summaryStats.lastSeen'),
       value: formatSeenBoundary(withCachedTimestamp(chainId, stats.lastSeen), formatDateTime),
     },
-    { label: 'Total In', value: formatNativeTotal(stats.totalIn, decimals, symbol) },
-    { label: 'Total Out', value: formatNativeTotal(stats.totalOut, decimals, symbol) },
+    {
+      label: t('address.summaryStats.totalIn'),
+      value: formatNativeTotal(stats.totalIn, decimals, symbol),
+    },
+    {
+      label: t('address.summaryStats.totalOut'),
+      value: formatNativeTotal(stats.totalOut, decimals, symbol),
+    },
   ];
+  const scope =
+    discoveredTotal !== undefined && discoveredTotal > stats.txCount
+      ? t('address.summaryStats.scope.newest', {
+          shown: formatNumber(stats.txCount),
+          total: formatNumber(discoveredTotal),
+        })
+      : t('address.summaryStats.scope.discovered', { count: formatNumber(stats.txCount) });
 
   return (
     <div className={summaryStatsStyle} data-testid="summary-stats-row">
@@ -109,13 +124,7 @@ export function SummaryStatsRow({
           </div>
         ))}
       </div>
-      <p className={summaryStatsCaveat}>
-        ◍ Over{' '}
-        {discoveredTotal !== undefined && discoveredTotal > stats.txCount
-          ? `the newest ${formatNumber(stats.txCount)} of ${formatNumber(discoveredTotal)} discovered transactions`
-          : `the ${formatNumber(stats.txCount)} discovered transactions`}{' '}
-        of the selected window — not lifetime totals.
-      </p>
+      <p className={summaryStatsCaveat}>{t('address.summaryStats.caveat', { scope })}</p>
     </div>
   );
 }

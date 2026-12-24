@@ -13,6 +13,7 @@ import {
 import { ensureCustomChainsLoaded } from '@/services/customChains';
 import { parseChainIdParam } from '@/util/chainParam';
 import { getPreferredChainId, redirectReplace } from './Landing';
+import { t, useLocale } from '@/i18n';
 
 const ctaRow = css`
   display: flex;
@@ -75,13 +76,14 @@ export function UnsupportedChainState({
   rawChainId?: string;
 }) {
   const { router } = useMatched();
+  useLocale();
 
   const preferredChainId = getPreferredChainId();
   const preferredChainName = getChainName(preferredChainId);
 
   const invalidId =
     rawChainId !== undefined ? parseChainIdParam(rawChainId) === null : !Number.isFinite(chainId);
-  const namedParam = rawChainId !== undefined ? `"${rawChainId}"` : 'the value in this URL';
+  const namedParam = rawChainId !== undefined ? `"${rawChainId}"` : t('home.unsupported.urlValue');
 
   const [resolution, setResolution] = useState<'resolving' | 'settled'>(
     invalidId ? 'settled' : 'resolving',
@@ -110,14 +112,16 @@ export function UnsupportedChainState({
   };
 
   const message = invalidId
-    ? `Invalid chain ID: ${namedParam} is not a valid chain ID (expected a decimal number like 1 or 11155111), so no chain data can be shown.`
-    : `Chain not supported: this explorer has no configuration for chain ID ${chainId}, so none of its data can be shown.`;
+    ? t('home.unsupported.invalid', { param: namedParam })
+    : t('home.unsupported.notSupported', { id: chainId });
 
   if (resolution === 'resolving') {
-    return <ErrorState message={`Resolving chain ID ${chainId}…`} />;
+    return <ErrorState message={t('home.unsupported.resolving', { id: chainId })} />;
   }
   if (resolvedChainId !== null) {
-    return <ErrorState message={`Opening chain ${getChainName(resolvedChainId)}…`} />;
+    return (
+      <ErrorState message={t('home.unsupported.opening', { chain: getChainName(resolvedChainId) })} />
+    );
   }
 
   return (
@@ -125,12 +129,14 @@ export function UnsupportedChainState({
       <ErrorState message={message} />
       <div className={ctaRow}>
         <TypedLink to={`/chain/${preferredChainId}`} className={ctaLink}>
-          {preferredChainId === 1 ? 'Go to Mainnet' : `Go to ${preferredChainName}`}
+          {preferredChainId === 1
+            ? t('home.unsupported.goMainnet')
+            : t('home.unsupported.goChain', { chain: preferredChainName })}
         </TypedLink>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Open a supported chain</CardTitle>
+          <CardTitle>{t('home.unsupported.openSupported')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className={chainGrid}>
@@ -141,7 +147,9 @@ export function UnsupportedChainState({
                 className={cx(ctaLink, chainLink)}
               >
                 <span>{getChainName(chain.id)}</span>
-                <span className={chainLinkMeta}>Chain ID: {chain.id}</span>
+                <span className={chainLinkMeta}>
+                  {t('home.unsupported.chainId', { id: chain.id })}
+                </span>
               </TypedLink>
             ))}
           </div>
@@ -150,14 +158,10 @@ export function UnsupportedChainState({
       {!invalidId && (
         <Card>
           <CardHeader>
-            <CardTitle>Connect this chain via RPC</CardTitle>
+            <CardTitle>{t('home.unsupported.connectTitle')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className={connectHint}>
-              {'Running a chain this explorer does not know (anvil, hardhat, a private node)? '}
-              {'Point it at the RPC endpoint — the explorer asks the endpoint for its chain ID '}
-              and registers everything from there.
-            </p>
+            <p className={connectHint}>{t('home.unsupported.connectHint')}</p>
             <AddCustomChainForm
               expectedChainId={chainId}
               onAdded={chain => openRegisteredChain(chain.chainId)}

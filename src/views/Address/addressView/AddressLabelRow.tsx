@@ -6,6 +6,7 @@ import {
   saveAddressLabel,
   useAddressLabel,
 } from '@/services/labels';
+import { t, useLocale } from '@/i18n';
 import { Button } from '@/components/ui/Button';
 import { clearPrivateNote, readPrivateNote } from '@/util/privateNotes';
 import { formatDateTime } from '@/util/format';
@@ -26,6 +27,7 @@ const LABEL_MAX_CHARS = 64;
 const NOTE_MAX_CHARS = 500;
 
 export function AddressLabelRow({ chainId, address }: { chainId: number; address: string }) {
+  useLocale();
   const labelQuery = useAddressLabel(chainId, address);
   const saved = labelMatchesTarget(labelQuery.data, chainId, address) ? labelQuery.data : undefined;
 
@@ -69,7 +71,7 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
       ? 'admin-token'
       : error instanceof Error
         ? error.message
-        : 'Failed to save label';
+        : t('address.label.saveErrorFallback');
 
   const save = async () => {
     setSaving(true);
@@ -112,9 +114,11 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
   if (editing) {
     const saveDisabled = saving || !hasContent || !labelValid || !noteValid;
     let saveDisabledReason: string | undefined;
-    if (!hasContent) saveDisabledReason = 'Enter a label or a note';
-    else if (!labelValid) saveDisabledReason = `Label must be at most ${LABEL_MAX_CHARS} characters after trimming`;
-    else if (!noteValid) saveDisabledReason = `Note must be at most ${NOTE_MAX_CHARS} characters`;
+    if (!hasContent) saveDisabledReason = t('address.label.reason.empty');
+    else if (!labelValid)
+      saveDisabledReason = t('address.label.reason.labelTooLong', { max: LABEL_MAX_CHARS });
+    else if (!noteValid)
+      saveDisabledReason = t('address.label.reason.noteTooLong', { max: NOTE_MAX_CHARS });
     else saveDisabledReason = undefined;
     return (
       <div className={labelEditor}>
@@ -123,8 +127,8 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
             className={labelInput}
             value={labelDraft}
             onChange={e => setLabelDraft(e.target.value)}
-            placeholder="Label (optional)"
-            aria-label="Address label"
+            placeholder={t('address.label.placeholder.label')}
+            aria-label={t('address.label.inputAria')}
             maxLength={LABEL_MAX_CHARS + 10}
             disabled={saving}
             data-testid="label-input"
@@ -135,8 +139,8 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
             className={labelInput}
             value={noteDraft}
             onChange={e => setNoteDraft(e.target.value)}
-            placeholder="Note (optional)"
-            aria-label="Address label note"
+            placeholder={t('address.label.placeholder.note')}
+            aria-label={t('address.label.noteInputAria')}
             maxLength={NOTE_MAX_CHARS + 10}
             disabled={saving}
             data-testid="label-note-input"
@@ -144,9 +148,7 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
         </div>
         {editorHint !== null && (
           <p className={labelHint} data-testid="label-editor-hint">
-            {editorHint === 'admin-token'
-              ? 'Set the admin token in ⚙ RPC settings to edit labels'
-              : editorHint}
+            {editorHint === 'admin-token' ? t('address.label.adminTokenHint') : editorHint}
           </p>
         )}
         <div className={labelEditorRow}>
@@ -156,13 +158,13 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
             onClick={() => void save()}
             loading={saving}
             disabled={saveDisabled}
-            title={saveDisabled ? saveDisabledReason : 'Save the label'}
+            title={saveDisabled ? saveDisabledReason : t('address.label.saveTitle')}
             data-testid="label-save"
           >
-            Save
+            {t('address.label.action.save')}
           </Button>
           <Button variant="ghost" size="sm" onClick={cancelEditing} disabled={saving}>
-            Cancel
+            {t('address.label.action.cancel')}
           </Button>
           {saved !== undefined && (
             <Button
@@ -170,9 +172,9 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
               size="sm"
               onClick={() => void remove()}
               disabled={saving}
-              title="Remove the saved annotation"
+              title={t('address.label.removeTitle')}
             >
-              Remove
+              {t('address.label.action.remove')}
             </Button>
           )}
         </div>
@@ -183,7 +185,7 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
   if (labelQuery.error !== undefined) {
     return (
       <span className={labelHint} title={labelQuery.error.message} data-testid="label-unavailable">
-        Label unavailable
+        {t('address.label.unavailable')}
       </span>
     );
   }
@@ -199,14 +201,14 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
           onClick={startEditing}
           data-testid="label-add"
         >
-          + add label or note
+          {t('address.label.addAction')}
         </button>
         {legacyNote !== null && (
           <button
             type="button"
             className={labelAddButton}
             data-testid="label-import-legacy-note"
-            title="Move the browser-only note into this explorer's annotation row"
+            title={t('address.label.moveLegacyTitle')}
             disabled={saving}
             onClick={() => {
               setSaving(true);
@@ -222,7 +224,7 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
                 .finally(() => setSaving(false));
             }}
           >
-            Move browser-only note here
+            {t('address.label.moveLegacyAction')}
           </button>
         )}
       </>
@@ -233,37 +235,37 @@ export function AddressLabelRow({ chainId, address }: { chainId: number; address
     <>
       <span className={labelChip} title={saved.note ?? undefined} data-testid="label-chip">
         {saved.label ?? (saved.note !== null ? saved.note.slice(0, 40) : '')}
-        {saved.note !== null && <span aria-label="This annotation has a note">ⓘ</span>}
+        {saved.note !== null && <span aria-label={t('address.label.noteAria')}>ⓘ</span>}
       </span>
       {saved.source === 'builtin' && (
         <span
           className={labelBuiltinMark}
-          title="Bundled with the explorer — edit or delete to make it yours"
+          title={t('address.label.builtinTitle')}
           data-testid="label-builtin-mark"
         >
-          built-in
+          {t('address.label.builtin')}
         </span>
       )}
       {saved.source === 'pack' && (
         <span
           className={labelPackMark}
-          title="From an installed public label pack — edit to make it yours"
+          title={t('address.label.packTitle')}
           data-testid="label-pack-mark"
         >
-          public pack
+          {t('address.label.pack')}
         </span>
       )}
       {saved.updatedAt != null && saved.updatedAt !== '' && (
         <span className={labelUpdated} title={saved.updatedAt} data-testid="label-updated">
-          updated {formatDateTime(saved.updatedAt)}
+          {t('address.label.updated', { time: formatDateTime(saved.updatedAt) })}
         </span>
       )}
       <button
         type="button"
         className={labelEditButton}
         onClick={startEditing}
-        aria-label="Edit label"
-        title="Edit label"
+        aria-label={t('address.label.editAria')}
+        title={t('address.label.editAria')}
         data-testid="label-edit"
       >
         ✎

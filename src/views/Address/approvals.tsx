@@ -12,6 +12,7 @@ import { bindQueryFn, createQueryCache, createQueryHook, ownResult } from '@/uti
 import { cellText, formatDateTime, formatHash, formatNumber, formatRawUnits } from '@/util/format';
 import { useTokenMetadata, type TokenMetadata } from '@/services/tokenMetadata';
 import { encodeRevokeIntent } from '@/views/Contract/revokeIntent';
+import { t, useLocale } from '@/i18n';
 
 export type ApprovalKind = 'erc20' | 'erc721' | 'erc1155';
 
@@ -203,10 +204,10 @@ const historySection = css`
   margin-top: var(--haze-space-4);
 `;
 
-const KIND_LABELS: Record<ApprovalKind, string> = {
-  erc20: 'ERC-20',
-  erc721: 'ERC-721',
-  erc1155: 'ERC-1155',
+const kindLabel = (kind: ApprovalKind): string => {
+  if (kind === 'erc721') return t('addressActivity.approvals.kind.erc721');
+  if (kind === 'erc1155') return t('addressActivity.approvals.kind.erc1155');
+  return t('addressActivity.approvals.kind.erc20');
 };
 
 const revokeHref = (approval: DiscoveredApproval): string | null => {
@@ -237,20 +238,20 @@ function ApprovalRow({
   let allowanceBody: ReactNode;
   if (kind === 'erc721') {
     allowanceBody = (
-      <span title="getApproved(tokenId) still names this spender (read at the scan's head block)">
-        Approved
+      <span title={t('addressActivity.approvals.allowance.erc721Title')}>
+        {t('addressActivity.approvals.allowance.erc721')}
       </span>
     );
   } else if (kind === 'erc1155') {
     allowanceBody = (
-      <span title="isApprovedForAll(owner, operator) read true at the scan's head block — the operator may move every token id of this contract">
-        All token IDs
+      <span title={t('addressActivity.approvals.allowance.erc1155Title')}>
+        {t('addressActivity.approvals.allowance.erc1155')}
       </span>
     );
   } else if (approval.isMax) {
     allowanceBody = (
       <span className={maxBadge} data-testid="approval-max-badge" title={approval.allowance}>
-        Max
+        {t('addressActivity.approvals.allowance.max')}
       </span>
     );
   } else if (decimals !== null) {
@@ -258,7 +259,9 @@ function ApprovalRow({
       <span title={approval.allowance}>{formatRawUnits(approval.allowance, decimals, symbol)}</span>
     );
   } else {
-    allowanceBody = <span title="Token decimals unknown — raw value">{approval.allowance}</span>;
+    allowanceBody = (
+      <span title={t('addressActivity.approvals.allowance.rawTitle')}>{approval.allowance}</span>
+    );
   }
 
   const revoke = revokeHref(approval);
@@ -268,11 +271,15 @@ function ApprovalRow({
       <td title={approval.token}>{symbol ?? cellText(approval.token)}</td>
       <td>
         <span className={kindBadge} data-testid="approval-kind">
-          {KIND_LABELS[kind]}
+          {kindLabel(kind)}
         </span>
       </td>
       <td
-        title={kind === 'erc1155' ? `Operator ${approval.spender}` : `Spender ${approval.spender}`}
+        title={
+          kind === 'erc1155'
+            ? t('addressActivity.approvals.operatorTitle', { address: approval.spender })
+            : t('addressActivity.approvals.spenderTitle', { address: approval.spender })
+        }
       >
         {cellText(approval.spender)}
       </td>
@@ -284,10 +291,10 @@ function ApprovalRow({
             href={`/chain/${chainId}/contract/${approval.token}?tab=interact&revoke=${encodeURIComponent(revoke)}`}
             className={revokeLink}
           >
-            <span data-testid="approval-revoke-link">Revoke</span>
+            <span data-testid="approval-revoke-link">{t('addressActivity.approvals.revoke')}</span>
           </a>
         ) : (
-          <span title="Nothing to revoke — the current read shows no live approval">—</span>
+          <span title={t('addressActivity.approvals.nothingToRevokeTitle')}>—</span>
         )}
       </td>
     </tr>
@@ -303,7 +310,7 @@ function historyValueBody(
 ): ReactNode {
   if (event.value === null) {
     return (
-      <span title="Not a valued grant — ERC-721 token approvals and ERC-1155 operator approvals have no amount">
+      <span title={t('addressActivity.approvals.history.noValueTitle')}>
         —
       </span>
     );
@@ -312,14 +319,16 @@ function historyValueBody(
   if (amount >= HISTORY_MAX_THRESHOLD) {
     return (
       <span className={maxBadge} data-testid="approval-history-max" title={event.value}>
-        Max
+        {t('addressActivity.approvals.allowance.max')}
       </span>
     );
   }
   if (decimals !== null) {
     return <span title={event.value}>{formatRawUnits(amount, decimals, symbol)}</span>;
   }
-  return <span title="Token decimals unknown — raw value">{event.value}</span>;
+  return (
+    <span title={t('addressActivity.approvals.allowance.rawTitle')}>{event.value}</span>
+  );
 }
 
 function ApprovalHistoryRow({
@@ -353,9 +362,15 @@ function ApprovalHistoryRow({
         </TypedLink>
       </td>
       <td>
-        <span className={kindBadge}>{KIND_LABELS[kind]}</span>
+        <span className={kindBadge}>{kindLabel(kind)}</span>
       </td>
-      <td title={kind === 'erc1155' ? `Operator ${event.spender}` : `Spender ${event.spender}`}>
+      <td
+        title={
+          kind === 'erc1155'
+            ? t('addressActivity.approvals.operatorTitle', { address: event.spender })
+            : t('addressActivity.approvals.spenderTitle', { address: event.spender })
+        }
+      >
         {cellText(event.spender)}
       </td>
       <td className={allowanceCell}>{historyValueBody(event, symbol, decimals)}</td>
@@ -377,7 +392,7 @@ function ApprovalHistory({
   return (
     <div className={historySection}>
       <Collapsible
-        title="Approval history"
+        title={t('addressActivity.approvals.history.title')}
         badge={String(history.length)}
         className="approval-history-section"
       >
@@ -385,12 +400,12 @@ function ApprovalHistory({
           <table className={approvalsTable} data-testid="approval-history-table">
             <thead>
               <tr>
-                <th>Block</th>
-                <th>Tx</th>
-                <th>Token</th>
-                <th>Kind</th>
-                <th>Spender / Operator</th>
-                <th className={allowanceCell}>Value</th>
+                <th>{t('addressActivity.approvals.col.block')}</th>
+                <th>{t('addressActivity.approvals.col.tx')}</th>
+                <th>{t('addressActivity.approvals.col.token')}</th>
+                <th>{t('addressActivity.approvals.col.kind')}</th>
+                <th>{t('addressActivity.approvals.col.spender')}</th>
+                <th className={allowanceCell}>{t('addressActivity.approvals.col.value')}</th>
               </tr>
             </thead>
             <tbody>
@@ -410,19 +425,13 @@ function ApprovalHistory({
           </table>
         </div>
         <ul className={approvalsCaveats} data-testid="approval-history-caveats">
-          <li>
-            Raw approval events from the same scanned window — this is not a complete approval
-            history.
-          </li>
+          <li>{t('addressActivity.approvals.history.caveat.raw')}</li>
           {historyTruncated && (
             <li data-testid="approval-history-truncated">
-              Showing the first 200 events; older ones were dropped.
+              {t('addressActivity.approvals.history.caveat.truncated')}
             </li>
           )}
-          <li>
-            Values are as granted at the time, not current allowances; ERC-20 revocations appear
-            with a value of 0.
-          </li>
+          <li>{t('addressActivity.approvals.history.caveat.values')}</li>
         </ul>
       </Collapsible>
     </div>
@@ -430,6 +439,7 @@ function ApprovalHistory({
 }
 
 export function ApprovalSection({ chainId, address }: ApprovalSectionProps): ReactNode {
+  useLocale();
   const owner = useMemo(() => address.trim().toLowerCase(), [address]);
 
   const query = useApprovalsQuery([chainId, owner, undefined]);
@@ -462,18 +472,23 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
     if (data.reason === 'allowance-read-failed' && rows.length === 0) {
       body = (
         <div className={approvalsNote} data-testid="approvals-degraded">
-          Discovered {formatNumber(data.pairCount)} approval
-          {data.pairCount === 1 ? '' : 's'}, but current allowances could not be read from this RPC.
+          {data.pairCount === 1
+            ? t('addressActivity.approvals.degraded.one', {
+                count: formatNumber(data.pairCount),
+              })
+            : t('addressActivity.approvals.degraded.other', {
+                count: formatNumber(data.pairCount),
+              })}
         </div>
       );
     } else if (rows.length === 0) {
       body = (
         <div className={approvalsNote} data-testid="approvals-empty">
           {data.coverage === 'scan-failed'
-            ? 'The approval scan failed — no approvals could be discovered.'
+            ? t('addressActivity.approvals.empty.scanFailed')
             : data.coverage === 'partial'
-              ? 'No approvals discovered before the scan stopped — this is not proof of absence.'
-              : 'No ERC-20 approvals found in the scanned window — and no ERC-721 or ERC-1155 approvals either.'}
+              ? t('addressActivity.approvals.empty.partial')
+              : t('addressActivity.approvals.empty.complete')}
         </div>
       );
     } else {
@@ -483,12 +498,12 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
             <table className={approvalsTable} data-testid="approvals-table">
               <thead>
                 <tr>
-                  <th>Token</th>
-                  <th>Kind</th>
-                  <th>Spender / Operator</th>
-                  <th>Token ID</th>
-                  <th className={allowanceCell}>Allowance / Scope</th>
-                  <th>Revoke</th>
+                  <th>{t('addressActivity.approvals.col.token')}</th>
+                  <th>{t('addressActivity.approvals.col.kind')}</th>
+                  <th>{t('addressActivity.approvals.col.spender')}</th>
+                  <th>{t('addressActivity.approvals.col.tokenId')}</th>
+                  <th className={allowanceCell}>{t('addressActivity.approvals.col.allowance')}</th>
+                  <th>{t('addressActivity.approvals.revoke')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -508,27 +523,26 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
             </table>
           </div>
           <ul className={approvalsCaveats} data-testid="approvals-caveats">
-            <li>Discovered from the scanned window; current values read at the latest block.</li>
+            <li>{t('addressActivity.approvals.caveat.discovered')}</li>
             <li>
-              Approval logs searched over the most recent {formatNumber(data.windowBlocks)} blocks.
+              {t('addressActivity.approvals.caveat.window', {
+                count: formatNumber(data.windowBlocks),
+              })}
             </li>
             {data.truncated && (
-              <li>Showing the first 100 of {formatNumber(data.pairCount)} discovered approvals.</li>
+              <li>
+                {t('addressActivity.approvals.caveat.truncated', {
+                  total: formatNumber(data.pairCount),
+                })}
+              </li>
             )}
             {data.coverage === 'partial' && (
-              <li>
-                The scan stopped before covering the whole window — older approvals may be missing.
-              </li>
+              <li>{t('addressActivity.approvals.caveat.partial')}</li>
             )}
             {data.coverage === 'scan-failed' && (
-              <li>
-                The scan aborted partway — approvals older than the failure point may be missing.
-              </li>
+              <li>{t('addressActivity.approvals.caveat.scanFailed')}</li>
             )}
-            <li>
-              Approvals whose current read says no longer live are omitted (a zero ERC-20 allowance,
-              a revoked ERC-721 token approval or ERC-1155 operator).
-            </li>
+            <li>{t('addressActivity.approvals.caveat.omitted')}</li>
           </ul>
         </>
       );
@@ -536,14 +550,16 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
 
     return (
       <Collapsible
-        title="Approvals (discovered)"
+        title={t('addressActivity.approvals.title')}
         defaultExpanded
         badge={String(data.pairCount)}
         className="approvals-section"
       >
         <div className={approvalsToolbar}>
           <span className={approvalsScannedAt}>
-            {scannedLabel !== null ? `Scanned at ${scannedLabel}` : 'Approvals scan'}
+            {scannedLabel !== null
+              ? t('addressActivity.approvals.scannedAt', { time: scannedLabel })
+              : t('addressActivity.approvals.scanLabel')}
           </span>
           <a
             className={externalLink}
@@ -552,7 +568,7 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
             rel="noopener noreferrer"
             data-testid="approvals-revoke-link"
           >
-            Manage on revoke.cash ↗
+            {t('addressActivity.approvals.manageOnRevoke')}
           </a>
         </div>
         {body}
@@ -570,7 +586,7 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
 
   if (query.loading) {
     return (
-      <Collapsible title="Approvals (discovered)" defaultExpanded>
+      <Collapsible title={t('addressActivity.approvals.title')} defaultExpanded>
         <span className={approvalsSkeleton} data-testid="approvals-skeleton" />
       </Collapsible>
     );
@@ -578,14 +594,14 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
 
   if (query.error !== undefined) {
     return (
-      <Collapsible title="Approvals (discovered)" defaultExpanded>
+      <Collapsible title={t('addressActivity.approvals.title')} defaultExpanded>
         <div className={approvalsUnavailable} data-testid="approvals-error">
           <span>
-            Approvals unavailable
             {query.error instanceof ApiError && query.error.message
-              ? ` — ${query.error.message}`
-              : ''}
-            .
+              ? t('addressActivity.approvals.unavailableWithReason', {
+                  reason: query.error.message,
+                })
+              : t('addressActivity.approvals.unavailable')}
           </span>
           <Button
             variant="secondary"
@@ -595,7 +611,7 @@ export function ApprovalSection({ chainId, address }: ApprovalSectionProps): Rea
               void query.refetch();
             }}
           >
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       </Collapsible>

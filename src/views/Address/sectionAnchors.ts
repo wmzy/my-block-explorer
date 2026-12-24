@@ -1,3 +1,6 @@
+import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
+
 export type AddressActivityTab = 'transactions' | 'transfers' | 'internal';
 
 export type SectionAnchor = {
@@ -20,10 +23,10 @@ export const NFT_HOLDINGS_ANCHOR_ID = 'address-nft-holdings';
 export const APPROVALS_ANCHOR_ID = 'address-approvals';
 export const ACTIVITY_ANCHOR_ID = 'address-activity';
 
-const ACTIVITY_TAB_LABELS: Readonly<Record<AddressActivityTab, string>> = {
-  transactions: 'Transactions',
-  transfers: 'Token Transfers',
-  internal: 'Internal Txns',
+const ACTIVITY_TAB_LABEL_KEYS: Readonly<Record<AddressActivityTab, MessageKey>> = {
+  transactions: 'address.tab.transactions',
+  transfers: 'address.tab.transfers',
+  internal: 'address.tab.internal',
 };
 
 export function deriveAddressSectionAnchors(
@@ -32,20 +35,20 @@ export function deriveAddressSectionAnchors(
 ): SectionAnchor[] {
   const anchors: SectionAnchor[] = [];
   if (presence.overview) {
-    anchors.push({ id: OVERVIEW_ANCHOR_ID, label: 'Overview' });
+    anchors.push({ id: OVERVIEW_ANCHOR_ID, label: t('address.section.overview') });
   }
   if (presence.tokenHoldings) {
-    anchors.push({ id: TOKEN_HOLDINGS_ANCHOR_ID, label: 'Token Holdings' });
+    anchors.push({ id: TOKEN_HOLDINGS_ANCHOR_ID, label: t('address.section.tokenHoldings') });
   }
   if (presence.knownTokens) {
-    anchors.push({ id: KNOWN_TOKENS_ANCHOR_ID, label: 'Known Tokens' });
+    anchors.push({ id: KNOWN_TOKENS_ANCHOR_ID, label: t('address.section.knownTokens') });
   }
   if (presence.nftHoldings) {
-    anchors.push({ id: NFT_HOLDINGS_ANCHOR_ID, label: 'NFT Holdings' });
+    anchors.push({ id: NFT_HOLDINGS_ANCHOR_ID, label: t('address.section.nftHoldings') });
   }
   if (presence.approvals) {
-    anchors.push({ id: APPROVALS_ANCHOR_ID, label: 'Approvals' });
+    anchors.push({ id: APPROVALS_ANCHOR_ID, label: t('address.section.approvals') });
   }
-  anchors.push({ id: ACTIVITY_ANCHOR_ID, label: ACTIVITY_TAB_LABELS[activityTab] });
+  anchors.push({ id: ACTIVITY_ANCHOR_ID, label: t(ACTIVITY_TAB_LABEL_KEYS[activityTab]) });
   return anchors.length <= 1 ? [] : anchors;
 }

@@ -5,6 +5,7 @@ import { useControl } from 'react-use-control';
 import { addCustomChain } from '@/services/customChains';
 import { ApiError } from '@/util/apiError';
 import type { CustomChain } from '@/config/customChains';
+import { t, useLocale } from '@/i18n';
 
 const form = css`
   display: flex;
@@ -56,6 +57,7 @@ export function AddCustomChainForm({
   onAdded: (chain: CustomChain) => void;
   expectedChainId?: number;
 }) {
+  useLocale();
   const [rpcUrl, , rpcUrlControl] = useControl('');
   const [name, , nameControl] = useControl('');
   const [symbol, , symbolControl] = useControl('');
@@ -66,14 +68,14 @@ export function AddCustomChainForm({
   const submit = async () => {
     const trimmedUrl = rpcUrl.trim();
     if (trimmedUrl === '') {
-      setError('Enter the chain’s RPC URL (http or https).');
+      setError(t('shell.addChain.error.rpcUrlRequired'));
       return;
     }
 
     const decimalsTrimmed = decimals.trim();
     const decimalsValue = decimalsTrimmed === '' ? undefined : Number(decimalsTrimmed);
     if (decimalsValue !== undefined && !Number.isInteger(decimalsValue)) {
-      setError('Decimals must be a whole number (typically 18).');
+      setError(t('shell.addChain.error.decimalsWhole'));
       return;
     }
 
@@ -89,13 +91,11 @@ export function AddCustomChainForm({
       onAdded(chain);
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) {
-        setError(
-          'This server requires an admin token for chain registration — set it in the ⚙ RPC panel, then retry.',
-        );
+        setError(t('shell.addChain.error.adminToken'));
       } else if (e instanceof ApiError) {
         setError(e.message);
       } else {
-        setError('Adding the chain failed.');
+        setError(t('shell.addChain.error.failed'));
       }
     } finally {
       setSubmitting(false);
@@ -112,28 +112,28 @@ export function AddCustomChainForm({
     >
       <Input
         className={urlInput}
-        placeholder="RPC URL (http://127.0.0.1:8545)"
+        placeholder={t('shell.addChain.rpcUrlPlaceholder')}
         value={rpcUrlControl}
-        aria-label="RPC URL"
+        aria-label={t('shell.addChain.rpcUrlLabel')}
         disabled={submitting}
       />
       <div className={optionalsRow}>
         <Input
-          placeholder="Name (optional)"
+          placeholder={t('shell.addChain.namePlaceholder')}
           value={nameControl}
-          aria-label="Chain name"
+          aria-label={t('shell.addChain.nameLabel')}
           disabled={submitting}
         />
         <Input
-          placeholder="Symbol"
+          placeholder={t('shell.addChain.symbolPlaceholder')}
           value={symbolControl}
-          aria-label="Native symbol"
+          aria-label={t('shell.addChain.symbolLabel')}
           disabled={submitting}
         />
         <Input
-          placeholder="Decimals"
+          placeholder={t('shell.addChain.decimalsPlaceholder')}
           value={decimalsControl}
-          aria-label="Native decimals"
+          aria-label={t('shell.addChain.decimalsLabel')}
           inputMode="numeric"
           disabled={submitting}
         />
@@ -148,13 +148,11 @@ export function AddCustomChainForm({
           }}
           disabled={submitting}
         >
-          {submitting ? 'Probing RPC…' : 'Add chain'}
+          {submitting ? t('shell.addChain.probing') : t('shell.addChain.submit')}
         </Button>
         {expectedChainId !== undefined && (
           <span className={expectedHint}>
-            {'This page targets chain '}
-            {expectedChainId}
-            {' — the network the RPC reports is what gets registered.'}
+            {t('shell.addChain.expectedHint', { id: expectedChainId })}
           </span>
         )}
       </div>

@@ -15,6 +15,8 @@ import {
   type TraceTxOutcome,
 } from '@/util/internalTxScan';
 import { isTraceUnsupportedError, type CallTraceNode } from '@/util/traceFormat';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 export async function traceOneTxOutcome<Row>(
   chainId: number,
@@ -59,16 +61,24 @@ const retryRow = css`
   margin-top: var(--haze-space-3);
 `;
 
-export const TRUNCATED_LIST_NOTE =
-  'Row or depth limits were hit — this list is truncated, not exhaustive.';
+// The honest "row/depth cap" note shared by the address and block surfaces.
+export function TruncatedListNote({ testId }: { testId?: string }) {
+  useLocale();
+  return (
+    <p className={summaryLine} data-testid={testId}>
+      {t('blocks.internalTxns.truncatedListNote')}
+    </p>
+  );
+}
 
 function RetryRow({
   onRetry,
-  children = 'Retry',
+  children = t('common.retry'),
 }: {
   onRetry: () => void;
   children?: ReactNode;
 }) {
+  useLocale();
   return (
     <div className={retryRow}>
       <Button variant="secondary" size="sm" onClick={onRetry}>
@@ -90,14 +100,18 @@ type FailedTracesCollapsibleProps = {
 };
 
 export function FailedTracesCollapsible({ failures, chainId, onRetry }: FailedTracesCollapsibleProps) {
+  useLocale();
   return (
     <>
       <Collapsible
         className={failedTxsCard}
-        title={`${failures.length} trace ${failures.length === 1 ? 'failure' : 'failures'}`}
+        title={t('blocks.internalTxns.counted', {
+          count: failures.length,
+          unit: tPlural('blocks.internalTxns.unit.traceFailure', failures.length),
+        })}
         badge={(
           <Badge variant="warning" size="sm">
-            failed
+            {t('blocks.internalTxns.badge.failed')}
           </Badge>
         )}
       >
@@ -114,18 +128,20 @@ export function FailedTracesCollapsible({ failures, chainId, onRetry }: FailedTr
           </div>
         ))}
       </Collapsible>
-      <RetryRow onRetry={onRetry}>Retry failed traces</RetryRow>
+      <RetryRow onRetry={onRetry}>{t('blocks.internalTxns.retryFailed')}</RetryRow>
     </>
   );
 }
 
 // The honest "this RPC cannot trace" notice shared by the address and block surfaces.
 export function TraceUnsupportedNotice({ testId, onRetry }: { testId: string; onRetry: () => void }) {
+  useLocale();
   return (
     <div data-testid={testId}>
       <Alert variant="info">
-        Internal transaction tracing is not supported by this RPC — the endpoint does not
-        implement <code>debug_traceTransaction</code>. Nothing was traced.
+        {richMessage('blocks.internalTxns.unsupported', {
+          method: <code>debug_traceTransaction</code>,
+        })}
       </Alert>
       <RetryRow onRetry={onRetry} />
     </div>

@@ -1,0 +1,155 @@
+import type { HomeMessages } from '../en/home';
+
+export const home: { [K in keyof HomeMessages]: string } = {
+  'home.hero.title': '{chain} 区块浏览器',
+  'home.hero.chainLine': '链 ID：{id} · {symbol}',
+  'home.hero.testnet': '测试网',
+
+  'home.stats.latestBlock': '最新区块',
+  'home.stats.gasPrice': 'Gas 价格',
+  'home.stats.txnsInLatestBlock': '最新区块中的交易数',
+  'home.stats.gasUsedLatestBlock': 'Gas 用量（最新区块）',
+  'home.stats.gasPriceValue': '{value} Gwei',
+  'home.stats.unavailable': '不可用',
+
+  'home.gas.title': 'Gas',
+  'home.gas.chartLabel': '每单位 gas 的基础费用，{window}',
+  'home.gas.window.one': '最近 {count} 个区块 · #{oldest}–#{newest}',
+  'home.gas.window.other': '最近 {count} 个区块 · #{oldest}–#{newest}',
+  'home.gas.windowNoBlocks': '无区块',
+  'home.gas.baseFee': '基础费用',
+  'home.gas.windowAvg': '窗口均值',
+  'home.gas.gwei': '{value} gwei',
+  'home.gas.baseFeeTitle': '{value} gwei（窗口内最新区块）',
+  'home.gas.windowAvgTitle': '{value} gwei（窗口均值）',
+  'home.gas.tier.slow': '慢',
+  'home.gas.tier.standard': '标准',
+  'home.gas.tier.fast': '快',
+  'home.gas.usdTitle': '≈ 按此档位发送一笔普通 {gas} gas 转账的成本（基础费用 + 优先费）',
+  'home.gas.estimateTitle':
+    '根据抽样区块实际支付的优先费，估算支付此档位优先费的交易被打包所需的区块数——仅为估算，不作保证',
+  'home.gas.unit.inclusionBlock.one': '~{count} 个区块（预估）',
+  'home.gas.unit.inclusionBlock.other': '~{count} 个区块（预估）',
+  'home.gas.tiersNote': '优先费 · 第 25/50/75 百分位奖励',
+  'home.gas.tiersMissing': '此 RPC 未返回优先费',
+  'home.gas.inclusionNote':
+    '打包估算来自最近 {count} 个抽样区块实际支付的优先费——绝非承诺',
+  'home.gas.unavailable.unsupportedChain': '此 RPC 无法提供 gas 历史。',
+  'home.gas.unavailable.methodNotSupported':
+    '此 RPC 无法提供 gas 历史——该端点未实现 eth_feeHistory。',
+  'home.gas.unavailable.noBaseFeeData':
+    '此 RPC 无法提供 gas 历史——未返回 EIP-1559 基础费用数据。',
+  'home.gas.unavailable.fetchFailed': '此 RPC 无法提供 gas 历史——费用历史请求失败。',
+
+  'home.feed.stale': '实时数据不可用——正在显示 {time} 的数据',
+  'home.feed.fatal': '实时数据不可用，且没有可显示的先前数据。',
+  'home.feed.latestBlocks': '最新区块',
+  'home.feed.latestTransactions': '最新交易',
+  'home.feed.live': '实时',
+  'home.feed.polling': '轮询',
+  'home.feed.liveTitle': '新区块一经挖出，即通过服务器发送事件（SSE）流送达。',
+  'home.feed.pollingTitle': '每 12 秒轮询更新——实时事件流不可用或未连接。',
+  'home.feed.blockIcon': '区块',
+  'home.feed.txIcon': '交易',
+  'home.feed.miner': '矿工 {address}',
+  'home.feed.validatorHidden': '此链的 RPC 未暴露验证者',
+  'home.feed.txnCount': '{count} 笔交易',
+  'home.feed.blockMeta': '基础费用：{baseFee} Gwei · 大小：{size} B',
+  'home.feed.viewAllBlocks': '查看全部区块 →',
+  'home.feed.blockRef': '区块 {number}',
+  'home.feed.from': '来自 {from}',
+  'home.feed.fromTo': '来自 {from} → {to}',
+  'home.feed.fee': '费用：{fee} {symbol}',
+  'home.feed.noTransactions': '最近区块中没有交易',
+  'home.feed.viewAllTransactions': '查看全部交易 →',
+
+  'home.watch.title': '监听列表——实时匹配',
+  'home.watch.enableNotifications': '启用通知',
+  'home.watch.permission.unsupported': '此环境不支持浏览器通知——匹配结果仍会显示在下方。',
+  'home.watch.permission.default': '匹配结果也会显示在下方。',
+  'home.watch.permission.granted': '通知已开启。',
+  'home.watch.permission.denied':
+    '已被浏览器阻止——请在浏览器设置中重新允许本站通知以接收提醒。匹配结果仍会显示在下方。',
+  'home.watch.scanFailed':
+    '实时匹配无法读取最新区块——不对其作出任何匹配结论。下一个区块会自动重试。',
+  'home.watch.match': '{address} 在区块 {block} 中 · 交易 {tx}',
+  'home.watch.notificationTitle': '监听列表动态',
+  'home.watch.sourceNote':
+    '地址来自下方的后端订阅——两处共用同一数据源。匹配仅在此页面打开期间运行，针对 SSE 流推送的实时区块，检查最新区块中每笔交易的 from/to（每个区块取前 {limit} 笔）。只要后端在运行，它就会持续监听，与是否打开标签页无关。',
+  'home.watch.streamDown': '实时流未连接——列表改为轮询更新期间，匹配处于停用状态。',
+  'home.watch.noteJoin': '{first}{second}',
+  'home.watch.serverTitle': '监听（本地后端）',
+  'home.watch.offline':
+    '监听需要本地后端，而它当前未连接。请启动后端（或在 ⚙ RPC 设置中修正其地址）以订阅地址；只要后端在运行，它就会持续监听，此面板会实时跟踪它的事件流。',
+  'home.watch.unreachable':
+    '后端已无法访问——在它恢复之前，监听不可用。请检查后端进程，或在 ⚙ RPC 设置中修正其地址。',
+  'home.watch.loadFailed': '无法加载订阅——{reason}。',
+  'home.watch.requestFailed': '请求失败',
+  'home.watch.addFailed': '添加订阅失败。',
+  'home.watch.clearWebhookFailed': '清除 webhook 失败。',
+  'home.watch.removeFailed': '移除订阅失败。',
+  'home.watch.addressPlaceholder': '0x… 要监听的地址',
+  'home.watch.addressLabel': '要监听的地址',
+  'home.watch.labelPlaceholder': '标签（可选）',
+  'home.watch.labelAria': '监听标签',
+  'home.watch.webhookPlaceholder': 'Webhook URL（可选，支持 Discord）',
+  'home.watch.webhookAria': 'Webhook URL',
+  'home.watch.add': '添加',
+  'home.watch.discordHint': '检测到 Discord webhook——将发送 embed 消息',
+  'home.watch.labeledAddress': '{label} · {address}',
+  'home.watch.webhookStatus': 'webhook {status}',
+  'home.watch.webhookStatusLast': 'webhook {status} · 最近一次 {time}',
+  'home.watch.webhookPending': '待处理',
+  'home.watch.webhookOk': '正常',
+  'home.watch.throughBlock': '已处理至区块 {block}',
+  'home.watch.startNext': '从下一个区块开始',
+  'home.watch.clearWebhook': '清除 webhook',
+  'home.watch.remove': '移除',
+  'home.watch.backendNote':
+    '只要本地后端在运行，监听就会持续进行；浏览器通知仅在区块浏览器标签页打开时送达。超过 200 个区块的缺口会被跳过并报告。监听从你订阅的那一刻开始——从不回溯历史。Webhook 投递同样由后端在其运行期间执行：每个监听事件只 POST 一次（5s 超时，重试一次），每一行显示的是最近一次投递记录的结果——除非你重新提交该订阅，否则不会再次重试。',
+
+  'home.onboarding.title': '三步上手',
+  'home.onboarding.subtitle.connected':
+    '已连接到你的本地后端——索引类功能（事件范围、标签、缓存的源代码、深度扫描）均已可用。',
+  'home.onboarding.subtitle.none':
+    '尚未检测到本地后端——区块浏览器已经在通过其公共 RPC 浏览你的链。本地后端会额外提供索引类功能。',
+  'home.onboarding.close': '关闭上手指南',
+  'home.onboarding.step.pick.title': '选择网络',
+  'home.onboarding.step.pick.text':
+    '使用顶栏的链选择器——上次的选择会被记住并用于下次访问，自定义链也可从同一菜单添加。',
+  'home.onboarding.step.explore.title': '探索',
+  'home.onboarding.step.explore.text': '浏览你所在链的{blocks}或{contracts}。',
+  'home.onboarding.latestBlocksLink': '最新区块',
+  'home.onboarding.contractsLink': '合约目录',
+  'home.onboarding.step.read.title': '如实解读数据',
+  'home.onboarding.step.read.text':
+    '本区块浏览器将实时 RPC 数据与已缓存、发现和抽样的数据区分开来——每个页面都用一枚覆盖度徽章标明数据属于哪一种。信任一个数字之前，先看看徽章。',
+  'home.onboarding.coverageLink': '这些覆盖度等级是什么意思？',
+  'home.onboarding.modesTitle': '运行本区块浏览器的三种方式',
+  'home.onboarding.mode.rpcOnly.name': '仅 RPC（无后端）',
+  'home.onboarding.mode.rpcOnly.description':
+    '直接通过公共 RPC 浏览区块、交易、余额、gas 和图表——无需安装任何东西。',
+  'home.onboarding.mode.localBackend.name': '本地后端',
+  'home.onboarding.mode.localBackend.description':
+    '再运行一条本地命令，即可解锁事件索引、标签、已验证合约和存储布局。',
+  'home.onboarding.mode.shared.name': '共享部署',
+  'home.onboarding.mode.shared.description':
+    '借助 ADMIN_TOKEN、CORS 白名单和 Docker，让一个后端服务多个浏览器。',
+  'home.onboarding.docsGuide': '完整安装指南：{link}',
+  'home.onboarding.dontShowAgain': '不再显示',
+
+  'home.unsupported.invalid':
+    '链 ID 无效：{param} 不是有效的链 ID（应为十进制数字，如 1 或 11155111），因此无法显示任何链数据。',
+  'home.unsupported.urlValue': '此 URL 中的值',
+  'home.unsupported.notSupported':
+    '链不受支持：本区块浏览器没有链 ID {id} 的配置，因此无法显示它的任何数据。',
+  'home.unsupported.resolving': '正在解析链 ID {id}…',
+  'home.unsupported.opening': '正在打开 {chain}…',
+  'home.unsupported.goMainnet': '前往 Mainnet',
+  'home.unsupported.goChain': '前往 {chain}',
+  'home.unsupported.openSupported': '打开一条受支持的链',
+  'home.unsupported.chainId': '链 ID：{id}',
+  'home.unsupported.connectTitle': '通过 RPC 接入此链',
+  'home.unsupported.connectHint':
+    '在运行一条本区块浏览器不认识的链（anvil、hardhat 或私有节点）？把它指向 RPC 端点即可——区块浏览器会向该端点询问其链 ID，并据此完成全部注册。',
+};

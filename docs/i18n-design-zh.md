@@ -1,6 +1,6 @@
 # i18n 方案（zh-CN）
 
-> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0、W1 已完成**（2026-12-24，偏差记于 §12），ADR 为
+> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0–W3 已完成**（2026-12-24/25，偏差记于 §12），ADR 为
 > [ADR-0011](./adr/0011-i18n-messages-zh-cn.md)。
 
 ## 1. 现状（事实）
@@ -461,3 +461,100 @@ truth；诚实度 caveat「改文案是刻意行为」的性质保留），预�
   `ScanningScreen` / `DegradedModeBanner` / `SwitchedBackendBanner` /
   `ConnectionStatus` 属于壳层，随 W2 壳层波次迁移；`ErrorState`
   调用点传入的具体错误句子随各自视图波次迁移。
+
+### W2 壳层 + Blocks + Transactions（2026-12-24）
+
+- **目录域**（en / zh-CN 同构，均已接入 `index`）：新增 `shell`（52）、`home`（125）、
+  `blocks`（90）、`transactions`（87）、`txCards`（168）、`rpcConfig`（91）、
+  `palette`（27）、`search`（57）、`ui`（46），`common` 增 `chainPageInfo`。
+  全目录 **860 key**；实测 JSON en 58.6 KB / zh 41.2 KB，gzip en 17.4 KB / zh 19.4 KB /
+  合并 36.9 KB（低于 §4.1 的「单 50 KB / 合并 80 KB」阈值，继续静态 import）。
+- **范围扩展（相对 §7 原表）**：`/search` 页与 `Search/degradedReasons.ts` 一并纳入 W2
+  （原 W2 只列 `SearchBox`，W5 也未列入 `/search`）；共享 UI 原语
+  `DataTable`/`Pagination`、`RefreshButton`、`TxStatusBadge`、`NewBlocksNotice`、
+  `AddressQr`、`RawJson`、`UnitToggle`、`SegmentedProgressBar`、`TokenOverviewFacts`、
+  `NftThumb`、`TracedProgress` 在 W2 用新 `ui.*` 域一并外置（W2 页面依赖它们，
+  W3–W5 直接复用）；`common.chainPageInfo` 统一各链页
+  `{chain} • Chain ID: {id}` 副标题。
+- **共享组件与跨域 key**：`internalTxnsShared.tsx` 的模块级常量 `TRUNCATED_LIST_NOTE`
+  删除，改为自订阅的 `TruncatedListNote` 组件；`src/views/Address/InternalTxns.tsx`
+  （W3 文件）做了已批准的 1 行切换以免 Address 卡在旧英文。Blocks / Transactions
+  共享的字段（`blocks.field.*`、`nav.*`、`txCards.label.*` 等）跨域复用，避免重复定义。
+- **浏览器冒烟抓到的布局问题**：中文「搜索」按钮在 1280px 顶栏被 flex 压缩成两行竖排
+  （英文 Search 无断行点所以未暴露）；`topNavigation/styles/search.ts` 的
+  `searchRow` 加 `button { flex-shrink: 0; white-space: nowrap; }`。
+- **动态文案提前落地**：`gasWindowLabel()`（`services/gasHistory.ts`）原属 W6，但它是
+  Home Gas 面板的可见标签；W2 在调用期用 `t()` 输出 `home.gas.window.*` /
+  `home.gas.windowNoBlocks`（en 输出与旧实现逐字一致，`gasHistory.test.ts` 未改）。
+- **壳层细节**：`ThemeToggle` 的 zh 标签把内部 mode 值也译为「浅色/深色/跟随系统」
+  （`shell.themeMode.*`）；`CommandPalette` 去掉包住带文案动作的 `useMemo`，
+  `actions`/`filtered` 随 locale 重算；`Search` 页错误态改存消息生成函数，
+  切换语言时可见错误同步重译。`errors.adminTokenRequired` 的 zh 与设置弹窗用词对齐为
+  「管理员令牌」。
+- **英文逐字保持**：普通英文断言零改动；`ChainSelector` 的 `Found5 chains`（旧 JSX 文本
+  节点间缺空格）与 Search 选择器的 `Chain ID:{id}` 无空格都按旧输出保留，并加注释/测试钉住。
+- **恢复/未覆盖项**：`format.ts` 相对时间（`just now`、`4 min ago`、
+  `Dec 24, 2026…`）、`evmDisassemble` 操作码描述、`UsdValue` 价格时间 title、
+  `metaDescribe` 标题仍英文（W6）；`views/index.tsx` 的 `ContractSkeleton` 文案随 W4；
+  `Coverage/Legend` 正文、其余视图在 W3–W5。
+- **测试与验证**：新增 8 个测试文件
+  `tests/unit/i18nW2{Shell,Home,Blocks,TxCards,TxCore,RpcConfig,SearchPalette,Ui}.test.tsx`
+  （48 用例）；既有 66 个相关测试文件 762 用例未改一字，全绿；`pnpm typecheck`、
+  `pnpm lint`（0 errors）、`pnpm build`、全量有界 `vitest --maxWorkers=4` 通过；
+  真实浏览器（Anvil 1.7.1 + 一次性 DuckDB）验证 Home 页即时切换 zh、
+  Home/Blocks/Block 详情/Transactions/交易详情/Pending/Search/命令面板/链选择器/Settings
+  弹窗中文、390px 7 个页面无横向溢出、无 console 错误。
+
+### W3 Address（2026-12-25）
+
+- **目录域**（en / zh-CN 同构，均已接入 `index`）：新增 `address`（200）、`addressActivity`
+  （178）、`addressScan`（57）；全目录 **1,295 key**；实测 JSON en 94.2 KB / zh 93.1 KB，
+  gzip en 25.5 KB / zh 28.3 KB / 合并 53.8 KB（仍低于 §4.1 的单 50 KB / 合并 80 KB 阈值，
+  继续静态 import）。
+- **范围**：地址页全部自有文案（19 个源文件）——`index.tsx`（页头/ENS 行/覆盖度/钓鱼警告/
+  概览 InfoGrid/活动 tabs/交易表/CSV 导出/外部索引与回退提示）、`coverage.ts`（全部按来源
+  detail 与 `windowPhrase`）、`summaryStats.ts`（`Block {block}`）、`sectionAnchors.ts`、
+  `addressView/{AddressLabelRow,HoldingsList,InvalidAddressError,SectionAnchorNav,SummaryStatsRow}`、
+  `CrossChainStrip`、`KnownTokens`、`TxFilterBar`、`TokenTransfers`、`InternalTxns`、
+  `NftHoldings`、`BalanceHistory`、`approvals`、`DeepScan`、`IndexSourceControl`。所有顶层
+  页面/面板调用 `useLocale()`；`activityTabs` / `directionLabel` 在 render 期构造，模块级
+  标签表改为 key 表 + 调用期 `t()`（`deriveAddressCoverage` / `deriveAddressSectionAnchors` /
+  `formatSeenBoundary` 签名不变）。
+- **集成期修正**：
+  - 目录值必须 trim（`i18nCatalog` 断言）。删除重复的 `address.tokenOverview.rawUnitsNote`
+    （原值带前导空格），改用既有 `ui.token.rawUnitsNote` 并在 JSX 保留原前导空格；
+    `InternalTxns` 的 `scopeNote` / `scopeDeeper` / `scopeTail` 合并为整句 `scopeNote` 与
+    `scopeNoteWithDeeper`（带 `{count}`），英文输出逐字不变且 zh 无多余空格。
+  - zh 用词：`address.tx.col.from/to` 用「发送方/接收方」（与 TokenTransfers/InternalTxns
+    一致）；`address.coverage.labels.saved` 改为「浏览器后端的本地数据库」；
+    `addressActivity.tokenTransfers.windowCappedBlocks` 改「区块窗口（已达扫描上限）」；
+    `sourceUnknown` 统一「外部区块浏览器」；`addressScan.hint.backendLifetime` 补
+    「（本地进程）」并同步 `i18nW3Scan` 断言。
+- **英文逐字保持的怪癖**：`address.tx.partialHistory` 保留 ` - ` 半角连字符、
+  `address.holdings.row.onChain` 的参数拼接顺序、`address.tx.zeroBalance.*` 的
+  `{head}` 无空格拼接、`address.phishing.detailWithLabels`（en 半角括号 / zh 全角括号）、
+  `address.tx.pageInfo` 的 `•` 与 `第 1 / 1 页 • 至少发现 5 笔交易` 等；`tPlural` 仅用于
+  `address.crossChain.onNetworks`。
+- **诚实度**：钓鱼警告仅在命中时渲染且不含安全声明；holdings / tx history / index source /
+  deep scan 的「部分、未知、可能缺失、不是空结果、ETA 仅 ~ + 采样速率、外部索引源同意提示」
+  措辞均保留；服务端 catalog `notes`、探测与任务错误文本按 §2 不翻。
+- **冒烟中发现的既有缺陷（与 W3 无关，未修）**：
+  1. 深度扫描完成后，`GET /api/chains/:chainId/addresses/:address/transactions` 返回
+     `reason: 'deep-scan'`（`src/routes/addresses.ts:268`），但前端
+     `txUnavailabilityReasonSchema`（`src/types/addressTransactions.ts`）的枚举缺该值 →
+     地址页交易/内部交易查询抛 `Unexpected address transaction payload`，覆盖度显示「不可用」。
+     后端测试 `tests/unit/addressScanRoutes.test.ts:718` 期待该值，前端无对应测试。
+  2. `POST .../addresses/:address/scan` 对 pending 任务返回 `cursorBlock: -1`（服务端哨兵），
+     前端 `parseScanJob` 用 `nonNegativeInteger` 拒绝负值 → 点击「开始深度扫描」立即报
+     `Malformed scan job response`（任务实际在后台运行并完成；重载后 `GET .../scan` 正常）。
+     两者均在 HEAD（commit 137e80d）复现，不属 W3。
+- **未覆盖 / 留待**：`formatDateTime` / `formatRelativeTime`（`Dec 25, 2026…`、`just now`、
+  时间线 `33 min ago`）、`describeApiError` 的 403 指引后缀等服务/工具文案仍英文（W6）；
+  服务端 `error` 字符串原样显示。
+- **测试与验证**：新增 `tests/unit/i18nW3Address.test.tsx`（6）、`i18nW3Activity.test.tsx`
+  （7）、`i18nW3Scan.test.tsx`（16），共 29 用例；相关既有 19 文件 358 用例零改动全绿；
+  全量 `vitest run --maxWorkers=4` 454 文件 6,163 通过 / 2 跳过；`pnpm typecheck`、
+  `pnpm lint`（0 errors / 95 既有 warnings）、`pnpm build` 通过；真实浏览器
+  （Anvil 1.7.1 + 一次性 DuckDB + 部署 ERC-20/ERC-721 与 Multicall3）验证 en→zh 即时切换、
+  页头/概览/覆盖度徽章/标签编辑器/Approvals 行与历史/余额历史/NFT/筛选栏校验/内部交易空态/
+  索引源面板/深度扫描完成态（刷新后）/390px 概览与内部交易无横向溢出、无 console 错误。

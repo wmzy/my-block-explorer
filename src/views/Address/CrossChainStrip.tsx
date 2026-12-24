@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { getChainName, getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, tPlural, useLocale } from '@/i18n';
 import {
   fetchUsdPrices,
   nativePriceId,
@@ -128,6 +129,7 @@ const isDetected = (outcome: ProbeOutcome): boolean =>
   ok(outcome) && (outcome.isContract || outcome.balance > 0n);
 
 export function CrossChainStrip({ chainId, address }: { chainId: number; address: string }) {
+  useLocale();
   const [outcomes, setOutcomes] = useState<ProbeOutcome[] | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [spotByChain, setSpotByChain] =
@@ -188,9 +190,9 @@ export function CrossChainStrip({ chainId, address }: { chainId: number; address
 
   if (outcomes === null) {
     return (
-      <section className={rootStyle} aria-label="Cross-chain presence">
+      <section className={rootStyle} aria-label={t('address.crossChain.label')}>
         {expanded ? (
-          <ul className={chipRowStyle} aria-label="Probing other networks">
+          <ul className={chipRowStyle} aria-label={t('address.crossChain.probingListLabel')}>
             {Array.from({ length: PROBE_POPULAR_CHAIN_COUNT }, (_, index) => (
               <li
                 key={index}
@@ -202,7 +204,7 @@ export function CrossChainStrip({ chainId, address }: { chainId: number; address
           </ul>
         ) : (
           <p className={loadingLineStyle} role="status" data-testid="cross-chain-loading">
-            Probing other networks…
+            {t('address.crossChain.probing')}
           </p>
         )}
       </section>
@@ -213,15 +215,15 @@ export function CrossChainStrip({ chainId, address }: { chainId: number; address
   const failed = outcomes.filter(outcome => !ok(outcome)).length;
   const summaryParts: string[] = [];
   if (detected > 0) {
-    summaryParts.push(`On ${detected} other ${detected === 1 ? 'network' : 'networks'}`);
+    summaryParts.push(tPlural('address.crossChain.onNetworks', detected));
   }
-  if (failed > 0) summaryParts.push(`probing failed on ${failed}`);
+  if (failed > 0) summaryParts.push(t('address.crossChain.probingFailed', { count: failed }));
   if (summaryParts.length === 0) {
-    summaryParts.push(`No presence detected on ${outcomes.length} other networks`);
+    summaryParts.push(t('address.crossChain.noneDetected', { count: outcomes.length }));
   }
 
   return (
-    <section className={rootStyle} aria-label="Cross-chain presence">
+    <section className={rootStyle} aria-label={t('address.crossChain.label')}>
       <button
         type="button"
         className={summaryButtonStyle}
@@ -238,9 +240,7 @@ export function CrossChainStrip({ chainId, address }: { chainId: number; address
 
       {expanded && (
         <div>
-          <p className={framingLineStyle}>
-            Detected presence on other networks (bounded probe — not a complete cross-chain history)
-          </p>
+          <p className={framingLineStyle}>{t('address.crossChain.framing')}</p>
           <ul className={chipRowStyle}>
             {ordered.map(outcome => (
               <ProbeChip
@@ -276,7 +276,7 @@ function ProbeChip({
           <span className={chipDotStyle} aria-hidden>
             ✕
           </span>
-          {chainName} · unavailable
+          {t('address.crossChain.chipUnavailable', { chain: chainName })}
         </span>
       </li>
     );

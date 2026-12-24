@@ -3,6 +3,7 @@ import { cx } from '@linaria/core';
 
 import { Button } from '@/components/ui/Button';
 import { shortAddress } from '@/components/ui/EnsInline';
+import { t, useLocale } from '@/i18n';
 import { disassembleBytecode, type DisassemblyInstruction } from '@/util/evmDisassemble';
 import { formatNumber } from '@/util/format';
 import {
@@ -47,14 +48,6 @@ const CHUNK_ROWS = 200;
 /** Stack entries shown in a step row's stack cell, top first. */
 const STACK_CELL_ENTRIES = 3;
 
-const NO_TARGET_TEXT =
-  'No target address: call frames could not be aligned with the call tracer, so bytecode cannot be located.';
-const NO_INIT_CODE_TEXT =
-  'No init code: the call tracer reported this creation frame without its input, so bytecode cannot be located.';
-const STACK_UNSUPPORTED_TEXT =
-  'Stack trace not supported by this RPC — debug_traceTransaction with stack snapshots is unavailable.';
-const TRUNCATED_TITLE_TEXT = 'PUSH immediate cut off by the end of the code.';
-
 /** Where the shown bytecode came from; creation frames carry theirs in the call trace. */
 type CodeOrigin = FrameCodeSource | 'init-code';
 
@@ -83,26 +76,26 @@ type FrameView = 'executed' | 'disassembly';
 const codeTarget = (frame: OpcodeFrame): CodeTarget => {
   if (frame.callType === 'CREATE' || frame.callType === 'CREATE2') {
     return frame.input === null
-      ? { kind: 'missing', reason: NO_INIT_CODE_TEXT }
+      ? { kind: 'missing', reason: t('txCards.opcode.frame.noInitCode') }
       : { kind: 'create', code: frame.input };
   }
   return frame.to === null
-    ? { kind: 'missing', reason: NO_TARGET_TEXT }
+    ? { kind: 'missing', reason: t('txCards.opcode.frame.noTarget') }
     : { kind: 'account', address: frame.to };
 };
 
 const codeOriginText = (origin: CodeOrigin, blockNumber: number | null): string => {
   switch (origin) {
     case 'init-code':
-      return 'init code from the call trace';
+      return t('txCards.opcode.frame.origin.initCode');
     case 'prior-block':
       return blockNumber === null
-        ? 'code read at the block before this transaction'
-        : `code read at block ${blockNumber - 1} (the block before this transaction)`;
+        ? t('txCards.opcode.frame.origin.priorBlockUnknown')
+        : t('txCards.opcode.frame.origin.priorBlock', { block: blockNumber - 1 });
     case 'block':
-      return `code read at the end of block ${blockNumber}`;
+      return t('txCards.opcode.frame.origin.block', { block: String(blockNumber) });
     case 'latest':
-      return 'current code at the latest block';
+      return t('txCards.opcode.frame.origin.latest');
   }
 };
 
@@ -129,10 +122,13 @@ const analyzedFrameSteps = (
 
 const instructionTitle = (instruction: DisassemblyInstruction): string | undefined => {
   if (instruction.description === null) {
-    return instruction.truncated ? TRUNCATED_TITLE_TEXT : undefined;
+    return instruction.truncated ? t('txCards.opcode.frame.truncatedTitle') : undefined;
   }
   return instruction.truncated
-    ? `${instruction.description} ${TRUNCATED_TITLE_TEXT}`
+    ? t('txCards.opcode.frame.instructionTitleTruncated', {
+        description: instruction.description,
+        note: t('txCards.opcode.frame.truncatedTitle'),
+      })
     : instruction.description;
 };
 
@@ -146,7 +142,7 @@ const stackCellText = (stack: string[]): string => {
 
 /** The whole stack for the cell's tooltip: top entry first, one entry per line. */
 const stackCellTitle = (stack: string[]): string =>
-  stack.length === 0 ? 'empty stack' : stack.slice().reverse().join('\n');
+  stack.length === 0 ? t('txCards.opcode.frame.emptyStack') : stack.slice().reverse().join('\n');
 
 function ExecutedSteps({
   steps,
@@ -159,6 +155,7 @@ function ExecutedSteps({
   limit: number;
   onMore: () => void;
 }) {
+  useLocale();
   const rows = steps.slice(0, limit);
   return (
     <>
@@ -173,9 +170,9 @@ function ExecutedSteps({
               data-step-index={offset}
             >
               <span className={opcodeFrameIndexStyle}>#{offset + 1}</span>
-              <span>pc {step.pc}</span>
+              <span>{t('txCards.opcode.step.pc', { pc: step.pc })}</span>
               <span>{step.op}</span>
-              <span>gas {formatNumber(step.gas)}</span>
+              <span>{t('txCards.opcode.step.gas', { gas: formatNumber(step.gas) })}</span>
               <span>−{formatNumber(step.gasCost)}</span>
               {snapshot !== null && (
                 <span
@@ -192,16 +189,22 @@ function ExecutedSteps({
       </div>
       {trace !== null && trace.truncated && (
         <p className={stateDiffMutedStyle} data-testid="opcode-frame-stack-truncated">
-          {`Stack segment capped at ${formatNumber(FRAME_STACK_MAX_STEPS)} steps; showing the first ${formatNumber(FRAME_STACK_MAX_STEPS)} of ${formatNumber(trace.totalSteps)}.`}
+          {t('txCards.opcode.frame.stackTruncated', {
+            cap: formatNumber(FRAME_STACK_MAX_STEPS),
+            total: formatNumber(trace.totalSteps),
+          })}
         </p>
       )}
       <p className={stateDiffMutedStyle} data-testid="opcode-frame-steps-count">
-        {`Showing ${formatNumber(rows.length)} of ${formatNumber(steps.length)} steps`}
+        {t('txCards.opcode.frame.showingSteps', {
+          shown: formatNumber(rows.length),
+          total: formatNumber(steps.length),
+        })}
       </p>
       {rows.length < steps.length && (
         <div>
           <Button variant="ghost" size="sm" data-testid="opcode-frame-steps-more" onClick={onMore}>
-            Show more
+            {t('txCards.opcode.showMore')}
           </Button>
         </div>
       )}
@@ -222,6 +225,7 @@ function FrameDetail({
   analysis: OpcodeTraceAnalysis;
   frame: OpcodeFrame;
 }) {
+  useLocale();
   const [code, setCode] = useState<CodeState>({ phase: 'idle' });
   const [stack, setStack] = useState<StackState>({ phase: 'idle' });
   const [view, setView] = useState<FrameView>('executed');
@@ -308,36 +312,39 @@ function FrameDetail({
               data-testid="opcode-frame-load-code"
               onClick={() => void loadCode()}
             >
-              Load disassembly
+              {t('txCards.opcode.frame.loadDisassembly')}
             </Button>
           )}
           {code.phase === 'loading' && (
             <span className={stateDiffMutedStyle} data-testid="opcode-frame-code-loading">
-              Reading code…
+              {t('txCards.opcode.frame.readingCode')}
             </span>
           )}
           {code.phase === 'loaded' && (
             <>
               <p className={stateDiffMutedStyle} data-testid="opcode-frame-code-summary">
-                {`${formatNumber(code.bytes)} bytes · ${formatNumber(code.instructions.length)} instructions · ${codeOriginText(code.origin, blockNumber)}`}
+                {t('txCards.opcode.frame.codeSummary', {
+                  bytes: formatNumber(code.bytes),
+                  instructions: formatNumber(code.instructions.length),
+                  origin: codeOriginText(code.origin, blockNumber),
+                })}
               </p>
               {code.origin === 'latest' && (
                 <p className={replayCaveatStyle} data-testid="opcode-frame-code-caveat">
-                  This node could not serve state at the transaction's block; showing the latest
-                  code, which may differ from the bytecode that executed.
+                  {t('txCards.opcode.frame.latestCodeCaveat')}
                 </p>
               )}
             </>
           )}
           {code.phase === 'no-code' && target.kind === 'account' && (
             <p className={stateDiffMutedStyle} data-testid="opcode-frame-no-code">
-              {`No bytecode at ${shortAddress(target.address)}: the account has no code at this block (precompile, destroyed, or created later).`}
+              {t('txCards.opcode.frame.noCode', { address: shortAddress(target.address) })}
             </p>
           )}
           {code.phase === 'error' && (
             <>
               <p className={stateDiffMutedStyle} data-testid="opcode-frame-code-error">
-                Failed to read the frame's code from this RPC.
+                {t('txCards.opcode.frame.codeFailed')}
               </p>
               <Button
                 variant="outline"
@@ -345,7 +352,7 @@ function FrameDetail({
                 data-testid="opcode-frame-code-retry"
                 onClick={() => void loadCode()}
               >
-                Retry
+                {t('common.retry')}
               </Button>
             </>
           )}
@@ -358,30 +365,32 @@ function FrameDetail({
               data-testid="opcode-frame-load-stack"
               onClick={() => void loadStack()}
             >
-              Load stack
+              {t('txCards.opcode.frame.loadStack')}
             </Button>
           )}
           {stack.phase === 'loading' && (
             <span className={stateDiffMutedStyle} data-testid="opcode-frame-stack-loading">
-              Fetching stack trace…
+              {t('txCards.opcode.frame.fetchingStack')}
             </span>
           )}
           {stack.phase === 'loaded' && (
             <span className={stateDiffMutedStyle} data-testid="opcode-frame-stack-loaded">
-              Stack loaded
+              {t('txCards.opcode.frame.stackLoaded')}
             </span>
           )}
           {stack.phase === 'unsupported' && (
             <p className={stateDiffMutedStyle} data-testid="opcode-frame-stack-unsupported">
-              {STACK_UNSUPPORTED_TEXT}
+              {t('txCards.opcode.frame.stackUnsupported')}
             </p>
           )}
           {stack.phase === 'error' && (
             <>
               <p className={stateDiffMutedStyle} data-testid="opcode-frame-stack-error">
                 {stack.timedOut
-                  ? `This RPC did not return a stack trace within ${OPCODE_STACK_BUDGET_MS / 1000} seconds.`
-                  : 'Failed to fetch the stack trace from this RPC.'}
+                  ? t('txCards.opcode.frame.stackTimeout', {
+                      seconds: OPCODE_STACK_BUDGET_MS / 1000,
+                    })
+                  : t('txCards.opcode.frame.stackFailed')}
               </p>
               <Button
                 variant="outline"
@@ -389,14 +398,18 @@ function FrameDetail({
                 data-testid="opcode-frame-stack-retry"
                 onClick={() => void loadStack()}
               >
-                Retry
+                {t('common.retry')}
               </Button>
             </>
           )}
         </div>
       </div>
       {hasDisassembly && (
-        <span className={opcodeFrameViewGroupStyle} role="group" aria-label="Inspector view">
+        <span
+          className={opcodeFrameViewGroupStyle}
+          role="group"
+          aria-label={t('txCards.opcode.frame.viewGroupLabel')}
+        >
           <button
             type="button"
             className={opcodeFrameViewButtonStyle}
@@ -404,7 +417,7 @@ function FrameDetail({
             data-testid="opcode-frame-view-executed"
             onClick={() => setView('executed')}
           >
-            Executed path
+            {t('txCards.opcode.frame.viewExecuted')}
           </button>
           <button
             type="button"
@@ -413,14 +426,16 @@ function FrameDetail({
             data-testid="opcode-frame-view-disassembly"
             onClick={() => setView('disassembly')}
           >
-            Disassembly
+            {t('txCards.opcode.frame.viewDisassembly')}
           </button>
         </span>
       )}
       {view === 'executed' ? (
         steps === null ? (
           <p className={stateDiffMutedStyle} data-testid="opcode-frame-steps-unavailable">
-            {`Step list is not kept for traces over ${formatNumber(OPCODE_TRACE_MAX_STEPS)} steps; load the stack to inspect the analyzed prefix.`}
+            {t('txCards.opcode.frame.stepsUnavailable', {
+              max: formatNumber(OPCODE_TRACE_MAX_STEPS),
+            })}
           </p>
         ) : (
           <ExecutedSteps
@@ -439,11 +454,11 @@ function FrameDetail({
               checked={executedOnly}
               onChange={event => setExecutedOnly(event.target.checked)}
             />
-            Executed only
+            {t('txCards.opcode.frame.executedOnly')}
           </label>
           {matching !== null && matching.length === 0 && (
             <p className={stateDiffMutedStyle} data-testid="opcode-frame-disassembly-empty">
-              No executed instructions in this frame at the analyzed step range.
+              {t('txCards.opcode.frame.disassemblyEmpty')}
             </p>
           )}
           {matching !== null && matching.length > 0 && (
@@ -460,7 +475,7 @@ function FrameDetail({
                       data-executed={executed > 0 ? 'true' : undefined}
                       title={instructionTitle(instruction)}
                     >
-                      <span>pc {instruction.pc}</span>
+                      <span>{t('txCards.opcode.step.pc', { pc: instruction.pc })}</span>
                       <span>{instruction.op}</span>
                       {instruction.immediate !== null && (
                         <span>
@@ -477,7 +492,10 @@ function FrameDetail({
                 })}
               </div>
               <p className={stateDiffMutedStyle} data-testid="opcode-frame-disassembly-count">
-                {`Showing ${formatNumber(disassemblyRows.length)} of ${formatNumber(matching.length)} instructions`}
+                {t('txCards.opcode.frame.showingInstructions', {
+                  shown: formatNumber(disassemblyRows.length),
+                  total: formatNumber(matching.length),
+                })}
               </p>
               {disassemblyRows.length < matching.length && (
                 <div>
@@ -487,7 +505,7 @@ function FrameDetail({
                     data-testid="opcode-frame-disassembly-more"
                     onClick={() => setDisassemblyLimit(limit => limit + CHUNK_ROWS)}
                   >
-                    Show more
+                    {t('txCards.opcode.showMore')}
                   </Button>
                 </div>
               )}
@@ -511,6 +529,7 @@ export function OpcodeFrameInspector({
   blockNumber: number | null;
   analysis: OpcodeTraceAnalysis;
 }) {
+  useLocale();
   const [selectedIndex, setSelectedIndex] = useState(() => defaultFrameIndex(analysis));
   const frame = selectedIndex === null ? null : (analysis.frames[selectedIndex] ?? null);
   if (frame === null) return null;
@@ -518,11 +537,11 @@ export function OpcodeFrameInspector({
   return (
     <section className={opcodeSectionStyle} data-testid="opcode-frame-inspector">
       <div className={opcodeFrameTitleRowStyle}>
-        <h4 className={opcodeSectionTitleStyle}>Inspect frame</h4>
+        <h4 className={opcodeSectionTitleStyle}>{t('txCards.opcode.frame.inspectTitle')}</h4>
         <select
           className={opcodeFrameSelectStyle}
           data-testid="opcode-frame-select"
-          aria-label="Frame to inspect"
+          aria-label={t('txCards.opcode.frame.frameToInspectLabel')}
           value={String(frame.index)}
           onChange={event => setSelectedIndex(Number(event.target.value))}
         >
@@ -530,7 +549,10 @@ export function OpcodeFrameInspector({
             .filter(candidate => candidate.stepCount > 0)
             .map(candidate => (
               <option key={candidate.index} value={String(candidate.index)}>
-                {`${candidate.label} · ${formatNumber(candidate.stepCount)} steps`}
+                {t('txCards.opcode.frame.option', {
+                  label: candidate.label,
+                  count: formatNumber(candidate.stepCount),
+                })}
               </option>
             ))}
         </select>

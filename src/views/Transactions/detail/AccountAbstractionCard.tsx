@@ -6,6 +6,7 @@ import { linkStyle } from '@/components/ui/DataTable';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, tPlural, useLocale } from '@/i18n';
 
 import type {
   DecodedUserOp,
@@ -39,6 +40,7 @@ export function AccountAbstractionCard({
   decodedOps: DecodedUserOp[] | null;
   results: (UserOpEventResult | undefined)[];
 }) {
+  useLocale();
   const rows: UserOpRow[] =
     decodedOps !== null
       ? decodedOps.map((op, index) => {
@@ -67,61 +69,60 @@ export function AccountAbstractionCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Account Abstraction (ERC-4337)</CardTitle>
+        <CardTitle>{t('txCards.aa.title')}</CardTitle>
         <CardDescription>
-          {`${rows.length} ${rows.length === 1 ? 'UserOperation' : 'UserOperations'} · EntryPoint ${version}`}
+          {t('txCards.aa.meta', {
+            count: rows.length,
+            unit: tPlural('txCards.aa.opUnit', rows.length),
+            version,
+          })}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {decodedOps === null && (
-          <p className={userOpCaveatStyle}>
-            calldata not decodable — fields below from UserOperationEvent
-          </p>
+          <p className={userOpCaveatStyle}>{t('txCards.aa.calldataNotDecodable')}</p>
         )}
         {rows.map((row, index) => (
           <div className={transferRowStyle} key={`${row.sender}-${row.nonce}-${index}`}>
             <InfoGrid>
-              <InfoItem label="Sender">
+              <InfoItem label={t('txCards.label.sender')}>
                 <TypedLink to={`/chain/${chainId}/address/${row.sender}`} className={linkStyle}>
                   {row.sender}
                 </TypedLink>
               </InfoItem>
-              <InfoItem label="Nonce">{formatNumber(row.nonce)}</InfoItem>
-              <InfoItem label="Paymaster">
+              <InfoItem label={t('txCards.label.nonce')}>{formatNumber(row.nonce)}</InfoItem>
+              <InfoItem label={t('txCards.label.paymaster')}>
                 {row.paymaster !== null ? (
-                  <TypedLink
-                    to={`/chain/${chainId}/address/${row.paymaster}`}
-                    className={linkStyle}
-                  >
+                  <TypedLink to={`/chain/${chainId}/address/${row.paymaster}`} className={linkStyle}>
                     {row.paymaster}
                   </TypedLink>
                 ) : (
-                  <span title="No paymaster — the account paid its own gas">—</span>
+                  <span title={t('txCards.aa.noPaymasterTitle')}>—</span>
                 )}
               </InfoItem>
-              <InfoItem label="Status">
+              <InfoItem label={t('txCards.label.status')}>
                 {row.success === null ? (
-                  <span title="No UserOperationEvent matched this operation">—</span>
+                  <span title={t('txCards.aa.noEventTitle')}>—</span>
                 ) : row.success ? (
                   <Badge variant="success" size="sm">
-                    ✓ Success
+                    {t('txCards.aa.success')}
                   </Badge>
                 ) : (
                   <Badge variant="error" size="sm">
-                    ✗ Failed
+                    {t('txCards.aa.failed')}
                   </Badge>
                 )}
               </InfoItem>
-              <InfoItem label="Actual Gas Cost">
+              <InfoItem label={t('txCards.label.actualGasCost')}>
                 {row.actualGasCost !== null ? (
-                  <span title={`${row.actualGasCost} wei`}>
+                  <span title={t('txCards.unit.weiTitle', { value: row.actualGasCost.toString() })}>
                     {formatValue(row.actualGasCost, symbol, nativeDecimals)}
                   </span>
                 ) : (
                   '—'
                 )}
               </InfoItem>
-              <InfoItem label="Actual Gas Used">
+              <InfoItem label={t('txCards.label.actualGasUsed')}>
                 {row.actualGasUsed !== null ? formatNumber(row.actualGasUsed) : '—'}
               </InfoItem>
             </InfoGrid>

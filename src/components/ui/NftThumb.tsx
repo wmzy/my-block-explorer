@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { cx } from '@linaria/core';
+import { t, useLocale } from '@/i18n';
 
 // NFT image with a shimmer-free placeholder: falls back to the framed glyph when the
 // metadata has no image or the image fails to load.
@@ -18,13 +19,14 @@ export function NftThumb({
   iconSize?: number;
   testId?: string;
 }) {
+  useLocale();
   const [failed, setFailed] = useState(false);
 
   if (src === null || failed) {
     return (
       <span
         className={placeholderClassName === undefined ? className : cx(className, placeholderClassName)}
-        title={failed ? 'image failed to load' : 'no image'}
+        title={failed ? t('ui.nftThumb.failed') : t('ui.nftThumb.noImage')}
         aria-hidden="true"
       >
         <svg width={iconSize} height={iconSize} viewBox="0 0 16 16" fill="none" aria-hidden="true">

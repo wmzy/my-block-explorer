@@ -43,6 +43,8 @@ import { chainRedirect } from '../chainNav';
 import { UnsupportedChainPage } from '../UnsupportedChainPage';
 import { ChainResetBanner } from '@/components/ChainResetBanner';
 import Watchlist from './Watchlist';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 const hero = css`
   text-align: center;
@@ -384,7 +386,7 @@ export type StatPresentation =
 export function deriveStatPresentation(state: StatState): StatPresentation {
   if (state.loading && state.value === null) return { kind: 'skeleton' };
   if (state.value !== null) return { kind: 'value', text: state.value };
-  if (state.error) return { kind: 'unavailable', title: 'Unavailable' };
+  if (state.error) return { kind: 'unavailable', title: t('home.stats.unavailable') };
   return { kind: 'empty' };
 }
 
@@ -397,6 +399,7 @@ function StatCard({
   value: string | null;
   feed: StatFeedStatus;
 }) {
+  useLocale();
   const presentation = deriveStatPresentation({ ...feed, value });
   return (
     <Card className={statItem}>
@@ -454,20 +457,23 @@ type GasFeedState = {
   error: Error | undefined;
 };
 
-const GAS_UNAVAILABLE_COPY: Record<GasUnavailableReason, string> = {
-  'unsupported-chain': 'Gas history unavailable from this RPC.',
-  'method-not-supported':
-    'Gas history unavailable from this RPC — this endpoint does not implement eth_feeHistory.',
-  'no-base-fee-data':
-    'Gas history unavailable from this RPC — no EIP-1559 base-fee data was returned.',
-  'fetch-failed': 'Gas history unavailable from this RPC — the fee-history request failed.',
-};
+const GAS_UNAVAILABLE_KEYS = {
+  'unsupported-chain': 'home.gas.unavailable.unsupportedChain',
+  'method-not-supported': 'home.gas.unavailable.methodNotSupported',
+  'no-base-fee-data': 'home.gas.unavailable.noBaseFeeData',
+  'fetch-failed': 'home.gas.unavailable.fetchFailed',
+} as const;
 
-const GAS_TIER_LABELS = { slow: 'Slow', standard: 'Standard', fast: 'Fast' } as const;
+const GAS_TIER_KEYS = {
+  slow: 'home.gas.tier.slow',
+  standard: 'home.gas.tier.standard',
+  fast: 'home.gas.tier.fast',
+} as const;
 
 const TRANSFER_GAS_UNITS = 21_000;
 
 function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
+  useLocale();
   const nativePrice = useNativeUsdPrice(chainId);
 
   const own = ownResult(feed.data, { chainId });
@@ -489,7 +495,7 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
         <Card>
           <CardHeader>
             <div className={cardHeaderRow}>
-              <CardTitle>Gas</CardTitle>
+              <CardTitle>{t('home.gas.title')}</CardTitle>
               <span className={gasWindowLabelStyle}>{windowText}</span>
             </div>
           </CardHeader>
@@ -501,25 +507,25 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
                   viewBox="0 0 240 48"
                   preserveAspectRatio="none"
                   role="img"
-                  aria-label={`Base fee per gas, ${windowText}`}
+                  aria-label={t('home.gas.chartLabel', { window: windowText })}
                 >
                   {area.length > 0 && <path className={gasSparkArea} d={area} />}
                   <path className={gasSparkLine} d={line} />
                 </svg>
                 <div className={gasFeeFacts}>
-                  <span className={statLabelStyle}>Base fee</span>
-                  <span className={statLabelStyle}>Window avg</span>
+                  <span className={statLabelStyle}>{t('home.gas.baseFee')}</span>
+                  <span className={statLabelStyle}>{t('home.gas.windowAvg')}</span>
                   <span
                     className={gasFeeValue}
-                    title={`${snapshot.currentBaseFeeGwei} gwei (newest block in window)`}
+                    title={t('home.gas.baseFeeTitle', { value: snapshot.currentBaseFeeGwei })}
                   >
-                    {formatGwei(snapshot.currentBaseFeeGwei)} gwei
+                    {t('home.gas.gwei', { value: formatGwei(snapshot.currentBaseFeeGwei) })}
                   </span>
                   <span
                     className={gasFeeValue}
-                    title={`${snapshot.averageBaseFeeGwei} gwei (mean of window)`}
+                    title={t('home.gas.windowAvgTitle', { value: snapshot.averageBaseFeeGwei })}
                   >
-                    {formatGwei(snapshot.averageBaseFeeGwei)} gwei
+                    {t('home.gas.gwei', { value: formatGwei(snapshot.averageBaseFeeGwei) })}
                   </span>
                 </div>
               </div>
@@ -528,14 +534,16 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
                   const estimate = estimates?.[tier];
                   return (
                     <div key={tier} className={gasTierRow}>
-                      <span className={gasTierLabel}>{GAS_TIER_LABELS[tier]}</span>
+                      <span className={gasTierLabel}>{t(GAS_TIER_KEYS[tier])}</span>
                       <span className={gasTierValue}>
-                        {tiers ? `${formatGwei(tiers[tier])} gwei` : '—'}
+                        {tiers ? t('home.gas.gwei', { value: formatGwei(tiers[tier]) }) : '—'}
                       </span>
                       {tiers && nativePrice != null && (
                         <span
                           className={gasTierUsdStyle}
-                          title={`≈ cost of a plain ${formatNumber(TRANSFER_GAS_UNITS)}-gas transfer at this tier (base fee + tip)`}
+                          title={t('home.gas.usdTitle', {
+                            gas: formatNumber(TRANSFER_GAS_UNITS),
+                          })}
                         >
                           <UsdValue
                             usd={gasTransferCostUsd(
@@ -551,22 +559,20 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
                         <span
                           className={gasTierEstimateStyle}
                           data-testid={`gas-inclusion-${tier}`}
-                          title={`Estimated blocks until a transaction paying this tier's tip is included, from the sampled blocks' paid tips — an estimate, not a promise`}
+                          title={t('home.gas.estimateTitle')}
                         >
-                          ~{estimate} block{estimate === 1 ? '' : 's'} (est.)
+                          {tPlural('home.gas.unit.inclusionBlock', estimate)}
                         </span>
                       )}
                     </div>
                   );
                 })}
                 <div className={gasTierNote}>
-                  {tiers
-                    ? 'Priority fees · 25/50/75th pct rewards'
-                    : 'Priority fees not returned by this RPC'}
+                  {tiers ? t('home.gas.tiersNote') : t('home.gas.tiersMissing')}
                 </div>
-                {tiers && hasEstimate && (
+                {tiers && estimates !== null && hasEstimate && (
                   <div className={gasTierNote} data-testid="gas-inclusion-note">
-                    {`Inclusion estimates from the paid tips of the last ${estimates?.sampleBlocks} sampled blocks — never a promise`}
+                    {t('home.gas.inclusionNote', { count: estimates.sampleBlocks })}
                   </div>
                 )}
               </div>
@@ -583,7 +589,7 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
         <Card>
           <CardHeader>
             <div className={cardHeaderRow}>
-              <CardTitle>Gas</CardTitle>
+              <CardTitle>{t('home.gas.title')}</CardTitle>
               <span className={cx(skeletonBase, statValueSkeleton)} style={{ width: 120 }} />
             </div>
           </CardHeader>
@@ -610,12 +616,12 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
       <Card>
         <CardHeader>
           <div className={cardHeaderRow}>
-            <CardTitle>Gas</CardTitle>
+            <CardTitle>{t('home.gas.title')}</CardTitle>
           </div>
         </CardHeader>
         <CardContent>
           <div className={gasUnavailableStyle} data-testid="gas-unavailable">
-            {GAS_UNAVAILABLE_COPY[reason]}
+            {t(GAS_UNAVAILABLE_KEYS[reason])}
           </div>
         </CardContent>
       </Card>
@@ -624,6 +630,7 @@ function GasPanel({ feed, chainId }: { feed: GasFeedState; chainId: number }) {
 }
 
 export default function Home() {
+  useLocale();
   const { params, router } = useMatched();
 
   const rawChainId = params.chainId;
@@ -686,7 +693,8 @@ export default function Home() {
 
   const statsFeed = { loading: blocksFeed.loading, error: blocksFeed.error !== undefined };
   const latestBlockText = latestBlockNumber !== null ? formatNumber(latestBlockNumber) : null;
-  const gasPriceText = gasPrice !== null ? `${formatFixed(gasPrice, 9, 2)} Gwei` : null;
+  const gasPriceText =
+    gasPrice !== null ? t('home.stats.gasPriceValue', { value: formatFixed(gasPrice, 9, 2) }) : null;
   const latestTxCountText = blocks[0] ? formatNumber(blocks[0].transactionCount) : null;
   const gasUsedText = gasUsedPercent;
 
@@ -697,22 +705,30 @@ export default function Home() {
         <ChainResetBanner chainId={currentChainId} head={latestBlockNumber} />
 
         <div className={hero}>
-          <h1 className={titleStyle}>{chainInfo.name} Explorer</h1>
+          <h1 className={titleStyle}>{t('home.hero.title', { chain: chainInfo.name })}</h1>
           <p className={subtitleStyle}>
-            Chain ID: {chainInfo.id} · {symbol}
+            {t('home.hero.chainLine', { id: chainInfo.id, symbol })}
             {getChainType(currentChainId) === 'testnet' && (
               <Badge variant="warning" size="sm" className={heroBadge}>
-                Testnet
+                {t('home.hero.testnet')}
               </Badge>
             )}
           </p>
         </div>
 
         <div className={statsBar}>
-          <StatCard label="Latest Block" value={latestBlockText} feed={statsFeed} />
-          <StatCard label="Gas Price" value={gasPriceText} feed={statsFeed} />
-          <StatCard label="Txns in Latest Block" value={latestTxCountText} feed={statsFeed} />
-          <StatCard label="Gas Used (latest block)" value={gasUsedText} feed={statsFeed} />
+          <StatCard label={t('home.stats.latestBlock')} value={latestBlockText} feed={statsFeed} />
+          <StatCard label={t('home.stats.gasPrice')} value={gasPriceText} feed={statsFeed} />
+          <StatCard
+            label={t('home.stats.txnsInLatestBlock')}
+            value={latestTxCountText}
+            feed={statsFeed}
+          />
+          <StatCard
+            label={t('home.stats.gasUsedLatestBlock')}
+            value={gasUsedText}
+            feed={statsFeed}
+          />
         </div>
 
         <GasPanel feed={gasFeed} chainId={currentChainId} />
@@ -722,39 +738,30 @@ export default function Home() {
         {showStaleBanner && lastUpdatedAt !== undefined && (
           <Alert variant="warning">
             <div className={staleBannerRow}>
-              <span>
-                Live data unavailable — showing data from {formatRelativeTime(lastUpdatedAt)}
-              </span>
+              <span>{t('home.feed.stale', { time: formatRelativeTime(lastUpdatedAt) })}</span>
               <Button variant="outline" size="sm" onClick={handleRetry}>
-                Retry
+                {t('common.retry')}
               </Button>
             </div>
           </Alert>
         )}
 
-        {settledFatal && (
-          <ErrorState
-            message="Live data is unavailable and no previous data to show."
-            onRetry={handleRetry}
-          />
-        )}
+        {settledFatal && <ErrorState message={t('home.feed.fatal')} onRetry={handleRetry} />}
 
         {!settledFatal && (
           <div className={columnsLayout}>
             <Card>
               <CardHeader>
                 <div className={cardHeaderRow}>
-                  <CardTitle>Latest Blocks</CardTitle>
+                  <CardTitle>{t('home.feed.latestBlocks')}</CardTitle>
                   <span
                     data-testid="live-mode-indicator"
                     title={
-                      live.mode === 'live'
-                        ? 'New blocks arrive over a server-sent event stream as they are mined.'
-                        : 'Updating by polling every 12s — the live event stream is unavailable or not connected.'
+                      live.mode === 'live' ? t('home.feed.liveTitle') : t('home.feed.pollingTitle')
                     }
                   >
                     <StatusBadge status={live.mode === 'live' ? 'online' : 'pending'}>
-                      {live.mode === 'live' ? 'Live' : 'Polling'}
+                      {live.mode === 'live' ? t('home.feed.live') : t('home.feed.polling')}
                     </StatusBadge>
                   </span>
                 </div>
@@ -766,7 +773,7 @@ export default function Home() {
                     const producer = describeBlockProducer(block.miner);
                     return (
                       <div key={block.number} className={listItem}>
-                        <div className={listIcon}>Bk</div>
+                        <div className={listIcon}>{t('home.feed.blockIcon')}</div>
                         <div className={listBody}>
                           <div className={listRow}>
                             <TypedLink
@@ -779,27 +786,30 @@ export default function Home() {
                           </div>
                           <div className={listRow}>
                             <span className={listSecondary}>
-                              {producer.kind === 'validator' ? (
-                                <>
-                                  Miner{' '}
-                                  <TypedLink
-                                    to={`/chain/${currentChainId}/address/${producer.address}`}
-                                    className={listPrimary}
-                                    style={{ fontWeight: 'normal' }}
-                                  >
-                                    {formatAddress(producer.address, 4)}
-                                  </TypedLink>
-                                </>
-                              ) : (
-                                'Validator not exposed by this chain’s RPC'
-                              )}
+                              {producer.kind === 'validator'
+                                ? richMessage('home.feed.miner', {
+                                    address: (
+                                      <TypedLink
+                                        to={`/chain/${currentChainId}/address/${producer.address}`}
+                                        className={listPrimary}
+                                        style={{ fontWeight: 'normal' }}
+                                      >
+                                        {formatAddress(producer.address, 4)}
+                                      </TypedLink>
+                                    ),
+                                  })
+                                : t('home.feed.validatorHidden')}
                             </span>
-                            <span className={listValue}>{block.transactionCount} txns</span>
+                            <span className={listValue}>
+                              {t('home.feed.txnCount', { count: block.transactionCount })}
+                            </span>
                           </div>
                           {block.baseFeePerGas && (
                             <div className={listSecondary}>
-                              Base fee: {formatFixed(BigInt(block.baseFeePerGas), 9, 4)} Gwei ·
-                              Size: {formatNumber(block.sizeBytes ?? 0)} B
+                              {t('home.feed.blockMeta', {
+                                baseFee: formatFixed(BigInt(block.baseFeePerGas), 9, 4),
+                                size: formatNumber(block.sizeBytes ?? 0),
+                              })}
                             </div>
                           )}
                         </div>
@@ -807,7 +817,7 @@ export default function Home() {
                     );
                   })}
                 <TypedLink to={`/chain/${currentChainId}/blocks`} className={viewAllLink}>
-                  View all blocks →
+                  {t('home.feed.viewAllBlocks')}
                 </TypedLink>
               </CardContent>
             </Card>
@@ -815,85 +825,94 @@ export default function Home() {
             <Card>
               <CardHeader>
                 <div className={cardHeaderRow}>
-                  <CardTitle>Latest Transactions</CardTitle>
+                  <CardTitle>{t('home.feed.latestTransactions')}</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>
                 {transactionsFeed.loading && <FeedSkeletonRows rows={HOME_FEED_SKELETON_ROWS} />}
                 {!transactionsFeed.loading &&
-                  transactions.map(tx => (
-                    <div key={tx.hash} className={listItem}>
-                      <div className={listIcon}>Tx</div>
-                      <div className={listBody}>
-                        <div className={listRow}>
-                          <TypedLink
-                            to={`/chain/${currentChainId}/tx/${tx.hash}`}
-                            className={listPrimary}
-                          >
-                            {formatHash(tx.hash, 6)}
-                          </TypedLink>
-                          <span className={listMeta}>
-                            {tx.timestamp
-                              ? formatRelativeTime(tx.timestamp)
-                              : tx.blockNumber === null
-                                ? 'Pending'
-                                : `Block ${formatNumber(tx.blockNumber)}`}
-                          </span>
-                        </div>
-                        <div className={listRow}>
-                          <span className={listSecondary}>
-                            From{' '}
+                  transactions.map(tx => {
+                    const toAddress = tx.toAddress;
+                    const fromLink = (
+                      <TypedLink
+                        to={`/chain/${currentChainId}/address/${tx.fromAddress}`}
+                        className={listPrimary}
+                        style={{ fontWeight: 'normal' }}
+                      >
+                        {formatAddress(tx.fromAddress, 4)}
+                      </TypedLink>
+                    );
+                    return (
+                      <div key={tx.hash} className={listItem}>
+                        <div className={listIcon}>{t('home.feed.txIcon')}</div>
+                        <div className={listBody}>
+                          <div className={listRow}>
                             <TypedLink
-                              to={`/chain/${currentChainId}/address/${tx.fromAddress}`}
+                              to={`/chain/${currentChainId}/tx/${tx.hash}`}
                               className={listPrimary}
-                              style={{ fontWeight: 'normal' }}
                             >
-                              {formatAddress(tx.fromAddress, 4)}
+                              {formatHash(tx.hash, 6)}
                             </TypedLink>
-                            {tx.toAddress && (
-                              <>
-                                {' → '}
-                                <TypedLink
-                                  to={`/chain/${currentChainId}/address/${tx.toAddress}`}
-                                  className={listPrimary}
-                                  style={{ fontWeight: 'normal' }}
-                                >
-                                  {formatAddress(tx.toAddress, 4)}
-                                </TypedLink>
-                              </>
-                            )}
-                          </span>
-                        </div>
-                        <div className={listRow}>
-                          <span className={listValue}>
-                            {formatValue(
-                              BigInt(tx.value),
-                              symbol,
-                              chainInfo?.nativeCurrency.decimals ?? 18,
-                            )}
-                          </span>
-                          {tx.gasUsed && tx.effectiveGasPrice && (
-                            <span className={listSecondary}>
-                              Fee:{' '}
-                              {formatFixed(
-                                BigInt(tx.gasUsed) * BigInt(tx.effectiveGasPrice),
-                                18,
-                                6,
-                              )}{' '}
-                              {symbol}
+                            <span className={listMeta}>
+                              {tx.timestamp
+                                ? formatRelativeTime(tx.timestamp)
+                                : tx.blockNumber === null
+                                  ? t('nav.pending')
+                                  : t('home.feed.blockRef', {
+                                      number: formatNumber(tx.blockNumber),
+                                    })}
                             </span>
-                          )}
+                          </div>
+                          <div className={listRow}>
+                            <span className={listSecondary}>
+                              {toAddress
+                                ? richMessage('home.feed.fromTo', {
+                                    from: fromLink,
+                                    to: (
+                                      <TypedLink
+                                        to={`/chain/${currentChainId}/address/${toAddress}`}
+                                        className={listPrimary}
+                                        style={{ fontWeight: 'normal' }}
+                                      >
+                                        {formatAddress(toAddress, 4)}
+                                      </TypedLink>
+                                    ),
+                                  })
+                                : richMessage('home.feed.from', { from: fromLink })}
+                            </span>
+                          </div>
+                          <div className={listRow}>
+                            <span className={listValue}>
+                              {formatValue(
+                                BigInt(tx.value),
+                                symbol,
+                                chainInfo?.nativeCurrency.decimals ?? 18,
+                              )}
+                            </span>
+                            {tx.gasUsed && tx.effectiveGasPrice && (
+                              <span className={listSecondary}>
+                                {t('home.feed.fee', {
+                                  fee: formatFixed(
+                                    BigInt(tx.gasUsed) * BigInt(tx.effectiveGasPrice),
+                                    18,
+                                    6,
+                                  ),
+                                  symbol,
+                                })}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 {!transactionsFeed.loading && transactions.length === 0 && (
                   <div className={listSecondary} style={{ padding: '20px 0', textAlign: 'center' }}>
-                    No transactions in recent blocks
+                    {t('home.feed.noTransactions')}
                   </div>
                 )}
                 <TypedLink to={`/chain/${currentChainId}/transactions`} className={viewAllLink}>
-                  View all transactions →
+                  {t('home.feed.viewAllTransactions')}
                 </TypedLink>
               </CardContent>
             </Card>

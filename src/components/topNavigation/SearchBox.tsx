@@ -4,6 +4,7 @@ import { cx } from '@linaria/core';
 import { Input, Button } from 'haze-ui';
 import { useControl } from 'react-use-control';
 import { getChainInfo, getChainName } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import { sanitizeInput } from '@/util/validation';
 import { isBackendUnreachable } from '@/util/http';
 import { formatAddress } from '@/util/format';
@@ -39,6 +40,40 @@ import {
   historyType,
 } from './styles/search';
 
+// Translates a search notice at render time; the old JSX template branches (which left
+// empty text nodes otherwise) collapsed into one exhaustive switch. `chainName ===
+// undefined` is the old "current chain" wording for a chain the explorer does not know.
+function searchNoticeMessage(notice: SearchNotice, chainName: string | undefined): string {
+  switch (notice.kind) {
+    case 'miss':
+      return chainName === undefined
+        ? t('search.box.notice.hashMissThisChain')
+        : t('search.box.notice.hashMiss', { chain: chainName });
+    case 'block-miss':
+      return chainName === undefined
+        ? t('search.box.notice.blockMissThisChain')
+        : t('search.box.notice.blockMiss', { chain: chainName });
+    case 'failed':
+      return chainName === undefined
+        ? t('search.box.notice.failedThisChain')
+        : t('search.box.notice.failed', { chain: chainName });
+    case 'unreachable':
+      if (notice.fallbackNote !== true) return t('search.backendUnreachable');
+      return chainName === undefined
+        ? t('search.box.notice.unreachableFallbackThisChain')
+        : t('search.box.notice.unreachableFallback', { chain: chainName });
+    case 'ens-resolved':
+      return t('search.ens.resolved', {
+        name: notice.query,
+        address: formatAddress(notice.address),
+      });
+    case 'ens-not-found':
+      return t('search.ens.notFound', { name: notice.query });
+    case 'ens-failed':
+      return t('search.ens.failed', { name: notice.query });
+  }
+}
+
 function EnsDestinationActions({
   destinations,
   onOpen,
@@ -50,11 +85,11 @@ function EnsDestinationActions({
   return (
     <>
       <button type="button" className={searchNoticeLink} onClick={() => onOpen(primaryChainId)}>
-        Open on {getChainName(primaryChainId)} →
+        {t('search.box.ens.openOn', { chain: getChainName(primaryChainId) })}
       </button>
       {alternateChainId !== null && (
         <button type="button" className={searchNoticeLink} onClick={() => onOpen(alternateChainId)}>
-          on {getChainName(alternateChainId)} →
+          {t('search.box.ens.openOnAlternate', { chain: getChainName(alternateChainId) })}
         </button>
       )}
     </>
@@ -71,6 +106,7 @@ export function SearchBox({
   searchPlaceholder?: string;
 }) {
   const router = useRouter();
+  useLocale();
   const [searchQuery, setSearchQuery, searchQueryControl] = useControl('');
   const [loading, setLoading] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -78,7 +114,7 @@ export function SearchBox({
   const [searchNotice, setSearchNotice] = useState<SearchNotice | null>(null);
   const searchContainerRef = React.useRef<HTMLDivElement>(null);
 
-  const chainInfo = getChainInfo(currentChainId);
+  const chainName = getChainInfo(currentChainId)?.name;
 
   const dispatchQuery = (rawQuery: string, chainId: number = currentChainId) =>
     runSearchDispatch(rawQuery, chainId, {
@@ -158,7 +194,10 @@ export function SearchBox({
           }}
           onFocus={handleSearchFocus}
           placeholder={
-            searchPlaceholder ?? `Search on ${chainInfo?.name ?? 'current chain'}...`
+            searchPlaceholder ??
+            (chainName === undefined
+              ? t('search.box.placeholderCurrentChain')
+              : t('search.box.placeholder', { chain: chainName }))
           }
           onKeyDown={e => {
             if (e.key === 'Enter') handleSearch();
@@ -166,32 +205,13 @@ export function SearchBox({
           }}
         />
         <Button variant="solid" size="md" onClick={handleSearch} disabled={loading}>
-          {loading ? '...' : 'Search'}
+          {loading ? '...' : t('search.submit')}
         </Button>
       </div>
 
       {searchNotice !== null && (
         <div className={searchNoticeBox}>
-          <span>
-            {searchNotice.kind === 'miss' &&
-              `Hash not found on ${chainInfo?.name ?? 'this chain'} — it may exist on another network`}
-            {searchNotice.kind === 'block-miss' &&
-              `Block not found on ${chainInfo?.name ?? 'this chain'} — it may exist on another network`}
-            {searchNotice.kind === 'failed' &&
-              `Search failed on ${chainInfo?.name ?? 'this chain'} — a data source errored`}
-            {searchNotice.kind === 'unreachable' &&
-              (searchNotice.fallbackNote
-                ? `Search unavailable — cannot reach the explorer backend; direct RPC check of ${
-                  chainInfo?.name ?? 'this chain'
-                } found no match (full cross-chain search requires the backend)`
-                : 'Search unavailable — cannot reach the explorer backend')}
-            {searchNotice.kind === 'ens-resolved' &&
-              `Resolved ${searchNotice.query} → ${formatAddress(searchNotice.address)} on Ethereum`}
-            {searchNotice.kind === 'ens-not-found' &&
-              `ENS name "${searchNotice.query}" not found (checked on Ethereum)`}
-            {searchNotice.kind === 'ens-failed' &&
-              `ENS resolution failed for "${searchNotice.query}" — Ethereum RPC did not answer`}
-          </span>
+          <span>{searchNoticeMessage(searchNotice, chainName)}</span>
           <span className={searchNoticeActions}>
             {(searchNotice.kind === 'miss' ||
               searchNotice.kind === 'block-miss' ||
@@ -202,7 +222,7 @@ export function SearchBox({
                 onClick={() =>
                   goTo(router, `/search?q=${encodeURIComponent(searchNotice.query)}`)}
               >
-                Choose a network →
+                {t('search.box.notice.chooseNetwork')}
               </button>
             )}
             {searchNotice.kind === 'unreachable' && (
@@ -211,7 +231,7 @@ export function SearchBox({
                 className={searchNoticeLink}
                 onClick={() => void handleSearch()}
               >
-                Retry
+                {t('common.retry')}
               </button>
             )}
             {searchNotice.kind === 'ens-resolved' && (
@@ -228,7 +248,7 @@ export function SearchBox({
                 className={searchNoticeLink}
                 onClick={() => void dispatchQuery(searchNotice.query)}
               >
-                Retry
+                {t('common.retry')}
               </button>
             )}
           </span>
@@ -238,9 +258,9 @@ export function SearchBox({
       {showHistory && filteredHistory.length > 0 && (
         <div className={historyDropdown}>
           <div className={historyHeader}>
-            <span>Recent Searches</span>
+            <span>{t('search.box.history.title')}</span>
             <button type="button" className={historyClearButton} onClick={handleClearHistory}>
-              Clear
+              {t('search.box.history.clear')}
             </button>
           </div>
           {filteredHistory.map(entry => (
@@ -269,7 +289,7 @@ export function SearchBox({
               <button
                 type="button"
                 className={historyRemoveButton}
-                aria-label={`Remove ${entry.query} from history`}
+                aria-label={t('search.box.history.remove', { query: entry.query })}
                 onClick={() => handleRemoveHistoryEntry(entry)}
               >
                 ×

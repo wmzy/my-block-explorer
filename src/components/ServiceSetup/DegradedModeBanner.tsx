@@ -1,5 +1,6 @@
 import { bannerStyle, bannerMessageStyle, bannerDismissStyle } from './bannerStyles';
 import { Button } from '@/components/ui/Button';
+import { t, useLocale } from '@/i18n';
 
 type DegradedModeBannerProps = {
   onOpenSetup: () => void;
@@ -7,15 +8,19 @@ type DegradedModeBannerProps = {
 };
 
 export function DegradedModeBanner({ onOpenSetup, onDismiss }: DegradedModeBannerProps) {
+  useLocale();
   return (
     <div className={bannerStyle} role="status" aria-live="polite">
-      <span className={bannerMessageStyle}>
-        Backend not found — indexed data (contracts, events, search suggestions) unavailable.
-      </span>
+      <span className={bannerMessageStyle}>{t('shell.degradedBanner.message')}</span>
       <Button variant="secondary" size="sm" onClick={onOpenSetup}>
-        Open setup
+        {t('shell.degradedBanner.openSetup')}
       </Button>
-      <button type="button" className={bannerDismissStyle} aria-label="Dismiss" onClick={onDismiss}>
+      <button
+        type="button"
+        className={bannerDismissStyle}
+        aria-label={t('chainReset.dismiss')}
+        onClick={onDismiss}
+      >
         ×
       </button>
     </div>

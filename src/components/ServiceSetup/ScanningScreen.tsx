@@ -1,6 +1,7 @@
 import { css, cx } from '@linaria/core';
 
 import { indeterminateSweepBase, panelEnterBase } from '@/components/ui/motion';
+import { t, useLocale } from '@/i18n';
 
 type ScanningScreenProps = {
   ports: readonly number[];
@@ -194,10 +195,13 @@ const portDotActiveStyle = css`
 `;
 
 export function ScanningScreen({ ports }: ScanningScreenProps) {
+  useLocale();
   const first = ports[0] ?? 0;
   const last = ports[ports.length - 1] ?? 0;
   const statusText =
-    ports.length > 1 ? `Checking ports ${first}–${last} in parallel` : `Checking port ${first}`;
+    ports.length > 1
+      ? t('shell.scanning.portsRange', { first, last })
+      : t('shell.scanning.port', { port: first });
 
   return (
     <div className={containerStyle}>
@@ -207,7 +211,7 @@ export function ScanningScreen({ ports }: ScanningScreenProps) {
           <div className={pulseRingStyle} />
           <div className={pulseIconStyle} />
         </div>
-        <h2 className={titleStyle}>Scanning for local services...</h2>
+        <h2 className={titleStyle}>{t('shell.scanning.title')}</h2>
         <p className={portStatusStyle}>{statusText}</p>
         <div className={progressContainerStyle}>
           <div className={progressBarBgStyle}>
@@ -215,8 +219,8 @@ export function ScanningScreen({ ports }: ScanningScreenProps) {
           </div>
           <p className={progressTextStyle}>
             {ports.length > 1
-              ? `${ports.length} ports probed at once`
-              : 'This takes at most a couple of seconds'}
+              ? t('shell.scanning.portsProbed', { count: ports.length })
+              : t('shell.scanning.durationHint')}
           </p>
         </div>
         <div className={portListStyle}>

@@ -7,6 +7,7 @@ import { getApiBase } from '@/util/apiBase';
 import { fetchWithTimeout } from '@/util/fetchWithTimeout';
 import { useClickOutside } from '@/util/useClickOutside';
 import { useServiceDiscovery } from '@/hooks/ServiceDiscoveryContext';
+import { t, useLocale } from '@/i18n';
 
 const containerStyle = css`
   position: fixed;
@@ -116,6 +117,7 @@ const versionBadgeStyle = css`
 `;
 
 export function ConnectionStatus() {
+  useLocale();
   const { status, serviceInfo, isConnected, isScanning, disconnect, reconnect } =
     useServiceDiscovery();
 
@@ -177,47 +179,49 @@ export function ConnectionStatus() {
   const badgeStatus = isConnected ? 'online' : status === 'discovering' ? 'unknown' : 'offline';
 
   const statusText = isConnected
-    ? 'Connected'
+    ? t('shell.connectionStatus.connected')
     : status === 'discovering'
-      ? 'Scanning...'
+      ? t('shell.connectionStatus.scanning')
       : status === 'not-found'
-        ? 'Disconnected'
+        ? t('shell.connectionStatus.disconnected')
         : status === 'error'
-          ? 'Error'
-          : 'Unknown';
+          ? t('shell.connectionStatus.error')
+          : t('shell.connectionStatus.unknown');
 
   return (
     <div className={containerStyle} ref={containerRef}>
       {isExpanded && (
         <div className={expandedPanelStyle}>
           <div className={expandedRowStyle}>
-            <span className={labelStyle}>Status</span>
+            <span className={labelStyle}>{t('shell.connectionStatus.statusLabel')}</span>
             <span className={valueStyle}>{statusText}</span>
           </div>
           <div className={expandedRowStyle}>
-            <span className={labelStyle}>URL</span>
-            <span className={urlValueStyle}>{serviceInfo?.url ?? 'Not configured'}</span>
+            <span className={labelStyle}>{t('shell.connectionStatus.urlLabel')}</span>
+            <span className={urlValueStyle}>
+              {serviceInfo?.url ?? t('shell.connectionStatus.notConfigured')}
+            </span>
           </div>
           {serviceInfo?.version && (
             <div className={expandedRowStyle}>
-              <span className={labelStyle}>Version</span>
+              <span className={labelStyle}>{t('shell.connectionStatus.versionLabel')}</span>
               <span className={versionBadgeStyle}>{serviceInfo.version}</span>
             </div>
           )}
           <div className={actionsStyle}>
             {isConnected && (
               <Button variant="danger" size="sm" onClick={handleDisconnect}>
-                Disconnect
+                {t('shell.connectionStatus.disconnect')}
               </Button>
             )}
             {status === 'not-found' && !isScanning && (
               <Button variant="primary" size="sm" onClick={handleReconnect}>
-                Reconnect
+                {t('shell.connectionStatus.reconnect')}
               </Button>
             )}
             {status === 'discovering' && isScanning && (
               <Button variant="secondary" size="sm" disabled>
-                Scanning...
+                {t('shell.connectionStatus.scanning')}
               </Button>
             )}
           </div>

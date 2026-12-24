@@ -6,6 +6,8 @@ import { erc20Abi } from 'viem';
 import type { ContractFunctionParameters } from 'viem';
 import type { TokenHolding } from '@/views/Address/holdings';
 import type { TokenMeta } from '@/views/Address/TokenTransfers';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 import { createRpcClient } from '@/util/realTimeData';
 import { formatBigInt, formatRawUnits } from '@/util/format';
 import { MULTICALL3_ADDRESS, readMulticallBigint } from '@/util/multicall';
@@ -29,34 +31,39 @@ function holdingRowContent(
     }
     if (verifiedBalance !== holding.net) {
       return {
-        text: (
-          <>
-            On-chain {formatAmount(verifiedBalance)}{' '}
-            <span className={holdingsMuted}>discovered {formatAmount(holding.net)}</span>
-          </>
-        ),
+        text: richMessage('address.holdings.row.onChain', {
+          verified: formatAmount(verifiedBalance),
+          discovered: (
+            <span className={holdingsMuted}>
+              {t('address.holdings.row.discovered', { amount: formatAmount(holding.net) })}
+            </span>
+          ),
+        }),
         title: undefined,
       };
     }
     return {
-      text: `${formatAmount(holding.net)} (on-chain verified)`,
+      text: t('address.holdings.row.verified', { amount: formatAmount(holding.net) }),
       title: undefined,
     };
   }
   if (holding.kind === 'erc721') {
     return {
-      text: `${holding.heldIds.length} id(s)`,
+      text: t('address.holdings.row.erc721', { count: holding.heldIds.length }),
       title: holding.heldIds.join(', '),
     };
   }
   if (holding.kind === 'erc1155') {
     return {
-      text: `ID ${holding.tokenId} × ${formatBigInt(holding.net)}`,
+      text: t('address.holdings.row.erc1155', {
+        id: holding.tokenId,
+        amount: formatBigInt(holding.net),
+      }),
       title: undefined,
     };
   }
   return {
-    text: `${formatBigInt(holding.net)} (standard unresolved)`,
+    text: t('address.holdings.row.standardUnresolved', { amount: formatBigInt(holding.net) }),
     title: undefined,
   };
 }
@@ -72,6 +79,7 @@ export function HoldingsList({
   holdings: TokenHolding[];
   metas: Record<string, TokenMeta | undefined>;
 }) {
+  useLocale();
   const verifyTokens = useMemo(
     () =>
       holdings

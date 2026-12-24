@@ -10,6 +10,7 @@ import {
   lazyHeaderMetaStyle,
   lazyHeaderTitleRowStyle,
 } from '@/components/ui/LazyCollapsibleHeader';
+import { t, useLocale } from '@/i18n';
 import { formatNumber, formatPercentage } from '@/util/format';
 import type { FailedFramePc, OpcodeTraceAnalysis } from '@/util/opcodeTrace';
 import {
@@ -40,13 +41,6 @@ import {
 const VISIBLE_OPCODE_ROWS = 20;
 const STEP_WINDOW_ROWS = 12;
 
-const UNSUPPORTED_TEXT =
-  'Opcode trace not supported by this RPC — the endpoint does not implement debug_traceTransaction with the default struct logger. Everything else on this page is unaffected.';
-const EMPTY_TEXT =
-  'No opcode steps reported by this node. A plain value transfer runs no bytecode; Anvil only records opcode steps when started with --steps-tracing.';
-const NO_CALLTRACER_TEXT =
-  'Call frames could not be aligned with the call tracer — frame labels are inferred from depth and call gas may include forwarded amounts.';
-
 type CardState =
   | { phase: 'idle' }
   | { phase: 'loading' }
@@ -59,18 +53,39 @@ type OpenWindow = { frameIndex: number; stepIndex: number };
 
 const headerMetaText = (analysis: OpcodeTraceAnalysis): string => {
   const framesWithSteps = analysis.frames.filter(frame => frame.stepCount > 0).length;
-  const parts = [`${formatNumber(analysis.totalSteps)} steps`, `${framesWithSteps} frames`];
-  if (analysis.failedFrames.length > 0) parts.push(`${analysis.failedFrames.length} failed`);
-  if (analysis.partial) parts.push('partial');
-  return parts.join(' · ');
+  let meta = t('txCards.opcode.metaJoin', {
+    first: t('txCards.opcode.metaSteps', { count: formatNumber(analysis.totalSteps) }),
+    second: t('txCards.opcode.metaFrames', { count: framesWithSteps }),
+  });
+  if (analysis.failedFrames.length > 0) {
+    meta = t('txCards.opcode.metaJoin', {
+      first: meta,
+      second: t('txCards.opcode.metaFailed', { count: analysis.failedFrames.length }),
+    });
+  }
+  if (analysis.partial) {
+    meta = t('txCards.opcode.metaJoin', {
+      first: meta,
+      second: t('coverage.word.partial'),
+    });
+  }
+  return meta;
 };
 
-const failedPcLabel = (frame: FailedFramePc): string =>
-  `${frame.fromLastStep ? 'last step' : 'revert'}: pc ${frame.pc}${
-    frame.op === null ? '' : ` · ${frame.op}`
-  }`;
+const failedPcLabel = (frame: FailedFramePc): string => {
+  const pc = String(frame.pc);
+  if (frame.fromLastStep) {
+    return frame.op === null
+      ? t('txCards.opcode.lastStepPcOnly', { pc })
+      : t('txCards.opcode.lastStepPc', { pc, op: frame.op });
+  }
+  return frame.op === null
+    ? t('txCards.opcode.revertPcOnly', { pc })
+    : t('txCards.opcode.revertPc', { pc, op: frame.op });
+};
 
 function StepWindow({ analysis, target }: { analysis: OpcodeTraceAnalysis; target: OpenWindow }) {
+  useLocale();
   const firstStep = analysis.frames[target.frameIndex]?.firstStep ?? 0;
   const start = Math.max(firstStep, target.stepIndex - (STEP_WINDOW_ROWS - 1));
   return (
@@ -84,11 +99,11 @@ function StepWindow({ analysis, target }: { analysis: OpcodeTraceAnalysis; targe
             data-testid="opcode-step-row"
             data-target={isTarget ? 'true' : undefined}
           >
-            <span>pc {step.pc}</span>
+            <span>{t('txCards.opcode.step.pc', { pc: step.pc })}</span>
             <span>{step.op}</span>
-            <span>gas {formatNumber(step.gas)}</span>
+            <span>{t('txCards.opcode.step.gas', { gas: formatNumber(step.gas) })}</span>
             <span>−{formatNumber(step.gasCost)}</span>
-            <span>depth {step.depth}</span>
+            <span>{t('txCards.opcode.step.depth', { depth: step.depth })}</span>
           </div>
         );
       })}
@@ -107,6 +122,7 @@ function FailedFrameItem({
   selected: OpenWindow | null;
   onSelect: (next: OpenWindow | null) => void;
 }) {
+  useLocale();
   const stepIndex = frame.stepIndex;
   const open =
     selected !== null &&
@@ -120,9 +136,11 @@ function FailedFrameItem({
     <div className={opcodeFailedItemStyle} data-testid="opcode-failed-frame">
       <span className={opcodeMonoStyle}>{frame.frameLabel}</span>
       <span className={opcodeFailedErrorStyle}>
-        {frame.revertReason ?? frame.error ?? 'failed'}
+        {frame.revertReason ?? frame.error ?? t('txCards.opcode.failedFallback')}
       </span>
-      {frame.pc === null && <span className={stateDiffMutedStyle}>no steps recorded</span>}
+      {frame.pc === null && (
+        <span className={stateDiffMutedStyle}>{t('txCards.opcode.noStepsRecorded')}</span>
+      )}
       {frame.pc !== null && !canOpen && (
         <span className={opcodeMonoStyle}>{failedPcLabel(frame)}</span>
       )}
@@ -157,19 +175,25 @@ function OpcodeTraceBody({
   selected: OpenWindow | null;
   onSelect: (next: OpenWindow | null) => void;
 }) {
+  useLocale();
   return (
     <div className={stackStyle}>
       {analysis.partial && (
         <p className={opcodePartialLineStyle} data-testid="opcode-trace-partial">
           <Badge variant="warning" size="sm">
-            partial
+            {t('coverage.word.partial')}
           </Badge>
-          <span>{`Showing the first ${formatNumber(analysis.analyzedSteps)} of ${formatNumber(analysis.totalSteps)} steps; aggregates cover the analyzed prefix only.`}</span>
+          <span>
+            {t('txCards.opcode.partialNote', {
+              analyzed: formatNumber(analysis.analyzedSteps),
+              total: formatNumber(analysis.totalSteps),
+            })}
+          </span>
         </p>
       )}
       {analysis.failedFrames.length > 0 && (
         <section className={opcodeSectionStyle}>
-          <h4 className={opcodeSectionTitleStyle}>Failed frames</h4>
+          <h4 className={opcodeSectionTitleStyle}>{t('txCards.opcode.failedFramesTitle')}</h4>
           {analysis.failedFrames.map(frame => (
             <FailedFrameItem
               key={frame.frameIndex}
@@ -188,14 +212,14 @@ function OpcodeTraceBody({
         analysis={analysis}
       />
       <section className={opcodeSectionStyle} data-testid="opcode-gas-table">
-        <h4 className={opcodeSectionTitleStyle}>Gas by opcode</h4>
-        <DataTable ariaLabel="Gas by opcode">
+        <h4 className={opcodeSectionTitleStyle}>{t('txCards.opcode.gasByOpcodeTitle')}</h4>
+        <DataTable ariaLabel={t('txCards.opcode.gasByOpcodeTitle')}>
           <thead>
             <tr>
-              <th>Opcode</th>
-              <th>Count</th>
-              <th>Gas</th>
-              <th>Share</th>
+              <th>{t('txCards.col.opcode')}</th>
+              <th>{t('txCards.col.count')}</th>
+              <th>{t('txCards.col.gas')}</th>
+              <th>{t('txCards.col.share')}</th>
             </tr>
           </thead>
           <tbody>
@@ -211,21 +235,24 @@ function OpcodeTraceBody({
         </DataTable>
         {analysis.opcodeGas.length > VISIBLE_OPCODE_ROWS && (
           <p className={stateDiffMutedStyle} data-testid="opcode-gas-more">
-            {`Showing top ${VISIBLE_OPCODE_ROWS} of ${analysis.opcodeGas.length} opcodes by gas.`}
+            {t('txCards.opcode.moreOpcodes', {
+              shown: VISIBLE_OPCODE_ROWS,
+              total: analysis.opcodeGas.length,
+            })}
           </p>
         )}
       </section>
       {analysis.hotPcs.length > 0 && (
         <section className={opcodeSectionStyle} data-testid="opcode-hot-pcs">
-          <h4 className={opcodeSectionTitleStyle}>Hot PCs</h4>
-          <DataTable ariaLabel="Hot PCs">
+          <h4 className={opcodeSectionTitleStyle}>{t('txCards.opcode.hotPcsTitle')}</h4>
+          <DataTable ariaLabel={t('txCards.opcode.hotPcsTitle')}>
             <thead>
               <tr>
-                <th>Frame</th>
-                <th>PC</th>
-                <th>Opcode</th>
-                <th>Count</th>
-                <th>Gas</th>
+                <th>{t('txCards.col.frame')}</th>
+                <th>{t('txCards.col.pc')}</th>
+                <th>{t('txCards.col.opcode')}</th>
+                <th>{t('txCards.col.count')}</th>
+                <th>{t('txCards.col.gas')}</th>
               </tr>
             </thead>
             <tbody>
@@ -245,13 +272,11 @@ function OpcodeTraceBody({
         </section>
       )}
       <p className={replayCaveatStyle} data-testid="opcode-trace-caveat">
-        Gas is each opcode's own charge reported by the node's struct logger; gas forwarded by call
-        opcodes is excluded so it is not counted twice. Intrinsic transaction gas and gas refunds
-        are not part of this table.
+        {t('txCards.opcode.caveat')}
       </p>
       {!analysis.callTracerAvailable && (
         <p className={stateDiffMutedStyle} data-testid="opcode-trace-no-calltracer">
-          {NO_CALLTRACER_TEXT}
+          {t('txCards.opcode.noCallTracer')}
         </p>
       )}
     </div>
@@ -268,6 +293,7 @@ export function OpcodeTraceCard({
   /** Block the transaction was mined in; null while unknown. Frames' code is read before it. */
   blockNumber?: number | null;
 }) {
+  useLocale();
   const [state, setState] = useState<CardState>({ phase: 'idle' });
   const [selected, setSelected] = useState<OpenWindow | null>(null);
 
@@ -315,7 +341,7 @@ export function OpcodeTraceCard({
           testId="opcode-trace-header"
         >
           <div className={lazyHeaderTitleRowStyle}>
-            <CardTitle>Opcodes &amp; Gas</CardTitle>
+            <CardTitle>{t('txCards.opcode.title')}</CardTitle>
             {headerMeta !== null && <span className={lazyHeaderMetaStyle}>{headerMeta}</span>}
           </div>
         </LazyCollapsibleHeader>
@@ -323,24 +349,24 @@ export function OpcodeTraceCard({
       {expanded && (
         <CardContent>
           {state.phase === 'loading' && (
-            <p className={stateDiffMutedStyle}>Fetching opcode trace…</p>
+            <p className={stateDiffMutedStyle}>{t('txCards.opcode.fetching')}</p>
           )}
           {state.phase === 'unsupported' && (
             <p className={stateDiffMutedStyle} data-testid="opcode-trace-unsupported">
-              {UNSUPPORTED_TEXT}
+              {t('txCards.opcode.unsupported')}
             </p>
           )}
           {analysis !== null && analysis.totalSteps === 0 && (
             <p className={stateDiffMutedStyle} data-testid="opcode-trace-empty">
-              {EMPTY_TEXT}
+              {t('txCards.opcode.empty')}
             </p>
           )}
           {state.phase === 'error' && (
             <ErrorState
               message={
                 state.timedOut
-                  ? `This RPC did not return an opcode trace within ${OPCODE_TRACE_BUDGET_MS / 1000} seconds.`
-                  : 'Failed to fetch the opcode trace from this RPC.'
+                  ? t('txCards.opcode.timeout', { seconds: OPCODE_TRACE_BUDGET_MS / 1000 })
+                  : t('txCards.opcode.fetchFailed')
               }
               onRetry={() => void runFetch()}
             />

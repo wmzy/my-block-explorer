@@ -12,6 +12,7 @@ export const common = {
   'common.unexpectedError': 'An unexpected error occurred.',
   'common.tryAgain': 'Try again',
   'common.backToChain': 'Back to {chain}',
+  'common.chainPageInfo': '{chain} • Chain ID: {id}',
 } as const;
 
 export type CommonMessages = typeof common;

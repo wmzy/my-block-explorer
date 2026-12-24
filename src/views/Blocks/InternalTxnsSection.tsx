@@ -22,14 +22,15 @@ import {
   muted,
   summaryLine,
   traceOneTxOutcome,
-  TRUNCATED_LIST_NOTE,
   TraceUnsupportedNotice,
+  TruncatedListNote,
 } from '@/components/internalTxnsShared';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
 import { useLazyExpand } from '@/util/useLazyExpand';
 import { rpcRequest } from '@/util/callTraceRpc';
 import { cellText, formatHash, formatNumber, formatValue } from '@/util/format';
 import { runTracePool, TRACE_CONCURRENCY } from '@/util/internalTxScan';
+import { t, tPlural, useLocale } from '@/i18n';
 import {
   blockInternalTxnsSummary,
   blockTraceTruncationLabel,
@@ -125,6 +126,7 @@ function InternalTxnsSection({
   blockHash,
   transactionCount,
 }: InternalTxnsSectionProps) {
+  useLocale();
   const [state, setState] = useState<SweepState>({ phase: 'idle' });
 
   const {
@@ -211,21 +213,13 @@ function InternalTxnsSection({
         </p>
         {capLabel !== null && (
           <p className={summaryLine} data-testid="block-internal-txns-cap">
-            {capLabel} — the rest of the block was not traced.
+            {t('blocks.internalTxns.capNote', { label: capLabel })}
           </p>
         )}
-        {aggregate.truncated && (
-          <p className={summaryLine} data-testid="block-internal-txns-row-cap">
-            {TRUNCATED_LIST_NOTE}
-          </p>
-        )}
+        {aggregate.truncated && <TruncatedListNote testId="block-internal-txns-row-cap" />}
         {aggregate.groups.length === 0 ? (
           <div data-testid="block-internal-txns-empty">
-            <Alert variant="info">
-              No internal calls in the traced transactions — plain transfers leave no nested frames.
-              This is the on-demand sweep's result over a bounded slice of the block, not an indexer
-              claim that the block has none.
-            </Alert>
+            <Alert variant="info">{t('blocks.internalTxns.emptyAlert')}</Alert>
           </div>
         ) : (
           aggregate.groups.map(group => (
@@ -239,25 +233,26 @@ function InternalTxnsSection({
                   {formatHash(group.hash)}
                 </TypedLink>
                 <span className={txGroupMeta}>
-                  {`${formatNumber(group.rows.length)} internal ${
-                    group.rows.length === 1 ? 'call' : 'calls'
-                  }`}
+                  {t('blocks.internalTxns.counted', {
+                    count: formatNumber(group.rows.length),
+                    unit: tPlural('blocks.internalTxns.unit.call', group.rows.length),
+                  })}
                 </span>
                 {group.truncated && (
                   <Badge variant="warning" size="sm">
-                    truncated
+                    {t('blocks.internalTxns.badge.truncated')}
                   </Badge>
                 )}
               </h4>
               <DataTable>
                 <thead>
                   <tr>
-                    <th>Type</th>
-                    <th>From</th>
-                    <th>To</th>
-                    <th>Value</th>
-                    <th>Selector</th>
-                    <th>Depth</th>
+                    <th>{t('blocks.internalTxns.col.type')}</th>
+                    <th>{t('blocks.internalTxns.col.from')}</th>
+                    <th>{t('blocks.internalTxns.col.to')}</th>
+                    <th>{t('blocks.internalTxns.col.value')}</th>
+                    <th>{t('blocks.internalTxns.col.selector')}</th>
+                    <th>{t('blocks.internalTxns.col.depth')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -267,9 +262,15 @@ function InternalTxnsSection({
                         <CallTypeBadge type={row.type} />
                         {(row.error !== null || row.revertReason !== null) && (
                           <span className={rowErrorStyle}>
-                            {row.error !== null && <div>{`error: ${row.error}`}</div>}
+                            {row.error !== null && (
+                              <div>
+                                {t('blocks.internalTxns.rowError', { message: row.error })}
+                              </div>
+                            )}
                             {row.revertReason !== null && (
-                              <div>{`revert: ${row.revertReason}`}</div>
+                              <div>
+                                {t('blocks.internalTxns.rowRevert', { reason: row.revertReason })}
+                              </div>
                             )}
                           </span>
                         )}
@@ -282,7 +283,7 @@ function InternalTxnsSection({
                             href={`/chain/${chainId}/address/${row.from}`}
                           />
                         ) : (
-                          <span className={muted}>not reported</span>
+                          <span className={muted}>{t('blocks.internalTxns.notReported')}</span>
                         )}
                       </td>
                       <td>
@@ -293,7 +294,7 @@ function InternalTxnsSection({
                             href={`/chain/${chainId}/address/${row.to}`}
                           />
                         ) : (
-                          <span className={muted}>not reported</span>
+                          <span className={muted}>{t('blocks.internalTxns.notReported')}</span>
                         )}
                       </td>
                       <td className={valueCell}>
@@ -331,7 +332,7 @@ function InternalTxnsSection({
           testId="block-internal-txns-header"
         >
           <div className={lazyHeaderTitleRowStyle}>
-            <CardTitle>Internal Transactions (traced)</CardTitle>
+            <CardTitle>{t('blocks.internalTxns.title')}</CardTitle>
             {headerMeta !== null && <span className={lazyHeaderMetaStyle}>{headerMeta}</span>}
           </div>
         </LazyCollapsibleHeader>
@@ -339,25 +340,22 @@ function InternalTxnsSection({
       {expanded && (
         <CardContent>
           <p className={scopeNote} data-testid="block-internal-txns-scope">
-            traced on demand from this node's debug API — internal calls only, not indexer data
+            {t('blocks.internalTxns.scopeNote')}
           </p>
           {transactionCount === 0 && (
             <div data-testid="block-internal-txns-zero">
-              <Alert variant="info">
-                This block contains no transactions — internal calls only exist inside transactions,
-                so there is nothing to trace.
-              </Alert>
+              <Alert variant="info">{t('blocks.internalTxns.zeroTxs')}</Alert>
             </div>
           )}
           {transactionCount > 0 && state.phase === 'loading' && (
-            <LoadingState message="Fetching the block's transaction list..." />
+            <LoadingState message={t('blocks.internalTxns.fetchingList')} />
           )}
           {transactionCount > 0 && state.phase === 'tracing' && (
             <TracedProgress settled={state.settled} total={state.total} />
           )}
           {transactionCount > 0 && state.phase === 'error' && (
             <ErrorState
-              message="Failed to fetch this block's transactions from the RPC."
+              message={t('blocks.internalTxns.fetchListFailed')}
               onRetry={retry}
             />
           )}

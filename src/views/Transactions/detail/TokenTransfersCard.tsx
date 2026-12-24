@@ -4,6 +4,9 @@ import { Badge } from '@/components/ui/Badge';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
+
 import { truncatedAddress } from '@/views/Transactions/methodColumn';
 
 import { useTokenMetadata } from '@/services/tokenMetadata';
@@ -29,13 +32,14 @@ function TransferAmount({
   decimals: number | null | undefined;
   symbol: string | null | undefined;
 }) {
+  useLocale();
   if (transfer.kind === 'erc20') {
     const body =
       decimals === null || decimals === undefined
-        ? `${transfer.value} (raw units)`
+        ? t('txCards.unit.rawUnits', { amount: transfer.value })
         : formatTokenAmount(BigInt(transfer.value), decimals);
     return (
-      <span className={transferAmountStyle} title={`${transfer.value} base units`}>
+      <span className={transferAmountStyle} title={t('txCards.unit.baseUnitsTitle', { value: transfer.value })}>
         {body}
         {symbol ? ` ${symbol}` : ''}
       </span>
@@ -43,23 +47,28 @@ function TransferAmount({
   }
   if (transfer.kind === 'erc721') {
     return (
-      <span
-        className={transferAmountStyle}
-      >{`Token ID ${transfer.tokenId}${symbol ? ` ${symbol}` : ''}`}
+      <span className={transferAmountStyle}>
+        {t('txCards.transfers.tokenId', { id: transfer.tokenId })}
+        {symbol ? ` ${symbol}` : ''}
       </span>
     );
   }
   if (transfer.kind === 'erc1155_single') {
+    const label = t('txCards.transfers.idAmount', { id: transfer.id, amount: transfer.amount });
     return (
-      <span className={transferAmountStyle} title={`ID ${transfer.id} × ${transfer.amount}`}>
-        {`ID ${transfer.id} × ${transfer.amount}${symbol ? ` ${symbol}` : ''}`}
+      <span className={transferAmountStyle} title={label}>
+        {label}
+        {symbol ? ` ${symbol}` : ''}
       </span>
     );
   }
   return (
     <span className={transferAmountStyle}>
       {transfer.ids
-        .map((id, i) => `ID ${id} × ${transfer.amounts[i] ?? '?'}${symbol ? ` ${symbol}` : ''}`)
+        .map((id, i) => {
+          const label = t('txCards.transfers.idAmount', { id, amount: transfer.amounts[i] ?? '?' });
+          return `${label}${symbol ? ` ${symbol}` : ''}`;
+        })
         .join(' • ')}
     </span>
   );
@@ -72,6 +81,7 @@ export function TokenTransfersCard({
   chainId: number;
   transfers: DecodedTokenTransfer[];
 }) {
+  useLocale();
   const tokens = useMemo(() => {
     const byAddress = new Map<string, { address: string; kind: 'erc20' | 'erc721' | 'erc1155' }>();
     for (const transfer of transfers) {
@@ -90,7 +100,7 @@ export function TokenTransfersCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Token Transfers</CardTitle>
+        <CardTitle>{t('txCards.transfers.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         {transfers.map((transfer, index) => {
@@ -122,12 +132,15 @@ export function TokenTransfersCard({
                 symbol={tokenMeta?.symbol}
               />
               <span className={transferMetaStyle}>
-                {'Token: '}
-                <CopyableHash
-                  value={transfer.token}
-                  truncated={truncatedAddress(transfer.token)}
-                  href={`/chain/${chainId}/contract/${transfer.token}`}
-                />
+                {richMessage('txCards.transfers.tokenOf', {
+                  token: (
+                    <CopyableHash
+                      value={transfer.token}
+                      truncated={truncatedAddress(transfer.token)}
+                      href={`/chain/${chainId}/contract/${transfer.token}`}
+                    />
+                  ),
+                })}
               </span>
             </div>
           );

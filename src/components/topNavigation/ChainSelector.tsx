@@ -11,6 +11,7 @@ import {
   getChainType,
 } from '@/config/chains';
 import { useClickOutside } from '@/util/useClickOutside';
+import { t, useLocale } from '@/i18n';
 import {
   selectorWrapper,
   selectorButton,
@@ -42,6 +43,7 @@ export function ChainSelector({
   currentChainId: number;
   onChainChange: (chainId: number) => void;
 }) {
+  useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm, searchTermControl] = useControl('');
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
@@ -102,13 +104,16 @@ export function ChainSelector({
       >
         <div className={selectorContent}>
           <div className={selectorName}>
-            {currentChain?.name ?? `Chain ${currentChainId}`}
+            {currentChain?.name ?? t('shell.chainSelector.unnamedChain', { id: currentChainId })}
             {getChainType(currentChainId) === 'testnet' && (
-              <span className={testnetBadge}>Testnet</span>
+              <span className={testnetBadge}>{t('shell.chainSelector.testnetBadge')}</span>
             )}
           </div>
           <div className={selectorMeta}>
-            ID: {currentChainId} • {currentChain?.nativeCurrency.symbol}
+            {t('shell.chainSelector.meta', {
+              id: currentChainId,
+              symbol: currentChain?.nativeCurrency.symbol ?? '',
+            })}
             {isPopularChain(currentChainId) && ' ⭐'}
           </div>
         </div>
@@ -119,7 +124,7 @@ export function ChainSelector({
         <div className={dropdown}>
           <div className={dropdownSearch}>
             <Input
-              placeholder="Search chain name, ID, or symbol..."
+              placeholder={t('shell.chainSelector.searchPlaceholder')}
               value={searchTermControl}
               onChange={() => {
                 setHighlightedIndex(null);
@@ -133,11 +138,8 @@ export function ChainSelector({
             />
             {searchTerm && (
               <div className={dropdownHint}>
-                <span>
-                  Found
-                  {filteredChains.length} chains
-                </span>
-                {filteredChains.length > 0 && <span>↑↓ to highlight · Enter to select</span>}
+                <span>{t('shell.chainSelector.foundHint', { count: filteredChains.length })}</span>
+                {filteredChains.length > 0 && <span>{t('shell.chainSelector.keyboardHint')}</span>}
               </div>
             )}
           </div>
@@ -146,11 +148,11 @@ export function ChainSelector({
             className={dropdownList}
             role="listbox"
             id="chain-selector-listbox"
-            aria-label="Chains"
+            aria-label={t('shell.chainSelector.listboxLabel')}
             style={showAddChain ? { display: 'none' } : undefined}
           >
             {filteredChains.length === 0 ? (
-              <div className={dropdownEmpty}>No matching chains found</div>
+              <div className={dropdownEmpty}>{t('shell.chainSelector.empty')}</div>
             ) : (
               filteredChains.map((chain, index) => {
                 const chainType = getChainType(chain.id);
@@ -176,10 +178,17 @@ export function ChainSelector({
                         <div className={chainItemName}>
                           {chain.name}
                           {isPopularChain(chain.id) && <span>⭐</span>}
-                          {chainType === 'testnet' && <span className={testnetBadge}>Testnet</span>}
+                          {chainType === 'testnet' && (
+                            <span className={testnetBadge}>
+                              {t('shell.chainSelector.testnetBadge')}
+                            </span>
+                          )}
                         </div>
                         <div className={chainItemMeta}>
-                          ID: {chain.id} • {chain.nativeCurrency.symbol}
+                          {t('shell.chainSelector.meta', {
+                            id: chain.id,
+                            symbol: chain.nativeCurrency.symbol,
+                          })}
                         </div>
                       </div>
                       {isActive && (
@@ -207,7 +216,7 @@ export function ChainSelector({
                   className={addChainButton}
                   onClick={() => setShowAddChain(false)}
                 >
-                  ← Back to chain list
+                  {t('shell.chainSelector.backToList')}
                 </button>
               </>
             ) : (
@@ -216,7 +225,7 @@ export function ChainSelector({
                 className={addChainButton}
                 onClick={() => setShowAddChain(true)}
               >
-                + Add chain via RPC
+                {t('shell.chainSelector.addViaRpc')}
               </button>
             )}
           </div>

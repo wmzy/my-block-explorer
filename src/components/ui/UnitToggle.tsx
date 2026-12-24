@@ -2,6 +2,7 @@ import { css, cx } from '@linaria/core';
 import { useSyncExternalStore } from 'react';
 
 import { getValueUnit, setValueUnit, subscribeValueUnit } from '@/util/units';
+import { t, useLocale } from '@/i18n';
 
 const toggleGroupStyle = css`
   display: inline-flex;
@@ -35,6 +36,7 @@ const segmentStyle = css`
 `;
 
 export function UnitToggle({ symbol, className }: { symbol: string; className?: string }) {
+  useLocale();
   const unit = useSyncExternalStore(subscribeValueUnit, getValueUnit);
   const options = [
     { unit: 'native', label: symbol },
@@ -43,7 +45,7 @@ export function UnitToggle({ symbol, className }: { symbol: string; className?: 
   ] as const;
 
   return (
-    <span className={cx(toggleGroupStyle, className)} role="group" aria-label="Value unit">
+    <span className={cx(toggleGroupStyle, className)} role="group" aria-label={t('ui.unit.label')}>
       {options.map(({ unit: optionUnit, label }) => (
         <button
           key={optionUnit}

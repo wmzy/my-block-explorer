@@ -2,6 +2,8 @@ import { CopyableHash } from '@/components/ui/CopyableHash';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 
+import { t, useLocale } from '@/i18n';
+
 import { truncatedAddress } from '@/views/Transactions/methodColumn';
 
 import type { RpcTxAuthorization } from '@/util/blockRpcData';
@@ -16,10 +18,11 @@ export function AuthorizationsCard({
   chainId: number;
   authorizations: RpcTxAuthorization[];
 }) {
+  useLocale();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>EIP-7702 Authorizations</CardTitle>
+        <CardTitle>{t('txCards.auth.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         {authorizations.map((authorization, index) => (
@@ -29,7 +32,7 @@ export function AuthorizationsCard({
           >
             <InfoGrid>
               {authorization.authority ? (
-                <InfoItem label="Authority">
+                <InfoItem label={t('txCards.label.authority')}>
                   <CopyableHash
                     value={authorization.authority}
                     truncated={truncatedAddress(authorization.authority)}
@@ -37,19 +40,25 @@ export function AuthorizationsCard({
                   />
                 </InfoItem>
               ) : (
-                <InfoItem label="Authority">
-                  <span title="This node did not report the signing EOA">Not reported by node</span>
+                <InfoItem label={t('txCards.label.authority')}>
+                  <span title={t('txCards.auth.notReportedTitle')}>
+                    {t('txCards.auth.notReported')}
+                  </span>
                 </InfoItem>
               )}
-              <InfoItem label="Delegates To">
+              <InfoItem label={t('txCards.label.delegatesTo')}>
                 <CopyableHash
                   value={authorization.address}
                   truncated={truncatedAddress(authorization.address)}
                   href={`/chain/${chainId}/contract/${authorization.address}`}
                 />
               </InfoItem>
-              <InfoItem label="Chain ID">{formatNumber(BigInt(authorization.chainId))}</InfoItem>
-              <InfoItem label="Nonce">{formatNumber(BigInt(authorization.nonce))}</InfoItem>
+              <InfoItem label={t('txCards.label.chainId')}>
+                {formatNumber(BigInt(authorization.chainId))}
+              </InfoItem>
+              <InfoItem label={t('txCards.label.nonce')}>
+                {formatNumber(BigInt(authorization.nonce))}
+              </InfoItem>
             </InfoGrid>
           </div>
         ))}

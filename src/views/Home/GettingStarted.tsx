@@ -11,6 +11,8 @@ import {
 import { ONBOARDING_DISMISSED_STORAGE_KEY } from '@/util/storageKeys';
 import type { DiscoveryStatus } from '@/hooks/useAutoDiscovery';
 import { getPreferredChainId, readRememberedChainId } from './Landing';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 export { ONBOARDING_DISMISSED_STORAGE_KEY as ONBOARDING_DISMISSED_KEY };
 
@@ -60,19 +62,16 @@ type GettingStartedProps = {
 
 const RUN_MODES = [
   {
-    name: 'RPC-only (no backend)',
-    description:
-      'Browse blocks, transactions, balances, gas and charts straight from public RPCs — nothing to install.',
+    name: 'home.onboarding.mode.rpcOnly.name',
+    description: 'home.onboarding.mode.rpcOnly.description',
   },
   {
-    name: 'Local backend',
-    description:
-      'One local command also unlocks event indexing, labels, verified contracts and storage layouts.',
+    name: 'home.onboarding.mode.localBackend.name',
+    description: 'home.onboarding.mode.localBackend.description',
   },
   {
-    name: 'Shared deployment',
-    description:
-      'Serve one backend to many browsers with ADMIN_TOKEN, a CORS allowlist and Docker.',
+    name: 'home.onboarding.mode.shared.name',
+    description: 'home.onboarding.mode.shared.description',
   },
 ] as const;
 
@@ -289,6 +288,7 @@ const docsStyle = css`
 `;
 
 export function GettingStarted({ onDismiss, backendConnected }: GettingStartedProps) {
+  useLocale();
   const { blocks: blocksPath, contracts: contractsPath } = resolveGuideChainPaths();
 
   return (
@@ -298,17 +298,17 @@ export function GettingStarted({ onDismiss, backendConnected }: GettingStartedPr
           <CardContent className={cardContentStyle}>
             <div className={headerRowStyle}>
               <div>
-                <h1 className={titleStyle}>Get started in three steps</h1>
+                <h1 className={titleStyle}>{t('home.onboarding.title')}</h1>
                 <p className={subtitleStyle}>
                   {backendConnected
-                    ? 'Connected to your local backend — the indexed features (event ranges, labels, cached sources, deep scans) are available.'
-                    : 'No local backend detected yet — the explorer is already browsing your chain through its public RPC. A local backend adds the indexed features.'}
+                    ? t('home.onboarding.subtitle.connected')
+                    : t('home.onboarding.subtitle.none')}
                 </p>
               </div>
               <button
                 type="button"
                 className={closeStyle}
-                aria-label="Close getting started"
+                aria-label={t('home.onboarding.close')}
                 onClick={onDismiss}
               >
                 ×
@@ -318,72 +318,67 @@ export function GettingStarted({ onDismiss, backendConnected }: GettingStartedPr
             <ol className={stepsStyle}>
               <li className={stepItemStyle}>
                 <div className={stepBodyStyle}>
-                  <span className={stepTitleStyle}>Pick a network</span>
+                  <span className={stepTitleStyle}>{t('home.onboarding.step.pick.title')}</span>
+                  <p className={stepTextStyle}>{t('home.onboarding.step.pick.text')}</p>
+                </div>
+              </li>
+              <li className={stepItemStyle}>
+                <div className={stepBodyStyle}>
+                  <span className={stepTitleStyle}>{t('home.onboarding.step.explore.title')}</span>
                   <p className={stepTextStyle}>
-                    Use the chain selector in the top bar — your last choice is remembered for the
-                    next visit, and custom chains are added from the same menu.
+                    {richMessage('home.onboarding.step.explore.text', {
+                      blocks: (
+                        <TypedLink to={blocksPath} className={stepLinkStyle}>
+                          {t('home.onboarding.latestBlocksLink')}
+                        </TypedLink>
+                      ),
+                      contracts: (
+                        <TypedLink to={contractsPath} className={stepLinkStyle}>
+                          {t('home.onboarding.contractsLink')}
+                        </TypedLink>
+                      ),
+                    })}
                   </p>
                 </div>
               </li>
               <li className={stepItemStyle}>
                 <div className={stepBodyStyle}>
-                  <span className={stepTitleStyle}>Explore</span>
-                  <p className={stepTextStyle}>
-                    Browse the{' '}
-                    <TypedLink to={blocksPath} className={stepLinkStyle}>
-                      latest blocks
-                    </TypedLink>{' '}
-                    or the{' '}
-                    <TypedLink to={contractsPath} className={stepLinkStyle}>
-                      contracts directory
-                    </TypedLink>{' '}
-                    on your chain.
-                  </p>
-                </div>
-              </li>
-              <li className={stepItemStyle}>
-                <div className={stepBodyStyle}>
-                  <span className={stepTitleStyle}>Read the data honestly</span>
-                  <p className={stepTextStyle}>
-                    This explorer separates live RPC data from cached, discovered and sampled data —
-                    every page says which is which with a coverage chip. Check the chip before you
-                    trust a number.
-                  </p>
+                  <span className={stepTitleStyle}>{t('home.onboarding.step.read.title')}</span>
+                  <p className={stepTextStyle}>{t('home.onboarding.step.read.text')}</p>
                   <TypedLink to="/about/coverage" className={stepLinkStyle}>
-                    What do the coverage levels mean?
+                    {t('home.onboarding.coverageLink')}
                   </TypedLink>
                 </div>
               </li>
             </ol>
 
-            <h2 className={sectionHeadingStyle}>Three ways to run this explorer</h2>
+            <h2 className={sectionHeadingStyle}>{t('home.onboarding.modesTitle')}</h2>
             <ul className={modesStyle}>
               {RUN_MODES.map(mode => (
                 <li key={mode.name} className={modeItemStyle}>
-                  <span className={modeNameStyle}>{mode.name}</span>
-                  <span className={modeDescriptionStyle}>{mode.description}</span>
+                  <span className={modeNameStyle}>{t(mode.name)}</span>
+                  <span className={modeDescriptionStyle}>{t(mode.description)}</span>
                 </li>
               ))}
             </ul>
 
             <div className={commandRowStyle}>
               <code className={commandStyle}>{GETTING_STARTED_COMMAND}</code>
-              <CopyButton
-                text={GETTING_STARTED_COMMAND}
-                label="Copy"
-                className={copyButtonStyle}
-              />
+              <CopyButton text={GETTING_STARTED_COMMAND} className={copyButtonStyle} />
             </div>
 
             <div className={footerRowStyle}>
               <span className={docsStyle}>
-                Full setup guide:{' '}
-                <a href={GETTING_STARTED_DOCS_URL} target="_blank" rel="noreferrer">
-                  docs/INSTALLATION.md
-                </a>
+                {richMessage('home.onboarding.docsGuide', {
+                  link: (
+                    <a href={GETTING_STARTED_DOCS_URL} target="_blank" rel="noreferrer">
+                      docs/INSTALLATION.md
+                    </a>
+                  ),
+                })}
               </span>
               <Button variant="secondary" size="sm" onClick={onDismiss}>
-                Don't show again
+                {t('home.onboarding.dontShowAgain')}
               </Button>
             </div>
           </CardContent>

@@ -11,4 +11,5 @@ export const common: { [K in keyof CommonMessages]: string } = {
   'common.unexpectedError': '发生了意外错误。',
   'common.tryAgain': '重试',
   'common.backToChain': '返回 {chain}',
+  'common.chainPageInfo': '{chain} • 链 ID：{id}',
 };

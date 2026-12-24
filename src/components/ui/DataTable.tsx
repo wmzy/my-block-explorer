@@ -2,6 +2,7 @@ import { css, cx } from '@linaria/core';
 import { Button } from './Button';
 import { cloneElement, isValidElement } from 'react';
 import type { ReactNode } from 'react';
+import { t, useLocale } from '@/i18n';
 
 export const tableShellStyle = css`
   background: var(--haze-color-bg);
@@ -165,18 +166,19 @@ export function Pagination({
   hasNext,
   onPrev,
   onNext,
-  prevLabel = 'Prev',
-  nextLabel = 'Next',
+  prevLabel,
+  nextLabel,
 }: PaginationProps) {
+  useLocale();
   return (
     <div className={paginationStyle}>
-      <span className={pageInfoStyle}>{pageInfo ?? `Page ${page}`}</span>
+      <span className={pageInfoStyle}>{pageInfo ?? t('ui.pagination.page', { page })}</span>
       <div className={pageButtonsStyle}>
         <Button variant="secondary" size="sm" disabled={!hasPrev} onClick={onPrev}>
-          {prevLabel}
+          {prevLabel ?? t('ui.pagination.prev')}
         </Button>
         <Button variant="secondary" size="sm" disabled={!hasNext} onClick={onNext}>
-          {nextLabel}
+          {nextLabel ?? t('ui.pagination.next')}
         </Button>
       </div>
     </div>

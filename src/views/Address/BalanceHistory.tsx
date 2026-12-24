@@ -17,6 +17,7 @@ import {
   type BalanceSeries,
   type BalanceTxInput,
 } from '@/views/Address/balanceHistory';
+import { t, useLocale } from '@/i18n';
 
 const CHART_TX_LIMIT = 50;
 
@@ -176,27 +177,34 @@ function tickTitle(
   symbol: string,
 ): string {
   const amount = `${formatNativeAmount(point.value, decimals)} ${symbol}`;
+  const block = formatNumber(point.blockNumber);
   switch (point.kind) {
     case 'gap-origin':
-      return `Unknown history — balance before the oldest discovered transaction (block #${formatNumber(point.blockNumber)}) is unknown`;
+      return t('addressActivity.balanceHistory.tick.unknownHistory', { block });
     case 'pre-history':
       return series.preHistoryBalance !== null
-        ? `Estimated balance before the oldest discovered transaction (block #${formatNumber(point.blockNumber)}) — unknown`
+        ? t('addressActivity.balanceHistory.tick.estimated', { block })
         : series.anchored
-          ? `Derived balance before the oldest discovered transaction (block #${formatNumber(point.blockNumber)})`
-          : `Discovered change before the oldest discovered transaction (block #${formatNumber(point.blockNumber)}) — not an absolute balance`;
+          ? t('addressActivity.balanceHistory.tick.derived', { block })
+          : t('addressActivity.balanceHistory.tick.discoveredChange', { block });
     case 'live':
-      return `Current balance — ${amount}`;
+      return t('addressActivity.balanceHistory.tick.current', { amount });
     default:
-      return `Block #${formatNumber(point.blockNumber)} — ${amount}`;
+      return t('addressActivity.balanceHistory.tick.block', { block, amount });
   }
 }
 
-const EMPTY_DISCOVERY_COPY: Record<string, string> = {
-  'zero-balance': 'Balance is zero — nothing to chart.',
-  'no-outgoing-transactions': 'No outgoing transactions; incoming activity cannot be scanned.',
-  'search-failed': 'History scan failed — nothing discovered.',
-  'default': 'No discovered transactions to chart.',
+const emptyDiscoveryCopy = (reason: BalanceHistoryPage['reason'] | undefined): string => {
+  switch (reason) {
+    case 'zero-balance':
+      return t('addressActivity.balanceHistory.empty.zeroBalance');
+    case 'no-outgoing-transactions':
+      return t('addressActivity.balanceHistory.empty.noOutgoing');
+    case 'search-failed':
+      return t('addressActivity.balanceHistory.empty.searchFailed');
+    default:
+      return t('addressActivity.balanceHistory.empty.default');
+  }
 };
 
 export function withBlockTimes(page: BalanceHistoryPage): BalanceTxInput[] {
@@ -225,6 +233,7 @@ export function BalanceHistory({
   defaultExpanded = false,
   className,
 }: BalanceHistoryProps) {
+  useLocale();
   const query = useBalanceHistoryQuery([chainId, address, searchWindow]);
 
   const data = ownResult(query.data, { chainId });
@@ -260,7 +269,7 @@ export function BalanceHistory({
     if (series.points.length === 0) {
       body = (
         <div className={balanceUnavailable} data-testid="balance-history-empty">
-          {EMPTY_DISCOVERY_COPY[data.reason ?? 'default'] ?? EMPTY_DISCOVERY_COPY.default}
+          {emptyDiscoveryCopy(data.reason)}
         </div>
       );
     } else {
@@ -271,7 +280,9 @@ export function BalanceHistory({
             viewBox="0 0 240 96"
             preserveAspectRatio="none"
             role="img"
-            aria-label={`Balance over time from ${series.txCount} discovered transactions`}
+            aria-label={t('addressActivity.balanceHistory.chartLabel', {
+              count: series.txCount,
+            })}
             data-testid="balance-chart"
           >
             {areaPath.length > 0 && <path className={balanceChartArea} d={areaPath} />}
@@ -292,9 +303,9 @@ export function BalanceHistory({
             ))}
           </svg>
           <div className={balanceFacts}>
-            <span className={balanceFactLabel}>Now</span>
-            <span className={balanceFactLabel}>Low</span>
-            <span className={balanceFactLabel}>High</span>
+            <span className={balanceFactLabel}>{t('addressActivity.balanceHistory.fact.now')}</span>
+            <span className={balanceFactLabel}>{t('addressActivity.balanceHistory.fact.low')}</span>
+            <span className={balanceFactLabel}>{t('addressActivity.balanceHistory.fact.high')}</span>
             <span className={balanceFactValue}>
               {currentBalance !== null
                 ? `${formatNativeAmount(currentBalance, decimals)} ${symbol}`
@@ -313,28 +324,29 @@ export function BalanceHistory({
           </div>
           {data.searchWindowBlocks !== undefined && (
             <div className={balanceWindowLabel}>
-              Searched the most recent {formatNumber(data.searchWindowBlocks)} blocks
+              {t('addressActivity.balanceHistory.searchedWindow', {
+                count: formatNumber(data.searchWindowBlocks),
+              })}
             </div>
           )}
           <ul className={balanceCaveats} data-testid="balance-history-caveats">
-            <li className={balanceCaveat}>
-              Computed from discovered transactions — may be incomplete.
-            </li>
+            <li className={balanceCaveat}>{t('addressActivity.balanceHistory.caveat.computed')}</li>
             {series.hasResidualGap && (
               <li className={balanceCaveat}>
-                Discovered changes do not reconcile with the live balance — balance before the
-                oldest discovered transaction is unknown.
+                {t('addressActivity.balanceHistory.caveat.residualGap')}
               </li>
             )}
             {!series.anchored && (
               <li className={balanceCaveat}>
-                Live balance unavailable — showing discovered change only, not absolute balance.
+                {t('addressActivity.balanceHistory.caveat.notAnchored')}
               </li>
             )}
             {truncated !== undefined && (
               <li className={balanceCaveat}>
-                Showing the newest {truncated.transactions.length} of{' '}
-                {formatNumber(truncated.total)} discovered transactions.
+                {t('addressActivity.balanceHistory.caveat.truncated', {
+                  shown: truncated.transactions.length,
+                  total: formatNumber(truncated.total),
+                })}
               </li>
             )}
           </ul>
@@ -346,21 +358,26 @@ export function BalanceHistory({
   } else if (query.error !== undefined) {
     body = (
       <div className={balanceUnavailable} data-testid="balance-history-error">
-        Balance history unavailable
-        {query.error instanceof ApiError && query.error.message ? ` — ${query.error.message}` : ''}.
+        {query.error instanceof ApiError && query.error.message
+          ? t('addressActivity.balanceHistory.unavailableWithReason', {
+              reason: query.error.message,
+            })
+          : t('addressActivity.balanceHistory.unavailable')}
       </div>
     );
   } else {
-    body = <div className={balanceUnavailable}>Balance history unavailable.</div>;
+    body = (
+      <div className={balanceUnavailable}>{t('addressActivity.balanceHistory.unavailable')}</div>
+    );
   }
 
   return (
     <Collapsible
-      title="Balance over time (discovered)"
+      title={t('addressActivity.balanceHistory.title')}
       badge={
         series.txCount > 0 ? (
           <Badge variant="default" size="sm">
-            {formatNumber(series.txCount)} tx
+            {t('addressActivity.balanceHistory.txBadge', { count: formatNumber(series.txCount) })}
           </Badge>
         ) : undefined
       }

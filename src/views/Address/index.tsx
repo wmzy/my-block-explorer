@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { cx } from '@linaria/core';
 import { TypedLink, useMatched, useSearch, useSetSearch } from '@native-router/react';
 import { Alert } from 'haze-ui';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
+import type { MessageKey } from '@/i18n/catalog/en';
 import { getChainInfo, getChainSymbol } from '@/config/chains';
 import { parseChainIdParam } from '@/util/chainParam';
 import { MAX_WINDOW_BLOCKS } from '@/util/scanLadder';
@@ -145,24 +148,28 @@ type AddressTxPage = {
   indexerFallback?: { host: string };
 };
 
-const activityTabs: ReadonlyArray<{ id: ActivityTabId; label: string }> = [
-  { id: 'transactions', label: 'Transactions' },
-  { id: 'transfers', label: 'Token Transfers' },
-  { id: 'internal', label: 'Internal Txns' },
+const activityTabs: ReadonlyArray<{ id: ActivityTabId; labelKey: MessageKey }> = [
+  { id: 'transactions', labelKey: 'address.tab.transactions' },
+  { id: 'transfers', labelKey: 'address.tab.transfers' },
+  { id: 'internal', labelKey: 'address.tab.internal' },
 ];
 
 function phishingWarningText(phishing: PhishingFlag): string {
   const source =
     phishing.sourceChainId === 1
       ? 'Ethereum Mainnet'
-      : (getChainInfo(phishing.sourceChainId)?.name ?? `chain ${phishing.sourceChainId}`);
-  const tag = phishing.tag.trim() === '' ? 'unnamed tag' : phishing.tag.trim();
+      : (getChainInfo(phishing.sourceChainId)?.name ??
+        t('address.phishing.chainFallback', { chainId: phishing.sourceChainId }));
+  const tag =
+    phishing.tag.trim() === '' ? t('address.phishing.unnamedTag') : phishing.tag.trim();
   const labels = phishing.labels.trim();
-  const detail = labels === '' ? tag : `${tag} (${labels})`;
-  return `Known phishing address — flagged by the Forta phishing dataset (${source}): ${detail}. Do not send funds to this address.`;
+  const detail =
+    labels === '' ? tag : t('address.phishing.detailWithLabels', { tag, labels });
+  return t('address.phishing.warning', { source, detail });
 }
 
 export default function Address() {
+  useLocale();
   const { params, router } = useMatched();
 
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
@@ -300,11 +307,11 @@ export default function Address() {
     txSearchWindow !== undefined ? `?window=${txSearchWindow}` : ''
   }`;
   const txExportDisabledReason = txQuery.loading
-    ? 'Waiting for the transaction list to settle…'
+    ? t('address.export.waiting')
     : txQuery.error !== undefined
-      ? 'The transaction list failed — export follows the list'
+      ? t('address.export.listFailed')
       : getApiBase() === ''
-        ? 'Backend not connected — export unavailable'
+        ? t('address.export.noBackend')
         : undefined;
 
   const txPageBeyondData =
@@ -369,7 +376,6 @@ export default function Address() {
   const persistentError =
     infoQuery.error !== undefined && codeQuery.error !== undefined ? infoQuery.error : undefined;
   const hasError = persistentError ?? realTimeQuery.error;
-  const errorMessage = persistentError?.message ?? realTimeQuery.error?.message;
 
   const getDirection = (tx: TxRecord) => {
     const lowerAddr = address?.toLowerCase();
@@ -381,7 +387,11 @@ export default function Address() {
   };
 
   const directionVariant = { in: 'success', out: 'error', self: 'info' } as const;
-  const directionLabel = { in: 'IN', out: 'OUT', self: 'SELF' } as const;
+  const directionLabel = {
+    in: t('address.tx.direction.in'),
+    out: t('address.tx.direction.out'),
+    self: t('address.tx.direction.self'),
+  } as const;
 
   const formatBlockNumber = formatDecimalString;
 
@@ -418,7 +428,7 @@ export default function Address() {
       <>
         <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
         <PageContainer>
-          <ErrorState message="Invalid address" />
+          <ErrorState message={t('address.error.invalidAddress')} />
         </PageContainer>
       </>
     );
@@ -430,7 +440,7 @@ export default function Address() {
         <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
         <PageContainer>
           <PageHeader
-            title="Address Details"
+            title={t('address.title')}
             chainInfo={chainPageInfo(currentChainId)}
           />
           <InvalidAddressError address={address} chainId={currentChainId} />
@@ -448,8 +458,8 @@ export default function Address() {
   const txSearchWindowBlocks = txData?.searchWindowBlocks;
   const searchWindowLabel =
     txSearchWindowBlocks !== undefined
-      ? `within the last ${formatNumber(txSearchWindowBlocks)} blocks`
-      : 'within a capped block window';
+      ? t('address.window.lastBlocks', { count: formatNumber(txSearchWindowBlocks) })
+      : t('address.window.capped');
   const externalToolLinks = getExternalToolLinks(currentChainId, address);
 
   const searchWindowAtCap =
@@ -460,10 +470,10 @@ export default function Address() {
       : MAX_WINDOW_BLOCKS;
 
   const txCountPhrase = hasTxFilters
-    ? `${formatNumber(txTotal)} matching discovered transactions`
+    ? t('address.tx.count.matching', { count: formatNumber(txTotal) })
     : txCoverage === 'complete'
-      ? `${formatNumber(txTotal)} transactions`
-      : `At least ${formatNumber(txTotal)} transactions discovered`;
+      ? t('address.tx.count.complete', { count: formatNumber(txTotal) })
+      : t('address.tx.count.discovered', { count: formatNumber(txTotal) });
 
   const addressCoverage = deriveAddressCoverage({
     realtime: {
@@ -512,7 +522,7 @@ export default function Address() {
           <div className={addressTitleGroup}>
             {ensName && <EnsAvatar name={ensName} />}
             <PageHeader
-              title={ensName ?? 'Address Details'}
+              title={ensName ?? t('address.title')}
               chainInfo={chainPageInfo(currentChainId)}
               className={addressHeaderStyle}
             />
@@ -542,10 +552,13 @@ export default function Address() {
           </div>
         )}
 
-        {isInitialLoading && <LoadingState message="Loading address information..." />}
+        {isInitialLoading && <LoadingState message={t('address.loading')} />}
 
         {hasError && !isInitialLoading && (
-          <ErrorState message={`Error: ${errorMessage}`} onRetry={handleRetryPage} />
+          <ErrorState
+            message={t('address.error.prefix', { message: hasError.message })}
+            onRetry={handleRetryPage}
+          />
         )}
 
         {!isInitialLoading && (
@@ -553,17 +566,13 @@ export default function Address() {
             {sectionAnchors.length > 0 && <SectionAnchorNav anchors={sectionAnchors} />}
             {persistentOffline && (
               <div className={offlineNotice} role="status">
-                <Alert variant="warning">
-                  Indexed address details are unavailable — the explorer&apos;s indexing backend is
-                  not connected; balance, nonce and the type classification below still come from
-                  the live chain RPC (per-source detail in the coverage badge above).
-                </Alert>
+                <Alert variant="warning">{t('address.notice.indexedOffline')}</Alert>
               </div>
             )}
             <div id={OVERVIEW_ANCHOR_ID} className={anchorTarget}>
               <Card>
                 <CardHeader>
-                  <CardTitle>Overview</CardTitle>
+                  <CardTitle>{t('address.section.overview')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <SummaryStatsRow
@@ -575,43 +584,41 @@ export default function Address() {
                     discoveredTotal={balanceHistoryPage?.total}
                   />
                   <InfoGrid>
-                    <InfoItem label="Address">{address}</InfoItem>
+                    <InfoItem label={t('address.field.address')}>{address}</InfoItem>
 
-                    <InfoItem label="Label">
+                    <InfoItem label={t('address.field.label')}>
                       <AddressLabelRow chainId={currentChainId} address={address} />
                     </InfoItem>
 
-                    <InfoItem label="Balance">
+                    <InfoItem label={t('address.field.balance')}>
                       {realTimeData
                         ? `${realTimeData.balance} ${getChainSymbol(currentChainId)}`
                         : realTimeQuery.loading
-                          ? 'Loading...'
+                          ? t('address.value.loading')
                           : realTimeQuery.error
-                            ? 'Error loading balance'
-                            : 'N/A'}
+                            ? t('address.balance.error')
+                            : t('address.value.na')}
                     </InfoItem>
 
-                    <InfoItem label="Token Holdings (discovered)">
+                    <InfoItem label={t('address.field.tokenHoldings')}>
                       <div id={TOKEN_HOLDINGS_ANCHOR_ID} className={anchorTarget}>
                         {!transfersScanned ? (
                           <>
-                            <span className={holdingsHint}>
-                              Token transfers have not been scanned for this address.
-                            </span>
+                            <span className={holdingsHint}>{t('address.holdings.notScanned')}</span>
                             <Button
                               variant="secondary"
                               size="sm"
                               onClick={() => selectActivityTab('transfers')}
                             >
-                              Scan Token Transfers
+                              {t('address.action.scanTokenTransfers')}
                             </Button>
                           </>
                         ) : holdingsQuery.loading && !holdingsQuery.data ? (
-                          'Scanning token transfers...'
+                          t('address.holdings.scanning')
                         ) : holdingsQuery.error ? (
-                          'Scan failed — see the Token Transfers tab.'
+                          t('address.holdings.scanFailed')
                         ) : holdings.length === 0 ? (
-                          'No non-zero token holdings in the discovered transfers.'
+                          t('address.holdings.empty')
                         ) : (
                           <>
                             <HoldingsList
@@ -622,22 +629,24 @@ export default function Address() {
                             />
                             {holdingsUsdEstimate !== null && (
                               <p className={holdingsEstimateStyle}>
-                                Estimated value{' '}
-                                <UsdValue
-                                  usd={holdingsUsdEstimate.totalUsd}
-                                  price={{
-                                    usd: holdingsUsdEstimate.totalUsd,
-                                    fetchedAt: holdingsUsdEstimate.fetchedAt,
-                                  }}
-                                />
+                                {richMessage('address.holdings.estimatedValue', {
+                                  value: (
+                                    <UsdValue
+                                      usd={holdingsUsdEstimate.totalUsd}
+                                      price={{
+                                        usd: holdingsUsdEstimate.totalUsd,
+                                        fetchedAt: holdingsUsdEstimate.fetchedAt,
+                                      }}
+                                    />
+                                  ),
+                                })}
                               </p>
                             )}
                             <p className={holdingsCaveat}>
-                              Based on discovered transfers — may be incomplete
                               {holdingsUsdEstimate !== null &&
                                 holdingsUsdEstimate.pricedTokens < holdingsUsdEstimate.erc20Tokens
-                                ? ' · valued at market price where available'
-                                : ''}
+                                ? t('address.holdings.caveatPriced')
+                                : t('address.holdings.caveat')}
                             </p>
                           </>
                         )}
@@ -670,93 +679,98 @@ export default function Address() {
                       />
                     )}
 
-                    <InfoItem label="Outgoing Transactions (Nonce)">
+                    <InfoItem label={t('address.field.outgoingNonce')}>
                       {realTimeData ? (
                         <>
                           {formatNumber(realTimeData.transactionCount)}
                           <button
                             type="button"
                             className={nonceHint}
-                            title="Transaction history is partially discovered — see the Transactions tab"
-                            aria-label="About transaction history coverage"
+                            title={t('address.nonce.hintTitle')}
+                            aria-label={t('address.nonce.hintAria')}
                             onClick={() => selectActivityTab('transactions')}
                           >
                             ⓘ
                           </button>
                         </>
                       ) : realTimeQuery.loading ? (
-                        'Loading...'
+                        t('address.value.loading')
                       ) : realTimeQuery.error ? (
-                        'Error loading count'
+                        t('address.nonce.error')
                       ) : (
-                        'N/A'
+                        t('address.value.na')
                       )}
                     </InfoItem>
 
-                    <InfoItem label="Type">
+                    <InfoItem label={t('address.field.type')}>
                       {addressType === 'delegated-eoa' ? (
                         <span
-                          title={`EIP-7702 delegation — code is executed by ${
-                            delegationTarget(code) ?? 'its delegate contract'
-                          }`}
+                          title={t('address.type.delegatedTitle', {
+                            target: delegationTarget(code) ?? t('address.type.delegateFallback'),
+                          })}
                         >
-                          Delegated EOA (EIP-7702)
+                          {t('address.type.delegated')}
                         </span>
                       ) : addressType === 'contract' ? (
-                        'Contract'
+                        t('address.type.contract')
                       ) : addressType === 'eoa' ? (
-                        'Externally Owned Account (EOA)'
+                        t('address.type.eoa')
                       ) : infoQuery.loading || codeQuery.loading ? (
-                        'Loading...'
+                        t('address.value.loading')
                       ) : (
-                        'Unknown'
+                        t('address.type.unknown')
                       )}
                     </InfoItem>
 
                     {persistent?.isContract && persistent.contractName && (
-                      <InfoItem label="Contract Name">{persistent.contractName}</InfoItem>
+                      <InfoItem label={t('address.field.contractName')}>
+                        {persistent.contractName}
+                      </InfoItem>
                     )}
 
                     {persistent?.isContract && persistent.verificationStatus && (
-                      <InfoItem label="Verification Status">
-                        {persistent.verificationStatus === 'verified' && 'Verified'}
-                        {persistent.verificationStatus === 'partial' && 'Partially Verified'}
-                        {persistent.verificationStatus === 'unverified' && 'Unverified'}
+                      <InfoItem label={t('address.field.verificationStatus')}>
+                        {persistent.verificationStatus === 'verified' &&
+                          t('address.verification.verified')}
+                        {persistent.verificationStatus === 'partial' &&
+                          t('address.verification.partial')}
+                        {persistent.verificationStatus === 'unverified' &&
+                          t('address.verification.unverified')}
                       </InfoItem>
                     )}
 
                     {showsContractLink && (
-                      <InfoItem label="Contract">
+                      <InfoItem label={t('address.field.contract')}>
                         <TypedLink
                           to={`/chain/${currentChainId}/contract/${address}`}
                           className={linkStyle}
                         >
                           {addressType === 'delegated-eoa'
-                            ? 'Read via delegate →'
-                            : 'View Contract Details →'}
+                            ? t('address.link.readViaDelegate')
+                            : t('address.link.viewContract')}
                         </TypedLink>
                       </InfoItem>
                     )}
 
                     {tokenClassification !== null && (
-                      <InfoItem label="Token">
+                      <InfoItem label={t('address.field.token')}>
                         <TypedLink
                           to={`/chain/${currentChainId}/token/${address}`}
                           className={linkStyle}
                         >
-                          View Token Details →
+                          {t('address.link.viewToken')}
                         </TypedLink>
                       </InfoItem>
                     )}
 
                     {persistent?.contractCreationBlock && (
-                      <InfoItem label="Created at Block">
+                      <InfoItem label={t('address.field.createdAtBlock')}>
                         {formatNumber(persistent.contractCreationBlock)}
                       </InfoItem>
                     )}
 
                     {persistent?.contractCreator && (
-                      <InfoItem label="Contract Creator">
+                      <InfoItem label={t('address.field.contractCreator')}>
                         <TypedLink
                           to={`/chain/${currentChainId}/address/${persistent.contractCreator}`}
                           className={linkStyle}
@@ -768,13 +782,13 @@ export default function Address() {
 
                     {persistent?.isProxy && (
                       <>
-                        <InfoItem label="Proxy Type">
+                        <InfoItem label={t('address.field.proxyType')}>
                           {persistent.proxyType === 'eip7702'
-                            ? 'EIP-7702 Delegated Account'
-                            : persistent.proxyType ?? 'Standard Proxy'}
+                            ? t('address.proxy.eip7702')
+                            : (persistent.proxyType ?? t('address.proxy.standard'))}
                         </InfoItem>
                         {persistent.implementationAddress && (
-                          <InfoItem label="Implementation">
+                          <InfoItem label={t('address.field.implementation')}>
                             <TypedLink
                               to={`/chain/${currentChainId}/contract/${persistent.implementationAddress}`}
                               className={linkStyle}
@@ -787,18 +801,20 @@ export default function Address() {
                     )}
 
                     {realTimeData && (
-                      <InfoItem label="Latest Block">
+                      <InfoItem label={t('address.field.latestBlock')}>
                         {formatNumber(realTimeData.latestBlock)}
                       </InfoItem>
                     )}
 
                     {realTimeData && (
-                      <InfoItem label="Last Updated">
-                        Updated {formatRelativeTime(realTimeData.lastUpdatedAt)}
+                      <InfoItem label={t('address.field.lastUpdated')}>
+                        {t('address.lastUpdated.value', {
+                          time: formatRelativeTime(realTimeData.lastUpdatedAt),
+                        })}
                       </InfoItem>
                     )}
 
-                    <InfoItem label="External Tools">
+                    <InfoItem label={t('address.field.externalTools')}>
                       <ExternalLinks links={externalToolLinks} />
                     </InfoItem>
                   </InfoGrid>
@@ -824,7 +840,7 @@ export default function Address() {
               <Card className={tokenOverviewCard}>
                 <CardHeader>
                   <div className={headerRow}>
-                    <CardTitle>Token Overview</CardTitle>
+                    <CardTitle>{t('address.tokenOverview.title')}</CardTitle>
                     <TokenStandardBadge
                       isErc20={tokenClassification.isErc20}
                       className={tokenBadgeStyle}
@@ -833,37 +849,36 @@ export default function Address() {
                       to={`/chain/${currentChainId}/token/${address}`}
                       className={linkStyle}
                     >
-                      View token page
+                      {t('address.link.viewTokenPage')}
                     </TypedLink>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <TokenFactsRows
                     classification={tokenClassification}
-                    supplyNote={<span className={holdingsMuted}> (raw base units — decimals unknown)</span>}
+                    supplyNote={
+                      <span className={holdingsMuted}> {t('ui.token.rawUnitsNote')}</span>
+                    }
                   >
                     {tokenIsErc20 && tokenHolders !== null && (
-                      <InfoItem label="Top Holders (discovered)">
+                      <InfoItem label={t('address.field.topHolders')}>
                         {!transfersScanned ? (
                           <>
-                            <span className={holdingsHint}>
-                              Holders are discovered from token transfers — none have been scanned
-                              for this address yet.
-                            </span>
+                            <span className={holdingsHint}>{t('address.holders.notScanned')}</span>
                             <Button
                               variant="secondary"
                               size="sm"
                               onClick={() => selectActivityTab('transfers')}
                             >
-                              Scan Token Transfers
+                              {t('address.action.scanTokenTransfers')}
                             </Button>
                           </>
                         ) : tokenHoldersQuery.loading && !tokenHoldersData ? (
-                          'Scanning token transfers...'
+                          t('address.holdings.scanning')
                         ) : tokenHoldersQuery.error ? (
-                          'Scan failed — see the Token Transfers tab.'
+                          t('address.holdings.scanFailed')
                         ) : tokenHolders.holders.length === 0 ? (
-                          'No holders discovered in the scanned transfers.'
+                          t('address.holders.empty')
                         ) : (
                           <>
                             {tokenHolders.holders.map(holder => (
@@ -886,8 +901,9 @@ export default function Address() {
                             ))}
                             {tokenHolders.excludedTransfers > 0 && (
                               <p className={holdingsCaveat}>
-                                Non-ERC-20 rows excluded:{' '}
-                                {formatNumber(tokenHolders.excludedTransfers)}
+                                {t('address.holders.excluded', {
+                                  count: formatNumber(tokenHolders.excludedTransfers),
+                                })}
                               </p>
                             )}
                           </>
@@ -903,7 +919,11 @@ export default function Address() {
               <Card className={transactionsCard}>
                 <CardHeader>
                   <div className={headerRow}>
-                    <div className={segmentedTabs} role="group" aria-label="Recent activity">
+                    <div
+                      className={segmentedTabs}
+                      role="group"
+                      aria-label={t('address.activity.groupLabel')}
+                    >
                       {activityTabs.map(tab => (
                         <button
                           key={tab.id}
@@ -912,7 +932,7 @@ export default function Address() {
                           aria-pressed={activityTab === tab.id}
                           onClick={() => selectActivityTab(tab.id)}
                         >
-                          {tab.label}
+                          {t(tab.labelKey)}
                         </button>
                       ))}
                     </div>
@@ -926,12 +946,10 @@ export default function Address() {
                           ? { href: txExportHref, download: true }
                           : {})}
                         aria-disabled={txExportDisabledReason !== undefined ? true : undefined}
-                        title={
-                          txExportDisabledReason ?? 'Download CSV'
-                        }
+                        title={txExportDisabledReason ?? t('address.export.title')}
                         data-testid="tx-export-csv"
                       >
-                        Export CSV
+                        {t('address.action.exportCsv')}
                       </a>
                     )}
                     <Button
@@ -957,7 +975,7 @@ export default function Address() {
                             : internalRefreshing
                       }
                     >
-                      Refresh
+                      {t('address.action.refresh')}
                     </Button>
                   </div>
                 </CardHeader>
@@ -984,10 +1002,7 @@ export default function Address() {
                     />
                   ) : (
                     <>
-                      <p className={tokenNotice}>
-                        This list covers external transactions only — internal transfers are traced
-                        in the Internal Txns tab, token transfers in the Token Transfers tab.
-                      </p>
+                      <p className={tokenNotice}>{t('address.tx.externalOnlyNote')}</p>
                       <IndexSourceControl
                         chainId={currentChainId}
                         address={address}
@@ -998,16 +1013,15 @@ export default function Address() {
                       />
                       {txQuery.data?.source !== undefined && (
                         <p className={holdingsHint}>
-                          Indexed by {txQuery.data.source.host} — an external source, not the local
-                          RPC scan. Coverage is partial: the provider&apos;s completeness cannot be
-                          verified here.
+                          {t('address.tx.indexedBy', { host: txQuery.data.source.host })}
                         </p>
                       )}
                       {txQuery.data?.indexerFallback !== undefined && (
                         <div data-testid="indexer-fallback-banner">
                           <Alert variant="warning">
-                            External index source {txQuery.data.indexerFallback.host} failed —
-                            showing heuristic RPC results instead.
+                            {t('address.tx.indexerFallback', {
+                              host: txQuery.data.indexerFallback.host,
+                            })}
                           </Alert>
                         </div>
                       )}
@@ -1025,7 +1039,7 @@ export default function Address() {
                       <DeepScan chainId={currentChainId} address={address} txPayload={txData} />
 
                       {txQuery.loading && (
-                        <LoadingState message="Scanning recent chain history..." />
+                        <LoadingState message={t('address.tx.scanning')} />
                       )}
 
                       {txQuery.error && (
@@ -1040,10 +1054,7 @@ export default function Address() {
                         txCoverage === 'none' &&
                         txReason === 'search-failed' && (
                         <>
-                          <Alert variant="danger">
-                            Transaction search failed (timeout). History is temporarily
-                            unavailable - this is NOT an empty result.
-                          </Alert>
+                          <Alert variant="danger">{t('address.tx.searchFailed')}</Alert>
                           <div className={bannerLinks}>
                             <Button
                               variant="secondary"
@@ -1053,7 +1064,7 @@ export default function Address() {
                                 void txQuery.refetch();
                               }}
                             >
-                              Retry search
+                              {t('address.action.retrySearch')}
                             </Button>
                           </div>
                         </>
@@ -1066,10 +1077,14 @@ export default function Address() {
                         <>
                           <Alert variant="warning">
                             {realTimeData
-                              ? `This address has sent ${formatNumber(realTimeData.transactionCount)} transactions (nonce).`
-                              : 'This address has sent an unknown number of transactions (nonce unavailable).'}{' '}
-                            Incoming activity cannot be scanned because the balance-history
-                            heuristic needs non-zero balance; token activity is never scanned.
+                              ? t('address.tx.zeroBalance.tail', {
+                                  head: t('address.tx.zeroBalance.known', {
+                                    count: formatNumber(realTimeData.transactionCount),
+                                  }),
+                                })
+                              : t('address.tx.zeroBalance.tail', {
+                                  head: t('address.tx.zeroBalance.unknown'),
+                                })}
                           </Alert>
                           <div className={bannerLinks}>
                             <ExternalLinks links={externalToolLinks} />
@@ -1082,10 +1097,7 @@ export default function Address() {
                         txCoverage === 'partial' &&
                         txReason === 'no-outgoing-transactions' && (
                         <>
-                          <Alert variant="warning">
-                            No OUTGOING transactions found. Incoming transactions are undetectable
-                            without a full indexer — check an external explorer.
-                          </Alert>
+                          <Alert variant="warning">{t('address.tx.noOutgoing')}</Alert>
                           <div className={bannerLinks}>
                             <ExternalLinks links={externalToolLinks} />
                           </div>
@@ -1099,9 +1111,7 @@ export default function Address() {
                         txReason !== 'no-outgoing-transactions' && (
                         <>
                           <Alert variant="warning">
-                            Partial history - transactions are discovered heuristically
-                            (native-token transfers {searchWindowLabel}). Token transfers and
-                            contract interactions may be missing.
+                            {t('address.tx.partialHistory', { window: searchWindowLabel })}
                           </Alert>
                           <div className={bannerLinks}>
                             <ExternalLinks links={externalToolLinks} />
@@ -1109,7 +1119,9 @@ export default function Address() {
                               variant="secondary"
                               size="sm"
                               disabled={searchWindowAtCap}
-                              title={searchWindowAtCap ? 'maximum RPC budget reached' : undefined}
+                              title={
+                                searchWindowAtCap ? t('address.tx.searchDeeperCapTitle') : undefined
+                              }
                               loading={txQuery.fetching}
                               onClick={() => {
                                 void setSearch(prev => ({
@@ -1118,7 +1130,7 @@ export default function Address() {
                                 }));
                               }}
                             >
-                              Search deeper
+                              {t('address.action.searchDeeper')}
                             </Button>
                           </div>
                         </>
@@ -1129,7 +1141,7 @@ export default function Address() {
                         transactions.length === 0 &&
                         txTotal === 0 &&
                         txCoverage === 'complete' && (
-                        <Alert variant="info">No transactions found</Alert>
+                        <Alert variant="info">{t('address.tx.emptyComplete')}</Alert>
                       )}
 
                       {!txQuery.loading &&
@@ -1139,7 +1151,7 @@ export default function Address() {
                         txTotal === 0 &&
                         !hasTxFilters && (
                         <Alert variant="info">
-                          No transactions reported by {txQuery.data.source.host}.
+                          {t('address.tx.emptyIndexed', { host: txQuery.data.source.host })}
                         </Alert>
                       )}
 
@@ -1150,10 +1162,7 @@ export default function Address() {
                         txTotal === 0 &&
                         txCoverage === undefined && (
                         <>
-                          <Alert variant="warning">
-                            Transaction data source unknown — history may be incomplete. Verify on
-                            an external explorer.
-                          </Alert>
+                          <Alert variant="warning">{t('address.tx.sourceUnknown')}</Alert>
                           <div className={bannerLinks}>
                             <ExternalLinks links={externalToolLinks} />
                           </div>
@@ -1166,10 +1175,7 @@ export default function Address() {
                         transactions.length === 0 &&
                         txTotal === 0 && (
                         <div data-testid="tx-filter-empty">
-                          <Alert variant="info">
-                            No discovered transactions in this window match the current filters.
-                            Filters narrow the discovered set — they never widen coverage.
-                          </Alert>
+                          <Alert variant="info">{t('address.tx.filterEmpty')}</Alert>
                         </div>
                       )}
 
@@ -1178,14 +1184,14 @@ export default function Address() {
                           <DataTable>
                             <thead>
                               <tr>
-                                <th>Txn Hash</th>
-                                <th>Block</th>
-                                <th>Age</th>
-                                <th>Direction</th>
-                                <th>From</th>
-                                <th>To</th>
-                                <th>Value</th>
-                                <th>Status</th>
+                                <th>{t('address.tx.col.txnHash')}</th>
+                                <th>{t('address.tx.col.block')}</th>
+                                <th>{t('address.tx.col.age')}</th>
+                                <th>{t('address.tx.col.direction')}</th>
+                                <th>{t('address.tx.col.from')}</th>
+                                <th>{t('address.tx.col.to')}</th>
+                                <th>{t('address.tx.col.value')}</th>
+                                <th>{t('address.tx.col.status')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1209,7 +1215,9 @@ export default function Address() {
                                       </TypedLink>
                                     </td>
                                     <td>
-                                      {tx.timestamp ? formatRelativeTime(tx.timestamp) : 'N/A'}
+                                      {tx.timestamp
+                                        ? formatRelativeTime(tx.timestamp)
+                                        : t('address.value.na')}
                                     </td>
                                     <td>
                                       <Badge variant={directionVariant[dir]} size="sm">
@@ -1243,7 +1251,7 @@ export default function Address() {
                               {transactions.length === 0 && (
                                 <tr>
                                   <td className={emptyPageCell} colSpan={8}>
-                                    No transactions on this page
+                                    {t('address.tx.pageEmpty')}
                                   </td>
                                 </tr>
                               )}
@@ -1251,7 +1259,11 @@ export default function Address() {
                           </DataTable>
                           <Pagination
                             page={txPage}
-                            pageInfo={`Page ${txPage} of ${txTotalPages} • ${txCountPhrase}`}
+                            pageInfo={t('address.tx.pageInfo', {
+                              page: txPage,
+                              total: txTotalPages,
+                              phrase: txCountPhrase,
+                            })}
                             hasPrev={txPage > 1}
                             hasNext={txPage < txTotalPages}
                             onPrev={() => setTxPage(txPage - 1)}

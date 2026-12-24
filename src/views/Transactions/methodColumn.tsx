@@ -2,6 +2,7 @@ import { css } from '@linaria/core';
 
 import { monoStyle } from '@/components/ui/DataTable';
 import { protocolRouterLabel } from '@/config/knownRouters';
+import { t, useLocale } from '@/i18n';
 import type { SignatureOutcome } from '@/services/signatures';
 import type { RpcTransaction } from '@/util/blockRpcData';
 import { selectorOf } from '@/util/txDecode';
@@ -120,6 +121,7 @@ export function MethodCell({
   outcome: SignatureOutcome | undefined;
   routerLabel?: string | null;
 }) {
+  useLocale();
   const display = methodDisplay(inputData, toAddress, outcome);
   const chip =
     routerLabel != null && (display.kind === 'selector' || display.kind === 'resolved') ? (
@@ -128,20 +130,20 @@ export function MethodCell({
   switch (display.kind) {
     case 'transfer':
       return (
-        <span className={noMethodStyle} title="No input data">
+        <span className={noMethodStyle} title={t('transactions.method.noInputData')}>
           —
         </span>
       );
     case 'unparsed':
       return (
-        <span className={noMethodStyle} title="Input data has no valid 4-byte selector">
+        <span className={noMethodStyle} title={t('transactions.method.noSelector')}>
           —
         </span>
       );
     case 'creation':
       return (
-        <span title="Contract creation — input is deployment code, not a method call">
-          Contract Creation
+        <span title={t('transactions.method.creationTitle')}>
+          {t('transactions.method.creation')}
         </span>
       );
     case 'selector':
@@ -160,7 +162,9 @@ export function MethodCell({
           <span title={display.signature}>
             <span className={monoStyle}>{display.name}</span>
             {display.moreCount > 0 && (
-              <span className={moreCandidatesStyle}>{`(+${display.moreCount} more)`}</span>
+              <span className={moreCandidatesStyle}>
+                {t('txCards.sig.moreCandidates', { count: display.moreCount })}
+              </span>
             )}
             <span className={openchainChipStyle}>openchain</span>
           </span>

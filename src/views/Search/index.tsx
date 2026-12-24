@@ -27,6 +27,7 @@ import {
   resolveEnsForSearch,
 } from '@/services/searchDispatch';
 import { formatAddress } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 import { readRememberedChainId } from '@/views/Home/Landing';
 import { degradedSearchMessage } from './degradedReasons';
 import type { Block, SearchAddressResult, Transaction } from '@/types/blockchain';
@@ -223,19 +224,20 @@ const localContractChain = css`
   margin-left: auto;
 `;
 
+// Labels are catalog keys; `t()` runs during render so a locale switch follows.
 const exampleQueries = [
   {
-    label: 'Address',
+    labelKey: 'search.page.example.address',
     value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
     type: 'address',
   },
   {
-    label: 'Tx Hash',
+    labelKey: 'search.page.example.txHash',
     value: '0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060',
     type: 'hash',
   },
-  { label: 'Block Number', value: '18000000', type: 'block' },
-];
+  { labelKey: 'search.page.example.blockNumber', value: '18000000', type: 'block' },
+] as const;
 
 const activateOnKey =
   (handler: () => void) =>
@@ -308,11 +310,11 @@ function EnsDestinationButtons({
   return (
     <div className={resultActions}>
       <Button variant="primary" onClick={() => onOpen(primaryChainId)}>
-        Open on {getChainName(primaryChainId)}
+        {t('search.page.ens.openOn', { chain: getChainName(primaryChainId) })}
       </Button>
       {alternateChainId !== null && (
         <Button variant="outline" onClick={() => onOpen(alternateChainId)}>
-          on {getChainName(alternateChainId)}
+          {t('search.page.ens.openOnAlternate', { chain: getChainName(alternateChainId) })}
         </Button>
       )}
     </div>
@@ -320,10 +322,12 @@ function EnsDestinationButtons({
 }
 
 export default function Search() {
+  useLocale();
   const [query, setQuery, queryControl] = useControl('');
   const [isSearching, setIsSearching] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
-  const [error, setError] = useState<{ message: string; onRetry?: () => void } | null>(null);
+  // The message is a thunk so a live locale switch re-translates what is on screen.
+  const [error, setError] = useState<{ message: () => string; onRetry?: () => void } | null>(null);
   const [chainFilter, , chainFilterControl] = useControl('');
   const [ensResolution, setEnsResolution] = useState<{
     name: string;
@@ -457,10 +461,10 @@ export default function Search() {
       setError(
         isBackendUnreachable(err)
           ? {
-              message: 'Search unavailable — cannot reach the explorer backend',
+              message: () => t('search.backendUnreachable'),
               onRetry: () => void handleSearch(searchQuery, pinnedChainId),
             }
-          : { message: errorMessage(err, 'Search failed') },
+          : { message: () => errorMessage(err, t('search.failedFallback')) },
       );
     } finally {
       setIsSearching(false);
@@ -501,10 +505,13 @@ export default function Search() {
         setError(
           searchResult.degraded
             ? {
-                message: degradedSearchMessage(searchResult.degradedReasons),
+                message: () => degradedSearchMessage(searchResult.degradedReasons),
                 onRetry: () => void handleChainSelect(selectedChainId),
               }
-            : { message: `No results found on ${getChainName(selectedChainId)}` },
+            : {
+                message: () =>
+                  t('search.page.noResultsOn', { chain: getChainName(selectedChainId) }),
+              },
         );
         return;
       }
@@ -516,10 +523,10 @@ export default function Search() {
       setError(
         isBackendUnreachable(err)
           ? {
-              message: 'Search unavailable — cannot reach the explorer backend',
+              message: () => t('search.backendUnreachable'),
               onRetry: () => void handleChainSelect(selectedChainId),
             }
-          : { message: errorMessage(err, 'Search failed') },
+          : { message: () => errorMessage(err, t('search.failedFallback')) },
       );
     } finally {
       setIsSearching(false);
@@ -578,7 +585,7 @@ export default function Search() {
         className={resultActions}
         onClick={() => void handleTryAnotherNetwork()}
       >
-        Try another network
+        {t('search.page.tryAnotherNetwork')}
       </Button>
     ) : null;
 
@@ -588,7 +595,7 @@ export default function Search() {
       <div className={searchContainer}>
         <Card>
           <CardHeader>
-            <CardTitle>Blockchain Search</CardTitle>
+            <CardTitle>{t('search.page.title')}</CardTitle>
           </CardHeader>
           <CardContent>
             <form
@@ -599,7 +606,7 @@ export default function Search() {
               className={searchForm}
             >
               <Input
-                placeholder="Enter address, tx hash, or block number..."
+                placeholder={t('search.page.placeholder')}
                 value={queryControl}
               />
               <Button
@@ -607,12 +614,12 @@ export default function Search() {
                 disabled={!query.trim() || isSearching}
                 onClick={() => void handleSearch()}
               >
-                Search
+                {t('search.submit')}
               </Button>
             </form>
 
             <div className={examples}>
-              <div>Example searches:</div>
+              <div>{t('search.page.examples')}</div>
               <div className={exampleBadges}>
                 {exampleQueries.map((example, index) => (
                   <span
@@ -623,7 +630,7 @@ export default function Search() {
                     onClick={() => handleExampleClick(example.value)}
                     onKeyDown={activateOnKey(() => handleExampleClick(example.value))}
                   >
-                    <Badge variant="default">{example.label}</Badge>
+                    <Badge variant="default">{t(example.labelKey)}</Badge>
                   </span>
                 ))}
               </div>
@@ -632,19 +639,19 @@ export default function Search() {
         </Card>
 
         {resolvedChainId !== null && (
-          <div className={searchedOn}>Searched on {getChainName(resolvedChainId)}</div>
+          <div className={searchedOn}>
+            {t('search.page.searchedOn', { chain: getChainName(resolvedChainId) })}
+          </div>
         )}
 
         {localContracts !== undefined && localContracts.length > 0 && (
           <div className={resultCard}>
             <Card>
               <CardHeader>
-                <CardTitle>Local contracts</CardTitle>
+                <CardTitle>{t('search.page.localContracts.title')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className={localContractsNote}>
-                  Matching your locally cached sources — open a contract page to cache more.
-                </p>
+                <p className={localContractsNote}>{t('search.page.localContracts.note')}</p>
                 <div className={localContractsList}>
                   {localContracts.map(hit => (
                     <TypedLink
@@ -652,15 +659,17 @@ export default function Search() {
                       to={`/chain/${hit.chainId}/contract/${hit.address}`}
                       className={localContractRow}
                     >
-                      <span className={localContractName}>{hit.name ?? 'Unnamed contract'}</span>
+                      <span className={localContractName}>
+                        {hit.name ?? t('search.page.localContracts.unnamed')}
+                      </span>
                       <span className={localContractAddress}>{hit.address}</span>
                       {hit.isVerified ? (
                         <Badge variant="success" size="sm">
-                          Verified
+                          {t('search.page.localContracts.verified')}
                         </Badge>
                       ) : (
                         <Badge variant="default" size="sm">
-                          Unverified
+                          {t('search.page.localContracts.unverified')}
                         </Badge>
                       )}
                       <span className={localContractChain}>{getChainName(hit.chainId)}</span>
@@ -676,12 +685,10 @@ export default function Search() {
           <div className={resultCard}>
             <Card>
               <CardHeader>
-                <CardTitle>Known tokens &amp; labels (curated)</CardTitle>
+                <CardTitle>{t('search.page.tokenHits.title')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className={localContractsNote}>
-                  Curated known tokens and your labels — not every token on this chain.
-                </p>
+                <p className={localContractsNote}>{t('search.page.tokenHits.note')}</p>
                 <div className={localContractsList}>
                   {tokenHits.map(hit => (
                     <TypedLink
@@ -696,7 +703,9 @@ export default function Search() {
                       <span className={localContractName}>{hit.matchText}</span>
                       <span className={localContractAddress}>{hit.address}</span>
                       <Badge variant="default" size="sm">
-                        {hit.source === 'known-token' ? 'Known token' : 'Label'}
+                        {hit.source === 'known-token'
+                          ? t('search.page.tokenHits.knownToken')
+                          : t('search.page.tokenHits.label')}
                       </Badge>
                       <span className={localContractChain}>{getChainName(hit.chainId)}</span>
                     </TypedLink>
@@ -708,13 +717,16 @@ export default function Search() {
         )}
 
         {error && (
-          <ErrorState message={error.message} onRetry={error.onRetry} className={resultCard} />
+          <ErrorState message={error.message()} onRetry={error.onRetry} className={resultCard} />
         )}
 
         {ensResolution && (
           <div className={resultCard}>
             <Alert variant="success">
-              Resolved {ensResolution.name} → {formatAddress(ensResolution.address)} on Ethereum
+              {t('search.ens.resolved', {
+                name: ensResolution.name,
+                address: formatAddress(ensResolution.address),
+              })}
             </Alert>
             <EnsDestinationButtons
               destinations={ensResolution.destinations}
@@ -727,15 +739,13 @@ export default function Search() {
           <div className={resultCard}>
             {ensError.kind === 'rpc-error' ? (
               <ErrorState
-                message={`ENS resolution failed for "${ensError.name}" — Ethereum RPC did not answer`}
+                message={t('search.ens.failed', { name: ensError.name })}
                 onRetry={() => void handleSearch(ensError.name, ensError.chainContext)}
               />
             ) : ensError.kind === 'no-rpc' ? (
-              <ErrorState
-                message={`ENS resolution unavailable for "${ensError.name}" — this explorer has no Ethereum RPC endpoint configured`}
-              />
+              <ErrorState message={t('search.ens.noRpc', { name: ensError.name })} />
             ) : (
-              <ErrorState message={`ENS name "${ensError.name}" not found (checked on Ethereum)`} />
+              <ErrorState message={t('search.ens.notFound', { name: ensError.name })} />
             )}
           </div>
         )}
@@ -753,7 +763,9 @@ export default function Search() {
         {result && !result.found && !result.needsChain && !result.degraded && (
           <div className={resultCard}>
             <ErrorState
-              message={result.message ?? `No results found for "${result.query ?? query}"`}
+              message={
+                result.message ?? t('search.page.noResultsFor', { query: result.query ?? query })
+              }
             />
             {result.suggestions && result.suggestions.length > 0 && (
               <div className={suggestionList}>
@@ -771,7 +783,9 @@ export default function Search() {
           <Card className={resultCard}>
             <CardHeader>
               <CardTitle>
-                {result.scope === 'popular' ? 'Popular networks' : 'Select Network'}
+                {result.scope === 'popular'
+                  ? t('search.page.picker.title.popular')
+                  : t('search.page.picker.title.select')}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -781,20 +795,19 @@ export default function Search() {
                   margin-bottom: var(--haze-space-4);
                 `}
               >
-                Please select a blockchain network to search:
+                {t('search.page.picker.prompt')}
               </p>
 
               <div className={chainFilterInput}>
                 <Input
-                  placeholder="Filter networks by name, ID, or symbol..."
+                  placeholder={t('search.page.picker.filterPlaceholder')}
                   value={chainFilterControl}
                 />
               </div>
 
               {visibleChains.length === 0 ? (
                 <div className={chainEmpty}>
-                  No network here matches &quot;{chainFilter.trim()}&quot;. Other networks are not
-                  listed in this picker — open them directly at /chain/&lt;chain-id&gt;.
+                  {t('search.page.picker.noMatch', { filter: chainFilter.trim() })}
                 </div>
               ) : (
                 <div className={chainSelector}>
@@ -809,8 +822,10 @@ export default function Search() {
                     >
                       <div className={chainName}>{chain.name}</div>
                       <div className={chainId}>
-                        Chain ID:
-                        {chain.chainId} • {chain.symbol}
+                        {t('search.page.picker.chainMeta', {
+                          id: chain.chainId,
+                          symbol: chain.symbol,
+                        })}
                       </div>
                     </div>
                   ))}

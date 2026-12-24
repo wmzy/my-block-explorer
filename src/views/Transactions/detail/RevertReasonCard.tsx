@@ -4,6 +4,8 @@ import type { Abi, Hex } from 'viem';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { monoStyle } from '@/components/ui/DataTable';
 
+import { t, useLocale } from '@/i18n';
+
 import { createRpcClient } from '@/util/realTimeData';
 import { describeRevertData, extractRevertData, formatRevertDescription } from '@/util/txDecode';
 
@@ -34,6 +36,7 @@ export function RevertReasonCard({
   gasLimit: string;
   abi: Abi | null;
 }) {
+  useLocale();
   const [state, setState] = useState<RevertState>({ kind: 'idle' });
 
   useEffect(() => {
@@ -83,25 +86,17 @@ export function RevertReasonCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Revert Reason (best effort)</CardTitle>
+        <CardTitle>{t('txCards.revert.title')}</CardTitle>
       </CardHeader>
       <CardContent>
-        {state.kind === 'loading' && <p>Checking revert reason…</p>}
+        {state.kind === 'loading' && <p>{t('txCards.revert.checking')}</p>}
         {state.kind === 'decoded' && (
           <span className={monoStyle} title={state.rawData}>
             {state.reason}
           </span>
         )}
-        {state.kind === 'unavailable' && (
-          <p>
-            Reason unavailable — replaying the call did not return a revert string. Replays of older
-            transactions can fail on nodes without archive state.
-          </p>
-        )}
-        <p className={replayCaveatStyle}>
-          Replayed against end-of-block state — transactions earlier in the same block may alter the
-          result.
-        </p>
+        {state.kind === 'unavailable' && <p>{t('txCards.revert.unavailable')}</p>}
+        <p className={replayCaveatStyle}>{t('txCards.revert.caveat')}</p>
       </CardContent>
     </Card>
   );

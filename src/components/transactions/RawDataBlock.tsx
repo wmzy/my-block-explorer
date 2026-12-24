@@ -1,5 +1,6 @@
 import { css, cx } from '@linaria/core';
 import { copyButtonBase } from '../ui/CopyButton';
+import { t, useLocale } from '@/i18n';
 import { toastCopy } from '@/util/clipboard';
 
 const blockStyle = css`
@@ -41,6 +42,7 @@ type RawDataBlockProps = {
 };
 
 export function RawDataBlock({ title, data }: RawDataBlockProps) {
+  useLocale();
   const handleCopy = () => toastCopy(data);
 
   return (
@@ -48,7 +50,7 @@ export function RawDataBlock({ title, data }: RawDataBlockProps) {
       <div className={headerStyle}>
         <span>{title}</span>
         <button type="button" className={copyButtonStyle} onClick={handleCopy}>
-          Copy
+          {t('common.copy')}
         </button>
       </div>
       <pre className={dataStyle}>{data}</pre>

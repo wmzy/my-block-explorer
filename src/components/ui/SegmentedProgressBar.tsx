@@ -1,6 +1,7 @@
 import { css, cx } from '@linaria/core';
 
 import { formatNumber } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 
 export type SegmentStatus = 'pending' | 'indexing' | 'paused' | 'completed' | 'error';
 
@@ -128,26 +129,27 @@ function getTooltipText(segment: Segment): string {
   const pct = segment.progress.toFixed(1);
 
   if (segment.status === 'completed') {
-    return `${from} - ${to} (Completed)`;
+    return t('ui.segBar.tooltip.completed', { from, to });
   }
   if (segment.status === 'pending') {
-    return `${from} - ${to} (Pending)`;
+    return t('ui.segBar.tooltip.pending', { from, to });
   }
   if (segment.status === 'indexing') {
-    return `${from} - ${to} (${pct}%)`;
+    return t('ui.segBar.tooltip.indexing', { from, to, pct });
   }
   if (segment.status === 'paused') {
-    return `${from} - ${to} (Paused)`;
+    return t('ui.segBar.tooltip.paused', { from, to });
   }
-  return `${from} - ${to} (Error)`;
+  return t('ui.segBar.tooltip.error', { from, to });
 }
 
 export function SegmentedProgressBar({ segments, className }: Props) {
+  useLocale();
   if (segments.length === 0) {
     return (
       <div className={cx(containerStyle, className)}>
         <span style={{ color: 'var(--haze-color-text-muted)', fontSize: '13px' }}>
-          No indexing ranges defined
+          {t('ui.segBar.noRanges')}
         </span>
       </div>
     );
@@ -181,23 +183,23 @@ export function SegmentedProgressBar({ segments, className }: Props) {
       <div className={legendStyle}>
         <div className={legendItemStyle}>
           <div className={statusDotStyle} style={{ background: 'var(--haze-color-success)' }} />
-          <span>Completed</span>
+          <span>{t('ui.segBar.status.completed')}</span>
         </div>
         <div className={legendItemStyle}>
           <div className={statusDotStyle} style={{ background: 'var(--haze-color-primary)' }} />
-          <span>Indexing</span>
+          <span>{t('ui.segBar.status.indexing')}</span>
         </div>
         <div className={legendItemStyle}>
           <div className={statusDotStyle} style={{ background: 'var(--haze-color-warning)' }} />
-          <span>Paused</span>
+          <span>{t('ui.segBar.status.paused')}</span>
         </div>
         <div className={legendItemStyle}>
           <div className={statusDotStyle} style={{ background: 'var(--haze-color-danger)' }} />
-          <span>Error</span>
+          <span>{t('ui.segBar.status.error')}</span>
         </div>
         <div className={legendItemStyle}>
           <div className={statusDotStyle} style={{ background: 'var(--haze-color-text-muted)' }} />
-          <span>Pending</span>
+          <span>{t('ui.segBar.status.pending')}</span>
         </div>
       </div>
     </div>

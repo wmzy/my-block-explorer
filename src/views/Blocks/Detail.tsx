@@ -36,12 +36,13 @@ import { parseDecimalBigInt } from '@/util/strictInteger';
 import { errorMessage } from '@/util/errorHandler';
 import { deriveSlotEpochFromIso } from '@/util/slotEpoch';
 import { createRpcClient } from '@/util/realTimeData';
+import { t, useLocale } from '@/i18n';
 import { computeBlockNav } from './nav';
 import InternalTxnsSection from './InternalTxnsSection';
 
 const formatBytes = (bytes?: number): string => {
   if (bytes === undefined) return 'N/A';
-  return `${formatNumber(bytes)} bytes`;
+  return t('blocks.detail.bytes', { count: formatNumber(bytes) });
 };
 
 const FUTURE_BLOCK_POLL_INTERVAL_MS = 4_000;
@@ -228,6 +229,7 @@ const detailStackStyle = css`
 `;
 
 export default function BlockDetail() {
+  useLocale();
   const { params, router } = useMatched();
 
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
@@ -345,6 +347,10 @@ export default function BlockDetail() {
     : undefined;
 
   const blockNumberHex = blockInfo ? numberToHex(BigInt(blockInfo.number)) : undefined;
+  // Resolved labels are the memo's locale inputs: a language switch yields new strings
+  // and rebuilds the fetchers, while an unchanged locale keeps the same array identity.
+  const rawJsonWithTxsLabel = t('blocks.detail.rawJsonWithTxs');
+  const rawJsonHeaderLabel = t('blocks.detail.rawJsonHeader');
   const rawJsonFetchers = useMemo<RawJsonFetcher[]>(() => {
     if (blockNumberHex === undefined) return [];
     const loadBlock = (includeTransactions: boolean): RawJsonFetcher['load'] => {
@@ -361,10 +367,10 @@ export default function BlockDetail() {
       return load;
     };
     return [
-      { label: 'Block (with transactions)', load: loadBlock(true) },
-      { label: 'Block header (without transactions)', load: loadBlock(false) },
+      { label: rawJsonWithTxsLabel, load: loadBlock(true) },
+      { label: rawJsonHeaderLabel, load: loadBlock(false) },
     ];
-  }, [currentChainId, blockNumberHex]);
+  }, [currentChainId, blockNumberHex, rawJsonWithTxsLabel, rawJsonHeaderLabel]);
 
   if (!chainInfo) {
     return (
@@ -378,39 +384,41 @@ export default function BlockDetail() {
       <PageContainer>
         <div className={headerRow}>
           <PageHeader
-            title={`Block #${blockNumberStr}`}
+            title={t('blocks.detail.title', { number: blockNumberStr })}
             chainInfo={chainPageInfo(currentChainId)}
           />
           {finalityLabel && (
             <Badge variant={finalityLabel === 'finalized' ? 'default' : 'info'} size="sm">
-              {finalityLabel === 'finalized' ? 'Finalized' : 'Safe'}
+              {finalityLabel === 'finalized'
+                ? t('blocks.badge.finalized')
+                : t('blocks.badge.safe')}
             </Badge>
           )}
           {getChainType(currentChainId) === 'testnet' && (
             <Badge variant="warning" size="sm">
-              Testnet
+              {t('blocks.badge.testnet')}
             </Badge>
           )}
           {blockNav !== undefined && (
-            <nav className={blockNavStyle} aria-label="Block navigation">
+            <nav className={blockNavStyle} aria-label={t('blocks.nav.label')}>
               {blockNav.prev !== null ? (
                 <TypedLink
                   to={`/chain/${currentChainId}/block/${blockNav.prev}`}
                   className={blockNavButtonStyle}
-                  title="Previous block"
+                  title={t('blocks.nav.prevTitle')}
                 >
                   <ChevronLeftIcon />
-                  Prev
+                  {t('blocks.nav.prev')}
                 </TypedLink>
               ) : (
                 <button
                   type="button"
                   disabled
                   className={blockNavButtonStyle}
-                  title="Genesis block"
+                  title={t('blocks.nav.genesisTitle')}
                 >
                   <ChevronLeftIcon />
-                  Prev
+                  {t('blocks.nav.prev')}
                 </button>
               )}
               {blockNav.next !== null ? (
@@ -419,16 +427,21 @@ export default function BlockDetail() {
                   className={blockNavButtonStyle}
                   title={
                     blockNav.nextUnknown
-                      ? 'Chain head unknown — the next block may not exist yet'
-                      : 'Next block'
+                      ? t('blocks.nav.nextUnknownTitle')
+                      : t('blocks.nav.nextTitle')
                   }
                 >
-                  Next
+                  {t('blocks.nav.next')}
                   <ChevronRightIcon />
                 </TypedLink>
               ) : (
-                <button type="button" disabled className={blockNavButtonStyle} title="Chain head">
-                  Next
+                <button
+                  type="button"
+                  disabled
+                  className={blockNavButtonStyle}
+                  title={t('blocks.nav.headTitle')}
+                >
+                  {t('blocks.nav.next')}
                   <ChevronRightIcon />
                 </button>
               )}
@@ -440,47 +453,43 @@ export default function BlockDetail() {
         </div>
 
         {invalidNumber && (
-          <ErrorState
-            message={`Invalid block number: "${blockNumberStr}" is not a decimal block number (expected a number like 18000001).`}
-          />
+          <ErrorState message={t('blocks.detail.invalidNumber', { value: blockNumberStr })} />
         )}
 
-        {!invalidNumber && loading && <LoadingState message="Loading block information..." />}
+        {!invalidNumber && loading && <LoadingState message={t('blocks.detail.loading')} />}
 
         {!invalidNumber && error && !headChecked && (
-          <LoadingState message="Checking whether this block exists yet..." />
+          <LoadingState message={t('blocks.detail.checking')} />
         )}
 
         {!invalidNumber && error && !loading && headChecked && futureBlock && (
           <EmptyState
-            message={`Block ${formatNumber(futureBlock.requested)} does not exist yet. The chain is currently at block ${formatNumber(futureBlock.latest)}.`}
+            message={t('blocks.detail.notYet', {
+              requested: formatNumber(futureBlock.requested),
+              latest: formatNumber(futureBlock.latest),
+            })}
           >
             <div className={futureBlockLinks}>
               <Button variant="outline" size="sm" onClick={handleCheckAgain}>
-                Check again
+                {t('blocks.detail.checkAgain')}
               </Button>
               <TypedLink
                 to={`/chain/${currentChainId}/block/${futureBlock.latest.toString()}`}
                 className={linkStyle}
               >
-                View latest block
+                {t('blocks.detail.viewLatest')}
               </TypedLink>
               <TypedLink to={`/chain/${currentChainId}/blocks`} className={linkStyle}>
-                View blocks list
+                {t('blocks.detail.viewList')}
               </TypedLink>
             </div>
-            {pollExhausted && (
-              <p className={pollStoppedNote}>
-                Automatic checking stopped after 5 minutes of waiting — use “Check again” to keep
-                probing.
-              </p>
-            )}
+            {pollExhausted && <p className={pollStoppedNote}>{t('blocks.detail.pollStopped')}</p>}
           </EmptyState>
         )}
 
         {!invalidNumber && error && !loading && headChecked && !futureBlock && (
           <ErrorState
-            message={errorMessage(error, 'Failed to fetch block information')}
+            message={errorMessage(error, t('blocks.detail.fetchFailed'))}
             onRetry={() => void refetchBlock()}
           />
         )}
@@ -489,17 +498,17 @@ export default function BlockDetail() {
           <div className={detailStackStyle}>
             <Card>
               <CardHeader>
-                <CardTitle>Block Details</CardTitle>
+                <CardTitle>{t('blocks.detail.cardTitle')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <InfoGrid>
-                  <InfoItem label="Block Number">
+                  <InfoItem label={t('blocks.field.blockNumber')}>
                     {formatBigInt(BigInt(blockInfo.number))}
                   </InfoItem>
-                  <InfoItem label="Block Hash">
+                  <InfoItem label={t('blocks.field.blockHash')}>
                     <CopyableHash value={blockInfo.hash} />
                   </InfoItem>
-                  <InfoItem label="Parent Hash">
+                  <InfoItem label={t('blocks.field.parentHash')}>
                     <CopyableHash
                       value={blockInfo.parentHash}
                       href={
@@ -509,17 +518,20 @@ export default function BlockDetail() {
                       }
                     />
                   </InfoItem>
-                  <InfoItem label="Timestamp">
+                  <InfoItem label={t('blocks.field.timestamp')}>
                     {`${formatDateTime(blockInfo.timestamp)} (${formatRelativeTime(blockInfo.timestamp)})`}
                   </InfoItem>
                   {slotEpoch !== undefined && (
-                    <InfoItem label="Slot / Epoch">
-                      <span title="Derived from the block timestamp — may be off by one slot">
-                        {`${formatNumber(slotEpoch.slot)} · epoch ${formatNumber(slotEpoch.epoch)}`}
+                    <InfoItem label={t('blocks.field.slotEpoch')}>
+                      <span title={t('blocks.detail.slotEpochTitle')}>
+                        {t('blocks.detail.slotEpochValue', {
+                          slot: formatNumber(slotEpoch.slot),
+                          epoch: formatNumber(slotEpoch.epoch),
+                        })}
                       </span>
                     </InfoItem>
                   )}
-                  <InfoItem label="Miner">
+                  <InfoItem label={t('blocks.field.miner')}>
                     {producer?.kind === 'validator' ? (
                       <CopyableHash
                         value={producer.address}
@@ -527,58 +539,73 @@ export default function BlockDetail() {
                       />
                     ) : (
                       <span className={minerNotExposedNote}>
-                        Validator not exposed by this chain’s RPC
+                        {t('blocks.validatorNotExposed')}
                       </span>
                     )}
                   </InfoItem>
-                  <InfoItem label="Gas Limit">{formatGasString(blockInfo.gasLimit)}</InfoItem>
-                  <InfoItem label="Gas Used">{formatGasString(blockInfo.gasUsed)}</InfoItem>
+                  <InfoItem label={t('blocks.field.gasLimit')}>
+                    {formatGasString(blockInfo.gasLimit)}
+                  </InfoItem>
+                  <InfoItem label={t('blocks.field.gasUsed')}>
+                    {formatGasString(blockInfo.gasUsed)}
+                  </InfoItem>
                   {blockInfo.baseFeePerGas && (
-                    <InfoItem label="Base Fee Per Gas">
+                    <InfoItem label={t('blocks.field.baseFee')}>
                       {formatGweiLabel(BigInt(blockInfo.baseFeePerGas))}
                     </InfoItem>
                   )}
                   {burntFees !== undefined && (
-                    <InfoItem label="Burnt Fees">{`${formatEthValue(burntFees)} ${nativeSymbol}`}</InfoItem>
+                    <InfoItem label={t('blocks.field.burntFees')}>
+                      {`${formatEthValue(burntFees)} ${nativeSymbol}`}
+                    </InfoItem>
                   )}
                   {blockInfo.blobGasUsed && (
-                    <InfoItem label="Blob Gas Used">
-                      {`${formatGasString(blockInfo.blobGasUsed)}${
-                        blobCount !== undefined ? ` (${formatNumber(blobCount)} blobs)` : ''
-                      }`}
+                    <InfoItem label={t('blocks.field.blobGasUsed')}>
+                      {blobCount !== undefined
+                        ? t('blocks.detail.blobGasValue', {
+                            gas: formatGasString(blockInfo.blobGasUsed),
+                            count: formatNumber(blobCount),
+                          })
+                        : formatGasString(blockInfo.blobGasUsed)}
                     </InfoItem>
                   )}
                   {blockInfo.excessBlobGas && (
-                    <InfoItem label="Excess Blob Gas">
+                    <InfoItem label={t('blocks.field.excessBlobGas')}>
                       {formatGasString(blockInfo.excessBlobGas)}
                     </InfoItem>
                   )}
-                  <InfoItem label="Transaction Count">
+                  <InfoItem label={t('blocks.field.txCount')}>
                     <TypedLink
                       to={`/chain/${currentChainId}/transactions`}
                       search={{ block: blockInfo.number }}
                       className={linkStyle}
                     >
-                      View {blockInfo.transactionCount} Transactions →
+                      {t('blocks.detail.viewTransactions', { count: blockInfo.transactionCount })}
                     </TypedLink>
                   </InfoItem>
-                  <InfoItem label="Block Size">{formatBytes(blockInfo.sizeBytes)}</InfoItem>
+                  <InfoItem label={t('blocks.field.blockSize')}>
+                    {formatBytes(blockInfo.sizeBytes)}
+                  </InfoItem>
                   {blockInfo.difficulty && (
-                    <InfoItem label="Difficulty">{blockInfo.difficulty}</InfoItem>
+                    <InfoItem label={t('blocks.field.difficulty')}>{blockInfo.difficulty}</InfoItem>
                   )}
                   {blockInfo.extraData && (
-                    <InfoItem label="Extra Data">{blockInfo.extraData}</InfoItem>
+                    <InfoItem label={t('blocks.field.extraData')}>{blockInfo.extraData}</InfoItem>
                   )}
                 </InfoGrid>
                 {withdrawals !== undefined && withdrawals.length > 0 && (
                   <Collapsible
-                    title={`Withdrawals (${formatNumber(withdrawals.length)})`}
+                    title={t('blocks.withdrawals.title', {
+                      count: formatNumber(withdrawals.length),
+                    })}
                     className={withdrawalsSection}
                   >
                     <div className={cx(withdrawalRowStyle, withdrawalHeaderStyle)}>
-                      <span>Validator</span>
-                      <span>Address</span>
-                      <span className={withdrawalAmountStyle}>Amount</span>
+                      <span>{t('blocks.withdrawals.validator')}</span>
+                      <span>{t('blocks.withdrawals.address')}</span>
+                      <span className={withdrawalAmountStyle}>
+                        {t('blocks.withdrawals.amount')}
+                      </span>
                     </div>
                     <ul className={withdrawalListStyle}>
                       {withdrawals.map(withdrawal => (
@@ -609,7 +636,7 @@ export default function BlockDetail() {
 
             <RawJsonCard
               identity={`${currentChainId}:${blockInfo.hash}`}
-              title="Raw JSON"
+              title={t('blocks.detail.rawJsonTitle')}
               fetchers={rawJsonFetchers}
             />
           </div>

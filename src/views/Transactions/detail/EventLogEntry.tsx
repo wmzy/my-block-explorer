@@ -3,6 +3,8 @@ import type { Abi } from 'viem';
 import { CopyableHash } from '@/components/ui/CopyableHash';
 import { linkStyle } from '@/components/ui/DataTable';
 
+import { t, useLocale } from '@/i18n';
+
 import type { SignatureOutcome } from '@/services/signatures';
 import type { RpcLogEntry } from '@/util/blockRpcData';
 
@@ -25,14 +27,16 @@ export function EventLogEntry({
   abi: Abi | null;
   resolvedEvent: SignatureOutcome | undefined;
 }) {
+  useLocale();
   const decoded = decodeLogSignature(log, abi, toAddress);
 
   return (
     <div className={logEntryStyle}>
       <div className={logHeaderStyle}>
         <span>
-          Log #{index + 1}
-          {log.logIndex !== undefined ? ` (index ${log.logIndex})` : ''}
+          {log.logIndex !== undefined
+            ? t('txCards.log.entryWithIndex', { n: index + 1, index: log.logIndex })
+            : t('txCards.log.entry', { n: index + 1 })}
         </span>
         <CopyableHash value={log.address} href={`/chain/${chainId}/contract/${log.address}`} />
       </div>

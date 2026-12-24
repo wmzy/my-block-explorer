@@ -1,4 +1,5 @@
 import { bannerStyle, bannerMessageStyle, bannerDismissStyle } from './bannerStyles';
+import { t, useLocale } from '@/i18n';
 
 type SwitchedBackendBannerProps = {
   configured: string;
@@ -11,13 +12,18 @@ export function SwitchedBackendBanner({
   using,
   onDismiss,
 }: SwitchedBackendBannerProps) {
+  useLocale();
   return (
     <div className={bannerStyle} role="status" aria-live="polite">
       <span className={bannerMessageStyle}>
-        Configured backend {configured} is unreachable — using {using} instead. Indexed data
-        (contracts, events) may differ between backends.
+        {t('shell.switchedBanner.message', { configured, using })}
       </span>
-      <button type="button" className={bannerDismissStyle} aria-label="Dismiss" onClick={onDismiss}>
+      <button
+        type="button"
+        className={bannerDismissStyle}
+        aria-label={t('chainReset.dismiss')}
+        onClick={onDismiss}
+      >
         ×
       </button>
     </div>

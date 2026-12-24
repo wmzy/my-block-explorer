@@ -6,6 +6,7 @@ import { linkStyle, monoStyle } from '@/components/ui/DataTable';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, tPlural, useLocale } from '@/i18n';
 
 import type { SignatureOutcome } from '@/services/signatures';
 
@@ -25,6 +26,7 @@ export function SafeMultisigCard({
   decoded: DecodedSafeExecTransaction | null;
   resolvedInner: SignatureOutcome | undefined;
 }) {
+  useLocale();
   if (decoded === null) return null;
 
   const innerSelector = selectorOf(decoded.data);
@@ -33,21 +35,21 @@ export function SafeMultisigCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Safe-style Multisig (execTransaction)</CardTitle>
+        <CardTitle>{t('txCards.safe.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <InfoGrid>
-          <InfoItem label="Inner Call Target">
+          <InfoItem label={t('txCards.label.innerCallTarget')}>
             <TypedLink to={`/chain/${chainId}/address/${decoded.to}`} className={linkStyle}>
               {decoded.to}
             </TypedLink>
           </InfoItem>
-          <InfoItem label="Inner Value">
-            <span title={`${decoded.value} wei`}>
+          <InfoItem label={t('txCards.label.innerValue')}>
+            <span title={t('txCards.unit.weiTitle', { value: decoded.value.toString() })}>
               {formatValue(decoded.value, getChainSymbol(chainId), nativeDecimals)}
             </span>
           </InfoItem>
-          <InfoItem label="Operation">
+          <InfoItem label={t('txCards.label.operation')}>
             {decoded.operation === 'DELEGATECALL' ? (
               <Badge variant="warning" size="sm">
                 DELEGATECALL
@@ -56,29 +58,27 @@ export function SafeMultisigCard({
               <Badge size="sm">CALL</Badge>
             )}
           </InfoItem>
-          <InfoItem label="Inner Method">
+          <InfoItem label={t('txCards.label.innerMethod')}>
             {innerSelector !== null ? (
               <>
                 <span className={monoStyle}>{innerSelector}</span>
                 <ResolvedSignatureName outcome={resolvedInner} />
               </>
             ) : (
-              'None (native transfer)'
+              t('txCards.safe.noInnerMethod')
             )}
           </InfoItem>
-          <InfoItem label="Signatures">
+          <InfoItem label={t('txCards.label.signatures')}>
             <span className={monoStyle} title={decoded.signatures}>
-              {`≈${decoded.approximateSignatureCount} ${
-                decoded.approximateSignatureCount === 1 ? 'signature' : 'signatures'
-              } (${decoded.signatureByteLength} bytes)`}
+              {t('txCards.safe.signatureSummary', {
+                count: decoded.approximateSignatureCount,
+                unit: tPlural('txCards.safe.unit.signature', decoded.approximateSignatureCount),
+                bytes: decoded.signatureByteLength,
+              })}
             </span>
           </InfoItem>
         </InfoGrid>
-        <p className={safeCaveatStyle}>
-          Detected from the 0x6a761202 calldata selector and ABI shape — this does not verify the
-          target contract is a Gnosis Safe. The signature count is an estimate: approved-hash and
-          contract signatures are not packed as 65-byte ECDSA entries.
-        </p>
+        <p className={safeCaveatStyle}>{t('txCards.safe.caveat')}</p>
       </CardContent>
     </Card>
   );

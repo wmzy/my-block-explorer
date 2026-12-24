@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { t, useLocale } from '@/i18n';
 
 export function RefreshButton({
   onClick,
@@ -7,9 +8,10 @@ export function RefreshButton({
   onClick: () => void;
   fetching: boolean;
 }) {
+  useLocale();
   return (
     <Button variant="outline" size="sm" onClick={onClick} disabled={fetching}>
-      {fetching ? 'Refreshing…' : '↻ Refresh'}
+      {fetching ? t('ui.refresh.refreshing') : t('ui.refresh.action')}
     </Button>
   );
 }

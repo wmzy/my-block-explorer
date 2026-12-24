@@ -11,6 +11,7 @@ import {
   lazyHeaderTitleRowStyle,
 } from '@/components/ui/LazyCollapsibleHeader';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import { useStorageLayout } from '@/services/contracts';
 import type { StorageLayout, StorageMember } from '@/types/storage';
 import { HEX_ADDRESS_RE } from '@/util/address';
@@ -42,11 +43,6 @@ import {
 
 const VISIBLE_SLOT_ROWS = 200;
 
-const UNSUPPORTED_TEXT =
-  'State changes not supported by this RPC — the endpoint implements neither debug_traceTransaction (prestateTracer) nor trace_replayTransaction. Everything else on this page is unaffected.';
-const CAVEAT_TEXT =
-  'Re-executed by the node from its own state; historical transactions need archive state. Storage rows depend on the node’s tracer — a node with storage capture disabled reports none.';
-
 const SOURCE_LABEL: Record<StateDiff['source'], string> = {
   prestate: 'debug_traceTransaction · prestateTracer',
   replay: 'trace_replayTransaction',
@@ -69,17 +65,23 @@ const compactWord = (word: Hex): string => {
   return trimmed.length <= 16 ? `0x${trimmed}` : `0x${trimmed.slice(0, 6)}…${trimmed.slice(-4)}`;
 };
 
-const codeSizeLabel = (code: Hex): string => `${(code.length - 2) / 2} bytes`;
+const codeSizeLabel = (code: Hex): string =>
+  t('txCards.stateDiff.bytesLabel', { count: (code.length - 2) / 2 });
 
 const codeChangeLabel = (change: CodeChange): string => {
-  if (change.from === null && change.to !== null) return `deployed · ${codeSizeLabel(change.to)}`;
+  if (change.from === null && change.to !== null) {
+    return t('txCards.stateDiff.codeDeployed', { size: codeSizeLabel(change.to) });
+  }
   if (change.to === null && change.from !== null) {
-    return `removed · was ${codeSizeLabel(change.from)}`;
+    return t('txCards.stateDiff.codeRemoved', { size: codeSizeLabel(change.from) });
   }
   if (change.from !== null && change.to !== null) {
-    return `changed · ${codeSizeLabel(change.from)} → ${codeSizeLabel(change.to)}`;
+    return t('txCards.stateDiff.codeResized', {
+      from: codeSizeLabel(change.from),
+      to: codeSizeLabel(change.to),
+    });
   }
-  return 'changed';
+  return t('txCards.stateDiff.codeChanged');
 };
 
 const balanceDeltaLabel = (
@@ -153,6 +155,7 @@ function SlotChangeRow({
   members: Map<bigint, SlotMember>;
   layoutKnown: boolean;
 }) {
+  useLocale();
   const member = members.get(BigInt(change.slotNumber));
   const decode = (word: Hex): string | null =>
     member === undefined
@@ -160,17 +163,20 @@ function SlotChangeRow({
       : formatInplaceWordValue(word, member.member.offset, member.typeLabel);
   const slotLabel =
     member !== undefined || change.slotNumber.length <= 8
-      ? `slot ${change.slotNumber}`
-      : `slot ${compactWord(change.slot)}`;
+      ? t('txCards.stateDiff.slotLabel', { slot: change.slotNumber })
+      : t('txCards.stateDiff.slotLabel', { slot: compactWord(change.slot) });
   return (
     <div className={stateDiffRowStyle} data-testid="state-diff-slot">
       <span className={stateDiffLabelStyle}>{slotLabel}</span>
       {member !== undefined ? (
         <span className={stateDiffMutedStyle}>
-          {`${member.member.label} (${member.typeLabel})`}
+          {t('txCards.stateDiff.slotMember', {
+            label: member.member.label,
+            type: member.typeLabel,
+          })}
         </span>
       ) : layoutKnown ? (
-        <span className={stateDiffMutedStyle}>computed slot</span>
+        <span className={stateDiffMutedStyle}>{t('txCards.stateDiff.computedSlot')}</span>
       ) : null}
       <WordValue chainId={chainId} word={change.from} decoded={decode(change.from)} />
       <Arrow />
@@ -180,6 +186,7 @@ function SlotChangeRow({
 }
 
 function AccountStorage({ chainId, account }: { chainId: number; account: AccountStateChange }) {
+  useLocale();
   const layoutState = useStorageLayout(chainId, account.address);
   const layout = layoutState.data?.found ? layoutState.data.layout : undefined;
   const members = useSlotMembers(layout);
@@ -196,7 +203,7 @@ function AccountStorage({ chainId, account }: { chainId: number; account: Accoun
       ))}
       {account.storage.length > VISIBLE_SLOT_ROWS && (
         <p className={stateDiffMutedStyle}>
-          {`… ${account.storage.length - VISIBLE_SLOT_ROWS} more storage slots not shown`}
+          {t('txCards.stateDiff.moreSlots', { count: account.storage.length - VISIBLE_SLOT_ROWS })}
         </p>
       )}
     </>
@@ -214,6 +221,7 @@ function AccountChange({
   symbol: string;
   nativeDecimals: number;
 }) {
+  useLocale();
   return (
     <div className={stateDiffAccountStyle} data-testid="state-diff-account">
       <div className={stateDiffRowStyle}>
@@ -224,23 +232,23 @@ function AccountChange({
         />
         {account.created && (
           <Badge variant="default" size="sm">
-            created
+            {t('txCards.stateDiff.created')}
           </Badge>
         )}
         {account.deleted && (
           <Badge variant="default" size="sm">
-            deleted
+            {t('txCards.stateDiff.deleted')}
           </Badge>
         )}
       </div>
       {account.balance !== null && (
         <div className={stateDiffRowStyle} data-testid="state-diff-balance">
-          <span className={stateDiffLabelStyle}>balance</span>
-          <span title={`${account.balance.from.toString()} wei`}>
+          <span className={stateDiffLabelStyle}>{t('txCards.stateDiff.balance')}</span>
+          <span title={t('txCards.unit.weiTitle', { value: account.balance.from.toString() })}>
             {formatValuePrecise(account.balance.from, symbol, nativeDecimals)}
           </span>
           <Arrow />
-          <span title={`${account.balance.to.toString()} wei`}>
+          <span title={t('txCards.unit.weiTitle', { value: account.balance.to.toString() })}>
             {formatValuePrecise(account.balance.to, symbol, nativeDecimals)}
           </span>
           <span className={stateDiffMutedStyle}>
@@ -250,13 +258,13 @@ function AccountChange({
       )}
       {account.nonce !== null && (
         <div className={stateDiffRowStyle}>
-          <span className={stateDiffLabelStyle}>nonce</span>
+          <span className={stateDiffLabelStyle}>{t('txCards.stateDiff.nonce')}</span>
           <span>{`${account.nonce.from} → ${account.nonce.to}`}</span>
         </div>
       )}
       {account.code !== null && (
         <div className={stateDiffRowStyle}>
-          <span className={stateDiffLabelStyle}>code</span>
+          <span className={stateDiffLabelStyle}>{t('txCards.stateDiff.code')}</span>
           <span>{codeChangeLabel(account.code)}</span>
         </div>
       )}
@@ -266,6 +274,7 @@ function AccountChange({
 }
 
 export function StateDiffCard({ chainId, txHash }: { chainId: number; txHash: string }) {
+  useLocale();
   const [state, setState] = useState<DiffState>({ phase: 'idle' });
 
   const {
@@ -299,7 +308,11 @@ export function StateDiffCard({ chainId, txHash }: { chainId: number; txHash: st
 
   const headerMeta =
     state.phase === 'loaded'
-      ? `${state.diff.accounts.length} accounts · ${countStorageChanges(state.diff)} storage slots · ${SOURCE_LABEL[state.diff.source]}`
+      ? t('txCards.stateDiff.meta', {
+          accounts: state.diff.accounts.length,
+          slots: countStorageChanges(state.diff),
+          source: SOURCE_LABEL[state.diff.source],
+        })
       : null;
 
   const symbol = getChainSymbol(chainId);
@@ -315,7 +328,7 @@ export function StateDiffCard({ chainId, txHash }: { chainId: number; txHash: st
           testId="state-diff-header"
         >
           <div className={lazyHeaderTitleRowStyle}>
-            <CardTitle>State Changes</CardTitle>
+            <CardTitle>{t('txCards.stateDiff.title')}</CardTitle>
             {headerMeta !== null && <span className={lazyHeaderMetaStyle}>{headerMeta}</span>}
           </div>
         </LazyCollapsibleHeader>
@@ -323,24 +336,24 @@ export function StateDiffCard({ chainId, txHash }: { chainId: number; txHash: st
       {expanded && (
         <CardContent>
           {state.phase === 'loading' && (
-            <p className={stateDiffMutedStyle}>Fetching state changes…</p>
+            <p className={stateDiffMutedStyle}>{t('txCards.stateDiff.fetching')}</p>
           )}
           {state.phase === 'unsupported' && (
             <p className={stateDiffMutedStyle} data-testid="state-diff-unsupported">
-              {UNSUPPORTED_TEXT}
+              {t('txCards.stateDiff.unsupported')}
             </p>
           )}
           {state.phase === 'empty' && (
             <p className={stateDiffMutedStyle} data-testid="state-diff-empty">
-              No state changes reported.
+              {t('txCards.stateDiff.empty')}
             </p>
           )}
           {state.phase === 'error' && (
             <ErrorState
               message={
                 state.timedOut
-                  ? `This RPC did not return state changes within ${STATE_DIFF_BUDGET_MS / 1000} seconds.`
-                  : 'Failed to fetch state changes from this RPC.'
+                  ? t('txCards.stateDiff.timeout', { seconds: STATE_DIFF_BUDGET_MS / 1000 })
+                  : t('txCards.stateDiff.fetchFailed')
               }
               onRetry={() => void runFetch()}
             />
@@ -357,7 +370,7 @@ export function StateDiffCard({ chainId, txHash }: { chainId: number; txHash: st
                 />
               ))}
               <p className={replayCaveatStyle} data-testid="state-diff-caveat">
-                {CAVEAT_TEXT}
+                {t('txCards.stateDiff.caveat')}
               </p>
             </>
           )}

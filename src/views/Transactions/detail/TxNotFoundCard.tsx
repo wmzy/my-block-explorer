@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import { TypedLink } from '@native-router/react';
 
 import { CopyableHash } from '@/components/ui/CopyableHash';
@@ -6,6 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { linkStyle, monoStyle } from '@/components/ui/DataTable';
 
 import { POPULAR_CHAINS, getChainName } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 import { notFoundActionButtonStyle, notFoundListStyle } from './styles';
 
@@ -20,11 +21,24 @@ export function TxNotFoundCard({
   onChainChange: (newChainId: number) => void;
   onRetry: () => void;
 }) {
+  useLocale();
   const otherPopularChains = POPULAR_CHAINS.filter(chain => chain.id !== chainId).slice(0, 4);
+  const recheckChains = otherPopularChains.flatMap((chain, index) => [
+    ...(index > 0 ? [', '] : []),
+    <button
+      key={chain.id}
+      type="button"
+      className={notFoundActionButtonStyle}
+      onClick={() => onChainChange(chain.id)}
+    >
+      {chain.name}
+    </button>,
+  ]);
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Transaction Not Found</CardTitle>
+        <CardTitle>{t('txCards.notFound.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <p>
@@ -34,51 +48,41 @@ export function TxNotFoundCard({
             className={monoStyle}
           />
         </p>
-        <p>
-          {`No transaction with this hash is known to ${getChainName(chainId)}. This usually means one of three things:`}
-        </p>
+        <p>{t('txCards.notFound.lead', { chain: getChainName(chainId) })}</p>
         <ul className={notFoundListStyle}>
           <li>
-            <strong>Still pending.</strong> The transaction was broadcast but not mined yet, or this
-            explorer&apos;s indexer has not reached its block. Give it a minute, then{' '}
-            <button type="button" className={notFoundActionButtonStyle} onClick={onRetry}>
-              try again
-            </button>
-            .
+            {richMessage('txCards.notFound.pendingBody', {
+              lead: <strong>{t('txCards.notFound.pendingLead')}</strong>,
+              retry: (
+                <button type="button" className={notFoundActionButtonStyle} onClick={onRetry}>
+                  {t('txCards.notFound.tryAgain')}
+                </button>
+              ),
+            })}
           </li>
           <li>
-            <strong>Different network.</strong> A transaction hash only exists on the chain it was
-            signed for. Use the chain selector above
-            {otherPopularChains.length > 0 && (
-              <>
-                , re-check this hash on{' '}
-                {otherPopularChains.map((chain, index) => (
-                  <Fragment key={chain.id}>
-                    {index > 0 && ', '}
-                    <button
-                      type="button"
-                      className={notFoundActionButtonStyle}
-                      onClick={() => onChainChange(chain.id)}
-                    >
-                      {chain.name}
-                    </button>
-                  </Fragment>
-                ))}
-              </>
-            )}
-            , or{' '}
-            <TypedLink to="/search" className={linkStyle}>
-              search across chains
-            </TypedLink>
-            .
+            {richMessage('txCards.notFound.networkBody', {
+              lead: <strong>{t('txCards.notFound.networkLead')}</strong>,
+              recheck:
+                recheckChains.length > 0
+                  ? richMessage('txCards.notFound.recheck', { chains: recheckChains })
+                  : '',
+              link: (
+                <TypedLink to="/search" className={linkStyle}>
+                  {t('txCards.notFound.searchLink')}
+                </TypedLink>
+              ),
+            })}
           </li>
           <li>
-            <strong>Reorged out.</strong> The transaction was once confirmed but its block was
-            orphaned in a chain reorganization. If you know its block number, open{' '}
-            <TypedLink to={`/chain/${chainId}/blocks`} className={linkStyle}>
-              the block list
-            </TypedLink>{' '}
-            and check whether that block still contains it.
+            {richMessage('txCards.notFound.reorgedBody', {
+              lead: <strong>{t('txCards.notFound.reorgedLead')}</strong>,
+              link: (
+                <TypedLink to={`/chain/${chainId}/blocks`} className={linkStyle}>
+                  {t('txCards.notFound.blockListLink')}
+                </TypedLink>
+              ),
+            })}
           </li>
         </ul>
       </CardContent>

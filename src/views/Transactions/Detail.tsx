@@ -18,6 +18,7 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { RawJsonCard, type RawJsonFetcher } from '@/components/ui/RawJson';
 import { UnitToggle } from '@/components/ui/UnitToggle';
 import { getChainInfo, getChainSymbol } from '@/config/chains';
+import { t, tPlural, useLocale } from '@/i18n';
 import { parseChainIdParam } from '@/util/chainParam';
 import { errorMessage } from '@/util/errorHandler';
 import { getExternalTxLinks } from '@/config/externalTools';
@@ -65,14 +66,20 @@ import {
 } from './detail/styles';
 
 const getTxTypeText = (type: number): string => {
-  const types: Record<number, string> = {
-    0: 'Legacy',
-    1: 'EIP-2930',
-    2: 'EIP-1559',
-    3: 'EIP-4844 (Blob)',
-    4: 'EIP-7702',
-  };
-  return types[type] ?? `Type ${type}`;
+  switch (type) {
+    case 0:
+      return t('transactions.detail.txType.legacy');
+    case 1:
+      return t('transactions.detail.txType.eip2930');
+    case 2:
+      return t('transactions.detail.txType.eip1559');
+    case 3:
+      return t('transactions.detail.txType.eip4844');
+    case 4:
+      return t('transactions.detail.txType.eip7702');
+    default:
+      return t('transactions.detail.txType.unknown', { type });
+  }
 };
 
 const isTxNotFound = (error: unknown): boolean => {
@@ -83,6 +90,7 @@ const isTxNotFound = (error: unknown): boolean => {
 };
 
 export default function TransactionDetail() {
+  useLocale();
   const { params, router } = useMatched();
 
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
@@ -169,6 +177,10 @@ export default function TransactionDetail() {
     txBlockNumber === null ? undefined : finalityLabelFor(finalityHeads, Number(txBlockNumber));
   const headBlockNumber = headFeed?.latestBlockNumber;
 
+  const rawTxLabel = t('transactions.detail.rawTransaction');
+  const rawReceiptLabel = t('transactions.detail.rawReceipt');
+  const receiptPendingNote = t('transactions.detail.receiptPending');
+
   const rawJsonFetchers = useMemo<RawJsonFetcher[]>(() => {
     const requestRaw = (method: 'eth_getTransactionByHash' | 'eth_getTransactionReceipt') => {
       const load: RawJsonFetcher['load'] = async (signal?: AbortSignal) => {
@@ -181,15 +193,17 @@ export default function TransactionDetail() {
       return load;
     };
     return [
-      { label: 'Transaction', load: requestRaw('eth_getTransactionByHash') },
       {
-        label: 'Receipt',
+        label: rawTxLabel,
+        load: requestRaw('eth_getTransactionByHash'),
+      },
+      {
+        label: rawReceiptLabel,
         load: requestRaw('eth_getTransactionReceipt'),
-        note:
-          txBlockNumber === null ? 'No receipt yet — the transaction is still pending' : undefined,
+        note: txBlockNumber === null ? receiptPendingNote : undefined,
       },
     ];
-  }, [currentChainId, txHash, txBlockNumber]);
+  }, [currentChainId, txHash, txBlockNumber, rawTxLabel, rawReceiptLabel, receiptPendingNote]);
 
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/tx/${txHash}`, { replace: true });
@@ -212,15 +226,15 @@ export default function TransactionDetail() {
       <PageContainer>
         <div className={headerLinksRow}>
           <PageHeader
-            title="Transaction Details"
+            title={t('transactions.detail.title')}
             chainInfo={chainPageInfo(currentChainId)}
           />
           {txHash && <ExternalLinks links={getExternalTxLinks(currentChainId, txHash)} />}
         </div>
 
-        {!txHash && <ErrorState message="Invalid transaction hash or chain ID" />}
+        {!txHash && <ErrorState message={t('transactions.detail.invalidHash')} />}
 
-        {txHash && loading && <LoadingState message="Loading transaction information..." />}
+        {txHash && loading && <LoadingState message={t('transactions.detail.loading')} />}
 
         {txHash && error && isTxNotFound(error) && (
           <TxNotFoundCard
@@ -233,7 +247,7 @@ export default function TransactionDetail() {
 
         {txHash && error && !isTxNotFound(error) && (
           <ErrorState
-            message={errorMessage(error, 'Failed to fetch transaction information')}
+            message={errorMessage(error, t('transactions.detail.fetchFailed'))}
             onRetry={() => void refetch()}
           />
         )}
@@ -242,17 +256,17 @@ export default function TransactionDetail() {
           <div className={stackStyle}>
             <Card>
               <CardHeader>
-                <CardTitle>Transaction Details</CardTitle>
+                <CardTitle>{t('transactions.detail.title')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <InfoGrid>
-                  <InfoItem label="Transaction Hash">{txInfo.hash}</InfoItem>
-                  <InfoItem label="Status">
+                  <InfoItem label={t('transactions.field.hash')}>{txInfo.hash}</InfoItem>
+                  <InfoItem label={t('txCards.label.status')}>
                     <TxStatusBadge status={txInfo.status} hasBlock={txInfo.blockNumber !== null} />
                   </InfoItem>
-                  <InfoItem label="Block Number">
+                  <InfoItem label={t('blocks.field.blockNumber')}>
                     {txInfo.blockNumber === null ? (
-                      'Pending'
+                      t('ui.txStatus.pending')
                     ) : (
                       <TypedLink
                         to={`/chain/${currentChainId}/block/${txInfo.blockNumber}`}
@@ -263,7 +277,7 @@ export default function TransactionDetail() {
                     )}
                   </InfoItem>
                   {txInfo.blockNumber !== null && (
-                    <InfoItem label="Confirmations">
+                    <InfoItem label={t('transactions.field.confirmations')}>
                       <span className={confirmationsRowStyle}>
                         <ConfirmationCount
                           headNumber={headBlockNumber}
@@ -274,32 +288,34 @@ export default function TransactionDetail() {
                             variant={finalityLabel === 'finalized' ? 'default' : 'info'}
                             size="sm"
                           >
-                            {finalityLabel === 'finalized' ? 'Finalized' : 'Safe'}
+                            {finalityLabel === 'finalized'
+                              ? t('blocks.badge.finalized')
+                              : t('blocks.badge.safe')}
                           </Badge>
                         )}
                       </span>
                     </InfoItem>
                   )}
-                  <InfoItem label="Transaction Index">
-                    {txInfo.transactionIndex ?? 'Pending'}
+                  <InfoItem label={t('transactions.field.transactionIndex')}>
+                    {txInfo.transactionIndex ?? t('ui.txStatus.pending')}
                   </InfoItem>
-                  <InfoItem label="From">
+                  <InfoItem label={t('blocks.internalTxns.col.from')}>
                     <CopyableHash
                       value={txInfo.fromAddress}
                       href={`/chain/${currentChainId}/address/${txInfo.fromAddress}`}
                     />
                   </InfoItem>
-                  <InfoItem label="To">
+                  <InfoItem label={t('blocks.internalTxns.col.to')}>
                     {txInfo.toAddress ? (
                       <CopyableHash
                         value={txInfo.toAddress}
                         href={`/chain/${currentChainId}/address/${txInfo.toAddress}`}
                       />
                     ) : (
-                      'Contract Creation'
+                      t('transactions.detail.value.contractCreation')
                     )}
                   </InfoItem>
-                  <InfoItem label="Value">
+                  <InfoItem label={t('blocks.internalTxns.col.value')}>
                     <span title={`${txInfo.value} wei`}>
                       {formatValueByUnit(BigInt(txInfo.value), valueChain, valueUnit).text}
                     </span>{' '}
@@ -315,58 +331,59 @@ export default function TransactionDetail() {
                       />
                     )}
                   </InfoItem>
-                  <InfoItem label="Value Unit">
+                  <InfoItem label={t('transactions.field.valueUnit')}>
                     <UnitToggle symbol={valueChain.symbol} />
                   </InfoItem>
-                  <InfoItem label="Gas Limit">{formatGasString(txInfo.gasLimit)}</InfoItem>
+                  <InfoItem label={t('blocks.field.gasLimit')}>{formatGasString(txInfo.gasLimit)}</InfoItem>
                   {txInfo.gasUsed && (
-                    <InfoItem label="Gas Used">{formatGasString(txInfo.gasUsed)}</InfoItem>
+                    <InfoItem label={t('blocks.field.gasUsed')}>{formatGasString(txInfo.gasUsed)}</InfoItem>
                   )}
                   {txFeeWei !== null && (
-                    <InfoItem label="Transaction Fee">
+                    <InfoItem label={t('transactions.field.transactionFee')}>
                       <span title={`${txFeeWei} wei`}>
                         {formatValueByUnit(txFeeWei, valueChain, valueUnit).text}
                       </span>
                     </InfoItem>
                   )}
                   {txInfo.gasPrice && (
-                    <InfoItem label="Gas Price">{formatGasPrice(txInfo.gasPrice)} gwei</InfoItem>
+                    <InfoItem label={t('transactions.field.gasPrice')}>{formatGasPrice(txInfo.gasPrice)} gwei</InfoItem>
                   )}
                   {txInfo.maxFeePerGas && (
-                    <InfoItem label="Max Fee Per Gas">
+                    <InfoItem label={t('transactions.field.maxFeePerGas')}>
                       {formatGasPrice(txInfo.maxFeePerGas)} gwei
                     </InfoItem>
                   )}
                   {txInfo.maxPriorityFeePerGas && (
-                    <InfoItem label="Max Priority Fee Per Gas">
+                    <InfoItem label={t('transactions.field.maxPriorityFeePerGas')}>
                       {formatGasPrice(txInfo.maxPriorityFeePerGas)} gwei
                     </InfoItem>
                   )}
                   {txInfo.maxFeePerBlobGas && (
-                    <InfoItem label="Max Fee Per Blob Gas">
+                    <InfoItem label={t('transactions.field.maxFeePerBlobGas')}>
                       {formatGasPrice(txInfo.maxFeePerBlobGas)} gwei
                     </InfoItem>
                   )}
                   {txInfo.type === 3 && (
                     <>
-                      <InfoItem label="Blob Versioned Hashes">
+                      <InfoItem label={t('transactions.field.blobVersionedHashes')}>
                         {txInfo.blobVersionedHashes !== undefined &&
                           txInfo.blobVersionedHashes.length > 0 ? (
                               <span className={blobHashListStyle}>
                                 <span>
-                                  {`${txInfo.blobVersionedHashes.length} ${
-                                    txInfo.blobVersionedHashes.length === 1 ? 'blob' : 'blobs'
-                                  }`}
+                                  {tPlural(
+                                    'transactions.detail.blobCount',
+                                    txInfo.blobVersionedHashes.length,
+                                  )}
                                 </span>
                                 {txInfo.blobVersionedHashes.map(hash => (
                                   <span key={hash}>{hash}</span>
                                 ))}
                               </span>
                             ) : (
-                              'Not returned by this RPC'
+                              t('transactions.detail.blobsNotReturned')
                             )}
                       </InfoItem>
-                      <InfoItem label="Blob Payloads">
+                      <InfoItem label={t('transactions.field.blobPayloads')}>
                         <span className={blobHashListStyle}>
                           <a
                             className={linkStyle}
@@ -374,31 +391,32 @@ export default function TransactionDetail() {
                             target="_blank"
                             rel="noopener noreferrer"
                           >
-                            View blobs on Blobscan
+                            {t('transactions.detail.blobscanLink')}
                             <span className={topicLinkArrowStyle}>↗</span>
                           </a>
                           <span className={blobSidecarNoteStyle}>
-                            External site, not part of this explorer — blob payloads are not served
-                            by this RPC.
+                            {t('transactions.detail.blobscanNote')}
                           </span>
                         </span>
                       </InfoItem>
                     </>
                   )}
                   {txInfo.effectiveGasPrice && (
-                    <InfoItem label="Effective Gas Price">
+                    <InfoItem label={t('transactions.field.effectiveGasPrice')}>
                       {formatGasPrice(txInfo.effectiveGasPrice)} gwei
                     </InfoItem>
                   )}
-                  <InfoItem label="Nonce">{txInfo.nonce}</InfoItem>
-                  <InfoItem label="Transaction Type">{getTxTypeText(txInfo.type)}</InfoItem>
+                  <InfoItem label={t('txCards.label.nonce')}>{txInfo.nonce}</InfoItem>
+                  <InfoItem label={t('transactions.field.transactionType')}>
+                    {getTxTypeText(txInfo.type)}
+                  </InfoItem>
                   {txInfo.timestamp && (
-                    <InfoItem label="Timestamp">
+                    <InfoItem label={t('blocks.field.timestamp')}>
                       {formatDateTime(txInfo.timestamp)}
                     </InfoItem>
                   )}
                   {txInfo.contractAddress && (
-                    <InfoItem label="Created Contract">
+                    <InfoItem label={t('transactions.field.createdContract')}>
                       <TypedLink
                         to={`/chain/${currentChainId}/contract/${txInfo.contractAddress}`}
                         className={linkStyle}
@@ -466,7 +484,7 @@ export default function TransactionDetail() {
             {txInfo.logs.length > 0 && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Event Logs</CardTitle>
+                  <CardTitle>{t('transactions.detail.logsTitle')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {txInfo.logs.map((log, index) => (
@@ -511,7 +529,7 @@ export default function TransactionDetail() {
 
             <RawJsonCard
               identity={`${currentChainId}:${txInfo.hash}`}
-              title="Raw JSON"
+              title={t('blocks.detail.rawJsonTitle')}
               fetchers={rawJsonFetchers}
             />
           </div>

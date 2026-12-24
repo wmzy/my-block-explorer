@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/Badge';
+import { t, useLocale } from '@/i18n';
 
 export function TxStatusBadge({
   status,
@@ -7,23 +8,24 @@ export function TxStatusBadge({
   status: number | null | undefined;
   hasBlock: boolean;
 }) {
+  useLocale();
   if (status === 1) {
     return (
       <Badge variant="success" size="sm">
-        Success
+        {t('ui.txStatus.success')}
       </Badge>
     );
   }
   if (status === 0) {
     return (
       <Badge variant="error" size="sm">
-        Failed
+        {t('ui.txStatus.failed')}
       </Badge>
     );
   }
   return (
     <Badge variant="default" size="sm">
-      {hasBlock ? 'Unknown' : 'Pending'}
+      {hasBlock ? t('ui.txStatus.unknown') : t('ui.txStatus.pending')}
     </Badge>
   );
 }

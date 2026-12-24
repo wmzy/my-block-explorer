@@ -23,6 +23,15 @@ import {
   WATCH_FEED_ITEMS,
 } from '@/services/watch';
 import type { WatchFeedEvent } from '@/types/watch';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
+
+const PERMISSION_KEYS = {
+  unsupported: 'home.watch.permission.unsupported',
+  default: 'home.watch.permission.default',
+  granted: 'home.watch.permission.granted',
+  denied: 'home.watch.permission.denied',
+} as const;
 
 const MAX_TXS_SCANNED = 500;
 
@@ -209,7 +218,13 @@ const gapRow = css`
   }
 `;
 
+function webhookStatusLabel(status: string | null): string {
+  if (status === null) return t('home.watch.webhookPending');
+  return status === 'ok' ? t('home.watch.webhookOk') : status;
+}
+
 export default function Watchlist({ chainId, live }: { chainId: number; live: boolean }) {
+  useLocale();
   const [matches, setMatches] = useState<WatchlistMatch[]>([]);
   const [permission, setPermission] = useState<'unsupported' | NotificationPermission>(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
@@ -241,7 +256,7 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     void scanLiveBlock(chainId, block, new Set(watchedNow.map(entry => entry.toLowerCase())));
   });
 
-  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanFailed, setScanFailed] = useState(false);
 
   const scanLiveBlock = async (
     chainId: number,
@@ -257,12 +272,10 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
       });
       transactions = full.transactions;
     } catch {
-      setScanError(
-        'Live matching could not read the newest block — no match claim for it. The next block retries automatically.',
-      );
+      setScanFailed(true);
       return;
     }
-    setScanError(null);
+    setScanFailed(false);
     const found = findWatchedMatches(
       transactions.slice(0, MAX_TXS_SCANNED),
       watchedLower,
@@ -285,8 +298,12 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     if (permissionRef.current === 'granted') {
       for (const match of found) {
         try {
-          new Notification('Watchlist activity', {
-            body: `${formatAddress(match.address)} in block ${formatNumber(block.number)} · tx ${match.txHash}`,
+          new Notification(t('home.watch.notificationTitle'), {
+            body: t('home.watch.match', {
+              address: formatAddress(match.address),
+              block: formatNumber(block.number),
+              tx: match.txHash,
+            }),
             tag: `${chainId}-${match.txHash}-${match.address}`,
           });
         } catch {
@@ -297,34 +314,26 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
     }
   };
 
-  const permissionCopy: Record<'unsupported' | NotificationPermission, string> = {
-    unsupported: 'Browser notifications are not supported here — matches still appear below.',
-    default: 'Matches also appear below.',
-    granted: 'Notifications on.',
-    denied:
-      'Blocked by the browser — re-enable site notifications in the browser settings to get alerts. Matches still appear below.',
-  };
-
   return (
     <div data-testid="watchlist" className={panelCard}>
       {watched.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Watchlist — live matches</CardTitle>
+            <CardTitle>{t('home.watch.title')}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className={permissionRow}>
               {permission === 'default' && (
                 <Button variant="outline" size="sm" onClick={handleEnableNotifications}>
-                  Enable notifications
+                  {t('home.watch.enableNotifications')}
                 </Button>
               )}
-              <span>{permissionCopy[permission]}</span>
+              <span>{t(PERMISSION_KEYS[permission])}</span>
             </div>
 
-            {scanError !== null && (
+            {scanFailed && (
               <div className={note} role="status">
-                {scanError}
+                {t('home.watch.scanFailed')}
               </div>
             )}
 
@@ -335,26 +344,31 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
                     key={`${match.chainId}-${match.txHash}-${match.address}`}
                     className={matchRow}
                   >
-                    <TypedLink to={`/chain/${match.chainId}/address/${match.address}`}>
-                      {formatAddress(match.address)}
-                    </TypedLink>{' '}
-                    in block {formatNumber(match.blockNumber)} · tx{' '}
-                    <TypedLink to={`/chain/${match.chainId}/tx/${match.txHash}`}>
-                      {formatHash(match.txHash)}
-                    </TypedLink>
+                    {richMessage('home.watch.match', {
+                      address: (
+                        <TypedLink to={`/chain/${match.chainId}/address/${match.address}`}>
+                          {formatAddress(match.address)}
+                        </TypedLink>
+                      ),
+                      block: formatNumber(match.blockNumber),
+                      tx: (
+                        <TypedLink to={`/chain/${match.chainId}/tx/${match.txHash}`}>
+                          {formatHash(match.txHash)}
+                        </TypedLink>
+                      ),
+                    })}
                   </div>
                 ))}
               </div>
             )}
 
             <div className={note}>
-              Addresses come from the backend subscriptions below — one source of truth for both
-              halves. Matching runs only while this page is open, against live blocks pushed by the
-              SSE stream, looking at the from/to of each transaction in the newest blocks (first{' '}
-              {MAX_TXS_SCANNED} per block). The backend keeps watching while it runs, whether or not
-              a tab is open.
-              {!live &&
-                ' Live stream not connected — matching is inactive while the list updates by polling.'}
+              {!live
+                ? t('home.watch.noteJoin', {
+                    first: t('home.watch.sourceNote', { limit: MAX_TXS_SCANNED }),
+                    second: t('home.watch.streamDown'),
+                  })
+                : t('home.watch.sourceNote', { limit: MAX_TXS_SCANNED })}
             </div>
           </CardContent>
         </Card>
@@ -366,6 +380,7 @@ export default function Watchlist({ chainId, live }: { chainId: number; live: bo
 }
 
 function ServerWatchPanel({ chainId }: { chainId: number }) {
+  useLocale();
   const [apiBase, setApiBaseState] = useState(getApiBase);
   useEffect(() => onApiBaseChange(() => setApiBaseState(getApiBase())), []);
 
@@ -373,14 +388,10 @@ function ServerWatchPanel({ chainId }: { chainId: number }) {
     return (
       <Card className={serverSection}>
         <CardHeader>
-          <CardTitle>Watching (local backend)</CardTitle>
+          <CardTitle>{t('home.watch.serverTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className={offlineCard}>
-            Watching needs the local backend, which is not connected. Start the backend (or fix
-            its address in ⚙ RPC settings) to subscribe addresses; the backend keeps watching
-            while it runs, and this panel tails its feed.
-          </div>
+          <div className={offlineCard}>{t('home.watch.offline')}</div>
         </CardContent>
       </Card>
     );
@@ -389,14 +400,18 @@ function ServerWatchPanel({ chainId }: { chainId: number }) {
 }
 
 function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
+  useLocale();
   const subs = useWatchSubscriptions(chainId);
   const [busy, setBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<{
+    action: 'clearWebhook' | 'remove';
+    error: unknown;
+  } | null>(null);
   const [events, setEvents] = useState<WatchFeedEvent[]>([]);
   const [addressInput, setAddressInput, addressControl] = useControl('');
   const [labelInput, setLabelInput, labelControl] = useControl('');
   const [webhookInput, setWebhookInput, webhookControl] = useControl('');
-  const [addError, setAddError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<{ error: unknown } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -438,7 +453,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       setWebhookInput('');
       void subs.refetch();
     } catch (error) {
-      setAddError(describeApiError(error, 'Failed to add the subscription.'));
+      setAddError({ error });
     } finally {
       setBusy(false);
     }
@@ -451,7 +466,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       await saveWatchSubscription(chainId, address, label, '');
       void subs.refetch();
     } catch (error) {
-      setRemoveError(describeApiError(error, 'Failed to clear the webhook.'));
+      setRemoveError({ action: 'clearWebhook', error });
     } finally {
       setBusy(false);
     }
@@ -465,7 +480,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
       void subs.refetch();
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) {
-        setRemoveError(describeApiError(error, 'Failed to remove the subscription.'));
+        setRemoveError({ action: 'remove', error });
       } else {
         void subs.refetch();
       }
@@ -478,13 +493,10 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
     return (
       <Card className={serverSection}>
         <CardHeader>
-          <CardTitle>Watching (local backend)</CardTitle>
+          <CardTitle>{t('home.watch.serverTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className={offlineCard}>
-            The backend became unreachable — watching is unavailable until it comes back. Check
-            the backend process or its address in ⚙ RPC settings.
-          </div>
+          <div className={offlineCard}>{t('home.watch.unreachable')}</div>
         </CardContent>
       </Card>
     );
@@ -498,16 +510,35 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
   return (
     <Card className={serverSection}>
       <CardHeader>
-        <CardTitle>Watching (local backend)</CardTitle>
+        <CardTitle>{t('home.watch.serverTitle')}</CardTitle>
       </CardHeader>
       <CardContent>
         {subs.error !== undefined && (
           <div className={serverErrorRow}>
-            Could not load subscriptions — {describeApiError(subs.error, 'request failed', ADMIN_TOKEN_REQUIRED_MESSAGE)}.
+            {t('home.watch.loadFailed', {
+              reason: describeApiError(
+                subs.error,
+                t('home.watch.requestFailed'),
+                ADMIN_TOKEN_REQUIRED_MESSAGE,
+              ),
+            })}
           </div>
         )}
-        {removeError !== null && <div className={serverErrorRow}>{removeError}</div>}
-        {addError !== null && <div className={serverErrorRow}>{addError}</div>}
+        {removeError !== null && (
+          <div className={serverErrorRow}>
+            {describeApiError(
+              removeError.error,
+              removeError.action === 'clearWebhook'
+                ? t('home.watch.clearWebhookFailed')
+                : t('home.watch.removeFailed'),
+            )}
+          </div>
+        )}
+        {addError !== null && (
+          <div className={serverErrorRow}>
+            {describeApiError(addError.error, t('home.watch.addFailed'))}
+          </div>
+        )}
 
         <form
           className={formRow}
@@ -517,28 +548,28 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
           }}
         >
           <Input
-            placeholder="0x… address to watch"
+            placeholder={t('home.watch.addressPlaceholder')}
             value={addressControl}
-            aria-label="Address to watch"
+            aria-label={t('home.watch.addressLabel')}
           />
           <Input
             className={labelField}
-            placeholder="Label (optional)"
+            placeholder={t('home.watch.labelPlaceholder')}
             value={labelControl}
-            aria-label="Watch label"
+            aria-label={t('home.watch.labelAria')}
           />
           <Input
             className={webhookField}
-            placeholder="Webhook URL (optional, Discord supported)"
+            placeholder={t('home.watch.webhookPlaceholder')}
             value={webhookControl}
-            aria-label="Webhook URL"
+            aria-label={t('home.watch.webhookAria')}
           />
           <Button variant="outline" disabled={busy || addressInput.trim() === ''} onClick={() => void handleAdd()}>
-            Add
+            {t('home.watch.add')}
           </Button>
         </form>
         {isDiscordWebhookUrl(webhookInput.trim()) && (
-          <div className={discordHint}>Discord webhook detected — sends an embed</div>
+          <div className={discordHint}>{t('home.watch.discordHint')}</div>
         )}
 
         {subscriptionRows !== undefined && subscriptionRows.length > 0 && (
@@ -548,7 +579,10 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
                 <div className={entryMain}>
                   <TypedLink to={`/chain/${chainId}/address/${row.address}`} title={row.address}>
                     {row.label !== null && row.label !== ''
-                      ? `${row.label} · ${formatAddress(row.address)}`
+                      ? t('home.watch.labeledAddress', {
+                          label: row.label,
+                          address: formatAddress(row.address),
+                        })
                       : formatAddress(row.address)}
                   </TypedLink>
                   {row.webhookUrl !== null && (
@@ -561,22 +595,24 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
                       )}
                       title={row.webhookUrl}
                     >
-                      webhook{' '}
-                      {row.webhookStatus === null
-                        ? 'pending'
-                        : row.webhookStatus === 'ok'
-                          ? 'ok'
-                          : row.webhookStatus}
-                      {row.webhookLastAt !== null &&
-                        ` · last ${formatRelativeTime(row.webhookLastAt)}`}
+                      {row.webhookLastAt !== null
+                        ? t('home.watch.webhookStatusLast', {
+                            status: webhookStatusLabel(row.webhookStatus),
+                            time: formatRelativeTime(row.webhookLastAt),
+                          })
+                        : t('home.watch.webhookStatus', {
+                            status: webhookStatusLabel(row.webhookStatus),
+                          })}
                     </span>
                   )}
                 </div>
                 <span className={rowActions}>
                   <span className={cursorMeta}>
                     {row.lastProcessedBlock !== null
-                      ? `through block ${formatNumber(row.lastProcessedBlock)}`
-                      : 'starting at the next block'}
+                      ? t('home.watch.throughBlock', {
+                          block: formatNumber(row.lastProcessedBlock),
+                        })
+                      : t('home.watch.startNext')}
                   </span>
                   {row.webhookUrl !== null && (
                     <Button
@@ -585,7 +621,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
                       disabled={busy}
                       onClick={() => void handleClearWebhook(row.address, row.label)}
                     >
-                      Clear webhook
+                      {t('home.watch.clearWebhook')}
                     </Button>
                   )}
                   <Button
@@ -594,7 +630,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
                     disabled={busy}
                     onClick={() => void handleRemove(row.address)}
                   >
-                    Remove
+                    {t('home.watch.remove')}
                   </Button>
                 </span>
               </div>
@@ -609,29 +645,26 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
                 {event.kind === 'gap' ? (
                   event.message
                 ) : (
-                  <>
-                    <TypedLink to={`/chain/${event.chainId}/address/${event.address}`}>
-                      {formatAddress(event.address)}
-                    </TypedLink>{' '}
-                    in block {formatNumber(event.blockNumber)} · tx{' '}
-                    <TypedLink to={`/chain/${event.chainId}/tx/${event.txHash}`}>
-                      {formatHash(event.txHash ?? '')}
-                    </TypedLink>
-                  </>
+                  richMessage('home.watch.match', {
+                    address: (
+                      <TypedLink to={`/chain/${event.chainId}/address/${event.address}`}>
+                        {formatAddress(event.address)}
+                      </TypedLink>
+                    ),
+                    block: formatNumber(event.blockNumber),
+                    tx: (
+                      <TypedLink to={`/chain/${event.chainId}/tx/${event.txHash}`}>
+                        {formatHash(event.txHash ?? '')}
+                      </TypedLink>
+                    ),
+                  })
                 )}
               </div>
             ))}
           </div>
         )}
 
-        <div className={note}>
-          Watching runs while your local backend runs; browser notifications arrive while an
-          explorer tab is open. Gaps wider than 200 blocks are skipped and reported. Watching starts
-          at the moment you subscribe — it never walks history. Webhook delivery also runs from the
-          backend while it runs: each watched event is POSTed once (5s timeout, one retry), and each
-          row shows the recorded outcome of its latest delivery — it does not retry until you re-put
-          the subscription.
-        </div>
+        <div className={note}>{t('home.watch.backendNote')}</div>
       </CardContent>
     </Card>
   );

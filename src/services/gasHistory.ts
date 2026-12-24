@@ -1,6 +1,7 @@
 import { createRpcClient } from '@/util/realTimeData';
 import { formatNumber } from '@/util/format';
 import { isMethodUnsupportedMessage } from '@/util/errorHandler';
+import { t } from '@/i18n';
 
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 import { GWEI } from '@/util/units';
@@ -71,9 +72,13 @@ export function formatGwei(value: number): string {
 
 export function gasWindowLabel(oldestBlock: number, newestBlock: number): string {
   const count = newestBlock - oldestBlock + 1;
-  if (count <= 0) return 'no blocks';
-  const noun = count === 1 ? 'block' : 'blocks';
-  return `last ${formatNumber(count)} ${noun} · #${formatNumber(oldestBlock)}–#${formatNumber(newestBlock)}`;
+  if (count <= 0) return t('home.gas.windowNoBlocks');
+  const key = count === 1 ? 'home.gas.window.one' : 'home.gas.window.other';
+  return t(key, {
+    count: formatNumber(count),
+    oldest: formatNumber(oldestBlock),
+    newest: formatNumber(newestBlock),
+  });
 }
 
 function usableRewardSample(

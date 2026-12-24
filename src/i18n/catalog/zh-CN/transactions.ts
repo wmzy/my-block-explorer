@@ -1,0 +1,107 @@
+import type { TransactionsMessages } from '../en/transactions';
+
+export const transactions: { [K in keyof TransactionsMessages]: string } = {
+  // 列头与摘要字段：交易列表、待处理表和详情页共用同一套词汇。
+  'transactions.field.txnHash': '交易哈希',
+  'transactions.field.hash': '交易哈希',
+  'transactions.field.ageUnavailable': '—',
+  'transactions.field.confirmations': '确认数',
+  'transactions.field.transactionIndex': '交易索引',
+  'transactions.field.valueUnit': '数值单位',
+  'transactions.field.transactionFee': '交易手续费',
+  'transactions.field.gasPrice': 'gas 价格',
+  'transactions.field.maxFeePerGas': '每 gas 最高费用',
+  'transactions.field.maxPriorityFeePerGas': '每 gas 最高优先费',
+  'transactions.field.maxFeePerBlobGas': '每 blob gas 最高费用',
+  'transactions.field.blobVersionedHashes': 'Blob 版本化哈希',
+  'transactions.field.blobPayloads': 'Blob 负载数据',
+  'transactions.field.effectiveGasPrice': '生效 gas 价格',
+  'transactions.field.transactionType': '交易类型',
+  'transactions.field.createdContract': '创建的合约',
+
+  // 交易列表。
+  'transactions.list.titleAnchored': '交易 · 锚定于区块 #{block}',
+  'transactions.list.showLatest': '显示最新',
+  'transactions.list.notice.invalidBlock': '已忽略无效的区块参数——正在显示最新交易',
+  'transactions.list.notice.futureAnchor': '锚定区块 {block} 尚未产生——正在显示最近的更早交易',
+  'transactions.list.fetchFailed': '获取交易失败',
+  'transactions.list.empty.scannedRange': '扫描范围内没有交易——前往更早的区块继续',
+  'transactions.list.empty.none': '未找到交易',
+
+  // 方法列。
+  'transactions.method.noInputData': '无输入数据',
+  'transactions.method.noSelector': '输入数据中没有有效的 4 字节选择器',
+  'transactions.method.creationTitle': '合约创建——输入是部署代码，不是方法调用',
+  'transactions.method.creation': '合约创建',
+
+  // 待处理交易页。
+  'transactions.pending.title': '待处理交易',
+  'transactions.pending.broadcastLink': '广播已签名的交易 →',
+  'transactions.pending.poolUnavailable': '待处理池不可用',
+  'transactions.pending.poolUnsupportedNote':
+    '是否开放待处理池由节点运营者决定——本浏览器使用的端点不公开其 txpool。链本身没有问题；只是这里无法提供待处理列表。',
+  'transactions.pending.fetchFailed': '获取待处理池失败',
+  'transactions.pending.mempoolNote':
+    '待处理池条目不带时间戳，因此不显示时间列。此列表是此节点对待处理池（mempool）的自身视图——其他节点可能持有不同的条目，且出现在列表中并不保证会被打包进区块。',
+  'transactions.pending.counts': '{pending} 笔待处理 · {queued} 笔排队中',
+  'transactions.pending.truncated': '显示 {total} 笔待处理交易中的前 {shown} 笔',
+  'transactions.pending.flatList': '平铺列表',
+  'transactions.pending.groupConflicts': '按冲突分组',
+  'transactions.pending.empty': '没有待处理交易——此节点的待处理池当前为空',
+  'transactions.pending.groupHeader': '{from} · nonce {nonce} · {size} 笔相互竞争的交易——可能获胜者排在前面',
+  'transactions.pending.replaceable': '可替换',
+  'transactions.pending.contractCreation': '合约创建',
+  'transactions.pending.conflictTitle': '{size} 笔交易争夺同一发送方和 nonce——{winner} 目前最有可能获胜',
+  'transactions.pending.analysis.empty': '待处理池快照为空',
+  'transactions.pending.analysis.summary':
+    '{pending} 笔待处理 · {accounts} {accountUnit} · {conflicts} {conflictUnit} · {caps} · {tips}',
+  'transactions.pending.analysis.unit.account.one': '个账户',
+  'transactions.pending.analysis.unit.account.other': '个账户',
+  'transactions.pending.analysis.unit.conflict.one': '组可替换冲突',
+  'transactions.pending.analysis.unit.conflict.other': '组可替换冲突',
+  'transactions.pending.analysis.caps': '费用上限 最小 {min} · p25 {p25} · 中位数 {median} · 最大 {max} gwei',
+  'transactions.pending.analysis.capsMissing': '费用上限——未报告费用数据',
+  'transactions.pending.analysis.tips': '小费（仅 1559）p25 {p25} · 中位数 {median} gwei',
+  'transactions.pending.analysis.tipsMissing': '小费（仅 1559）——没有 EIP-1559 条目',
+  'transactions.pending.derivation': '基于此节点当前的待处理池快照推导——其他节点的视图可能不同。',
+  'transactions.pending.derivationTruncated':
+    '基于此节点当前的待处理池快照推导（显示 {total} 个条目中的前 {shown} 个）——其他节点的视图可能不同。',
+
+  // 交易详情外壳。
+  'transactions.detail.title': '交易详情',
+  'transactions.detail.invalidHash': '无效的交易哈希或链 ID',
+  'transactions.detail.loading': '正在加载交易信息…',
+  'transactions.detail.fetchFailed': '获取交易信息失败',
+  'transactions.detail.value.contractCreation': '合约创建',
+  'transactions.detail.txType.legacy': '传统（Legacy）',
+  'transactions.detail.txType.eip2930': 'EIP-2930',
+  'transactions.detail.txType.eip1559': 'EIP-1559',
+  'transactions.detail.txType.eip4844': 'EIP-4844 (Blob)',
+  'transactions.detail.txType.eip7702': 'EIP-7702',
+  'transactions.detail.txType.unknown': '类型 {type}',
+  'transactions.detail.blobCount.one': '{count} 个 blob',
+  'transactions.detail.blobCount.other': '{count} 个 blob',
+  'transactions.detail.blobsNotReturned': '此 RPC 未返回',
+  'transactions.detail.blobscanLink': '在 Blobscan 上查看 blob',
+  'transactions.detail.blobscanNote': '外部站点，不属于本浏览器——此 RPC 不提供 blob 负载数据。',
+  'transactions.detail.logsTitle': '事件日志',
+  'transactions.detail.rawTransaction': '交易',
+  'transactions.detail.rawReceipt': '回执',
+  'transactions.detail.receiptPending': '尚无回执——该交易仍在等待确认',
+
+  // 调用追踪卡片。
+  'transactions.trace.title': '调用追踪',
+  'transactions.trace.meta': '{calls} 次调用 · 深度 {depth}',
+  'transactions.trace.fetching': '正在获取调用追踪…',
+  'transactions.trace.unsupported':
+    '此 RPC 不支持调用追踪——该端点未实现 debug_traceTransaction。此页面上的其他内容不受影响。',
+  'transactions.trace.empty': '未记录任何调用。',
+  'transactions.trace.fetchFailed': '无法从此 RPC 获取调用追踪。',
+  'transactions.trace.mode.decoded': '已解码',
+  'transactions.trace.mode.raw': '原始',
+  'transactions.trace.abiPending': '正在解析合约 ABI…',
+  'transactions.trace.abiTimeout': 'ABI 查找在 {seconds} 秒后停止——{count} 个地址仅显示选择器。',
+  'transactions.trace.targetNotReported': '未报告目标',
+  'transactions.trace.nestedRef': '→ 调用 #{index}',
+  'transactions.trace.returns': '→ 返回',
+};

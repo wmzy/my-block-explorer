@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/LazyCollapsibleHeader';
 import { UsdValue } from '@/components/ui/UsdValue';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
 import {
   nativeAmountToUsd,
   tokenAmountToUsd,
@@ -43,12 +44,6 @@ import {
   transferArrowStyle,
 } from './styles';
 
-const UNSUPPORTED_TEXT =
-  'Balance changes unavailable — this RPC does not support state tracing. Token rows are not shown on their own because native changes cannot be read.';
-const CAVEAT_TEXT =
-  'Only balances this transaction touched. Token rows are net changes from Transfer events; token balances before and after are not read.';
-const TOKEN_BEFORE_AFTER_TITLE =
-  'Token balances before and after are not read; only the change is.';
 const MINUS = '−';
 const PLUS = '+';
 const DASH = '—';
@@ -114,11 +109,15 @@ function ChangeCell({
   nativeDecimals: number;
   tokenMeta: TokenMetadata | undefined;
 }) {
+  useLocale();
   const magnitude = absBigInt(row.delta);
   if (row.kind === 'native') {
     const label = signedAmount(row.delta, formatValuePrecise(magnitude, symbol, nativeDecimals));
     return (
-      <td className={balanceChangesAmountStyle} title={`${row.delta.toString()} wei`}>
+      <td
+        className={balanceChangesAmountStyle}
+        title={t('txCards.unit.weiTitle', { value: row.delta.toString() })}
+      >
         {label}
       </td>
     );
@@ -127,9 +126,14 @@ function ChangeCell({
     const decimals = tokenMeta?.decimals;
     const tokenSymbol = tokenMeta?.symbol;
     if (decimals === null || decimals === undefined) {
-      const rawLabel = `${signedAmount(row.delta, magnitude.toString())} (raw units)`;
+      const rawLabel = t('txCards.unit.rawUnits', {
+        amount: signedAmount(row.delta, magnitude.toString()),
+      });
       return (
-        <td className={balanceChangesAmountStyle} title={`${row.delta.toString()} base units`}>
+        <td
+          className={balanceChangesAmountStyle}
+          title={t('txCards.unit.baseUnitsTitle', { value: row.delta.toString() })}
+        >
           {rawLabel}
         </td>
       );
@@ -140,7 +144,10 @@ function ChangeCell({
       `${formatAmountPrecise(magnitude, decimals)}${symbolSuffix}`,
     );
     return (
-      <td className={balanceChangesAmountStyle} title={`${row.delta.toString()} base units`}>
+      <td
+        className={balanceChangesAmountStyle}
+        title={t('txCards.unit.baseUnitsTitle', { value: row.delta.toString() })}
+      >
         {label}
       </td>
     );
@@ -159,10 +166,11 @@ function BeforeAfterCell({
   symbol: string;
   nativeDecimals: number;
 }) {
+  useLocale();
   if (row.kind !== 'native') {
     return (
       <td className={balanceChangesAmountStyle}>
-        <span className={stateDiffMutedStyle} title={TOKEN_BEFORE_AFTER_TITLE}>
+        <span className={stateDiffMutedStyle} title={t('txCards.balance.tokenBeforeAfterTitle')}>
           {DASH}
         </span>
       </td>
@@ -170,11 +178,11 @@ function BeforeAfterCell({
   }
   return (
     <td className={balanceChangesAmountStyle}>
-      <span title={`${row.from.toString()} wei`}>
+      <span title={t('txCards.unit.weiTitle', { value: row.from.toString() })}>
         {formatValuePrecise(row.from, symbol, nativeDecimals)}
       </span>{' '}
       <Arrow />{' '}
-      <span title={`${row.to.toString()} wei`}>
+      <span title={t('txCards.unit.weiTitle', { value: row.to.toString() })}>
         {formatValuePrecise(row.to, symbol, nativeDecimals)}
       </span>
     </td>
@@ -226,6 +234,7 @@ function BalanceChangesTable({
   chainId: number;
   groups: BalanceChangeGroup[];
 }) {
+  useLocale();
   const symbol = getChainSymbol(chainId);
   const nativeDecimals = getNativeDecimals(chainId);
   const metadata = useTokenMetadata(chainId, tokenDescriptors(groups));
@@ -233,14 +242,14 @@ function BalanceChangesTable({
   const erc20Prices = useTokenUsdPrices(chainId, erc20Tokens(groups));
 
   return (
-    <DataTable ariaLabel="Balance changes">
+    <DataTable ariaLabel={t('txCards.balance.tableLabel')}>
       <thead>
         <tr>
-          <th>Address</th>
-          <th>Asset</th>
-          <th>Change</th>
-          <th>Before → After</th>
-          <th>USD</th>
+          <th>{t('txCards.col.address')}</th>
+          <th>{t('txCards.col.asset')}</th>
+          <th>{t('txCards.col.change')}</th>
+          <th>{t('txCards.col.beforeAfter')}</th>
+          <th>{t('txCards.col.usd')}</th>
         </tr>
       </thead>
       <tbody>
@@ -308,6 +317,7 @@ export function BalanceChangesCard({
   txHash: string;
   transfers: DecodedTokenTransfer[];
 }) {
+  useLocale();
   const [state, setState] = useState<CardState>({ phase: 'idle' });
 
   const {
@@ -343,7 +353,10 @@ export function BalanceChangesCard({
   const headerMeta =
     groups === null
       ? null
-      : `${groups.length} addresses · ${groups.reduce((total, group) => total + group.rows.length, 0)} changes`;
+      : t('txCards.balance.meta', {
+          addresses: groups.length,
+          changes: groups.reduce((total, group) => total + group.rows.length, 0),
+        });
 
   return (
     <Card>
@@ -355,7 +368,7 @@ export function BalanceChangesCard({
           testId="balance-changes-header"
         >
           <div className={lazyHeaderTitleRowStyle}>
-            <CardTitle>Balance Changes</CardTitle>
+            <CardTitle>{t('txCards.balance.title')}</CardTitle>
             {headerMeta !== null && <span className={lazyHeaderMetaStyle}>{headerMeta}</span>}
           </div>
         </LazyCollapsibleHeader>
@@ -363,33 +376,33 @@ export function BalanceChangesCard({
       {expanded && (
         <CardContent>
           {state.phase === 'loading' && (
-            <p className={stateDiffMutedStyle}>Fetching balance changes…</p>
+            <p className={stateDiffMutedStyle}>{t('txCards.balance.fetching')}</p>
           )}
           {state.phase === 'unsupported' && (
             <p className={stateDiffMutedStyle} data-testid="balance-changes-unsupported">
-              {UNSUPPORTED_TEXT}
+              {t('txCards.balance.unsupported')}
             </p>
           )}
           {state.phase === 'error' && (
             <ErrorState
               message={
                 state.timedOut
-                  ? `This RPC did not return balance changes within ${STATE_DIFF_BUDGET_MS / 1000} seconds.`
-                  : 'Failed to fetch balance changes from this RPC.'
+                  ? t('txCards.balance.timeout', { seconds: STATE_DIFF_BUDGET_MS / 1000 })
+                  : t('txCards.balance.fetchFailed')
               }
               onRetry={() => void runFetch()}
             />
           )}
           {groups !== null && groups.length === 0 && (
             <p className={stateDiffMutedStyle} data-testid="balance-changes-empty">
-              No balance changes reported.
+              {t('txCards.balance.empty')}
             </p>
           )}
           {groups !== null && groups.length > 0 && (
             <>
               <BalanceChangesTable chainId={chainId} groups={groups} />
               <p className={replayCaveatStyle} data-testid="balance-changes-caveat">
-                {CAVEAT_TEXT}
+                {t('txCards.balance.caveat')}
               </p>
             </>
           )}

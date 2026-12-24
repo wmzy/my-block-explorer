@@ -27,7 +27,8 @@ import {
 } from '../util/rpcConfigService';
 import { parseBackup, planRestore, type RestorePlan } from '@/util/localBackup';
 import { readStorageItem } from '@/util/storageAccess';
-import { setLocale, t, useLocale, type Locale } from '@/i18n';
+import { setLocale, t, tPlural, useLocale, type Locale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 import {
   collectBackupParts,
   executeRestore,
@@ -406,6 +407,23 @@ type Props = {
   onConfigSaved?: () => void;
 };
 
+function describeStoragePlan(plan: RestorePlan): string {
+  const summary = t('rpcConfig.backup.planStorage', { count: plan.storageWrites.length });
+  const overwrites = plan.storageWrites.filter(write => write.overwrites).length;
+  return overwrites > 0
+    ? t('rpcConfig.backup.planStorageOverwrites', { plan: summary, overwrites })
+    : summary;
+}
+
+function summarizeStorageRestore(report: RestoreReport): string {
+  const { written, failures } = report.storage;
+  const summary =
+    failures.length > 0
+      ? t('rpcConfig.backup.reportStorageWithFailures', { written, failed: failures.length })
+      : t('rpcConfig.backup.reportStorage', { written });
+  return written > 0 ? t('rpcConfig.backup.reportStorageWithReload', { summary }) : summary;
+}
+
 export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Props) {
   const [isOpen, setOpen, isOpenControl] = useControl(open, false);
 
@@ -474,15 +492,13 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
     try {
       await get('/api/sql/tables');
-      toast.success('Admin token saved & verified.');
+      toast.success(t('rpcConfig.adminToken.toastSaved'));
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
-        toast.danger(
-          'Token saved, but the server rejected it — wrong token, or the server has no ADMIN_TOKEN configured.',
-        );
+        toast.danger(t('rpcConfig.adminToken.toastRejected'));
       } else {
         toast.danger(
-          error instanceof ApiError ? error.message : 'Admin token saved, but verification failed.',
+          error instanceof ApiError ? error.message : t('rpcConfig.adminToken.toastVerifyFailed'),
         );
       }
     }
@@ -495,7 +511,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     setAdminTokenStored(false);
     setAdminTokenInput('');
     setSaveForbidden(false);
-    toast.success('Admin token cleared.');
+    toast.success(t('rpcConfig.adminToken.toastCleared'));
     await loadCurrentConfig();
   };
 
@@ -505,14 +521,14 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     setIpfsGateway(gateway);
     setIpfsGatewayInput(gateway);
     setIpfsGatewayStored(gateway);
-    toast.success('IPFS gateway saved.');
+    toast.success(t('rpcConfig.ipfs.toastSaved'));
   };
 
   const handleResetIpfsGateway = () => {
     setIpfsGateway('');
     setIpfsGatewayStored(DEFAULT_IPFS_GATEWAY);
     setIpfsGatewayInput(DEFAULT_IPFS_GATEWAY);
-    toast.success(`IPFS gateway reset to ${DEFAULT_IPFS_GATEWAY}.`);
+    toast.success(t('rpcConfig.ipfs.toastReset', { gateway: DEFAULT_IPFS_GATEWAY }));
   };
 
   const handleExportBackup = async () => {
@@ -522,13 +538,15 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       const parts = await collectBackupParts();
       exportBackupFile(parts);
       if (parts.notes && parts.notes.length > 0) {
-        toast.success(`Backup exported — with notes:\n${parts.notes.join('\n')}`);
+        toast.success(
+          t('rpcConfig.backup.toastExportedWithNotes', { notes: parts.notes.join('\n') }),
+        );
       } else {
-        toast.success('Backup exported to explorer-backup.json.');
+        toast.success(t('rpcConfig.backup.toastExported'));
       }
     } catch (error) {
       console.error('Backup export failed:', error);
-      toast.danger('Backup export failed.');
+      toast.danger(t('rpcConfig.backup.toastExportFailed'));
     } finally {
       setBackupBusy(false);
     }
@@ -549,7 +567,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
     try {
       text = await file.text();
     } catch {
-      setBackupMessage('The file could not be read.');
+      setBackupMessage(t('rpcConfig.backup.messageFileUnreadable'));
       return;
     }
     const parsed = parseBackup(text);
@@ -573,7 +591,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       setPendingRestoreNotes([]);
     } catch (error) {
       console.error('Restore failed:', error);
-      setBackupMessage(errorMessage(error, 'Restore failed.'));
+      setBackupMessage(errorMessage(error, t('rpcConfig.backup.messageRestoreFailed')));
     } finally {
       setRestoring(false);
     }
@@ -599,24 +617,23 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       setTestResult(result);
 
       if (result.status === 'failed') {
-        toast.danger(
-          `RPC test failed: ${result.error}\n\nRecommended to verify RPC using:\ncast chain-id --rpc-url ${url}\ncast block-number --rpc-url ${url}`,
-        );
+        toast.danger(t('rpcConfig.custom.toastTestFailed', { error: String(result.error), url }));
         return;
       }
 
       if (result.detectedChainId && result.detectedChainId !== chainId) {
         toast.danger(
-          `Chain ID mismatch!\nExpected: ${chainId}\nActual: ${result.detectedChainId}\n\nPlease confirm the RPC URL corresponds to the correct chain.`,
+          t('rpcConfig.custom.toastChainMismatch', {
+            expected: chainId,
+            actual: result.detectedChainId,
+          }),
         );
         return;
       }
 
       if (!result.supportsHistory) {
         // eslint-disable-next-line no-alert
-        const confirmContinue = window.confirm(
-          'Warning: This RPC node does not support historical block data queries, which may affect contract creation info and other features.\n\nDo you want to continue saving anyway?',
-        );
+        const confirmContinue = window.confirm(t('rpcConfig.custom.confirmNoHistory'));
         if (!confirmContinue) {
           return;
         }
@@ -626,7 +643,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       if (finalMaxEventRange && finalMaxEventRange > 10000) {
         // eslint-disable-next-line no-alert
         const confirmRange = window.confirm(
-          `Event query range set to ${finalMaxEventRange} blocks, which may cause query timeout.\n\nRecommended setting is below 5000. Continue anyway?`,
+          t('rpcConfig.custom.confirmLargeRange', { count: finalMaxEventRange }),
         );
         if (!confirmRange) {
           return;
@@ -648,7 +665,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       setCustomUrl('');
       setCustomMaxEventRange('');
 
-      toast.success('RPC configuration saved successfully!');
+      toast.success(t('rpcConfig.custom.toastSaved'));
     } catch (error) {
       console.error('Failed to save config:', error);
       if (error instanceof ApiError && error.status === 403) {
@@ -660,7 +677,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         toast.danger(
           error instanceof ApiError && error.status === 403 && error.message
             ? error.message
-            : 'Failed to save configuration. Please check your network connection.',
+            : t('rpcConfig.custom.toastSaveFailed'),
         );
       }
     } finally {
@@ -670,9 +687,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
   const handleRemoveConfig = async () => {
     /* eslint-disable no-alert */
-    const confirmed = window.confirm(
-      'Are you sure you want to remove the custom RPC configuration? It will revert to using the default node.',
-    );
+    const confirmed = window.confirm(t('rpcConfig.status.confirmRemove'));
     /* eslint-enable no-alert */
     if (!confirmed) {
       return;
@@ -683,7 +698,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       setSaveForbidden(false);
       await loadCurrentConfig();
       onConfigSaved?.();
-      toast.success('Reverted to default RPC node.');
+      toast.success(t('rpcConfig.status.toastReverted'));
     } catch (error) {
       console.error('Failed to remove config:', error);
       if (error instanceof ApiError && error.status === 403) {
@@ -692,7 +707,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
       toast.danger(
         error instanceof ApiError && error.status === 403 && error.message
           ? error.message
-          : 'Failed to remove configuration.',
+          : t('rpcConfig.status.toastRemoveFailed'),
       );
     }
   };
@@ -712,33 +727,33 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   return (
     <Dialog open={isOpenControl} onClose={handleClose} className={dialogContent}>
       <div className={headerStyles}>
-        <h2>{chainName} RPC Configuration</h2>
+        <h2>{t('rpcConfig.title', { chainName })}</h2>
         <button onClick={handleClose}>×</button>
       </div>
 
       <div className={sectionStyles}>
-        <h3>Current status</h3>
+        <h3>{t('rpcConfig.status.heading')}</h3>
         <div className={currentConfigStyles}>
           {currentConfig ? (
             <>
-              <div className="status custom">✅ Using a custom RPC node</div>
+              <div className="status custom">{t('rpcConfig.status.usingCustom')}</div>
               <div className={configNameStyles}>
                 <div className={configNameLabelStyles}>{currentConfig.name}</div>
                 <div className="url">{currentConfig.url}</div>
                 {currentConfig.maxEventRange && (
                   <div className={configRangeNoteStyles}>
-                    📊 Event query range: {currentConfig.maxEventRange} blocks
+                    {t('rpcConfig.status.eventRange', { count: currentConfig.maxEventRange })}
                   </div>
                 )}
               </div>
               <div className="actions">
                 <button className="btn danger small" onClick={handleRemoveConfig}>
-                  Revert to default
+                  {t('rpcConfig.status.revert')}
                 </button>
               </div>
             </>
           ) : (
-            <div className="status default">🔄 Using the default RPC node</div>
+            <div className="status default">{t('rpcConfig.status.usingDefault')}</div>
           )}
         </div>
       </div>
@@ -747,8 +762,8 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         <>
           {presets.length > 0 && (
             <div className={sectionStyles}>
-              <h3>Recommended nodes</h3>
-              <p>Pick a trusted RPC provider for better speed and stability</p>
+              <h3>{t('rpcConfig.recommended.heading')}</h3>
+              <p>{t('rpcConfig.recommended.description')}</p>
               <div className={presetStyles}>
                 {presets.map((preset, index) => (
                   <div
@@ -771,64 +786,59 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
           )}
 
           <div className={sectionStyles}>
-            <h3>Custom node</h3>
-            <p>If you have a private RPC node or one from another provider</p>
+            <h3>{t('rpcConfig.custom.heading')}</h3>
+            <p>{t('rpcConfig.custom.description')}</p>
             <div className={buttonStyles}>
               <button className="btn secondary" onClick={() => setShowCustomForm(true)}>
-                Add custom RPC
+                {t('rpcConfig.custom.add')}
               </button>
             </div>
-            <div className={globalEffectHintStyles}>
-              Saved RPC configs apply to this backend for ALL users, not just this browser.
-            </div>
+            <div className={globalEffectHintStyles}>{t('rpcConfig.custom.globalEffectHint')}</div>
           </div>
         </>
       )}
 
       {showCustomForm && (
         <div className={sectionStyles}>
-          <h3>Add a custom RPC node</h3>
-          <div className={globalEffectHintStyles}>
-            Saved RPC configs apply to this backend for ALL users, not just this browser.
-          </div>
+          <h3>{t('rpcConfig.custom.formHeading')}</h3>
+          <div className={globalEffectHintStyles}>{t('rpcConfig.custom.globalEffectHint')}</div>
           <form onSubmit={handleCustomSubmit} className={customFormStyles}>
             <div className="form-group">
-              <label htmlFor={`${customFormId}-name`}>Node name</label>
+              <label htmlFor={`${customFormId}-name`}>{t('rpcConfig.custom.nameLabel')}</label>
               <input
                 id={`${customFormId}-name`}
                 type="text"
                 value={customName}
                 onChange={e => setCustomName(e.target.value)}
-                placeholder="e.g. My private node"
+                placeholder={t('rpcConfig.custom.namePlaceholder')}
                 required
               />
             </div>
             <div className="form-group">
-              <label htmlFor={`${customFormId}-url`}>RPC URL</label>
+              <label htmlFor={`${customFormId}-url`}>{t('rpcConfig.custom.urlLabel')}</label>
               <input
                 id={`${customFormId}-url`}
                 type="url"
                 value={customUrl}
                 onChange={e => setCustomUrl(e.target.value)}
-                placeholder="https://your-rpc-endpoint.com"
+                placeholder={t('rpcConfig.custom.urlPlaceholder')}
                 required
               />
             </div>
             <div className="form-group">
-              <label htmlFor={`${customFormId}-max-range`}>Max event query range (optional)</label>
+              <label htmlFor={`${customFormId}-max-range`}>
+                {t('rpcConfig.custom.maxRangeLabel')}
+              </label>
               <input
                 id={`${customFormId}-max-range`}
                 type="number"
                 value={customMaxEventRange}
                 onChange={e => setCustomMaxEventRange(e.target.value)}
-                placeholder="e.g. 5000 (leave empty to auto-detect)"
+                placeholder={t('rpcConfig.custom.maxRangePlaceholder')}
                 min="100"
                 max="50000"
               />
-              <div className={fieldHintStyles}>
-                Maximum block range per event query. Smaller values are more stable; larger values
-                are faster but may time out.
-              </div>
+              <div className={fieldHintStyles}>{t('rpcConfig.custom.maxRangeHint')}</div>
             </div>
 
             {testResult && (
@@ -841,24 +851,34 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 {testResult.status === 'success' ? (
                   <div>
                     <div className={testBannerTitleStyles}>
-                      ✅ <strong>Connection successful</strong> (latency: {testResult.latency}
-                      ms)
+                      {richMessage('rpcConfig.test.success', {
+                        state: <strong>{t('rpcConfig.test.successState')}</strong>,
+                        latency: testResult.latency,
+                      })}
                     </div>
                     <div className={testBannerDetailStyles}>
                       {testResult.detectedChainId && (
                         <div>
-                          🔗 Chain ID: {testResult.detectedChainId}{' '}
-                          {testResult.detectedChainId === chainId ? '✅' : '❌'}
+                          {t('rpcConfig.test.chainId', {
+                            id: testResult.detectedChainId,
+                            mark: testResult.detectedChainId === chainId ? '✅' : '❌',
+                          })}
                         </div>
                       )}
                       <div>
-                        📚 Historical data:
-                        {testResult.supportsHistory ? '✅ supported' : '❌ not supported'}
+                        {t('rpcConfig.test.history', {
+                          status: t(
+                            testResult.supportsHistory
+                              ? 'rpcConfig.test.historySupported'
+                              : 'rpcConfig.test.historyUnsupported',
+                          ),
+                        })}
                       </div>
                       {testResult.maxEventRange && (
                         <div>
-                          📊 Recommended event range:
-                          {testResult.maxEventRange} blocks
+                          {t('rpcConfig.test.recommendedRange', {
+                            count: testResult.maxEventRange,
+                          })}
                         </div>
                       )}
                     </div>
@@ -866,15 +886,14 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 ) : (
                   <div>
                     <div className={testBannerTitleStyles}>
-                      ❌ <strong>Connection failed</strong>
+                      ❌ <strong>{t('rpcConfig.test.failed')}</strong>
                     </div>
                     <div className={testBannerErrorTextStyles}>{testResult.error}</div>
                     <div className={testBannerCmdStyles}>
-                      Verification commands:
-                      <br />
-                      cast chain-id --rpc-url {customUrl}
-                      <br />
-                      cast block-number --rpc-url {customUrl}
+                      {richMessage('rpcConfig.test.verifyCommands', {
+                        br: <br />,
+                        url: customUrl,
+                      })}
                     </div>
                   </div>
                 )}
@@ -883,7 +902,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
             <div className={`${buttonStyles} btn-group`}>
               <button type="submit" className="btn primary" disabled={loading}>
-                {loading ? 'Testing & saving...' : 'Test & save'}
+                {loading ? t('rpcConfig.custom.submitting') : t('rpcConfig.custom.submit')}
               </button>
               <button
                 type="button"
@@ -896,29 +915,26 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                   setTestResult(null);
                 }}
               >
-                Cancel
+                {t('rpcConfig.action.cancel')}
               </button>
             </div>
           </form>
         </div>
       )}
       <div className={sectionStyles}>
-        <h3>Admin token</h3>
+        <h3>{t('rpcConfig.adminToken.heading')}</h3>
         {saveForbidden && (
-          <div className={adminNoticeStyles}>
-            Saving requires an admin token — the server has ADMIN_TOKEN configured but this
-            browser's token is missing or wrong. Enter it below, then retry the save.
-          </div>
+          <div className={adminNoticeStyles}>{t('rpcConfig.adminToken.forbiddenNotice')}</div>
         )}
         <div className={customFormStyles}>
           <div className="form-group">
-            <label htmlFor={adminTokenInputId}>Admin token (stored in this browser)</label>
+            <label htmlFor={adminTokenInputId}>{t('rpcConfig.adminToken.label')}</label>
             <input
               id={adminTokenInputId}
               type="password"
               value={adminTokenInput}
               onChange={e => setAdminTokenInput(e.target.value)}
-              placeholder="Must match the server's ADMIN_TOKEN"
+              placeholder={t('rpcConfig.adminToken.placeholder')}
               autoComplete="off"
             />
           </div>
@@ -930,7 +946,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             onClick={handleSaveAdminToken}
             disabled={!adminTokenInput.trim()}
           >
-            Save
+            {t('rpcConfig.adminToken.save')}
           </button>
           <button
             type="button"
@@ -938,19 +954,16 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             onClick={handleClearAdminToken}
             disabled={!adminTokenStored}
           >
-            Clear
+            {t('rpcConfig.adminToken.clear')}
           </button>
         </div>
       </div>
       <div className={sectionStyles}>
-        <h3>IPFS gateway</h3>
-        <p>
-          Gateway used to rewrite <code>ipfs://</code> NFT metadata and image URIs into
-          browser-fetchable https URLs. Stored in this browser only.
-        </p>
+        <h3>{t('rpcConfig.ipfs.heading')}</h3>
+        <p>{richMessage('rpcConfig.ipfs.description', { scheme: <code>ipfs://</code> })}</p>
         <div className={customFormStyles}>
           <div className="form-group">
-            <label htmlFor={ipfsGatewayInputId}>IPFS gateway (stored in this browser)</label>
+            <label htmlFor={ipfsGatewayInputId}>{t('rpcConfig.ipfs.label')}</label>
             <input
               id={ipfsGatewayInputId}
               type="text"
@@ -972,7 +985,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
               normalizeIpfsGateway(ipfsGatewayInput) === ipfsGatewayStored
             }
           >
-            Save gateway
+            {t('rpcConfig.ipfs.save')}
           </button>
           <button
             type="button"
@@ -980,7 +993,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             onClick={handleResetIpfsGateway}
             disabled={ipfsGatewayStored === DEFAULT_IPFS_GATEWAY}
           >
-            Reset to default
+            {t('rpcConfig.ipfs.reset')}
           </button>
         </div>
       </div>
@@ -1003,12 +1016,8 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         </div>
       </div>
       <div className={sectionStyles}>
-        <h3>Backup &amp; restore</h3>
-        <p>
-          Export your address labels, custom chains and this browser's preferences (watchlist,
-          theme, language, IPFS gateway, custom ABIs) to one JSON file, and restore them here
-          or on another machine.
-        </p>
+        <h3>{t('rpcConfig.backup.heading')}</h3>
+        <p>{t('rpcConfig.backup.description')}</p>
         <div className={`${buttonStyles} btn-group`}>
           <button
             type="button"
@@ -1016,7 +1025,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             onClick={handleExportBackup}
             disabled={backupBusy}
           >
-            {backupBusy ? 'Exporting…' : 'Export backup'}
+            {backupBusy ? t('rpcConfig.backup.exporting') : t('rpcConfig.backup.export')}
           </button>
           <button
             type="button"
@@ -1024,7 +1033,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
             onClick={() => backupFileInputRef.current?.click()}
             disabled={restoring}
           >
-            Restore from file…
+            {t('rpcConfig.backup.restoreFromFile')}
           </button>
         </div>
         <input
@@ -1036,38 +1045,26 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         />
         {backupMessage !== null && (
           <div className={backupPanelStyles} data-testid="backup-message">
-            <strong>Backup file not accepted</strong>
+            <strong>{t('rpcConfig.backup.fileNotAccepted')}</strong>
             <div>{backupMessage}</div>
           </div>
         )}
         {pendingRestore !== null && (
           <div className={backupPanelStyles} data-testid="restore-confirm">
-            <strong>Restore this backup?</strong>
+            <strong>{t('rpcConfig.backup.restoreTitle')}</strong>
             <ul>
+              <li>{t('rpcConfig.backup.planLabels', { count: pendingRestore.labelPuts.length })}</li>
+              <li>{t('rpcConfig.backup.planChains', { count: pendingRestore.chainPosts.length })}</li>
               <li>
-                {pendingRestore.labelPuts.length} address label(s) will be saved to the backend
+                {t('rpcConfig.backup.planRpc', { count: pendingRestore.rpcConfigPosts.length })}
               </li>
-              <li>
-                {pendingRestore.chainPosts.length} custom chain(s) will be re-registered (each RPC
-                is probed server-side)
-              </li>
-              <li>
-                {pendingRestore.rpcConfigPosts.length} RPC endpoint override(s) will be saved
-              </li>
-              <li>
-                {pendingRestore.storageWrites.length} browser preference key(s) will be written
-                {pendingRestore.storageWrites.some(w => w.overwrites)
-                  ? ` (${pendingRestore.storageWrites.filter(w => w.overwrites).length} overwriting current values)`
-                  : ''}
-              </li>
+              <li>{describeStoragePlan(pendingRestore)}</li>
             </ul>
             {pendingRestore.labelPuts.length === 0 &&
               pendingRestore.chainPosts.length === 0 &&
               pendingRestore.rpcConfigPosts.length === 0 &&
               pendingRestore.storageWrites.length === 0 && (
-              <div className="note">
-                Nothing to change — this browser already matches the backup.
-              </div>
+              <div className="note">{t('rpcConfig.backup.nothingToChange')}</div>
             )}
             {pendingRestoreNotes.map(noteLine => (
               <div className="note" key={noteLine}>
@@ -1087,7 +1084,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                     pendingRestore.storageWrites.length === 0)
                 }
               >
-                {restoring ? 'Restoring…' : 'Restore now'}
+                {restoring ? t('rpcConfig.backup.restoring') : t('rpcConfig.backup.restoreNow')}
               </button>
               <button
                 type="button"
@@ -1098,35 +1095,29 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 }}
                 disabled={restoring}
               >
-                Cancel
+                {t('rpcConfig.action.cancel')}
               </button>
             </div>
           </div>
         )}
         {restoreReport !== null && (
           <div className={backupPanelStyles} data-testid="restore-report">
-            <strong>Restore summary</strong>
+            <strong>{t('rpcConfig.backup.summaryTitle')}</strong>
             <ul>
-              <li>
-                Browser preferences: {restoreReport.storage.written} written
-                {restoreReport.storage.failures.length > 0
-                  ? `, ${restoreReport.storage.failures.length} failed`
-                  : ''}
-                {restoreReport.storage.written > 0 ? ' — reload the page to apply them' : ''}
-              </li>
+              <li>{summarizeStorageRestore(restoreReport)}</li>
               {restoreReport.storage.failures.map(failure => (
                 <li key={failure.key}>
                   ⚠️ {failure.key}: {failure.message}
                 </li>
               ))}
               <li>
-                Labels: {restoreReport.labels.restored} of {restoreReport.labels.attempted} restored
+                {t('rpcConfig.backup.reportLabels', {
+                  restored: restoreReport.labels.restored,
+                  attempted: restoreReport.labels.attempted,
+                })}
               </li>
               {restoreReport.labels.adminDenied && (
-                <li>
-                  ⚠️ Admin token required — labels were not restored. Save the token under
-                  &quot;Admin token&quot;, then restore again.
-                </li>
+                <li>{t('rpcConfig.backup.reportLabelsAdminDenied')}</li>
               )}
               {restoreReport.labels.failures.map(failure => (
                 <li key={failure.address}>
@@ -1135,17 +1126,20 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
               ))}
               {restoreReport.legacyWatchlistSkipped > 0 && (
                 <li>
-                  ⚠️ {restoreReport.legacyWatchlistSkipped} legacy browser watchlist entr
-                  {restoreReport.legacyWatchlistSkipped === 1 ? 'y' : 'ies'} skipped — the old
-                  list carried no chain id; re-add them in the Watchlist panel.
+                  {tPlural(
+                    'rpcConfig.backup.reportLegacyWatchlist',
+                    restoreReport.legacyWatchlistSkipped,
+                  )}
                 </li>
               )}
               <li>
-                Custom chains: {restoreReport.chains.registered} of {restoreReport.chains.attempted}{' '}
-                registered
+                {t('rpcConfig.backup.reportChains', {
+                  registered: restoreReport.chains.registered,
+                  attempted: restoreReport.chains.attempted,
+                })}
               </li>
               {restoreReport.chains.adminDenied && (
-                <li>⚠️ Admin token required — custom chains were not registered.</li>
+                <li>{t('rpcConfig.backup.reportChainsAdminDenied')}</li>
               )}
               {restoreReport.chains.failures.map(failure => (
                 <li key={failure.name}>
@@ -1153,11 +1147,13 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
                 </li>
               ))}
               <li>
-                RPC endpoints: {restoreReport.rpcConfigs.restored} of{' '}
-                {restoreReport.rpcConfigs.attempted} saved
+                {t('rpcConfig.backup.reportRpc', {
+                  restored: restoreReport.rpcConfigs.restored,
+                  attempted: restoreReport.rpcConfigs.attempted,
+                })}
               </li>
               {restoreReport.rpcConfigs.adminDenied && (
-                <li>⚠️ Admin token required — RPC endpoint overrides were not saved.</li>
+                <li>{t('rpcConfig.backup.reportRpcAdminDenied')}</li>
               )}
               {restoreReport.rpcConfigs.failures.map(failure => (
                 <li key={failure.name}>
@@ -1171,7 +1167,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
 
       <div className={coverageFooterStyles}>
         <TypedLink to="/about/coverage" onClick={handleClose}>
-          Coverage levels explained
+          {t('rpcConfig.coverageLegendLink')}
         </TypedLink>
       </div>
     </Dialog>

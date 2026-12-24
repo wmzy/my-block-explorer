@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import type { TokenClassification } from '@/services/tokenClassification';
 import { formatRawUnits } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 
 export function TokenStandardBadge({
   isErc20,
@@ -12,13 +13,14 @@ export function TokenStandardBadge({
   isErc20: boolean;
   className?: string;
 }) {
+  useLocale();
   return (
     <Badge
       variant={isErc20 ? 'success' : 'warning'}
       size="sm"
       {...(className === undefined ? {} : { className })}
     >
-      {isErc20 ? 'ERC-20' : 'Token (standard unknown — possibly ERC-721)'}
+      {isErc20 ? 'ERC-20' : t('ui.token.standardUnknown')}
     </Badge>
   );
 }
@@ -32,18 +34,21 @@ export function TokenFactsRows({
   children?: ReactNode;
   supplyNote?: ReactNode;
 }) {
+  useLocale();
   const { name, symbol, decimals, totalSupply } = classification;
   return (
     <InfoGrid>
-      {name !== null && <InfoItem label="Name">{name}</InfoItem>}
-      {symbol !== null && <InfoItem label="Symbol">{symbol}</InfoItem>}
-      {decimals !== null && <InfoItem label="Decimals">{decimals}</InfoItem>}
+      {name !== null && <InfoItem label={t('ui.token.name')}>{name}</InfoItem>}
+      {symbol !== null && <InfoItem label={t('ui.token.symbol')}>{symbol}</InfoItem>}
+      {decimals !== null && <InfoItem label={t('ui.token.decimals')}>{decimals}</InfoItem>}
       {children}
       {totalSupply !== null && (
-        <InfoItem label="Total Supply">
+        <InfoItem label={t('ui.token.totalSupply')}>
           {formatRawUnits(totalSupply, decimals)}
           {decimals === null &&
-            (supplyNote ?? <span> (raw base units — decimals unknown)</span>)}
+            (supplyNote ?? (
+              <span> {t('ui.token.rawUnitsNote')}</span>
+            ))}
         </InfoItem>
       )}
     </InfoGrid>

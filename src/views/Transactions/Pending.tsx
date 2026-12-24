@@ -15,6 +15,7 @@ import { TableSkeleton } from '@/components/ui/LoadingState';
 import { noticeBarStyle } from '@/components/ui/noticeBar';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainInfo } from '@/config/chains';
+import { t, tPlural, useLocale } from '@/i18n';
 import { usePendingTransactions, type PoolEntry } from '@/services/txpool';
 import { formatGwei, weiToGwei } from '@/services/gasHistory';
 import {
@@ -104,10 +105,7 @@ export const gasPriceCellLabel = (entry: PoolEntry): string => {
 };
 
 export const analysisSummaryText = (analysis: MempoolAnalysis): string => {
-  if (analysis.total === 0) return 'Pool snapshot empty';
-  const accountWord = analysis.distinctAccounts === 1 ? 'account' : 'accounts';
-  const conflictWord =
-    analysis.conflictGroupCount === 1 ? 'replaceable conflict' : 'replaceable conflicts';
+  if (analysis.total === 0) return t('transactions.pending.analysis.empty');
   const caps = analysis.capStats;
   const capsText =
     caps.count > 0 &&
@@ -115,23 +113,46 @@ export const analysisSummaryText = (analysis: MempoolAnalysis): string => {
     caps.p25 !== null &&
     caps.median !== null &&
     caps.max !== null
-      ? `fee caps min ${formatGweiWei(caps.min)} · p25 ${formatGweiWei(caps.p25)} · median ${formatGweiWei(caps.median)} · max ${formatGweiWei(caps.max)} gwei`
-      : 'fee caps — no fee data reported';
+      ? t('transactions.pending.analysis.caps', {
+          min: formatGweiWei(caps.min),
+          p25: formatGweiWei(caps.p25),
+          median: formatGweiWei(caps.median),
+          max: formatGweiWei(caps.max),
+        })
+      : t('transactions.pending.analysis.capsMissing');
   const tips = analysis.tipStats;
   const tipsText =
     tips.count > 0 && tips.p25 !== null && tips.median !== null
-      ? `tips (1559 only) p25 ${formatGweiWei(tips.p25)} · median ${formatGweiWei(tips.median)} gwei`
-      : 'tips (1559 only) — no EIP-1559 entries';
-  return `${formatNumber(analysis.total)} pending · ${formatNumber(analysis.distinctAccounts)} ${accountWord} · ${formatNumber(analysis.conflictGroupCount)} ${conflictWord} · ${capsText} · ${tipsText}`;
+      ? t('transactions.pending.analysis.tips', {
+          p25: formatGweiWei(tips.p25),
+          median: formatGweiWei(tips.median),
+        })
+      : t('transactions.pending.analysis.tipsMissing');
+  return t('transactions.pending.analysis.summary', {
+    pending: formatNumber(analysis.total),
+    accounts: formatNumber(analysis.distinctAccounts),
+    accountUnit: tPlural('transactions.pending.analysis.unit.account', analysis.distinctAccounts),
+    conflicts: formatNumber(analysis.conflictGroupCount),
+    conflictUnit: tPlural(
+      'transactions.pending.analysis.unit.conflict',
+      analysis.conflictGroupCount,
+    ),
+    caps: capsText,
+    tips: tipsText,
+  });
 };
 
 export const conflictBadgeTitle = (entry: AnalyzedPoolEntry): string => {
   const conflict = entry.conflict;
   if (conflict === null) return '';
-  return `${formatNumber(conflict.size)} transactions compete for this sender and nonce — ${formatHash(conflict.winnerHash)} currently the likely winner`;
+  return t('transactions.pending.conflictTitle', {
+    size: formatNumber(conflict.size),
+    winner: formatHash(conflict.winnerHash),
+  });
 };
 
 export default function PendingTransactionsPage() {
+  useLocale();
   const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/pending');
 
   if (!chainInfo) {
@@ -149,13 +170,13 @@ export default function PendingTransactionsPage() {
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
         <PageHeader
-          title="Pending Transactions"
+          title={t('transactions.pending.title')}
           chainInfo={chainPageInfo(currentChainId)}
         />
 
         <p className={broadcastLinkNote}>
           <TypedLink to={`/chain/${currentChainId}/broadcast`} className={linkStyle}>
-            Broadcast a signed transaction →
+            {t('transactions.pending.broadcastLink')}
           </TypedLink>
         </p>
 
@@ -201,7 +222,7 @@ function PendingBody({ chainId }: { chainId: number }) {
           message={
             feed.error instanceof Error
               ? feed.error.message
-              : 'Failed to fetch the transaction pool'
+              : t('transactions.pending.fetchFailed')
           }
           onRetry={feed.refetch}
         />
@@ -214,15 +235,11 @@ function PendingBody({ chainId }: { chainId: number }) {
       <div data-testid="pending-unsupported">
         <Card>
           <CardHeader>
-            <CardTitle>Transaction pool unavailable</CardTitle>
+            <CardTitle>{t('transactions.pending.poolUnavailable')}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className={unsupportedLead}>{own.message}</p>
-            <p className={mempoolNote}>
-              Exposing the pool is a node operator decision — the endpoint this explorer uses keeps
-              its txpool private. Nothing is wrong with the chain; the pending list simply cannot be
-              served from here.
-            </p>
+            <p className={mempoolNote}>{t('transactions.pending.poolUnsupportedNote')}</p>
           </CardContent>
         </Card>
       </div>
@@ -237,13 +254,7 @@ function PendingBody({ chainId }: { chainId: number }) {
     );
   }
 
-  const note = (
-    <p className={mempoolNote}>
-      Pool entries carry no timestamps, so no age column is shown. This list is this node&rsquo;s
-      own view of its mempool — other nodes may hold different entries, and being listed does not
-      guarantee inclusion in a block.
-    </p>
-  );
+  const note = <p className={mempoolNote}>{t('transactions.pending.mempoolNote')}</p>;
 
   const units: MempoolRenderUnit[] = grouped
     ? analysis.renderPlan
@@ -253,12 +264,17 @@ function PendingBody({ chainId }: { chainId: number }) {
     <>
       <div className={countsRow}>
         <span data-testid="pending-counts">
-          {formatNumber(own.pendingCount)} pending · {formatNumber(own.queuedCount)} queued
+          {t('transactions.pending.counts', {
+            pending: formatNumber(own.pendingCount),
+            queued: formatNumber(own.queuedCount),
+          })}
         </span>
         {own.truncated && (
           <span className={truncatedNote} data-testid="pending-truncated">
-            Showing first {formatNumber(own.pending.length)} of {formatNumber(own.pendingCount)}{' '}
-            pending transactions
+            {t('transactions.pending.truncated', {
+              shown: formatNumber(own.pending.length),
+              total: formatNumber(own.pendingCount),
+            })}
           </span>
         )}
         <Button
@@ -267,7 +283,7 @@ function PendingBody({ chainId }: { chainId: number }) {
           onClick={toggleGrouped}
           disabled={own.pending.length === 0}
         >
-          {grouped ? 'Flat list' : 'Group conflicts'}
+          {grouped ? t('transactions.pending.flatList') : t('transactions.pending.groupConflicts')}
         </Button>
         <RefreshButton onClick={() => void feed.refetch()} fetching={feed.fetching} />
       </div>
@@ -276,23 +292,26 @@ function PendingBody({ chainId }: { chainId: number }) {
         <span data-testid="pending-analysis">{analysisSummaryText(analysis)}</span>
         <span className={analysisDerivation} data-testid="pending-analysis-derivation">
           {own.truncated
-            ? `Derived from this node’s current pool snapshot (first ${formatNumber(own.pending.length)} of ${formatNumber(own.pendingCount)} entries shown) — other nodes may hold a different view.`
-            : 'Derived from this node’s current pool snapshot — other nodes may hold a different view.'}
+            ? t('transactions.pending.derivationTruncated', {
+                shown: formatNumber(own.pending.length),
+                total: formatNumber(own.pendingCount),
+              })
+            : t('transactions.pending.derivation')}
         </span>
       </div>
 
       {own.pending.length === 0 ? (
-        <EmptyState message="No pending transactions — this node’s pool is empty right now" />
+        <EmptyState message={t('transactions.pending.empty')} />
       ) : (
         <DataTable>
           <thead>
             <tr>
-              <th>Txn Hash</th>
-              <th>From</th>
-              <th>To</th>
-              <th>Value</th>
-              <th>Gas Price</th>
-              <th>Nonce</th>
+              <th>{t('transactions.field.txnHash')}</th>
+              <th>{t('blocks.internalTxns.col.from')}</th>
+              <th>{t('blocks.internalTxns.col.to')}</th>
+              <th>{t('blocks.internalTxns.col.value')}</th>
+              <th>{t('transactions.field.gasPrice')}</th>
+              <th>{t('txCards.label.nonce')}</th>
             </tr>
           </thead>
           <tbody>
@@ -301,8 +320,11 @@ function PendingBody({ chainId }: { chainId: number }) {
                 <Fragment key={`conflict:${unit.group.winnerHash}`}>
                   <tr className={groupHeaderRow} data-testid="pending-conflict-group">
                     <td colSpan={6}>
-                      {cellText(unit.group.from)} · nonce {formatNumber(unit.group.nonce)} ·{' '}
-                      {formatNumber(unit.group.size)} competing transactions — likely winner first
+                      {t('transactions.pending.groupHeader', {
+                        from: cellText(unit.group.from),
+                        nonce: formatNumber(unit.group.nonce),
+                        size: formatNumber(unit.group.size),
+                      })}
                     </td>
                   </tr>
                   {unit.group.members.map(member => (
@@ -357,7 +379,7 @@ function PendingRow({
           {entry.conflict !== null && (
             <span title={conflictBadgeTitle(entry)} data-testid="pending-replaceable">
               <Badge variant="warning" size="sm">
-                Replaceable
+                {t('transactions.pending.replaceable')}
               </Badge>
             </span>
           )}
@@ -372,7 +394,7 @@ function PendingRow({
       </td>
       <td>
         {entry.to === null ? (
-          <span className={contractCreationNote}>Contract creation</span>
+          <span className={contractCreationNote}>{t('transactions.pending.contractCreation')}</span>
         ) : (
           <CopyableHash
             value={entry.to}

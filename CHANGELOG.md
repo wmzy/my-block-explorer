@@ -53,6 +53,49 @@ commit subjects rather than a curated release notes process.
   the pre-extraction output, so English assertions remain pinned; new tests
   `i18nW1` (7) + `i18nW1RouterError` (2), bilingual `dataCoverageManifest`,
   plus zh cases in `clipboard.test` and `pwa.test`.
+- **2026-12-24 i18n W2: shell, Home, Blocks, Transactions (incl. detail cards),
+  Search and shared UI primitives localized** — third wave of the zh-CN plan.
+  New typed domains `shell`, `home`, `blocks`, `transactions`, `txCards`,
+  `rpcConfig`, `palette`, `search`, `ui` (+ `common.chainPageInfo`); English
+  strings stay byte-identical so existing tests are untouched. Covers
+  TopNavigation/ChainSelector/ThemeToggle/CommandPalette/SearchBox/ServiceSetup
+  shell/RpcConfig, the Home page (hero/stats/Gas panel with localized
+  `gasWindowLabel`/Watchlist/GettingStarted), Blocks list/detail/internal-txns,
+  Transactions list/pending/detail/CallTrace + all detail cards (state diff,
+  balance changes, opcode trace, token transfers, Safe, AA, ...), the `/search`
+  page, and shared primitives (DataTable pagination, RefreshButton,
+  TxStatusBadge, NewBlocksNotice, AddressQr, RawJson, UnitToggle,
+  SegmentedProgressBar, TokenOverviewFacts, NftThumb, TracedProgress).
+  `TRUNCATED_LIST_NOTE` became a self-subscribing `TruncatedListNote`
+  component; a browser smoke caught the zh "搜索" button wrapping vertically in
+  the flex header (fixed with `white-space: nowrap` in the search row). Catalog
+  now 860 keys: gzip en 17.4 KB + zh 19.4 KB (36.9 KB combined, under the
+  50/80 KB static-import thresholds). New tests `i18nW2*` (8 files, 48 cases),
+  full `vitest --maxWorkers=4` green; still English until W6: relative times,
+  opcode disassembly descriptions, `metaDescribe` titles, UsdValue age title.
+- **2026-12-25 i18n W3: Address surface localized** — fourth wave of the zh-CN
+  plan. New typed domains `address` (200 keys), `addressActivity` (178) and
+  `addressScan` (57); catalog now 1,295 keys (gzip en 25.5 KB + zh 28.3 KB =
+  53.8 KB combined, still under the 50/80 KB static-import thresholds). Covers
+  the whole address page: header/ENS/phishing warning, Overview card + info
+  grid, coverage detail sentences (`deriveAddressCoverage` signatures
+  unchanged), section anchors, summary stats, label/note editor, cross-chain
+  strip, known tokens, tx filter bar, TokenTransfers, InternalTxns, NftHoldings,
+  BalanceHistory, Approvals, DeepScan and IndexSourceControl (19 view files);
+  `tPlural` only for the cross-chain network count. English stays
+  byte-identical, so existing assertions stay pinned; integration removed a
+  duplicated raw-units note (reusing `ui.token.rawUnitsNote` with the original
+  leading space in JSX) and folded the internal-txns scope note into two
+  whole-sentence keys. New tests `i18nW3Address` (6), `i18nW3Activity` (7),
+  `i18nW3Scan` (16); full `vitest --maxWorkers=4` 454 files / 6,163 passed,
+  `pnpm typecheck` / `pnpm lint` (0 errors) / `pnpm build` green; browser smoke
+  on Anvil (deployed ERC-20 + ERC-721 + Multicall3) verified live en→zh switch,
+  scan results, approvals row + history, label editor, filter validation,
+  internal-txns empty state, index-source panel, deep-scan complete state and
+  390px layout. Two pre-existing deep-scan payload mismatches surfaced during
+  the smoke (frontend schema rejects `reason: 'deep-scan'`; pending scan job
+  `cursorBlock: -1` rejected by `parseScanJob`) are recorded in the plan, not
+  fixed here.
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

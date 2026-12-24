@@ -1,6 +1,7 @@
 import { Button } from './Button';
 import { noticeBarStyle } from './noticeBar';
 import { formatNumber } from '@/util/format';
+import { t, tPlural, useLocale } from '@/i18n';
 
 type NewBlocksNoticeProps = {
   count: number | null;
@@ -9,15 +10,19 @@ type NewBlocksNoticeProps = {
 };
 
 export function NewBlocksNotice({ count, refreshing, onRefresh }: NewBlocksNoticeProps) {
+  useLocale();
   if (count === null) return null;
 
   return (
     <div className={noticeBarStyle}>
       <span>
-        {formatNumber(count)} new {count === 1 ? 'block' : 'blocks'} —
+        {t('ui.newBlocks.label', {
+          count: formatNumber(count),
+          unit: tPlural('ui.newBlocks.unit', count),
+        })}
       </span>
       <Button variant="secondary" size="sm" onClick={onRefresh} disabled={refreshing}>
-        Refresh
+        {t('ui.newBlocks.refresh')}
       </Button>
     </div>
   );

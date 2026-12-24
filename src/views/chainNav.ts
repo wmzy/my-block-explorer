@@ -1,6 +1,7 @@
 import { navigate, type BaseRoute, type RouterInstance } from '@native-router/core';
 import { useMatched, useRouter } from '@native-router/react';
 import { getChainInfo, getChainName } from '@/config/chains';
+import { t } from '@/i18n';
 import { resolveMainnetDefaultChainId } from '@/util/chainParam';
 import { readRememberedChainId, redirectReplace } from '@/views/Home/Landing';
 
@@ -16,7 +17,7 @@ export function chainRedirect<R extends BaseRoute>(
 
 // The "Ethereum • Chain ID: 1" subtitle every chain-scoped PageHeader carries.
 export const chainPageInfo = (chainId: number): string =>
-  `${getChainName(chainId)} • Chain ID: ${chainId}`;
+  t('common.chainPageInfo', { chain: getChainName(chainId), id: chainId });
 
 // Chain-scoped page prologue: :chainId (mainnet default for un-scoped routes), the
 // registry entry, and the chain-switch redirect target.

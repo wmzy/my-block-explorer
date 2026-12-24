@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { formatNativeDisplay, formatNumber } from '@/util/format';
 
 export type SummaryTxRow = {
@@ -63,5 +64,5 @@ export function formatSeenBoundary(
 ): string {
   return seen.timestamp !== undefined
     ? formatDateTime(seen.timestamp)
-    : `Block ${formatNumber(seen.blockNumber)}`;
+    : t('address.summaryStats.block', { block: formatNumber(seen.blockNumber) });
 }

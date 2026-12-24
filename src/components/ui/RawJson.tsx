@@ -6,6 +6,7 @@ import { CopyButton, copyButtonBase } from './CopyButton';
 import { ErrorState } from './ErrorState';
 import { LazyCollapsibleHeader } from './LazyCollapsibleHeader';
 import { useLazyExpand } from '@/util/useLazyExpand';
+import { t, useLocale } from '@/i18n';
 
 export type RawJsonFetcher = {
   label: string;
@@ -88,14 +89,11 @@ const prettyPrint = (data: unknown): string => {
   }
 };
 
-const errorMessage = (error: unknown): string =>
-  error instanceof Error && error.message !== '' ? error.message : 'The request failed.';
-
 type SectionPhase =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'loaded'; text: string }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string | null };
 
 type RawJsonSectionProps = {
   label: string;
@@ -105,6 +103,7 @@ type RawJsonSectionProps = {
 };
 
 function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
+  useLocale();
   const [phase, setPhase] = useState<SectionPhase>({ kind: 'idle' });
   const [attempts, setAttempts] = useState(0);
   const settledRef = useRef(false);
@@ -123,7 +122,9 @@ function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
       },
       error => {
         if (controller.signal.aborted) return;
-        setPhase({ kind: 'error', message: errorMessage(error) });
+        const message =
+          error instanceof Error && error.message !== '' ? error.message : null;
+        setPhase({ kind: 'error', message });
       },
     );
     return () => {
@@ -144,20 +145,20 @@ function RawJsonSection({ label, load, note, active }: RawJsonSectionProps) {
         </p>
       ) : phase.kind === 'loading' ? (
         <p className={statusStyle} data-testid="raw-json-loading">
-          Fetching raw data…
+          {t('ui.raw.fetching')}
         </p>
       ) : phase.kind === 'error' ? (
         <ErrorState
-          message={phase.message}
+          message={phase.message ?? t('ui.raw.errorFallback')}
           onRetry={() => setAttempts(count => count + 1)}
-          retryLabel={`Retry ${label}`}
+          retryLabel={t('ui.raw.retry', { label })}
         />
       ) : phase.kind === 'loaded' ? (
         <pre className={preStyle} data-testid="raw-json-payload">
           {phase.text}
         </pre>
       ) : (
-        <p className={statusStyle}>Not fetched yet.</p>
+        <p className={statusStyle}>{t('ui.raw.notFetched')}</p>
       )}
     </div>
   );

@@ -17,6 +17,7 @@ import { linkStyle } from '@/components/ui/DataTable';
 import { shimmerPulse } from '@/components/ui/skeleton';
 import { cellText, formatBigInt, formatNumber, shortTokenId } from '@/util/format';
 import { NftThumb } from '@/components/ui/NftThumb';
+import { t, tPlural, useLocale } from '@/i18n';
 
 const nftRow = css`
   margin-bottom: var(--haze-space-2);
@@ -134,9 +135,16 @@ const nftItemUnavailable = css`
 
 function heldCountText(holding: NftContractHolding): string {
   if (holding.standard === 'erc721') {
-    return `${holding.heldCount} token ${holding.heldCount === 1 ? 'id' : 'ids'}`;
+    return t('addressActivity.nftHoldings.erc721Count', {
+      count: holding.heldCount,
+      unit: tPlural('addressActivity.nftHoldings.unit.tokenId', holding.heldCount),
+    });
   }
-  return `${holding.heldCount} ${holding.heldCount === 1 ? 'id' : 'ids'} · ${formatBigInt(holding.totalUnits)} units total`;
+  return t('addressActivity.nftHoldings.erc1155Count', {
+    count: holding.heldCount,
+    unit: tPlural('addressActivity.nftHoldings.unit.id', holding.heldCount),
+    total: formatBigInt(holding.totalUnits),
+  });
 }
 
 function NftItemPreviews({
@@ -169,7 +177,7 @@ function NftItemPreviews({
             <span key={item.tokenId} className={nftItemChip} data-testid="nft-item-chip">
               <NftThumb
                 src={outcome.image}
-                alt={outcome.name ?? `token ${item.tokenId}`}
+                alt={outcome.name ?? t('addressActivity.nftHoldings.tokenAlt', { id: item.tokenId })}
                 className={nftThumb}
                 placeholderClassName={nftThumbPlaceholder}
               />
@@ -183,8 +191,12 @@ function NftItemPreviews({
         }
         if (outcome?.status === 'unavailable') {
           return (
-            <span key={item.tokenId} className={nftItemUnavailable} title={`token ${item.tokenId}`}>
-              metadata unavailable
+            <span
+              key={item.tokenId}
+              className={nftItemUnavailable}
+              title={t('addressActivity.nftHoldings.tokenAlt', { id: item.tokenId })}
+            >
+              {t('addressActivity.nftHoldings.metadataUnavailable')}
             </span>
           );
         }
@@ -216,7 +228,9 @@ function NftContractRow({
           {cellText(holding.contract)}
         </TypedLink>
         <Badge variant="default" size="sm">
-          {holding.standard === 'erc721' ? 'ERC-721' : 'ERC-1155'}
+          {holding.standard === 'erc721'
+            ? t('addressActivity.nftHoldings.standard.erc721')
+            : t('addressActivity.nftHoldings.standard.erc1155')}
         </Badge>
         <span>{heldCountText(holding)}</span>
       </div>
@@ -225,15 +239,19 @@ function NftContractRow({
           <span title={holding.sampleIds.join(', ')}>
             {holding.sampleIds.map(shortTokenId).join(', ')}
             {holding.heldCount > holding.sampleIds.length
-              ? ` +${holding.heldCount - holding.sampleIds.length} more`
+              ? ` ${t('addressActivity.nftHoldings.more', {
+                count: holding.heldCount - holding.sampleIds.length,
+              })}`
               : ''}
           </span>
         )}
-        <span>last activity block {formatNumber(holding.lastActivityBlock)}</span>
+        <span>
+          {t('addressActivity.nftHoldings.lastActivityBlock', {
+            block: formatNumber(holding.lastActivityBlock),
+          })}
+        </span>
         {holding.standard === 'erc1155' && holding.dataInconsistent && (
-          <span className={nftInconsistent}>
-            more units sent than received within the window — affected ids shown as not held
-          </span>
+          <span className={nftInconsistent}>{t('addressActivity.nftHoldings.dataInconsistent')}</span>
         )}
       </div>
       <NftItemPreviews items={previewItems} metadata={metadata} />
@@ -249,6 +267,7 @@ type NftHoldingsProps = {
 };
 
 export default function NftHoldings({ transfers, address, chainId, loading }: NftHoldingsProps) {
+  useLocale();
   const metaTokens = useMemo(
     () => [
       ...new Set(
@@ -307,7 +326,7 @@ export default function NftHoldings({ transfers, address, chainId, loading }: Nf
   if (aggregated.holdings.length === 0) return null;
 
   return (
-    <InfoItem label="NFT Holdings (discovered)">
+    <InfoItem label={t('addressActivity.nftHoldings.title')}>
       <div>
         {aggregated.holdings.map(holding => (
           <NftContractRow
@@ -320,20 +339,18 @@ export default function NftHoldings({ transfers, address, chainId, loading }: Nf
         ))}
         {preview.totalOwnedItems > preview.items.length && (
           <p className={nftNote}>
-            showing first {NFT_METADATA_PREVIEW_LIMIT} of {formatNumber(preview.totalOwnedItems)}{' '}
-            held items
+            {t('addressActivity.nftHoldings.showingItems', {
+              shown: NFT_METADATA_PREVIEW_LIMIT,
+              total: formatNumber(preview.totalOwnedItems),
+            })}
           </p>
         )}
         {aggregated.unclassifiedTransfers > 0 && (
           <p className={nftNote}>
-            {aggregated.unclassifiedTransfers} transfer
-            {aggregated.unclassifiedTransfers === 1 ? '' : 's'} with unresolved token standard
-            (ERC-20 vs ERC-721) excluded.
+            {tPlural('addressActivity.nftHoldings.unclassified', aggregated.unclassifiedTransfers)}
           </p>
         )}
-        <p className={nftCaveat}>
-          Discovered from the scanned transfer window — may be incomplete.
-        </p>
+        <p className={nftCaveat}>{t('addressActivity.nftHoldings.caveat')}</p>
       </div>
     </InfoItem>
   );
