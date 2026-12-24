@@ -20,6 +20,7 @@ import {
 import { useLazyExpand } from '@/util/useLazyExpand';
 import { TimeoutError } from '@/util/withTimeout';
 
+import { OpcodeFrameInspector } from './OpcodeFrameInspector';
 import {
   opcodeFailedErrorStyle,
   opcodeFailedItemStyle,
@@ -142,10 +143,16 @@ function FailedFrameItem({
 }
 
 function OpcodeTraceBody({
+  chainId,
+  txHash,
+  blockNumber,
   analysis,
   selected,
   onSelect,
 }: {
+  chainId: number;
+  txHash: string;
+  blockNumber: number | null;
   analysis: OpcodeTraceAnalysis;
   selected: OpenWindow | null;
   onSelect: (next: OpenWindow | null) => void;
@@ -174,6 +181,12 @@ function OpcodeTraceBody({
           ))}
         </section>
       )}
+      <OpcodeFrameInspector
+        chainId={chainId}
+        txHash={txHash}
+        blockNumber={blockNumber}
+        analysis={analysis}
+      />
       <section className={opcodeSectionStyle} data-testid="opcode-gas-table">
         <h4 className={opcodeSectionTitleStyle}>Gas by opcode</h4>
         <DataTable ariaLabel="Gas by opcode">
@@ -245,7 +258,16 @@ function OpcodeTraceBody({
   );
 }
 
-export function OpcodeTraceCard({ chainId, txHash }: { chainId: number; txHash: string }) {
+export function OpcodeTraceCard({
+  chainId,
+  txHash,
+  blockNumber = null,
+}: {
+  chainId: number;
+  txHash: string;
+  /** Block the transaction was mined in; null while unknown. Frames' code is read before it. */
+  blockNumber?: number | null;
+}) {
   const [state, setState] = useState<CardState>({ phase: 'idle' });
   const [selected, setSelected] = useState<OpenWindow | null>(null);
 
@@ -324,7 +346,14 @@ export function OpcodeTraceCard({ chainId, txHash }: { chainId: number; txHash: 
             />
           )}
           {analysis !== null && analysis.totalSteps > 0 && (
-            <OpcodeTraceBody analysis={analysis} selected={selected} onSelect={setSelected} />
+            <OpcodeTraceBody
+              chainId={chainId}
+              txHash={txHash}
+              blockNumber={blockNumber}
+              analysis={analysis}
+              selected={selected}
+              onSelect={setSelected}
+            />
           )}
         </CardContent>
       )}

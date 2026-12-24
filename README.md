@@ -102,6 +102,13 @@ own server): https://wmzy.github.io/my-block-explorer/
   without steps); without it the card falls back to depth-inferred frames.
   Traces over 200,000 steps are analyzed up to the cap and marked partial;
   Anvil needs `--steps-tracing` to record steps (empty state says so)
+- **Frame inspector** — pick a frame of an opcode trace to load its bytecode
+  (read at the block before the transaction; CREATE / CREATE2 frames use the
+  call tracer's init code), view the disassembly with executed-pc counts
+  (executed-only filter) or the frame's own executed steps, and on demand
+  fetch a stack-enabled trace to see each step's stack (top first, full stack
+  in the hover title). Loading is explicit — no extra RPCs until you click;
+  without historical state the code falls back to `latest` and says so
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

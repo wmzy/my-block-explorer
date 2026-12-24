@@ -290,3 +290,98 @@ export const opcodePartialLineStyle = css`
   font-size: var(--haze-text-xs);
   color: var(--haze-color-text-muted);
 `;
+
+export const opcodeFrameTitleRowStyle = css`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--haze-space-2);
+`;
+
+export const opcodeFrameSelectStyle = css`
+  max-width: 100%;
+  padding: var(--haze-space-1) var(--haze-space-2);
+  border: 1px solid var(--haze-color-border);
+  border-radius: var(--haze-radius-md);
+  background: var(--haze-color-bg);
+  color: var(--haze-color-text);
+  font: inherit;
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+`;
+
+export const opcodeFrameActionsStyle = css`
+  display: flex;
+  flex-direction: column;
+  gap: var(--haze-space-2);
+`;
+
+export const opcodeFrameActionRowStyle = css`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--haze-space-2) var(--haze-space-3);
+`;
+
+export const opcodeFrameViewGroupStyle = css`
+  display: inline-flex;
+  align-self: flex-start;
+  gap: var(--haze-space-1);
+  padding: var(--haze-space-1);
+  border: 1px solid var(--haze-color-border);
+  border-radius: var(--haze-radius-lg);
+  background: var(--haze-color-bg-subtle);
+`;
+
+export const opcodeFrameViewButtonStyle = css`
+  border: none;
+  background: transparent;
+  padding: var(--haze-space-1) var(--haze-space-2);
+  border-radius: var(--haze-radius-md);
+  font-size: var(--haze-text-xs);
+  font-weight: var(--haze-weight-semibold);
+  color: var(--haze-color-text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--haze-color-text);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--haze-color-bg);
+    color: var(--haze-color-text);
+    box-shadow: inset 0 0 0 1px var(--haze-color-border);
+  }
+`;
+
+export const opcodeFrameExecutedLabelStyle = css`
+  display: inline-flex;
+  align-items: center;
+  gap: var(--haze-space-1);
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-text-muted);
+`;
+
+export const opcodeFrameIndexStyle = css`
+  color: var(--haze-color-text-muted);
+`;
+
+export const opcodeFrameStackCellStyle = css`
+  margin-left: auto;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--haze-color-text-muted);
+`;
+
+export const opcodeFrameCountStyle = css`
+  color: var(--haze-color-text-muted);
+`;
+
+export const opcodeFrameExecutedStyle = css`
+  padding: 0 var(--haze-space-2);
+  box-shadow: inset 2px 0 0 var(--haze-color-primary);
+`;

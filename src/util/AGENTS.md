@@ -46,13 +46,18 @@ util/
 ├── evmOpcodes.ts          # EVM opcode table (149 entries, Cancun) + inferrers:
 │                          #   opcodeInfo/opcodeCategory/isCallFamilyOpcode/
 │                          #   isRevertOpcode/immediateBytesOf (pure)
-├── opcodeTrace.ts         # analyzeOpcodeTrace (pure sync): struct-logger steps →
-│                          #   own-gas aggregates, hot pcs, call-trace frame
-│                          #   alignment, failed-frame REVERT/INVALID pcs;
-│                          #   200k-step partial cap (tx card, MCP later)
-├── opcodeTraceRpc.ts      # Opcode trace's browser RPC read: fetchOpcodeTrace
-│                          #   (default tracer stripped + callTracer, 15s budget,
-│                          #   5-min cache; OpcodeTraceUnsupportedError)
+├── evmDisassemble.ts      # disassembleBytecode (pure): EVM bytecode hex →
+│                          #   instructions (pc, op, PUSH immediate, truncated)
+├── opcodeTrace.ts         # analyzeOpcodeTrace + extractFrameStackTrace (pure
+│                          #   sync): struct-logger steps → own-gas aggregates,
+│                          #   hot pcs, call-trace frame alignment, failed-frame
+│                          #   REVERT/INVALID pcs, per-frame stack segments
+│                          #   (20k cap); 200k-step partial cap (tx card, MCP)
+├── opcodeTraceRpc.ts      # Opcode trace's browser RPC reads: fetchOpcodeTrace
+│                          #   (stripped default tracer + callTracer, 15s),
+│                          #   fetchOpcodeStackTrace (stack enabled, 20s, 8-entry
+│                          #   cache), fetchFrameCode (prior block → same block →
+│                          #   latest); OpcodeTraceUnsupportedError
 ├── withTimeout.ts         # TimeoutError + withTimeout / withTimeoutOrNull
 ├── ttlLruCache.ts         # createTtlLruCache (TTL + LRU, injectable clock)
 ├── scanLadder.ts          # getLogs chunk-ladder constants + provider-ceiling
@@ -89,9 +94,10 @@ util/
 | TTL cache                   | ttlLruCache.ts     | `createTtlLruCache()`                     |
 | Retry logic                 | errorHandler.ts    | `withRetry()`                             |
 | Analyze RPC errors          | rpcErrorHandler.ts | `analyzeRpcError()`                       |
-| Opcode trace (browser RPC)  | opcodeTraceRpc.ts  | `fetchOpcodeTrace()`                      |
-| Opcode trace analysis       | opcodeTrace.ts     | `analyzeOpcodeTrace()`                    |
-| Opcode table / inferrers    | evmOpcodes.ts      | `opcodeInfo()` / `isCallFamilyOpcode()`   |
+| Opcode trace (browser RPC)  | opcodeTraceRpc.ts    | `fetchOpcodeTrace()` / `fetchOpcodeStackTrace()` / `fetchFrameCode()` |
+| Opcode trace analysis       | opcodeTrace.ts       | `analyzeOpcodeTrace()` / `extractFrameStackTrace()` |
+| Opcode table / inferrers    | evmOpcodes.ts        | `opcodeInfo()` / `isCallFamilyOpcode()`   |
+| Bytecode disassembly        | evmDisassemble.ts    | `disassembleBytecode()`                   |
 
 ## KEY PATTERNS
 

@@ -10,8 +10,9 @@ import type { CallTraceNode } from './traceFormat';
  * Opcode-level tracing (struct logger) analysis.
  *
  * Pure module: normalization, per-opcode gas aggregation, hot-PC aggregation,
- * frame alignment against the call tracer tree, and failed-frame revert PCs.
- * Consumed by the transaction detail card and (later) MCP; no browser imports.
+ * frame alignment against the call tracer tree, failed-frame revert PCs, and
+ * per-frame stack extraction from stack-enabled traces. Consumed by the
+ * transaction detail card and (later) MCP; no browser imports.
  */
 
 export type { OpcodeCategory };
@@ -63,6 +64,8 @@ export type OpcodeFrame = {
   callType: string | null;
   from: string | null;
   to: string | null;
+  /** Call-tracer input: calldata for calls, init code for CREATE / CREATE2 frames. */
+  input: string | null;
   selector: string | null;
   error: string | null;
   revertReason: string | null;
@@ -143,18 +146,34 @@ const normalizeStep = (raw: unknown): StructLogStep | null => {
   return { pc, op, gas, gasCost, depth };
 };
 
-/**
- * Normalize a node's default-tracer result. Returns null when `raw` is not a
- * struct-logger result (`structLogs` array missing); invalid step entries are
- * skipped. Truncation to `OPCODE_TRACE_MAX_STEPS` is the analyzer's job.
- */
-export function normalizeStructLogTrace(raw: unknown): NormalizedStructLogTrace | null {
+/** The node's stack (bottom → top) minus non-string entries; empty when absent or malformed. */
+const readStack = (raw: unknown): string[] => {
+  const stack = (raw as { stack?: unknown }).stack;
+  return Array.isArray(stack)
+    ? stack.filter((item): item is string => typeof item === 'string')
+    : [];
+};
+
+/** A step that also keeps its stack snapshot; a bad stack never invalidates the step. */
+const normalizeStackStep = (raw: unknown): FrameStackStep | null => {
+  const step = normalizeStep(raw);
+  return step === null ? null : { ...step, stack: readStack(raw) };
+};
+
+type NormalizedTrace<Step extends StructLogStep> = Omit<NormalizedStructLogTrace, 'steps'> & {
+  steps: Step[];
+};
+
+const normalizeTrace = <Step extends StructLogStep>(
+  raw: unknown,
+  normalizeEntry: (entry: unknown) => Step | null,
+): NormalizedTrace<Step> | null => {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (!Array.isArray(record.structLogs)) return null;
-  const steps: StructLogStep[] = [];
+  const steps: Step[] = [];
   for (const entry of record.structLogs) {
-    const step = normalizeStep(entry);
+    const step = normalizeEntry(entry);
     if (step !== null) steps.push(step);
   }
   return {
@@ -163,6 +182,15 @@ export function normalizeStructLogTrace(raw: unknown): NormalizedStructLogTrace 
     returnValue: typeof record.returnValue === 'string' ? record.returnValue : null,
     gasUsed: finiteNonNegative(record.gas) ? record.gas : null,
   };
+};
+
+/**
+ * Normalize a node's default-tracer result. Returns null when `raw` is not a
+ * struct-logger result (`structLogs` array missing); invalid step entries are
+ * skipped. Truncation to `OPCODE_TRACE_MAX_STEPS` is the analyzer's job.
+ */
+export function normalizeStructLogTrace(raw: unknown): NormalizedStructLogTrace | null {
+  return normalizeTrace(raw, normalizeStep);
 }
 
 /** Raw `structLogs` length; only called once normalization succeeded. */
@@ -197,16 +225,23 @@ type FrameState = {
   revertIndex: number;
 };
 
+/** Analyzer result before the public `steps` rule: always carries the analyzed prefix. */
+type AnalyzedTrace<Step extends StructLogStep> = Omit<OpcodeTraceAnalysis, 'steps'> & {
+  steps: Step[];
+};
+
 /**
  * Analyze a default-tracer result, aligning frames with `callTrace` when
  * present (depth + call-family opcode order; EOA/precompile calls consume
- * their call-tracer child without producing steps).
+ * their call-tracer child without producing steps). `normalizeEntry` decides
+ * which fields each step keeps.
  */
-export function analyzeOpcodeTrace(
+const analyzeTrace = <Step extends StructLogStep>(
   raw: unknown,
   callTrace: CallTraceNode | null,
-): OpcodeTraceAnalysis | null {
-  const trace = normalizeStructLogTrace(raw);
+  normalizeEntry: (entry: unknown) => Step | null,
+): AnalyzedTrace<Step> | null => {
+  const trace = normalizeTrace(raw, normalizeEntry);
   if (trace === null) return null;
 
   const partial = trace.steps.length > OPCODE_TRACE_MAX_STEPS;
@@ -228,6 +263,7 @@ export function analyzeOpcodeTrace(
         callType: node?.type ?? null,
         from: node?.from ?? null,
         to: node?.to ?? null,
+        input: node?.input ?? null,
         selector: node?.selector ?? null,
         error: node?.error ?? null,
         revertReason: node?.revertReason ?? null,
@@ -439,12 +475,83 @@ export function analyzeOpcodeTrace(
     failed: trace.failed,
     returnValue: trace.returnValue,
     gasUsed: trace.gasUsed,
-    steps: partial ? [] : analyzed,
+    steps: analyzed,
     frames: states.map(state => state.frame),
     failedFrames,
     opcodeGas,
     hotPcs,
     totalGas,
     callTracerAvailable: callTrace !== null,
+  };
+};
+
+/**
+ * Analyze a default-tracer result, aligning frames with `callTrace` when
+ * present (depth + call-family opcode order; EOA/precompile calls consume
+ * their call-tracer child without producing steps).
+ */
+export function analyzeOpcodeTrace(
+  raw: unknown,
+  callTrace: CallTraceNode | null,
+): OpcodeTraceAnalysis | null {
+  const analysis = analyzeTrace(raw, callTrace, normalizeStep);
+  if (analysis === null) return null;
+  // Aggregates only: the steps of a partial trace would end mid-frame.
+  return { ...analysis, steps: analysis.partial ? [] : analysis.steps };
+}
+
+/** Cap for steps returned in one frame's stack segment. */
+export const FRAME_STACK_MAX_STEPS = 20_000;
+
+export type FrameStackStep = StructLogStep & {
+  /** Stack snapshot before the opcode ran, bottom → top (top is the last element). */
+  stack: string[];
+};
+
+export type FrameStackTrace = {
+  frameIndex: number;
+  frameLabel: string;
+  /** Frame steps in execution order, each with its stack snapshot. */
+  steps: FrameStackStep[];
+  /** Steps the frame ran in the analyzed trace; greater than steps.length when truncated. */
+  totalSteps: number;
+  /** True when the frame ran more than FRAME_STACK_MAX_STEPS steps. */
+  truncated: boolean;
+};
+
+/**
+ * Extract one frame's own steps with their stack snapshots from a stack-enabled
+ * default-tracer result, aligned with `callTrace` exactly like
+ * `analyzeOpcodeTrace`. Returns null when `raw` is not a struct-logger result,
+ * the frame index is out of range, or the frame ran no analyzed step.
+ */
+export function extractFrameStackTrace(
+  raw: unknown,
+  callTrace: CallTraceNode | null,
+  frameIndex: number,
+): FrameStackTrace | null {
+  if (!Number.isInteger(frameIndex)) return null;
+  const analysis = analyzeTrace(raw, callTrace, normalizeStackStep);
+  if (analysis === null) return null;
+  const frame = analysis.frames[frameIndex];
+  if (frame === undefined) return null;
+  if (frame.firstStep === null || frame.lastStep === null) return null;
+  // The [firstStep, lastStep] span also holds the steps of nested frames; keep
+  // only the steps this frame ran.
+  const steps: FrameStackStep[] = [];
+  for (
+    let i = frame.firstStep;
+    i <= frame.lastStep && steps.length < FRAME_STACK_MAX_STEPS;
+    i += 1
+  ) {
+    const step = analysis.steps[i];
+    if (step.depth === frame.depth) steps.push(step);
+  }
+  return {
+    frameIndex,
+    frameLabel: frame.label,
+    steps,
+    totalSteps: frame.stepCount,
+    truncated: frame.stepCount > steps.length,
   };
 }

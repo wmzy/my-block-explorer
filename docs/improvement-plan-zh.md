@@ -103,20 +103,20 @@ quadrantChart
 规模：S = 一两个模块加单测；M = 新模块 + 视图 + 若干测试；L
 = 多模块，需要拆成多波。
 
-| 编号 | 条目                                                | 优先级 | 规模      | 依赖            |
-| ---- | --------------------------------------------------- | ------ | --------- | --------------- |
-| 7.1  | ~~State Diff~~（已完成 2026-12-23）                 | P0     | M         | —               |
-| 7.2  | ~~余额变化表~~（已完成 2026-12-23）                 | P0     | S         | 7.1             |
-| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）              | P0     | M–L       | —               |
-| 7.4  | ~~操作码追踪与 gas 剖析~~（7.4a 已完成 2026-12-24） | P0     | L（可拆） | 7.3             |
-| 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24）     | P0     | M         | —               |
-| 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）           | P0     | S + M     | 建议在 8.1 之后 |
-| 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）             | P0     | M–L       | —               |
-| 9.1  | 地址历史索引源产品化                                | P1     | M + M     | —               |
-| 9.2  | 读合约一次读全部 + ABI 推断                         | P1     | S–M       | —               |
-| 9.3  | 代理解析补齐与冲突告警                              | P1     | M         | —               |
-| 9.4  | MCP 工具面                                          | P1     | 每工具 S  | 7.1、7.3、7.4   |
-| 9.5  | 元数据：logo、ENS 头像、标签包                      | P1     | M         | —               |
+| 编号 | 条目                                                       | 优先级 | 规模      | 依赖            |
+| ---- | ---------------------------------------------------------- | ------ | --------- | --------------- |
+| 7.1  | ~~State Diff~~（已完成 2026-12-23）                        | P0     | M         | —               |
+| 7.2  | ~~余额变化表~~（已完成 2026-12-23）                        | P0     | S         | 7.1             |
+| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）                     | P0     | M–L       | —               |
+| 7.4  | ~~操作码追踪与 gas 剖析~~（7.4a / 7.4b 已完成 2026-12-24） | P0     | L（可拆） | 7.3             |
+| 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24）            | P0     | M         | —               |
+| 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）                  | P0     | S + M     | 建议在 8.1 之后 |
+| 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）                    | P0     | M–L       | —               |
+| 9.1  | 地址历史索引源产品化                                       | P1     | M + M     | —               |
+| 9.2  | 读合约一次读全部 + ABI 推断                                | P1     | S–M       | —               |
+| 9.3  | 代理解析补齐与冲突告警                                     | P1     | M         | —               |
+| 9.4  | MCP 工具面                                                 | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.5  | 元数据：logo、ENS 头像、标签包                             | P1     | M         | —               |
 
 ## 6. 通用约束
 
@@ -282,7 +282,7 @@ quadrantChart
     不识别 Safe 槽 0 单例（9.3）；代理实现地址大小写不同会导致一次重复的 `/abi`
     请求（无害）；线上验证用本地手动验证写入 ABI 模拟，未连 Sourcify。
 
-### 7.4 操作码追踪与 gas 剖析（7.4a 已完成，2026-12-24；7.4b / 7.4c 待做）
+### 7.4 操作码追踪与 gas 剖析（7.4a / 7.4b 已完成，2026-12-24；7.4c 待做）
 
 - **目标**：交易页提供 (a) 失败帧及其 pc 列表（"跳到 revert"）；(b) 按操作码聚合的 gas 表和前 N 个热 pc；(c) 懒加载的反汇编 / 栈视图。源码映射后置：第一版接受没有源码映射（决策 7）。
 - **证据**：Blockscout 的 Raw Trace；Anvil
@@ -314,8 +314,8 @@ quadrantChart
     `#0 … pc 235 CALL 34,300`；展开前 0 个 trace 请求、展开后 2 个（structLogs +
     callTracer）；纯转账交易显示空状态；与 Call
     Trace 同页展开互不影响；1280px 与 390px 无横向溢出、无 console 错误。
-  - 未做：7.4b 反汇编 / 栈视图；7.4c
-    sourceMap。unsupported 与 partial 的浏览器路径仅单测覆盖（真实节点造不出）。
+  - 当时未做：7.4b /
+    7.4c（7.4b 见下）；unsupported 与 partial 的浏览器路径仅单测覆盖（真实节点造不出）。
 - **实现记录（2026-12-24）**：
   - 文件：`src/util/evmOpcodes.ts`（149 个操作码：0x00–0x0b、0x10–0x1d、0x20、0x30–0x3f、0x40–0x4a、0x50–0x5f、PUSH1–32、DUP1–16、SWAP1–16、LOG0–4、0xf0–0xf5、0xfa、0xfd–0xff，含 Cancun 的 PUSH0
     / TLOAD / TSTORE / MCOPY / BLOBHASH /
@@ -345,10 +345,79 @@ quadrantChart
     或纯转账（无字节码）时出现，文案同时提示两种原因；Anvil 1.7.1 不加
     `--steps-tracing` 时默认 tracer 返回 `structLogs: []`（实测）。
   - 与 Call Trace 同时展开时 callTracer 会各发一次（未共享缓存，无功能影响）。
-  - 没做到的：7.4b / 7.4c；unsupported /
+  - 没做到的（7.4a）：unsupported /
     partial 的真实浏览器路径未测（单测覆盖）；公共 RPC 未验证（普遍禁用
     `debug_*`）。
-- **拆分**：7.4a 聚合 + 失败 pc（已完成 2026-12-24）；7.4b 反汇编 / 栈；7.4c
+- **7.4b 验收（2026-12-24）**：
+  - ✓ 反汇编单测（10 例）：STOP、PUSH0、PUSH 立即数与 pc/size、大小写归一、未定义字节（0x0c
+    →
+    INVALID，0xfe 表内 INVALID）、截断 PUSH2/PUSH32、非法/奇数/空/裸/空白输入、立即数不被当指令、真实序言分类与描述、256 个单字节全表。
+  - ✓ 栈提取单测（13 例）：根帧完整栈、嵌套子帧步骤不混入、EOA 子帧返回 null（无步）、无 callTracer 的 depth 推断帧、缺失/畸形栈条目过滤、非法索引 /
+    raw / 零步帧返回 null、嵌套 CALL 对齐、20,000 步上限（`truncated` 且
+    `totalSteps` 只计自有步）、>20 万步前缀截断、`analyzeOpcodeTrace` 不泄漏
+    `stack`。
+  - ✓ RPC 单测（新增 21 例）：栈请求发送
+    `{disableStack:false, disableMemory:true, disableStorage:true}`
+    并与 callTracer 并行、缓存复用、按 (tx, 帧) 区分、reset 后重请求、选项被拒（`-32602`）回退无选项、不支持（`-32004`）→
+    `OpcodeTraceUnsupportedError`、callTracer 失败仍返回帧步骤、零步帧拒绝、超时
+    `TimeoutError`、失败不缓存；`fetchFrameCode`：前一块非空、前一块空 + 同块非空、都空、前一块抛错回退 latest、latest 也抛错则拒绝、`blockNumber`
+    为 null / 0、地址大小写无关缓存、畸形结果拒绝、失败不缓存。
+  - ✓ 卡片单测（新增 20 例）：默认帧选择（优先失败帧、否则根帧）、无帧有步时隐藏、Load
+    disassembly 摘要 / 代码块 / 执行标记 / 仅执行过滤 / 空过滤 /
+    200 行分块与切帧重置 / 重复执行 `×N` / 截断 PUSH / latest 说明 /
+    block 与 init-code 来源 / `blockNumber` 透传 null
+    / 无代码 / 代码错误 + 重试 / CREATE2 用 `input` 不发 RPC / 推断帧无目标 /
+    CREATE 无 `input` / 栈单元顶在左与 title 与空栈 `—` /
+    partial 不可用提示与栈段截断后以栈步计算执行标记 / 不支持 / 超时 + 重试 / 通用错误 + 重试 / 切帧重置并丢弃迟到结果。
+  - ✓ Anvil 1.7.1（`--steps-tracing`）浏览器冒烟（探针合约
+    `Probe`：部署交易块 1、`set(42)` 块 2、`run()` 块 3（两次
+    `STATICCALL fail(n)`，`fail(7)` 回滚于 pc 240））：见实现记录。
+- **7.4b 实现记录（2026-12-24）**：
+  - 文件：`src/util/evmDisassemble.ts`（`disassembleBytecode`
+    线性字节遍历；PUSH 取可用字节作 `immediate`，不足时 `truncated`；未知字节 →
+    `INVALID`）、`src/util/opcodeTrace.ts`（内部分析器泛化为
+    `analyzeTrace<Step>`；`extractFrameStackTrace` 只取该帧自有步
+    `step.depth === frame.depth`，单帧上限
+    `FRAME_STACK_MAX_STEPS = 20_000`，`totalSteps = frame.stepCount`）、`src/util/opcodeTraceRpc.ts`（`fetchOpcodeStackTrace`：带栈选项 +
+    callTracer 并行、20 秒预算 `OPCODE_STACK_BUDGET_MS`、独立 8 条 TTL
+    LRU 缓存、`resetOpcodeTraceFor`
+    清空该缓存；`fetchFrameCode`：`blockNumber - 1` → 同块 → `latest`
+    兜底，32 条缓存，RPC 失败才回退、不以 latest 掩盖协议错误）、`src/views/Transactions/detail/OpcodeFrameInspector.tsx`（帧选择、`Load disassembly`、`Executed path`
+    / `Disassembly` 切换、仅执行过滤、`Load stack`
+    后每步栈单元顶在左并带完整 title、200 行分块、按帧 key 重挂载实现切帧重置与迟到结果丢弃）、`OpcodeTraceCard.tsx`（`blockNumber?: number | null`
+    透传）、`styles.ts` 追加 10 个样式；`Detail.tsx` 传 `txBlockNumber`
+    的数值形式。
+  - 栈顺序：节点 `structLogs[].stack` 是**底→顶**（栈顶为最后一个元素；Anvil
+    1.7.1 实测：`PUSH1 0x80; PUSH1 0x40` 后 `MSTORE` 步为
+    `["0x80","0x40"]`）；工具层保留原字符串，UI 反转显示（顶在左），每步最多显示 3 项并附
+    `+N`，`title` 为完整栈每项一行，空栈显示 `—` / `empty stack`。
+  - 执行路径只列该帧自有步（`step.depth === frame.depth`），与栈段一致；行号改为帧内序号
+    `#1…`（`data-step-index` 为 0 起帧内偏移）。集成期修正：首版直接切
+    `[firstStep, lastStep]`
+    跨度会把嵌套子帧的步骤混入根帧执行路径并让根帧显示 32 行（实际 13 步）。
+  - 反汇编诚实度：CALL 类帧读目标地址在 `blockNumber - 1` 的代码（同块部署则读
+    `blockNumber` 并注明 "code read at the end of block
+    N"；历史状态不可用回退 latest 并显示 caveat）；CREATE /
+    CREATE2 帧直接用 callTracer 的 `input`（init code）且不发 `eth_getCode`；无
+    `to`
+    的推断帧不给反汇编按钮并说明原因；没有源码映射，只显示 pc 与操作码（决策 7）。
+  - 冒烟实测：`set`
+    帧：`955 bytes · 607 instructions · code read at block 1 (the block before this transaction)`；仅执行过滤 128/128；栈单元
+    `pc 4 MSTORE → 0x40 · 0x80`（title
+    `0x40\n0x80`）、`pc 11 JUMPI → 0xf · 0x1 · 0x0`（与节点原始底→顶数组反转一致）；展开后 RPC 恰为 1 次
+    `eth_getCode(addr, "0x1")` + 带栈 `debug_traceTransaction` +
+    callTracer。`run`：默认选中失败帧
+    `#1 STATICCALL … 0x132e4f3c · 204 steps`（首块 200 of 204），仅执行过滤找到
+    `pc 240 REVERT ×1`，第 200 步栈 `0x80 · 0xe4 · 0x7 +2`（title
+    5 行，与节点原始 `["0x132e4f3c","0x68","0x7","0xe4","0x80"]`
+    反转一致）；切到根帧 `#0`
+    为 321 步（`Showing 200 of 321 steps`，不混入子帧）、已载代码 / 栈 / 加载态全部重置；切到
+    `#2` 为 118 步。部署交易
+    `#0 CREATE`：17 步、`984 bytes · 628 instructions · init code from the call trace`，期间 0 次
+    `eth_getCode`。1280px 与 390px（执行路径与反汇编视图）无横向溢出、无 console 错误、无失败请求。
+  - 没做到的（7.4b）：7.4c sourceMap；`latest`
+    回退、无代码、CREATE 无 input、推断帧无目标、栈不支持 / 超时等分支仅单测覆盖（Anvil 造不出历史状态缺失等状态）；公共 RPC 未验证。
+- **拆分**：7.4a 聚合 + 失败 pc（已完成 2026-12-24）；7.4b 反汇编 / 栈（已完成 2026-12-24）；7.4c
   sourceMap。
 
 ## 8. P0-B 开发闭环

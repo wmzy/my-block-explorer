@@ -9,6 +9,23 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 opcode trace frame inspector (disassembly + stack)** — the
+  **Opcodes & Gas** card gains a lazy **Inspect frame** section. Pick a frame
+  and load its bytecode: CALL-family frames via `eth_getCode` at the block
+  before the transaction (same block when deployed earlier in it, `latest`
+  with a caveat when historical state is unavailable), CREATE / CREATE2 frames
+  from the call tracer's `input` (init code, no RPC).
+  `src/util/evmDisassemble.ts` is a pure linear disassembler (PUSH
+  immediates, truncated tail, undefined bytes → `INVALID`); the view shows
+  executed pc counts and an executed-only filter in 200-row chunks.
+  `extractFrameStackTrace` (shared analyzer) returns one frame's own steps
+  with stack snapshots from a stack-enabled `debug_traceTransaction`
+  (20,000-step segment cap, 20 s budget, per-frame cache, failures not
+  cached), and `fetchFrameCode` caches per-block code reads without masking
+  protocol errors. The stack is shown top first (node stacks are bottom → top),
+  up to three entries per step with `+N` and the full stack in the title.
+  Switching frames resets view, code and stack state
+
 - **2026-12-24 opcode trace (aggregates + failed-frame pcs)** — tx details gain
   a lazy **Opcodes & Gas** card backed by `debug_traceTransaction`'s default
   struct logger (`disableStack` / `disableMemory` / `disableStorage`, 15 s

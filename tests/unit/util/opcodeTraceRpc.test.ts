@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  OPCODE_STACK_BUDGET_MS,
   OPCODE_TRACE_BUDGET_MS,
   OpcodeTraceUnsupportedError,
+  fetchFrameCode,
+  fetchOpcodeStackTrace,
   fetchOpcodeTrace,
   isOpcodeTraceUnsupportedError,
   resetOpcodeTraceFor,
@@ -323,5 +326,368 @@ describe('fetchOpcodeTrace', () => {
     const analysis = await fetchOpcodeTrace(CHAIN_ID, TX_HASH);
     expect(analysis.totalSteps).toBe(5);
     expect(requestMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+const STACK_OPTIONS = { disableStack: false, disableMemory: true, disableStorage: true };
+
+const stackRaw = () => ({
+  failed: false,
+  gas: 300,
+  returnValue: '0x',
+  structLogs: [
+    { pc: 0, op: 'PUSH1', gas: 1000, gasCost: 3, depth: 1, stack: [] },
+    { pc: 2, op: 'CALL', gas: 997, gasCost: 400, depth: 1, stack: ['0x0', '0x40'] },
+    { pc: 0, op: 'SSTORE', gas: 300, gasCost: 200, depth: 2, stack: ['0x80', '0x40'] },
+    { pc: 1, op: 'STOP', gas: 100, gasCost: 0, depth: 2, stack: [] },
+    { pc: 3, op: 'STOP', gas: 500, gasCost: 0, depth: 1, stack: ['0x1'] },
+  ],
+});
+
+const mockRpcBackend = (): void => {
+  vi.resetAllMocks();
+  resetOpcodeTraceFor(CHAIN_ID, TX_HASH);
+  vi.mocked(createRpcClient).mockResolvedValue({ request: requestMock } as never);
+};
+
+describe('fetchOpcodeStackTrace', () => {
+  beforeEach(mockRpcBackend);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('requests the stack-enabled struct logger and the call tracer in parallel', async () => {
+    let resolveStruct: (value: unknown) => void = () => {};
+    let resolveTree: (value: unknown) => void = () => {};
+    const structPromise = new Promise<unknown>(resolve => {
+      resolveStruct = resolve;
+    });
+    const treePromise = new Promise<unknown>(resolve => {
+      resolveTree = resolve;
+    });
+    requestMock.mockImplementation((args: unknown) =>
+      isCallTreeRequest(args) ? treePromise : structPromise,
+    );
+
+    const fetchPromise = fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    const calls = requestMock.mock.calls.map(([args]) => args);
+    expect(calls).toContainEqual({
+      method: 'debug_traceTransaction',
+      params: [TX_HASH, STACK_OPTIONS],
+    });
+    expect(calls).toContainEqual({
+      method: 'debug_traceTransaction',
+      params: [TX_HASH, { tracer: 'callTracer' }],
+    });
+    resolveStruct(stackRaw());
+    resolveTree(callTreeRaw());
+    const frame = await fetchPromise;
+
+    expect(OPCODE_STACK_BUDGET_MS).toBe(20_000);
+    expect(frame).toEqual({
+      frameIndex: 0,
+      frameLabel: '#0 CALL 0x5fbd…0aa3 0x12345678',
+      steps: [
+        { pc: 0, op: 'PUSH1', gas: 1000, gasCost: 3, depth: 1, stack: [] },
+        { pc: 2, op: 'CALL', gas: 997, gasCost: 400, depth: 1, stack: ['0x0', '0x40'] },
+        { pc: 3, op: 'STOP', gas: 500, gasCost: 0, depth: 1, stack: ['0x1'] },
+      ],
+      totalSteps: 3,
+      truncated: false,
+    });
+  });
+
+  it('returns the selected child frame steps with their stacks', async () => {
+    serveTrace({ struct: () => Promise.resolve(stackRaw()) });
+    const frame = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 1);
+    expect(frame.frameLabel).toBe('#1 CALL 0xa16e…c0de 0xabcdef01');
+    expect(frame.steps).toEqual([
+      { pc: 0, op: 'SSTORE', gas: 300, gasCost: 200, depth: 2, stack: ['0x80', '0x40'] },
+      { pc: 1, op: 'STOP', gas: 100, gasCost: 0, depth: 2, stack: [] },
+    ]);
+    expect([frame.frameIndex, frame.totalSteps, frame.truncated]).toEqual([1, 2, false]);
+  });
+
+  it('caches per frame, shares in-flight promises and re-requests after reset', async () => {
+    serveTrace({ struct: () => Promise.resolve(stackRaw()) });
+    const first = fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    expect(fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0)).toBe(first);
+    const frame = await first;
+    expect(requestMock).toHaveBeenCalledTimes(2);
+
+    expect(await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0)).toBe(frame);
+    expect(requestMock).toHaveBeenCalledTimes(2);
+
+    await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 1);
+    expect(requestMock).toHaveBeenCalledTimes(4);
+
+    resetOpcodeTraceFor(CHAIN_ID, TX_HASH);
+    await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    expect(requestMock).toHaveBeenCalledTimes(6);
+  });
+
+  it('retries once without options when the node rejects the stack options', async () => {
+    let attempts = 0;
+    serveTrace({
+      struct: () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(methodMissing('Invalid params', -32602))
+          : Promise.resolve(stackRaw());
+      },
+    });
+    const frame = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    expect(structRequests()).toHaveLength(2);
+    expect(structRequests()[0].params).toEqual([TX_HASH, STACK_OPTIONS]);
+    expect(structRequests()[1].params).toEqual([TX_HASH]);
+    expect(frame.totalSteps).toBe(3);
+  });
+
+  it('rejects with OpcodeTraceUnsupportedError when the node rejects the stack tracer', async () => {
+    serveTrace({
+      struct: () => Promise.reject(methodMissing('Method not supported', -32004)),
+    });
+    const error = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(OpcodeTraceUnsupportedError);
+    expect(isOpcodeTraceUnsupportedError(error)).toBe(true);
+    expect(structRequests()).toHaveLength(1);
+  });
+
+  it('still extracts the frame when the call tracer fails', async () => {
+    serveTrace({
+      struct: () => Promise.resolve(stackRaw()),
+      callTree: () => Promise.reject(new Error('tracer not supported')),
+    });
+    const frame = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 1);
+    expect(frame.frameLabel).toBe('#1 depth 2 frame');
+    expect(frame.steps.map(step => step.pc)).toEqual([0, 1]);
+  });
+
+  it('rejects when the frame has no steps', async () => {
+    serveTrace({ struct: () => Promise.resolve(stackRaw()) });
+    const error = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 9).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      'Unexpected opcode stack trace result: frame #9 returned no steps',
+    );
+    expect(isOpcodeTraceUnsupportedError(error)).toBe(false);
+
+    serveTrace({
+      struct: () =>
+        Promise.resolve({ failed: false, gas: 21_000, returnValue: '0x', structLogs: [] }),
+    });
+    const empty = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0).catch(
+      (caught: unknown) => caught,
+    );
+    expect((empty as Error).message).toBe(
+      'Unexpected opcode stack trace result: frame #0 returned no steps',
+    );
+  });
+
+  it('times out a hung stack request and drops the timed-out entry', async () => {
+    vi.useFakeTimers();
+    requestMock.mockImplementation((args: unknown) =>
+      isCallTreeRequest(args) ? Promise.resolve(null) : new Promise<unknown>(() => {}),
+    );
+    const fetchPromise = fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    const rejection = expect(fetchPromise).rejects.toBeInstanceOf(TimeoutError);
+    await vi.advanceTimersByTimeAsync(OPCODE_STACK_BUDGET_MS);
+    const error = await fetchPromise.catch((caught: unknown) => caught);
+    await rejection;
+    expect(error).toBeInstanceOf(TimeoutError);
+    expect((error as Error).message).toBe('Opcode stack trace timed out after 20000ms');
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.useRealTimers();
+    serveTrace({ struct: () => Promise.resolve(stackRaw()) });
+    const frame = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    expect(frame.totalSteps).toBe(3);
+    expect(requestMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not cache a failed stack request', async () => {
+    let attempts = 0;
+    serveTrace({
+      struct: () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new Error('gateway timeout'))
+          : Promise.resolve(stackRaw());
+      },
+    });
+    const error = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0).catch(
+      (caught: unknown) => caught,
+    );
+    expect((error as Error).message).toBe('gateway timeout');
+    expect(structRequests()).toHaveLength(1);
+
+    const frame = await fetchOpcodeStackTrace(CHAIN_ID, TX_HASH, 0);
+    expect(structRequests()).toHaveLength(2);
+    expect(frame.totalSteps).toBe(3);
+  });
+});
+
+describe('fetchFrameCode', () => {
+  const addressOf = (digit: string): string => `0x${digit.repeat(40)}`;
+  const MIXED_CASE = '0xA16E02E8F5B5D2BE00000000000000000000C0de';
+  const CODE_A = '0x6080604052';
+  const CODE_LOWER = '0x60abFE';
+
+  beforeEach(mockRpcBackend);
+
+  const serveCode = (impl: (tag: string) => Promise<unknown>): void => {
+    requestMock.mockImplementation((args: unknown) => {
+      const request = args as TraceRequest;
+      if (request.method !== 'eth_getCode') {
+        return Promise.reject(new Error(`unexpected ${request.method}`));
+      }
+      return impl(String(request.params[1]));
+    });
+  };
+
+  const codeRequests = (): TraceRequest[] =>
+    requestMock.mock.calls
+      .map(([args]) => args as TraceRequest)
+      .filter(request => request.method === 'eth_getCode');
+
+  it('reads the code from the block before the transaction', async () => {
+    serveCode(() => Promise.resolve(CODE_A));
+    const address = addressOf('1');
+    expect(await fetchFrameCode(CHAIN_ID, address, 12)).toEqual({
+      code: CODE_A,
+      at: 'prior-block',
+    });
+    expect(codeRequests()).toEqual([{ method: 'eth_getCode', params: [address, '0xb'] }]);
+  });
+
+  it('reads the transaction block when the prior block has no code', async () => {
+    serveCode(tag => Promise.resolve(tag === '0xb' ? '0x' : CODE_A));
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('2'), 12)).toEqual({
+      code: CODE_A,
+      at: 'block',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0xb', '0xc']);
+  });
+
+  it('reports an account with no code as prior-block 0x', async () => {
+    serveCode(() => Promise.resolve('0x'));
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('3'), 12)).toEqual({
+      code: '0x',
+      at: 'prior-block',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0xb', '0xc']);
+  });
+
+  it('falls back to latest when the prior block request fails', async () => {
+    serveCode(tag =>
+      tag === 'latest' ? Promise.resolve(CODE_A) : Promise.reject(new Error('missing trie node')),
+    );
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('4'), 12)).toEqual({
+      code: CODE_A,
+      at: 'latest',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0xb', 'latest']);
+  });
+
+  it('rejects when latest fails for a null block number', async () => {
+    serveCode(() => Promise.reject(new Error('state pruned')));
+    const error = await fetchFrameCode(CHAIN_ID, addressOf('5'), null).catch(
+      (caught: unknown) => caught,
+    );
+    expect((error as Error).message).toBe('state pruned');
+    expect(codeRequests().map(request => request.params[1])).toEqual(['latest']);
+  });
+
+  it('reads latest for a null block number', async () => {
+    serveCode(() => Promise.resolve(CODE_A));
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('6'), null)).toEqual({
+      code: CODE_A,
+      at: 'latest',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['latest']);
+  });
+
+  it('reads block zero at 0x0 and falls back to latest when it fails', async () => {
+    serveCode(tag => Promise.resolve(tag === '0x0' ? CODE_A : '0x'));
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('7'), 0)).toEqual({
+      code: CODE_A,
+      at: 'block',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0x0']);
+
+    serveCode(tag =>
+      tag === 'latest' ? Promise.resolve(CODE_A) : Promise.reject(new Error('missing trie node')),
+    );
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('8'), 0)).toEqual({
+      code: CODE_A,
+      at: 'latest',
+    });
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0x0', '0x0', 'latest']);
+  });
+
+  it('caches per chain, address (case-insensitive) and block', async () => {
+    serveCode(() => Promise.resolve(CODE_A));
+    const first = fetchFrameCode(CHAIN_ID, MIXED_CASE, 12);
+    expect(fetchFrameCode(CHAIN_ID, MIXED_CASE.toLowerCase(), 12)).toBe(first);
+    await first;
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    await fetchFrameCode(CHAIN_ID, MIXED_CASE, 13);
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    await fetchFrameCode(CHAIN_ID + 1, MIXED_CASE, 12);
+    expect(requestMock).toHaveBeenCalledTimes(3);
+    await fetchFrameCode(CHAIN_ID, MIXED_CASE, null);
+    expect(requestMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('lowercases the returned hex', async () => {
+    serveCode(() => Promise.resolve(CODE_LOWER));
+    expect(await fetchFrameCode(CHAIN_ID, addressOf('9'), 12)).toEqual({
+      code: CODE_LOWER.toLowerCase(),
+      at: 'prior-block',
+    });
+  });
+
+  it('rejects malformed code results without caching them', async () => {
+    const address = addressOf('a');
+    for (const malformed of ['0xzz', '0X60', '60', '', null, 42, ['0x60']]) {
+      serveCode(() => Promise.resolve(malformed));
+      const error = await fetchFrameCode(CHAIN_ID, address, 12).catch((caught: unknown) => caught);
+      expect(error, String(malformed)).toBeInstanceOf(Error);
+      expect((error as Error).message, String(malformed)).toBe('Unexpected eth_getCode result');
+      expect(isOpcodeTraceUnsupportedError(error)).toBe(false);
+    }
+    expect(codeRequests()).toHaveLength(7);
+  });
+
+  it('rejects a malformed prior-block result instead of falling back to latest', async () => {
+    serveCode(() => Promise.resolve(null));
+    const error = await fetchFrameCode(CHAIN_ID, addressOf('b'), 12).catch(
+      (caught: unknown) => caught,
+    );
+    expect((error as Error).message).toBe('Unexpected eth_getCode result');
+    expect(codeRequests().map(request => request.params[1])).toEqual(['0xb']);
+  });
+
+  it('does not cache a failed code request', async () => {
+    let attempts = 0;
+    serveCode(() => {
+      attempts += 1;
+      return attempts === 1 ? Promise.reject(new Error('rate limited')) : Promise.resolve(CODE_A);
+    });
+    const address = addressOf('c');
+    const error = await fetchFrameCode(CHAIN_ID, address, null).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe('rate limited');
+    expect(await fetchFrameCode(CHAIN_ID, address, null)).toEqual({
+      code: CODE_A,
+      at: 'latest',
+    });
+    expect(codeRequests()).toHaveLength(2);
   });
 });

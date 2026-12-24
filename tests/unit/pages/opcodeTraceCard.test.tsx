@@ -3,25 +3,44 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 import { OpcodeTraceCard } from '@/views/Transactions/detail/OpcodeTraceCard';
+import { shortAddress } from '@/components/ui/EnsInline';
+import type { DisassemblyInstruction } from '@/util/evmDisassemble';
 import type {
   FailedFramePc,
+  FrameStackTrace,
   HotPcRow,
   OpcodeFrame,
   OpcodeGasRow,
   OpcodeTraceAnalysis,
   StructLogStep,
 } from '@/util/opcodeTrace';
+import type { FrameCode } from '@/util/opcodeTraceRpc';
 import { TimeoutError } from '@/util/withTimeout';
 
-const { fetchOpcodeTraceMock, isUnsupportedMock } = vi.hoisted(() => ({
+const {
+  fetchOpcodeTraceMock,
+  isUnsupportedMock,
+  fetchOpcodeStackTraceMock,
+  fetchFrameCodeMock,
+  disassembleMock,
+} = vi.hoisted(() => ({
   fetchOpcodeTraceMock: vi.fn(),
   isUnsupportedMock: vi.fn(),
+  fetchOpcodeStackTraceMock: vi.fn(),
+  fetchFrameCodeMock: vi.fn(),
+  disassembleMock: vi.fn(),
 }));
 vi.mock('@/util/opcodeTraceRpc', () => ({
   fetchOpcodeTrace: fetchOpcodeTraceMock,
   isOpcodeTraceUnsupportedError: isUnsupportedMock,
   OPCODE_TRACE_BUDGET_MS: 15_000,
+  fetchOpcodeStackTrace: fetchOpcodeStackTraceMock,
+  fetchFrameCode: fetchFrameCodeMock,
+  OPCODE_STACK_BUDGET_MS: 20_000,
 }));
+// The inspector only consumes `DisassemblyInstruction` rows, so the decoder is mocked and the
+// rows are scripted per bytecode; the decoder itself has its own unit tests.
+vi.mock('@/util/evmDisassemble', () => ({ disassembleBytecode: disassembleMock }));
 
 const CHAIN_ID = 1;
 const TX_HASH = `0x${'ab'.repeat(32)}`;
@@ -90,6 +109,7 @@ const frames: OpcodeFrame[] = [
     callType: 'CALL',
     from: SENDER,
     to: ROOT_TO,
+    input: null,
     selector: '0x12345678',
     error: null,
     revertReason: null,
@@ -108,6 +128,7 @@ const frames: OpcodeFrame[] = [
     callType: 'CALL',
     from: ROOT_TO,
     to: EOA,
+    input: null,
     selector: null,
     error: null,
     revertReason: null,
@@ -126,6 +147,7 @@ const frames: OpcodeFrame[] = [
     callType: 'STATICCALL',
     from: ROOT_TO,
     to: READER,
+    input: null,
     selector: '0x12345678',
     error: 'execution reverted',
     revertReason: null,
@@ -144,6 +166,7 @@ const frames: OpcodeFrame[] = [
     callType: 'CALL',
     from: ROOT_TO,
     to: CHILD,
+    input: null,
     selector: null,
     error: 'out of gas',
     revertReason: null,
@@ -575,5 +598,772 @@ describe('OpcodeTraceCard', () => {
     expect(screen.getAllByTestId('opcode-gas-row')).toHaveLength(1);
     expect(screen.queryByTestId('opcode-hot-pcs')).not.toBeInTheDocument();
     expect(screen.getByTestId('opcode-trace-header')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  describe('frame inspector', () => {
+    const BLOCK_NUMBER = 100;
+    const READER_CODE = '0x6080604052';
+
+    const instruction = (
+      pc: number,
+      op: string,
+      overrides: Partial<DisassemblyInstruction> = {},
+    ): DisassemblyInstruction => ({
+      pc,
+      opcode: 0x60,
+      op,
+      immediate: null,
+      size: op.startsWith('PUSH') ? 2 : 1,
+      category: 'stack',
+      description: `${op} description`,
+      truncated: false,
+      ...overrides,
+    });
+
+    // Instruction pcs mirror frame #2's executed pcs; pc 600 never ran and pc 153 is a PUSH2
+    // whose immediate is cut off by the end of the code.
+    const readerInstructions = (): DisassemblyInstruction[] => [
+      instruction(0, 'PUSH1', { immediate: '0x80' }),
+      instruction(2, 'PUSH1', { immediate: '0x40' }),
+      instruction(4, 'MSTORE'),
+      instruction(5, 'DUP2'),
+      instruction(6, 'SWAP1'),
+      instruction(7, 'POP'),
+      instruction(8, 'PUSH1', { immediate: '0x00' }),
+      instruction(10, 'PUSH1', { immediate: '0x20' }),
+      instruction(12, 'SLOAD'),
+      instruction(13, 'SWAP2'),
+      instruction(14, 'SWAP1'),
+      instruction(15, 'POP'),
+      instruction(150, 'JUMPDEST'),
+      instruction(151, 'PUSH1', { immediate: '0x00' }),
+      instruction(153, 'PUSH2', { immediate: '0x00', truncated: true }),
+      instruction(156, 'REVERT'),
+      instruction(600, 'JUMPDEST'),
+    ];
+
+    const READER_SUMMARY =
+      '23 bytes · 17 instructions · code read at block 99 (the block before this transaction)';
+
+    const stackTraceFixture = (overrides: Partial<FrameStackTrace> = {}): FrameStackTrace => ({
+      frameIndex: 2,
+      frameLabel: READER_LABEL,
+      steps: steps.slice(9, 25).map((entry, index) => ({
+        ...entry,
+        stack:
+          index === 0
+            ? ['0x80', '0x40', '0x01', '0x02', '0x03']
+            : index === 1
+              ? []
+              : ['0x80', '0x40'],
+      })),
+      totalSteps: 16,
+      truncated: false,
+      ...overrides,
+    });
+
+    const bigStepsAnalysis = (): OpcodeTraceAnalysis => {
+      const base = analysisFixture();
+      const manySteps: StructLogStep[] = [
+        ...Array.from({ length: 450 }, (_, index) => step(index, 'PUSH1', 1000 - index, 3, 1)),
+        step(0, 'PUSH1', 100, 3, 2),
+        step(2, 'PUSH1', 97, 3, 2),
+        step(4, 'STOP', 94, 0, 2),
+      ];
+      return {
+        ...base,
+        totalSteps: 453,
+        analyzedSteps: 453,
+        steps: manySteps,
+        frames: [
+          { ...base.frames[0], firstStep: 0, lastStep: 449, stepCount: 450 },
+          {
+            ...base.frames[2],
+            index: 1,
+            label: '#1 STATICCALL 0x2222…2222',
+            firstStep: 450,
+            lastStep: 452,
+            stepCount: 3,
+            depth: 2,
+          },
+        ],
+        failedFrames: [],
+        hotPcs: [],
+        opcodeGas: [base.opcodeGas[0]],
+      };
+    };
+
+    const deferred = <T extends object>() => {
+      let resolve: (value: T) => void = () => {};
+      let reject: (reason: unknown) => void = () => {};
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    const renderInspector = async (
+      analysis: OpcodeTraceAnalysis = analysisFixture(),
+      blockNumber: number | null = BLOCK_NUMBER,
+    ) => {
+      fetchOpcodeTraceMock.mockResolvedValue(analysis);
+      render(<OpcodeTraceCard chainId={CHAIN_ID} txHash={TX_HASH} blockNumber={blockNumber} />);
+      expand();
+      return screen.findByTestId('opcode-frame-inspector');
+    };
+
+    const inspector = () => screen.getByTestId('opcode-frame-inspector');
+    const selectFrame = (index: number) =>
+      fireEvent.change(screen.getByTestId('opcode-frame-select'), {
+        target: { value: String(index) },
+      });
+    const stepRows = () => within(inspector()).queryAllByTestId('opcode-frame-step-row');
+    const disassemblyRows = () =>
+      within(inspector()).queryAllByTestId('opcode-frame-disassembly-row');
+
+    beforeEach(() => {
+      fetchOpcodeStackTraceMock.mockReset();
+      fetchFrameCodeMock.mockReset();
+      disassembleMock.mockReset();
+      disassembleMock.mockReturnValue([]);
+    });
+
+    it('lists frames that ran steps, preselects the first failed frame and shows its executed path', async () => {
+      await renderInspector();
+
+      const select = screen.getByTestId('opcode-frame-select');
+      expect(select).toHaveAttribute('aria-label', 'Frame to inspect');
+      expect(select).toHaveValue('2');
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map(option => option.textContent),
+      ).toEqual([
+        `${ROOT_LABEL} · 13 steps`,
+        `${READER_LABEL} · 16 steps`,
+        `${CHILD_LABEL} · 3 steps`,
+      ]);
+
+      expect(within(inspector()).getByText('Inspect frame')).toBeVisible();
+      expect(within(inspector()).getByTestId('opcode-frame-load-code')).toHaveTextContent(
+        'Load disassembly',
+      );
+      expect(within(inspector()).getByTestId('opcode-frame-load-stack')).toHaveTextContent(
+        'Load stack',
+      );
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-view-disassembly'),
+      ).not.toBeInTheDocument();
+
+      const rows = stepRows();
+      expect(rows).toHaveLength(16);
+      expect(rows[0]).toHaveAttribute('data-step-index', '0');
+      expect(Array.from(rows[0].children).map(cell => cell.textContent)).toEqual([
+        '#1',
+        'pc 0',
+        'PUSH1',
+        'gas 20,000',
+        '−3',
+      ]);
+      expect(rows[15]).toHaveAttribute('data-step-index', '15');
+      expect(rows[15]).toHaveTextContent('pc 156');
+      expect(within(inspector()).getByTestId('opcode-frame-steps-count')).toHaveTextContent(
+        'Showing 16 of 16 steps',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-steps-more')).not.toBeInTheDocument();
+      expect(within(inspector()).queryByTestId('opcode-frame-stack-cell')).not.toBeInTheDocument();
+    });
+
+    it('falls back to the root frame when no failed frame ran steps', async () => {
+      const base = analysisFixture();
+      await renderInspector({
+        ...base,
+        failedFrames: [
+          {
+            frameIndex: 1,
+            frameLabel: EOA_LABEL,
+            error: 'out of gas',
+            revertReason: null,
+            pc: null,
+            op: null,
+            stepIndex: null,
+            fromLastStep: false,
+          },
+        ],
+      });
+
+      expect(screen.getByTestId('opcode-frame-select')).toHaveValue('0');
+      // Only the root's own steps: the two children's 19 steps are not listed.
+      expect(stepRows()).toHaveLength(13);
+      expect(stepRows()[0]).toHaveAttribute('data-step-index', '0');
+      expect(stepRows()[9]).toHaveTextContent('pc 46');
+      expect(stepRows()[12]).toHaveAttribute('data-step-index', '12');
+      expect(stepRows()[12]).toHaveTextContent('pc 50');
+      expect(within(inspector()).getByTestId('opcode-frame-steps-count')).toHaveTextContent(
+        'Showing 13 of 13 steps',
+      );
+    });
+
+    it('hides the inspector when no frame ran steps', async () => {
+      const base = analysisFixture();
+      fetchOpcodeTraceMock.mockResolvedValue({
+        ...base,
+        frames: base.frames.map(frame => ({
+          ...frame,
+          firstStep: null,
+          lastStep: null,
+          stepCount: 0,
+        })),
+        failedFrames: [],
+      });
+      render(<OpcodeTraceCard chainId={CHAIN_ID} txHash={TX_HASH} blockNumber={BLOCK_NUMBER} />);
+      expand();
+
+      expect(await screen.findByTestId('opcode-gas-table')).toBeVisible();
+      expect(screen.queryByTestId('opcode-frame-inspector')).not.toBeInTheDocument();
+    });
+
+    it('reads frame code from the node, summarizes it and switches to the disassembly view', async () => {
+      const pendingCode = deferred<FrameCode>();
+      fetchFrameCodeMock.mockReturnValue(pendingCode.promise);
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      expect(fetchFrameCodeMock).toHaveBeenCalledWith(CHAIN_ID, READER, BLOCK_NUMBER);
+      expect(within(inspector()).getByTestId('opcode-frame-code-loading')).toHaveTextContent(
+        'Reading code…',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-load-code')).not.toBeInTheDocument();
+
+      await act(async () => {
+        pendingCode.resolve({ code: READER_CODE, at: 'prior-block' });
+      });
+
+      expect(within(inspector()).getByTestId('opcode-frame-code-summary')).toHaveTextContent(
+        READER_SUMMARY,
+      );
+      expect(disassembleMock).toHaveBeenCalledWith(READER_CODE);
+      expect(within(inspector()).queryByTestId('opcode-frame-code-caveat')).not.toBeInTheDocument();
+      expect(within(inspector()).getByTestId('opcode-frame-view-disassembly')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(within(inspector()).getByTestId('opcode-frame-view-executed')).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+
+      const disassembly = within(inspector()).getByTestId('opcode-frame-disassembly');
+      expect(within(disassembly).getByTestId('opcode-frame-executed-only')).not.toBeChecked();
+      const rows = disassemblyRows();
+      expect(rows).toHaveLength(17);
+      expect(rows[0]).toHaveAttribute('data-pc', '0');
+      expect(Array.from(rows[0].children).map(cell => cell.textContent)).toEqual([
+        'pc 0',
+        'PUSH1',
+        '0x80',
+        '×1',
+      ]);
+      expect(rows[0]).toHaveAttribute('data-executed', 'true');
+      expect(rows[0]).toHaveAttribute('title', 'PUSH1 description');
+      // A truncated PUSH2 shows its immediate with an ellipsis and explains it in the title.
+      expect(rows[14]).toHaveAttribute('data-pc', '153');
+      expect(Array.from(rows[14].children).map(cell => cell.textContent)).toEqual([
+        'pc 153',
+        'PUSH2',
+        '0x00…',
+        '×1',
+      ]);
+      expect(rows[14]).toHaveAttribute(
+        'title',
+        'PUSH2 description PUSH immediate cut off by the end of the code.',
+      );
+      // Never executed: no count cell and no executed marker.
+      expect(rows[16]).toHaveAttribute('data-pc', '600');
+      expect(rows[16]).not.toHaveAttribute('data-executed');
+      expect(Array.from(rows[16].children).map(cell => cell.textContent)).toEqual([
+        'pc 600',
+        'JUMPDEST',
+      ]);
+      expect(within(disassembly).getByTestId('opcode-frame-disassembly-count')).toHaveTextContent(
+        'Showing 17 of 17 instructions',
+      );
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-view-executed'));
+      expect(within(inspector()).queryByTestId('opcode-frame-disassembly')).not.toBeInTheDocument();
+      expect(within(inspector()).getByTestId('opcode-frame-view-executed')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(stepRows()).toHaveLength(16);
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-view-disassembly'));
+      expect(disassemblyRows()).toHaveLength(17);
+    });
+
+    it('filters the disassembly to executed instructions', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(within(inspector()).getByTestId('opcode-frame-code-summary')).toHaveTextContent(
+        '23 bytes · 17 instructions · code read at the end of block 100',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-executed-only'));
+      expect(within(inspector()).getByTestId('opcode-frame-executed-only')).toBeChecked();
+      const rows = disassemblyRows();
+      expect(rows).toHaveLength(16);
+      expect(rows.some(row => row.getAttribute('data-pc') === '600')).toBe(false);
+      expect(rows.every(row => row.getAttribute('data-executed') === 'true')).toBe(true);
+      expect(within(inspector()).getByTestId('opcode-frame-disassembly-count')).toHaveTextContent(
+        'Showing 16 of 16 instructions',
+      );
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-executed-only'));
+      expect(disassemblyRows()).toHaveLength(17);
+    });
+
+    it('explains when executed-only filtering matches no instruction', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue([instruction(900, 'JUMPDEST'), instruction(901, 'STOP')]);
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(disassemblyRows()).toHaveLength(2);
+      expect(disassemblyRows().every(row => !row.hasAttribute('data-executed'))).toBe(true);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-executed-only'));
+      expect(disassemblyRows()).toHaveLength(0);
+      expect(within(inspector()).getByTestId('opcode-frame-disassembly-empty')).toHaveTextContent(
+        'No executed instructions in this frame at the analyzed step range.',
+      );
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-disassembly-count'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('renders long step and disassembly lists in chunks of 200 and resets the chunk on frame change', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(
+        Array.from({ length: 450 }, (_, index) =>
+          instruction(index * 2, index % 2 === 0 ? 'PUSH1' : 'STOP'),
+        ),
+      );
+      await renderInspector(bigStepsAnalysis());
+
+      expect(stepRows()).toHaveLength(200);
+      expect(within(inspector()).getByTestId('opcode-frame-steps-count')).toHaveTextContent(
+        'Showing 200 of 450 steps',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-steps-more'));
+      expect(stepRows()).toHaveLength(400);
+      expect(within(inspector()).getByTestId('opcode-frame-steps-count')).toHaveTextContent(
+        'Showing 400 of 450 steps',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-steps-more'));
+      expect(stepRows()).toHaveLength(450);
+      expect(within(inspector()).queryByTestId('opcode-frame-steps-more')).not.toBeInTheDocument();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      expect(disassemblyRows()).toHaveLength(200);
+      expect(within(inspector()).getByTestId('opcode-frame-disassembly-count')).toHaveTextContent(
+        'Showing 200 of 450 instructions',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-disassembly-more'));
+      expect(disassemblyRows()).toHaveLength(400);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-disassembly-more'));
+      expect(disassemblyRows()).toHaveLength(450);
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-disassembly-more'),
+      ).not.toBeInTheDocument();
+
+      selectFrame(1);
+      expect(stepRows()).toHaveLength(3);
+      selectFrame(0);
+      expect(stepRows()).toHaveLength(200);
+      expect(within(inspector()).getByTestId('opcode-frame-steps-more')).toBeVisible();
+      expect(within(inspector()).getByTestId('opcode-frame-load-code')).toBeVisible();
+    });
+
+    it('caveats code read at the latest block and counts repeated executions per pc', async () => {
+      const repeated: StructLogStep[] = [
+        step(0, 'PUSH1', 500, 3, 1),
+        step(0, 'PUSH1', 497, 3, 1),
+        step(2, 'STOP', 494, 0, 1),
+        step(60, 'JUMPDEST', 490, 1, 1),
+      ];
+      const base = analysisFixture();
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'latest' });
+      disassembleMock.mockReturnValue([
+        instruction(0, 'PUSH1', { immediate: '0x80' }),
+        instruction(2, 'STOP'),
+        instruction(50, 'JUMPDEST'),
+      ]);
+      await renderInspector({
+        ...base,
+        totalSteps: repeated.length,
+        analyzedSteps: repeated.length,
+        steps: repeated,
+        frames: [
+          {
+            ...base.frames[0],
+            firstStep: 0,
+            lastStep: repeated.length - 1,
+            stepCount: repeated.length,
+          },
+        ],
+        failedFrames: [],
+        hotPcs: [],
+        opcodeGas: [base.opcodeGas[0]],
+      });
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(within(inspector()).getByTestId('opcode-frame-code-summary')).toHaveTextContent(
+        '4 bytes · 3 instructions · current code at the latest block',
+      );
+      expect(within(inspector()).getByTestId('opcode-frame-code-caveat')).toHaveTextContent(
+        /^This node could not serve state at the transaction's block; showing the latest code, which may differ from the bytecode that executed\.$/,
+      );
+      const rows = disassemblyRows();
+      expect(rows[0]).toHaveAttribute('data-pc', '0');
+      expect(rows[0]).toHaveTextContent('×2');
+      expect(rows[0]).toHaveAttribute('data-executed', 'true');
+      expect(rows[1]).toHaveAttribute('data-pc', '2');
+      expect(rows[1]).toHaveTextContent('×1');
+      expect(rows[2]).toHaveAttribute('data-pc', '50');
+      expect(rows[2]).not.toHaveAttribute('data-executed');
+    });
+
+    it('explains when the account has no code at the block', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: '0x', at: 'prior-block' });
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-no-code')).toHaveTextContent(
+        `No bytecode at ${shortAddress(READER)}: the account has no code at this block (precompile, destroyed, or created later).`,
+      );
+      expect(disassembleMock).not.toHaveBeenCalled();
+      expect(within(inspector()).queryByTestId('opcode-frame-disassembly')).not.toBeInTheDocument();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-view-disassembly'),
+      ).not.toBeInTheDocument();
+      expect(within(inspector()).queryByTestId('opcode-frame-load-code')).not.toBeInTheDocument();
+      expect(stepRows()).toHaveLength(16);
+    });
+
+    it('passes an unknown block number through as null', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'latest' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector(analysisFixture(), null);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(fetchFrameCodeMock).toHaveBeenCalledWith(CHAIN_ID, READER, null);
+    });
+
+    it('reports a failed code read and retries it', async () => {
+      fetchFrameCodeMock.mockRejectedValueOnce(new Error('no archive state'));
+      fetchFrameCodeMock.mockResolvedValueOnce({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-code-error')).toHaveTextContent(
+        /^Failed to read the frame's code from this RPC\.$/,
+      );
+      expect(within(inspector()).getByTestId('opcode-frame-code-retry')).toHaveTextContent('Retry');
+      expect(within(inspector()).queryByTestId('opcode-frame-load-code')).not.toBeInTheDocument();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-code-retry'));
+      expect(await within(inspector()).findByTestId('opcode-frame-code-summary')).toHaveTextContent(
+        READER_SUMMARY,
+      );
+      expect(fetchFrameCodeMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('disassembles creation frames from the call-trace init code without an RPC read', async () => {
+      const base = analysisFixture();
+      const create: OpcodeFrame = {
+        ...base.frames[3],
+        callType: 'CREATE2',
+        to: CHILD,
+        input: '0x6080604052',
+        label: '#3 CREATE2 0x3333…3333',
+      };
+      disassembleMock.mockReturnValue([
+        instruction(0, 'PUSH1', { immediate: '0x80' }),
+        instruction(2, 'PUSH1', { immediate: '0x40' }),
+        instruction(4, 'MSTORE'),
+      ]);
+      await renderInspector({
+        ...base,
+        frames: [...base.frames.slice(0, 3), create],
+        failedFrames: [base.failedFrames[0], { ...base.failedFrames[1], frameLabel: create.label }],
+      });
+      selectFrame(3);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+
+      expect(fetchFrameCodeMock).not.toHaveBeenCalled();
+      expect(disassembleMock).toHaveBeenCalledWith('0x6080604052');
+      expect(within(inspector()).getByTestId('opcode-frame-code-summary')).toHaveTextContent(
+        '5 bytes · 3 instructions · init code from the call trace',
+      );
+      expect(within(inspector()).getByTestId('opcode-frame-view-disassembly')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(disassemblyRows()).toHaveLength(3);
+      // Frame #3 ran pcs 0, 2 and 4.
+      expect(disassemblyRows().map(row => row.getAttribute('data-executed'))).toEqual([
+        'true',
+        'true',
+        'true',
+      ]);
+    });
+
+    it('points out inferred frames without a target address', async () => {
+      const base = analysisFixture();
+      const inferred: OpcodeFrame = {
+        ...base.frames[3],
+        callType: null,
+        to: null,
+        input: null,
+        label: '#3 CALL ?',
+      };
+      await renderInspector({
+        ...base,
+        frames: [...base.frames.slice(0, 3), inferred],
+        failedFrames: [base.failedFrames[0]],
+      });
+      selectFrame(3);
+
+      expect(within(inspector()).getByTestId('opcode-frame-no-target')).toHaveTextContent(
+        'No target address: call frames could not be aligned with the call tracer, so bytecode cannot be located.',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-load-code')).not.toBeInTheDocument();
+      expect(within(inspector()).getByTestId('opcode-frame-load-stack')).toBeVisible();
+    });
+
+    it('points out creation frames without init code', async () => {
+      const base = analysisFixture();
+      const create: OpcodeFrame = {
+        ...base.frames[3],
+        callType: 'CREATE',
+        input: null,
+        label: '#3 CREATE 0x3333…3333',
+      };
+      await renderInspector({
+        ...base,
+        frames: [...base.frames.slice(0, 3), create],
+        failedFrames: [base.failedFrames[0]],
+      });
+      selectFrame(3);
+
+      expect(within(inspector()).getByTestId('opcode-frame-no-target')).toHaveTextContent(
+        'No init code: the call tracer reported this creation frame without its input, so bytecode cannot be located.',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-load-code')).not.toBeInTheDocument();
+    });
+
+    it('loads the stack trace for the selected frame and shows top-first stack cells', async () => {
+      const pendingStack = deferred<FrameStackTrace>();
+      fetchOpcodeStackTraceMock.mockReturnValue(pendingStack.promise);
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+      expect(fetchOpcodeStackTraceMock).toHaveBeenCalledWith(CHAIN_ID, TX_HASH, 2);
+      expect(within(inspector()).getByTestId('opcode-frame-stack-loading')).toHaveTextContent(
+        'Fetching stack trace…',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-load-stack')).not.toBeInTheDocument();
+
+      await act(async () => {
+        pendingStack.resolve(stackTraceFixture());
+      });
+
+      expect(within(inspector()).getByTestId('opcode-frame-stack-loaded')).toHaveTextContent(
+        'Stack loaded',
+      );
+      expect(within(inspector()).queryByTestId('opcode-frame-load-stack')).not.toBeInTheDocument();
+
+      const rows = stepRows();
+      expect(rows).toHaveLength(16);
+      const cells = within(inspector()).getAllByTestId('opcode-frame-stack-cell');
+      expect(cells).toHaveLength(16);
+      // Five entries: the cell shows the top three and counts the rest below them.
+      expect(cells[0]).toHaveTextContent('0x03 · 0x02 · 0x01 +2');
+      expect(cells[0]).toHaveAttribute('title', '0x03\n0x02\n0x01\n0x40\n0x80');
+      expect(rows[0]).toContainElement(cells[0]);
+      // Empty snapshot.
+      expect(cells[1]).toHaveTextContent('—');
+      expect(cells[1]).toHaveAttribute('title', 'empty stack');
+      // Two entries, top first.
+      expect(cells[2]).toHaveTextContent('0x40 · 0x80');
+      expect(cells[2]).toHaveAttribute('title', '0x40\n0x80');
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-stack-truncated'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('explains unavailable steps in a partial trace and inspects the stack segment once loaded', async () => {
+      const base = analysisFixture();
+      const trace = stackTraceFixture();
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      fetchOpcodeStackTraceMock.mockResolvedValue({
+        ...trace,
+        steps: trace.steps.slice(0, 5),
+        totalSteps: 25_123,
+        truncated: true,
+      });
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector({
+        ...base,
+        totalSteps: 25_123,
+        analyzedSteps: 20_000,
+        partial: true,
+        steps: [],
+        failedFrames: [base.failedFrames[0]],
+      });
+
+      expect(within(inspector()).getByTestId('opcode-frame-steps-unavailable')).toHaveTextContent(
+        'Step list is not kept for traces over 200,000 steps; load the stack to inspect the analyzed prefix.',
+      );
+      expect(stepRows()).toHaveLength(0);
+
+      // Without steps, no instruction is marked as executed.
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      expect(disassemblyRows()).toHaveLength(17);
+      expect(disassemblyRows().every(row => !row.hasAttribute('data-executed'))).toBe(true);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-view-executed'));
+      expect(within(inspector()).getByTestId('opcode-frame-steps-unavailable')).toBeVisible();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-stack-truncated'),
+      ).toHaveTextContent(
+        'Stack segment capped at 20,000 steps; showing the first 20,000 of 25,123.',
+      );
+      const rows = stepRows();
+      expect(rows).toHaveLength(5);
+      expect(rows[0]).toHaveAttribute('data-step-index', '0');
+      expect(rows[4]).toHaveAttribute('data-step-index', '4');
+      expect(within(inspector()).getByTestId('opcode-frame-steps-count')).toHaveTextContent(
+        'Showing 5 of 5 steps',
+      );
+      expect(within(inspector()).getAllByTestId('opcode-frame-stack-cell')).toHaveLength(5);
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-view-disassembly'));
+      expect(disassemblyRows().filter(row => row.hasAttribute('data-executed'))).toHaveLength(5);
+    });
+
+    it('explains an unsupported stack trace without a retry', async () => {
+      isUnsupportedMock.mockReturnValue(true);
+      fetchOpcodeStackTraceMock.mockRejectedValue(new Error('Method not found'));
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-stack-unsupported'),
+      ).toHaveTextContent(
+        'Stack trace not supported by this RPC — debug_traceTransaction with stack snapshots is unavailable.',
+      );
+      expect(isUnsupportedMock).toHaveBeenCalledWith(expect.any(Error));
+      expect(within(inspector()).queryByTestId('opcode-frame-stack-retry')).not.toBeInTheDocument();
+    });
+
+    it('reports a stack timeout with the request budget and retries', async () => {
+      fetchOpcodeStackTraceMock.mockRejectedValueOnce(
+        new TimeoutError('Stack trace timed out after 20000ms'),
+      );
+      fetchOpcodeStackTraceMock.mockResolvedValueOnce(stackTraceFixture());
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-stack-error')).toHaveTextContent(
+        'This RPC did not return a stack trace within 20 seconds.',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-stack-retry'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-stack-loaded')).toHaveTextContent(
+        'Stack loaded',
+      );
+      expect(fetchOpcodeStackTraceMock).toHaveBeenCalledTimes(2);
+      expect(fetchOpcodeStackTraceMock).toHaveBeenNthCalledWith(2, CHAIN_ID, TX_HASH, 2);
+    });
+
+    it('reports other stack failures and retries', async () => {
+      fetchOpcodeStackTraceMock.mockRejectedValueOnce(new Error('gateway timeout'));
+      fetchOpcodeStackTraceMock.mockResolvedValueOnce(stackTraceFixture());
+      await renderInspector();
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-stack-error')).toHaveTextContent(
+        'Failed to fetch the stack trace from this RPC.',
+      );
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-stack-retry'));
+
+      expect(await within(inspector()).findByTestId('opcode-frame-stack-loaded')).toBeVisible();
+    });
+
+    it('resets per-frame state and discards late results when another frame is selected', async () => {
+      const lateStack = deferred<FrameStackTrace>();
+      const lateCode = deferred<FrameCode>();
+      fetchOpcodeStackTraceMock.mockReturnValueOnce(lateStack.promise);
+      fetchFrameCodeMock.mockReturnValueOnce(lateCode.promise);
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      await renderInspector();
+
+      // Frame #2: start both loads, then switch to frame #3 before either resolves.
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-stack'));
+      selectFrame(3);
+
+      expect(screen.getByTestId('opcode-frame-select')).toHaveValue('3');
+      expect(within(inspector()).getByTestId('opcode-frame-load-code')).toBeVisible();
+      expect(within(inspector()).getByTestId('opcode-frame-load-stack')).toBeVisible();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-code-loading'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-stack-loading'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-view-disassembly'),
+      ).not.toBeInTheDocument();
+      expect(stepRows()).toHaveLength(3);
+      expect(stepRows()[0]).toHaveAttribute('data-step-index', '0');
+
+      await act(async () => {
+        lateCode.resolve({ code: READER_CODE, at: 'prior-block' });
+        lateStack.resolve(stackTraceFixture());
+      });
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-code-summary'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-stack-loaded'),
+      ).not.toBeInTheDocument();
+      expect(within(inspector()).queryByTestId('opcode-frame-stack-cell')).not.toBeInTheDocument();
+      expect(stepRows()).toHaveLength(3);
+
+      // A loaded disassembly view also resets when the frame changes.
+      selectFrame(2);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      selectFrame(3);
+      expect(within(inspector()).queryByTestId('opcode-frame-disassembly')).not.toBeInTheDocument();
+      expect(
+        within(inspector()).queryByTestId('opcode-frame-view-disassembly'),
+      ).not.toBeInTheDocument();
+      expect(stepRows()).toHaveLength(3);
+    });
   });
 });

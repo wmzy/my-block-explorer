@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  FRAME_STACK_MAX_STEPS,
   HOT_PC_LIMIT,
   OPCODE_TRACE_MAX_STEPS,
   analyzeOpcodeTrace,
+  extractFrameStackTrace,
   normalizeStructLogTrace,
   type OpcodeTraceAnalysis,
   type StructLogStep,
@@ -975,5 +977,320 @@ describe('analyzeOpcodeTrace', () => {
       [0, 7, 'ADD', 599_997, 199_999],
       [0, 8, 'REVERT', 0, 1],
     ]);
+  });
+});
+
+describe('extractFrameStackTrace', () => {
+  const stackStep = (
+    pc: number,
+    op: string,
+    gas: number,
+    gasCost: number,
+    depth = 1,
+    stack: unknown = [],
+  ) => ({ pc, op, gas, gasCost, depth, stack });
+
+  const probeRawWithStacks = () => ({
+    ...probeRaw(),
+    structLogs: probeRaw().structLogs.map((entry, index) => ({
+      ...entry,
+      stack: [`0x${index}`],
+    })),
+  });
+
+  const mustExtract = (raw: unknown, callTrace: CallTraceNode | null, frameIndex: number) => {
+    const result = extractFrameStackTrace(raw, callTrace, frameIndex);
+    if (result === null) throw new Error(`expected a frame stack trace for frame #${frameIndex}`);
+    return result;
+  };
+
+  it('returns the root frame steps with their stack snapshots bottom → top', () => {
+    const raw = rawTrace([
+      stackStep(0, 'PUSH1', 100, 3, 1, []),
+      stackStep(2, 'PUSH1', 97, 3, 1, ['0x80']),
+      stackStep(4, 'MSTORE', 94, 3, 1, ['0x80', '0x40']),
+      stackStep(5, 'STOP', 91, 0, 1, [`0x${'00'.repeat(31)}80`]),
+    ]);
+    expect(extractFrameStackTrace(raw, null, 0)).toEqual({
+      frameIndex: 0,
+      frameLabel: '#0 depth 1 frame',
+      steps: [
+        { pc: 0, op: 'PUSH1', gas: 100, gasCost: 3, depth: 1, stack: [] },
+        { pc: 2, op: 'PUSH1', gas: 97, gasCost: 3, depth: 1, stack: ['0x80'] },
+        { pc: 4, op: 'MSTORE', gas: 94, gasCost: 3, depth: 1, stack: ['0x80', '0x40'] },
+        { pc: 5, op: 'STOP', gas: 91, gasCost: 0, depth: 1, stack: [`0x${'00'.repeat(31)}80`] },
+      ],
+      totalSteps: 4,
+      truncated: false,
+    });
+  });
+
+  it('keeps nested frames out of a parent frame and labels it from the call tracer', () => {
+    const raw = probeRawWithStacks();
+    const root = mustExtract(raw, probeTree(), 0);
+    expect(root.frameLabel).toBe('#0 CALL 0x5fbd…0aa3 0x12345678');
+    expect(root.steps.map(step => step.pc)).toEqual([0, 2, 4, 5, 6, 7, 40, 41, 43, 44, 45]);
+    expect(root.steps.every(step => step.depth === 1)).toBe(true);
+    expect(root.steps.map(step => step.stack)).toEqual(
+      [0, 1, 2, 3, 4, 5, 6, 11, 12, 16, 19].map(index => [`0x${index}`]),
+    );
+    expect([root.steps.length, root.totalSteps, root.truncated]).toEqual([11, 11, false]);
+
+    const child = mustExtract(raw, probeTree(), 2);
+    expect(child.frameLabel).toBe('#2 CALL 0xa16e…c0de 0xabcdef01');
+    expect(child.steps.map(step => step.op)).toEqual(['PUSH1', 'PUSH1', 'SSTORE', 'STOP']);
+    expect(child.steps.map(step => step.stack)).toEqual([7, 8, 9, 10].map(index => [`0x${index}`]));
+    expect([child.steps.length, child.totalSteps]).toEqual([4, 4]);
+
+    const analysis = mustAnalyze(raw, probeTree());
+    for (const frame of analysis.frames) {
+      if (frame.stepCount === 0) continue;
+      const extracted = mustExtract(raw, probeTree(), frame.index);
+      expect(extracted.frameLabel, String(frame.index)).toBe(frame.label);
+      expect(extracted.totalSteps, String(frame.index)).toBe(frame.stepCount);
+      expect(extracted.steps, String(frame.index)).toHaveLength(frame.stepCount);
+    }
+  });
+
+  it('returns null for a code-less child that consumed its call-tracer child', () => {
+    const raw = probeRawWithStacks();
+    expect(extractFrameStackTrace(raw, probeTree(), 1)).toBeNull();
+    expect(mustExtract(raw, probeTree(), 2).frameLabel).toBe('#2 CALL 0xa16e…c0de 0xabcdef01');
+    expect(mustExtract(raw, probeTree(), 3).steps.map(step => step.op)).toEqual([
+      'PUSH1',
+      'PUSH1',
+      'REVERT',
+    ]);
+    expect(mustExtract(raw, probeTree(), 4).steps.map(step => step.op)).toEqual([
+      'JUMPDEST',
+      'STOP',
+    ]);
+  });
+
+  it('extracts depth-inferred frames when the call tracer is missing', () => {
+    const raw = probeRawWithStacks();
+    const child = mustExtract(raw, null, 1);
+    expect(child.frameLabel).toBe('#1 depth 2 frame');
+    expect(child.steps.map(step => step.pc)).toEqual([0, 2, 4, 5]);
+    expect(child.steps.map(step => step.stack)).toEqual([7, 8, 9, 10].map(index => [`0x${index}`]));
+    const reverted = mustExtract(raw, null, 2);
+    expect(reverted.frameLabel).toBe('#2 depth 2 frame');
+    expect(reverted.steps.map(step => step.op)).toEqual(['PUSH1', 'PUSH1', 'REVERT']);
+  });
+
+  it('filters non-string stack entries and defaults a missing stack to empty', () => {
+    const structLogs: unknown[] = [
+      { pc: 0, op: 'PUSH1', gas: 100, gasCost: 3, depth: 1 },
+      { pc: 1, op: 'PUSH1', gas: 97, gasCost: 3, depth: 1, stack: '0x1' },
+      { pc: 2, op: 'PUSH1', gas: 94, gasCost: 3, depth: 1, stack: null },
+      {
+        pc: 3,
+        op: 'PUSH1',
+        gas: 91,
+        gasCost: 3,
+        depth: 1,
+        stack: ['0x1', 7, null, { a: 1 }, '0x2'],
+      },
+      { pc: 4, op: 'STOP', gas: 88, gasCost: 0, depth: 1, stack: [] },
+    ];
+    const result = mustExtract({ structLogs }, null, 0);
+    expect(result.steps.map(step => step.stack)).toEqual([[], [], [], ['0x1', '0x2'], []]);
+    expect(result.totalSteps).toBe(5);
+  });
+
+  it('returns null for non-integer and out-of-range frame indexes', () => {
+    const raw = probeRawWithStacks();
+    for (const index of [-1, 5, 99, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(extractFrameStackTrace(raw, probeTree(), index), String(index)).toBeNull();
+    }
+  });
+
+  it('returns null when raw is not a struct-logger result', () => {
+    const malformed: unknown[] = [null, undefined, 42, 'trace', [], {}, { structLogs: 'nope' }];
+    for (const raw of malformed) {
+      expect(extractFrameStackTrace(raw, null, 0)).toBeNull();
+      expect(extractFrameStackTrace(raw, probeTree(), 0)).toBeNull();
+    }
+  });
+
+  it('returns null for a frame that ran no steps', () => {
+    expect(extractFrameStackTrace(rawTrace([]), probeTree(), 0)).toBeNull();
+    expect(extractFrameStackTrace(rawTrace([]), null, 0)).toBeNull();
+  });
+
+  it('aligns nested CALL children like analyzeOpcodeTrace', () => {
+    const raw = rawTrace([
+      stackStep(0, 'PUSH1', 10_000, 3),
+      stackStep(2, 'CALL', 9_997, 900, 1, ['0x1']),
+      stackStep(3, 'DELEGATECALL', 9_000, 800, 1, ['0x2']),
+      stackStep(0, 'PUSH1', 8_000, 3, 2),
+      stackStep(2, 'STATICCALL', 7_997, 700, 2, ['0x3']),
+      stackStep(0, 'JUMPDEST', 7_000, 1, 3, []),
+      stackStep(1, 'STOP', 6_999, 0, 3, []),
+      stackStep(3, 'STOP', 6_000, 0, 2, ['0x4']),
+      stackStep(4, 'STOP', 5_000, 0, 1, ['0x5']),
+    ]);
+    const callTrace = tree({
+      type: 'CALL',
+      calls: [
+        { type: 'CALL', to: EOA_TO, gas: 100, gasUsed: 0 },
+        {
+          type: 'DELEGATECALL',
+          to: CHILD_TO,
+          gas: 800,
+          gasUsed: 500,
+          calls: [{ type: 'STATICCALL', to: GRAND_TO, gas: 700, gasUsed: 2 }],
+        },
+      ],
+    });
+    const analysis = mustAnalyze(raw, callTrace);
+    expect(analysis.frames.map(frame => frame.label)).toEqual([
+      '#0 CALL 0x5fbd…0aa3',
+      '#1 CALL 0xbeef…1234',
+      '#2 DELEGATECALL 0xa16e…c0de',
+      '#3 STATICCALL 0x7777…7777',
+    ]);
+    expect(analysis.frames.map(frame => frame.stepCount)).toEqual([4, 0, 3, 2]);
+    expect(extractFrameStackTrace(raw, callTrace, 1)).toBeNull();
+    const delegated = mustExtract(raw, callTrace, 2);
+    expect(delegated).toMatchObject({
+      frameIndex: 2,
+      frameLabel: '#2 DELEGATECALL 0xa16e…c0de',
+      totalSteps: 3,
+      truncated: false,
+    });
+    expect(delegated.steps.map(step => [step.pc, step.op, step.stack])).toEqual([
+      [0, 'PUSH1', []],
+      [2, 'STATICCALL', ['0x3']],
+      [3, 'STOP', ['0x4']],
+    ]);
+    const grandchild = mustExtract(raw, callTrace, 3);
+    expect(grandchild).toMatchObject({
+      frameIndex: 3,
+      frameLabel: '#3 STATICCALL 0x7777…7777',
+      totalSteps: 2,
+    });
+    expect(grandchild.steps.map(step => step.op)).toEqual(['JUMPDEST', 'STOP']);
+  });
+
+  it('caps a frame at FRAME_STACK_MAX_STEPS and reports truncation', () => {
+    expect(FRAME_STACK_MAX_STEPS).toBe(20_000);
+    const capped = rawTrace(
+      Array.from({ length: FRAME_STACK_MAX_STEPS + 1 }, (_, i) => ({
+        pc: i % 256,
+        op: 'ADD',
+        gas: 1_000,
+        gasCost: 3,
+        depth: 1,
+        stack: ['0x1', '0x2'],
+      })),
+    );
+    const result = mustExtract(capped, null, 0);
+    expect(result.steps).toHaveLength(FRAME_STACK_MAX_STEPS);
+    expect(result.totalSteps).toBe(FRAME_STACK_MAX_STEPS + 1);
+    expect(result.truncated).toBe(true);
+    expect(result.steps[0]).toEqual({
+      pc: 0,
+      op: 'ADD',
+      gas: 1_000,
+      gasCost: 3,
+      depth: 1,
+      stack: ['0x1', '0x2'],
+    });
+    expect(result.steps[FRAME_STACK_MAX_STEPS - 1].pc).toBe((FRAME_STACK_MAX_STEPS - 1) % 256);
+
+    const exact = rawTrace(
+      Array.from({ length: FRAME_STACK_MAX_STEPS }, (_, i) => ({
+        pc: i % 256,
+        op: 'ADD',
+        gas: 1_000,
+        gasCost: 3,
+        depth: 1,
+        stack: [],
+      })),
+    );
+    const complete = mustExtract(exact, null, 0);
+    expect(complete.steps).toHaveLength(FRAME_STACK_MAX_STEPS);
+    expect(complete.totalSteps).toBe(FRAME_STACK_MAX_STEPS);
+    expect(complete.truncated).toBe(false);
+  });
+
+  it('counts only the frame own steps toward the cap', () => {
+    const root = Array.from({ length: FRAME_STACK_MAX_STEPS - 1 }, (_, i) =>
+      stackStep(i, 'ADD', 1_000, 3),
+    );
+    const nested = Array.from({ length: 5 }, () => stackStep(0, 'SSTORE', 500, 100, 2, ['0x1']));
+    const raw = rawTrace([
+      ...root,
+      stackStep(1, 'CALL', 900, 500),
+      ...nested,
+      stackStep(2, 'STOP', 400, 0),
+    ]);
+    const result = mustExtract(raw, null, 0);
+    expect(result.steps).toHaveLength(FRAME_STACK_MAX_STEPS);
+    expect(result.totalSteps).toBe(FRAME_STACK_MAX_STEPS + 1);
+    expect(result.truncated).toBe(true);
+    expect(result.steps[FRAME_STACK_MAX_STEPS - 1].op).toBe('CALL');
+    expect(result.steps.some(step => step.depth === 2)).toBe(false);
+    const child = mustExtract(raw, null, 1);
+    expect(child.steps).toHaveLength(5);
+    expect(child.steps.every(step => step.op === 'SSTORE')).toBe(true);
+  });
+
+  it('extracts frames inside the analyzed prefix and returns null beyond it', () => {
+    const structLogs: Record<string, unknown>[] = [
+      { pc: 0, op: 'PUSH1', gas: 10_000, gasCost: 3, depth: 1, stack: [] },
+      { pc: 2, op: 'CALL', gas: 9_997, gasCost: 900, depth: 1, stack: ['0x1'] },
+    ];
+    for (let i = 0; i < OPCODE_TRACE_MAX_STEPS; i += 1) {
+      structLogs.push({ pc: 0, op: 'ADD', gas: 1_000, gasCost: 3, depth: 2, stack: [`0x${i}`] });
+    }
+    structLogs.push({ pc: 0, op: 'JUMPDEST', gas: 100, gasCost: 1, depth: 3, stack: ['0x9'] });
+    const raw = { ...rawTrace([]), structLogs };
+    const callTrace = tree({
+      type: 'CALL',
+      calls: [
+        { type: 'CALL', to: CHILD_TO, gas: 800, gasUsed: 600 },
+        { type: 'STATICCALL', to: GRAND_TO, gas: 50, gasUsed: 1 },
+      ],
+    });
+
+    const analysis = mustAnalyze(raw, callTrace);
+    expect(analysis.partial).toBe(true);
+    expect(analysis.totalSteps).toBe(OPCODE_TRACE_MAX_STEPS + 3);
+    expect(analysis.steps).toEqual([]);
+    expect(analysis.frames.map(frame => frame.stepCount)).toEqual([2, 199_998, 0]);
+
+    const root = mustExtract(raw, callTrace, 0);
+    expect(root.steps.map(step => step.op)).toEqual(['PUSH1', 'CALL']);
+    expect([root.steps.length, root.totalSteps, root.truncated]).toEqual([2, 2, false]);
+
+    const child = mustExtract(raw, callTrace, 1);
+    expect(child.steps).toHaveLength(FRAME_STACK_MAX_STEPS);
+    expect(child.totalSteps).toBe(199_998);
+    expect(child.truncated).toBe(true);
+    expect(child.steps[0].stack).toEqual(['0x0']);
+    expect(child.steps[FRAME_STACK_MAX_STEPS - 1].stack).toEqual([
+      `0x${FRAME_STACK_MAX_STEPS - 1}`,
+    ]);
+
+    expect(extractFrameStackTrace(raw, callTrace, 2)).toBeNull();
+  });
+
+  it('never attaches stack snapshots in analyzeOpcodeTrace or normalizeStructLogTrace', () => {
+    const raw = probeRawWithStacks();
+    const analysis = mustAnalyze(raw, probeTree());
+    expect(analysis.steps).toHaveLength(20);
+    expect(analysis.steps.every(step => !('stack' in step))).toBe(true);
+    expect(Object.keys(analysis.steps[0])).toEqual(['pc', 'op', 'gas', 'gasCost', 'depth']);
+    const normalized = normalizeStructLogTrace(raw);
+    expect(normalized?.steps.every(step => !('stack' in step))).toBe(true);
+    expect(normalized?.steps[0]).toEqual({
+      pc: 0,
+      op: 'PUSH1',
+      gas: 100_000,
+      gasCost: 3,
+      depth: 1,
+    });
   });
 });

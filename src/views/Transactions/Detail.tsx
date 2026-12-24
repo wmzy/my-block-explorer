@@ -495,7 +495,11 @@ export default function TransactionDetail() {
                   txHash={txInfo.hash}
                   txGasUsed={txInfo.gasUsed ?? null}
                 />
-                <OpcodeTraceCard chainId={currentChainId} txHash={txInfo.hash} />
+                <OpcodeTraceCard
+                  chainId={currentChainId}
+                  txHash={txInfo.hash}
+                  blockNumber={txBlockNumber === null ? null : Number(txBlockNumber)}
+                />
                 <BalanceChangesCard
                   chainId={currentChainId}
                   txHash={txInfo.hash}
