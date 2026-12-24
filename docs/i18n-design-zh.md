@@ -1,0 +1,418 @@
+# i18n 方案（zh-CN）
+
+> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0 已完成**（2026-12-24，偏差记于 §12），ADR 为
+> [ADR-0011](./adr/0011-i18n-messages-zh-cn.md)。
+
+## 1. 现状（事实）
+
+- **零 i18n 基础设施**：`i18n`、`react-intl`、`lingui`、`locale`（除排序用
+  `localeCompare`）在 `src` 中无命中；`index.html` 固定 `lang="en"`。
+- **前端规模**：`src/views` + `src/components` 共 238 个 `.ts`/`.tsx`（159 个
+  `.tsx`，约 4.1 万行）；启发式统计 151 个文件含界面文案，约 1,500–2,000 条散文/标签字符串（引号内多词字符串 1,399 条 +
+  JSX 文本节点）。
+- **文案分布**（不只是 JSX 文本）：
+  1. JSX 文本、属性（`aria-label`、`title`、`placeholder`、`label=`、`message=`）与
+     `toast.*` 调用；
+  2. `src/util/format.ts`：`min ago` / `hours ago` / `days ago` /
+     `${days}d ${hours}h`；
+  3. `src/views/dataCoverage.ts`：每个路由的诚实度 `detail`（被
+     `tests/unit/dataCoverageManifest.test.ts` 钉死——改文案是刻意行为）；
+  4. `CoverageBadge` / `PageCoverageBadge`：coverage 等级词汇与徽章；
+  5. `src/util/metaDescribe.ts`（145 行）：`document.title` 与 `og:title` /
+     `og:description`（被 `tests/unit/ogMeta.test.tsx` 钉死）；
+  6. `src/views/Help/helpContent.ts`（346 行）：帮助长文（`HELP_INDEX_TITLE`
+     等常量 + 话题正文）；
+  7. 配置/目录数据：`src/config/metadataPackCatalog.ts`（包描述/备注）、`src/config/rpcPresets.ts`（`description`）、`src/config/builtinLabels.ts`（标签文本，属数据）；
+  8. 错误文案：`formatContractCallError` 等格式化函数与各视图的错误映射；
+  9. 状态页：`NotFound`、`RouterError`、`LoadingState`、`BackendOfflineState`、`SetupRequiredScreen`、`ErrorBoundary`；
+  10. 服务端注入的静态壳：`index.html`（`<title>`）与
+      `src/middleware/og-meta.ts` 注入的 `og:*`；`manifest.webmanifest`
+      名称。后端 JSON 只返回错误码（`label_not_found` 等），不返回界面句子。
+- **测试钉子**：`tests/unit/pages` 75 个页面测试文件；pages/components 测试里
+  `getByText(` 643 处，另有大量 `toContain('…')` / `toBe('…')`
+  文案断言；`data-testid` 397 处（新组件普遍有）。`tests/setup.ts` 全局
+  `vi.mock('haze-ui')`（现有 mock 列表不含 `LocaleProvider`）。
+- **已有可复用范式**：
+  - 偏好持久化：`src/themePreference.ts`（读/写 + 设置 DOM 属性）+
+    `src/util/storageAccess.ts`（localStorage 不可用时降级）+
+    `src/util/storageKeys.ts` 的 `STORAGE_KEY_MANIFEST`（每个 key 必须登记
+    `id/owner/includeInBackup`，测试检查）；
+  - 根节点：`src/index.tsx` 的 `Root` 在
+    `div.cx(lightTheme, spacing, typography, motion)` 内挂
+    `ToastContainer → DiscoveryGate → ErrorBoundary → App`，`DocumentTitle` 在
+    `App` 内监听路由并写 `document.title`/`og:*`。
+- **此前未注意到的现成资产**：**haze-ui 1.30 自带 `LocaleProvider` /
+  `useStrings` / `zhCN` / `enUS` /
+  `createStrings`**（`node_modules/haze-ui/dist/components/LocaleProvider/`，主 barrel 导出）。其内置文案（`confirmDialog`
+  的 Confirm/Cancel、`toast` 的 Close、`select` 的 placeholder、`pagination`
+  的 Previous/Next、`empty` 的 No data 等）都在 `locale.js`
+  的字符串表里，`zh-cn.js` 已有完整中文。`useStrings` 对 `locale` 以 `zh`/`zh-`
+  开头时自动选
+  `zhCN`。**haze-ui 组件自身的英文内置文案也属于要中文化的范围**——直接复用其 Provider，不需要自造。
+
+## 2. 目标与非目标（v1 = zh-CN）
+
+**目标**
+
+- 运行时在 English（默认）与 简体中文（`zh-CN`）之间切换：即时生效、刷新/深链保持、无 Provider 也能渲染（保护现有测试，见 §5）。
+- 同步 `<html lang>`、`document.title` 与
+  `og:*`；haze-ui 组件内置文案随 locale 切换。
+- 范围：全部界面文案（壳层、各路由、状态页/错误态）、coverage/诚实度词汇与
+  `dataCoverage` detail、动态时间与错误文案、`metaDescribe`
+  标题、Help 长文（独立波次，见 §7）。
+- 英文目录是「迁移前逐字原文」，现有英文断言保持有效（见 §5）。
+
+**非目标（明确不做/不翻）**
+
+- 其他语言、RTL 布局；URL locale 前缀 / 多语言路由 /
+  SSR 多语言（本工具是单用户本地 SPA）。
+- 后端 locale 协商与后端 JSON 错误句子的翻译：只翻错误码在前端的展示映射，`code`
+  值不动。
+- 第三方数据与目录内容：`metadataPackCatalog` 的包描述/备注、`rpcPresets` 的
+  `description`、`builtinLabels` 的标签（v1 保持英文，结构上未来可迁移）。
+- 面向机器/协议/开发者的输出：Etherscan 兼容端点响应、`cast`/viem 脚本、CSV 导出表头与文件名、SQL 结果、MCP 工具描述与输出、`manifest.webmanifest`
+  名称、`index.html` 与 `og-meta.ts` 的静态壳（保留英文；浏览器内动态
+  `document.title`/`og:*` 仍随 locale 更新）。
+- 不翻译：产品名
+  `My Block Explorer`、链名、代币符号、地址/哈希、函数名/选择器、`data-testid`、CSS 类名、路由路径、storage
+  key、错误码、`gas`/`gwei`/`wei`/`ETH`、`RPC`/`ABI`/`ENS`/`NFT`/`ERC-20`/`EIP`
+  等通用缩写。
+
+## 3. 架构选型
+
+### 3.1 方案对比
+
+| 方案                       | 依赖/构建                                        | 类型安全                                                                         | 测试接入                                                   | 适配度                                                            |
+| -------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| **自研类型化目录（推荐）** | 0 依赖，无需构建插件                             | 最强：`en` 目录推导 key 联合类型，`zh-CN` 必须逐 key 补齐（编译期 + 测试双保险） | 模块级 locale，`t()` 无需 Provider；现有测试零改动         | 契合 ADR-0003 轻量定位与既有 `themePreference`/`storageKeys` 风格 |
+| `react-intl`               | 运行时依赖（ICU runtime）                        | 中（key 字符串）                                                                 | 需 `IntlProvider` 包裹，全部直接 render 的测试要加 wrapper | 体积与定位不符                                                    |
+| `@lingui/*`                | Vite 宏/编译链（oxc + linaria 生态），`.po` 目录 | 强（编译期提取）                                                                 | 需 mock 宏与运行时                                         | 在 vite 8 (rolldown) + linaria 上增加构建脆弱点                   |
+| `i18next`                  | 运行时依赖 + 插件                                | 弱（key 字符串，需额外类型生成）                                                 | 需初始化与清理                                             | 配置面大，超出两条语言的需求                                      |
+
+**决定：自研类型化消息目录**（约 200 行运行时），haze-ui 内置文案复用其
+`LocaleProvider`。
+
+### 3.2 haze-ui `LocaleProvider` 的接法
+
+- 根节点（`src/index.tsx` 的 `Root`）挂
+  `<LocaleProvider locale={locale}>`；`locale` 为 `'zh-CN'` 时 haze-ui 的
+  `useStrings` 自动选 `zhCN`，`'en'` 用 `enUS`。`LocaleProvider` 同时设置
+  `direction`（zh/en 均为 ltr）。
+- 导入用普通命名导入（禁止 `import { LocaleProvider as LP }`
+  这类别名——项目约定，Linaria/haze-ui 插件会坏）。
+- `tests/setup.ts` 的 `haze-ui` mock 增加
+  `LocaleProvider: ({ children }) => children`（以及 `zhCN: {}`/`enUS: {}`
+  占位，若 mock 被 tree-shake 检查覆盖）。现有 mock 里 `Dialog`
+  等对内置按钮文案的模拟保持现状，内置文案由真实库负责。
+
+## 4. 模块与 API 设计
+
+### 4.1 目录结构
+
+```text
+src/i18n/
+  index.ts              # Locale 类型、t/useLocale/getLocale/setLocale/subscribe、
+                        # LocaleBoundary、tPlural、format 函数；初始化顺序见 §4.3
+  catalog/
+    types.ts            # MessageKey、ParamsOf、Messages 辅助类型
+    en/
+      index.ts          # 合并各域导出为一个对象（唯一 source of truth）
+      common.ts nav.ts coverage.ts time.ts errors.ts meta.ts
+      blocks.ts transactions.ts address.ts contract.ts tokens.ts charts.ts
+      broadcast.ts dev.ts tools.ts sql.ts signatures.ts ops.ts help.ts
+    zh-CN/
+      index.ts + 同名域文件（与 en 逐域同构）
+  help/                 # 可选：长文（helpContent.ts 的 zh-CN 版本），单独波次
+```
+
+- **命名空间**：`域.语义` 小写点分（如
+  `nav.blocks`、`coverage.level.live`、`tx.stateDiff.title`、`time.minAgo`）；禁止把页面编号/位置写进 key。
+- **体积**：v1 两条目录静态 import 进主 bundle（英文目录≈现有文案量，中文等量）。W0 实测 gzip 后体积：若单条 >
+  50 KB 或两条 > 80 KB，改为 `zh-CN` 动态 `import()`（切换时加载，失败回退 `en`
+  并提示）——测量点设在 W0。
+
+### 4.2 运行时 API
+
+```ts
+export type Locale = 'en' | 'zh-CN';
+
+/** `en` 目录是 source of truth；zh-CN 必须满足 Record<MessageKey, string>（编译期缺 key 即报错）。 */
+export function t<K extends MessageKey>(
+  key: K,
+  params?: ParamsOf<(typeof en)[K]>,
+): string;
+
+/** 复数：`Intl.PluralRules(locale)` 选 `key.one` / `key.other`（zh 两键同文案；校验要求两键都在）。 */
+export function tPlural(
+  baseKey: PluralBaseKey,
+  count: number,
+  params?: Record<string, string | number>,
+): string;
+
+export function getLocale(): Locale;
+export function setLocale(locale: Locale): void; // 写 be:locale、document.documentElement.lang、通知订阅者
+export function syncLocaleFromStorage(): Locale; // 备份恢复写完存储后应用，不重写存储
+export function subscribeLocale(listener: () => void): () => void;
+export function useLocale(): Locale; // useSyncExternalStore；无 Provider 也返回模块级值
+```
+
+- **类型推导**：`type MessageKey = keyof typeof enMessages`；`ParamsOf<S>`
+  用模板字面量类型从 `{name}` 占位符提取参数名（如 `'Block #{n}'` →
+  `{ n: string | number }`），零维护。缺参数在 DEV 下 `console.warn` 并保留
+  `{name}`。
+- **无 Provider 可工作**：`t()` 读模块级 `currentLocale`（默认
+  `en`），现有几百个直接 `render(<View />)` 的测试不改。
+- **订阅模型（实施后修正，见 §12）**：根组件 `Root` 调 `useLocale()`
+  并包 haze-ui
+  `LocaleProvider locale={locale}`，切换时外层壳与 haze-ui 组件（Toast 等 context 消费方）立即更新。但
+  `@native-router/react` 的 `<View />` 返回缓存的 route element，
+  **路由页面不会因根订阅而重渲染**——因此约定：渲染本地化文案、且不保证被订阅父组件重渲染的组件自己调用
+  `useLocale()`（如
+  `NavLinks`；各路由页面在各自波次外置时于组件顶部调用一次）。没有单独的
+  `LocaleBoundary` 组件（见 §12）。
+- **占位符格式**：`{name}`（与 haze-ui 内置的 `formatString`
+  一致），不引入 ICU 语法（`{count, plural, ...}` 由 `tPlural` 处理）。
+
+### 4.3 locale 解析、持久化与启动顺序
+
+- **存储**：localStorage key `be:locale`（加入
+  `STORAGE_KEY_MANIFEST`：`owner: 'src/i18n/index.ts'`，`includeInBackup: true`，与
+  `be:theme` 一致；`localBackup` 的浏览器偏好白名单同步，恢复时调用
+  `setLocale`）。读写走 `storageAccess`（localStorage 不可用时内存降级）。
+- **首访检测** `resolveInitialLocale()`：存储值有效优先 → 否则
+  `navigator.languages` 中第一个语言标签以 `zh` 开头 → `zh-CN` → 否则
+  `en`。不请求地理位置、不做 `languagechange` 监听（后续项）。
+- **启动顺序**（避免中英闪烁，参照
+  `setDocumentThemeAttribute(readThemePreference())`）：`src/index.tsx`
+  模块顶层同步
+  `initLocale()`（解析 locale、`document.documentElement.lang = locale`、`currentLocale = ...`），再渲染
+  `<LocaleBoundary>`；`LocaleBoundary` 包住 `LocaleProvider`（haze-ui）与现有
+  `Root` 内容。
+- **`DocumentTitle`**：`deriveDocumentTitle` / `deriveMetaDescription`
+  改为从目录取文案（接受 `locale` 或内部读 `getLocale()`）；`DocumentTitle` 在
+  `useLocale()` 变化时重跑 `sync()`（同时更新 `og:title` /
+  `og:description`）。`tests/unit/ogMeta.test.tsx` 的英文断言保持。
+- **设置入口**：Settings 弹窗（`RpcConfig.tsx` 的通用设置区）加「Language
+  / 语言」选择（English / 简体中文），与 Theme、IPFS
+  gateway 并列；切换立即生效并持久化。顶栏不新增独立按钮（保持已拥挤的 TopNavigation 不变）。
+
+### 4.4 文案书写规则（硬约束）
+
+1. **整句 key + 参数**：禁止拼接片段（`t('a') + ' ' + t('b')`）改变词序；`'Block #' + n`
+   → `t('block.number', { n })`，en 文案必须与迁移前输出逐字一致。
+2. **介词/单位随句子走**：`"{count} blocks behind"` 一个 key，不把 `blocks`
+   拆出去。
+3. **en 目录 = 迁移前原文**：保证现有英文断言不变（见 §5）。
+4. **不翻译项**见 §2；域名、地址、哈希、`~` 前缀、`#` 前缀等符号原样保留。
+5. 新增 UI 文案必须走目录；审查时检查（§6）。
+6. JSX 中的 `<code>` 片段放参数（`t('tx.verifiedSource', { url })`
+   不适用时拆成前后两段 + 参数位置保持），能用一颗 key 就不拆两段。
+
+### 4.5 动态文案（时间 / 错误 / 标题）
+
+- `src/util/format.ts`：`formatTimeAgo` 等改用 `time.*` key（或
+  `Intl.RelativeTimeFormat(locale, { numeric: 'auto' })`，以英语输出与现有逐字一致为准——现有是
+  `5 min ago` / `3 hours ago` / `2 days ago`，`Intl` 默认输出
+  `5 minutes ago`，**优先用目录 key** 保持现状）；数字/金额格式化用
+  `Intl.NumberFormat(locale)`，英文下输出不变。
+- 错误文案：视图层的错误映射（`formatContractCallError`、`RpcFunctionError`、各类 toast 错误句子）走目录；后端
+  `error` code 原样显示的场景保留 code，仅翻译我们自己的前缀/解释句。
+- `metaDescribe.ts`：路由标题/描述用 `meta.*`
+  key（例：`Block #{number} · {chain}`）；`FALLBACK_TITLE` 产品名不翻译。
+
+### 4.6 复数
+
+- 英文复数点（如 `1 day` / `N days`、`1 block` / `N blocks`）：目录提供
+  `x.one` + `x.other` 两个 key；`tPlural('x', n)` 用
+  `Intl.PluralRules(locale).select(n)`（`one` → `x.one`，其余 →
+  `x.other`；zh-CN 两个 key 都写中文，规则统一不特例）。
+- 目录校验测试要求 `one`/`other` 成对出现（key 后缀 `PluralBaseKey` 由
+  `.*\.(one|other)$` 推导）。
+
+## 5. 测试改造设计（决策 6 点名）
+
+**核心原则：默认 locale 为 `en`，`en` 目录与今天的英文逐字一致。**
+因此现有约 640 处 `getByText` / 大量 `toContain`
+断言**继续钉住英文文案**（英文仍是 source of
+truth；诚实度 caveat「改文案是刻意行为」的性质保留），预计 ≥95% 的既有测试**一行不改**。
+
+### 5.1 既有测试
+
+- 不重写断言、不删断言、不把 `getByText(...)` 一律换成 `getByTestId(...)`。
+- 需要改的仅限两类：
+  1. 迁移时把原先「拼接出来的句子」变成整句 key，若英文拼接与 `t()`
+     输出有空格/标点差异 → 以迁移前实际渲染输出为 en 目录文本，断言不动；
+  2. `tests/setup.ts`：`beforeEach(() => setLocale('en'))`（复位 zh-CN 抽查留下的状态）；`vi.mock('haze-ui')`
+     增加 `LocaleProvider` 透传 mock。
+- 新增 `data-testid` 只在没有稳定选择器的新结构与 zh 抽查需要时补。
+
+### 5.2 新增测试
+
+| 文件                                                | 内容                                                                                                                                                                                                             |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/unit/i18nCatalog.test.ts`                    | en ↔ zh-CN key 集合完全相等；每条非空；占位符集合一致；`t()` 插值与缺参保留占位符；`tPlural` 选键；`alt` 复数 key 成对；`dataCoverage` 每个路由 detail 在两种语言下存在且非空；若含 Help：每个 topic 在双语非空  |
+| `tests/unit/i18nLocale.test.ts`                     | `resolveInitialLocale`（storage 优先 / `zh` 浏览器自动 / 其它 `en`）；`setLocale` 写 `be:locale`、设 `<html lang>`、通知订阅者；storage 不可用降级；`useLocale` 无 Provider 返回模块级值；`t()` 无 Provider 可用 |
+| `tests/unit/i18nZh*.test.tsx`（或并入现有页面测试） | 每个迁移波次 3–6 条代表断言：`setLocale('zh-CN')` 后渲染，断言中文固定文案与参数插值（如 `区块 #12`、`余额变化`）、coverage 词汇（`实时`/`抽样`/`部分`）与徽章、状态页                                           |
+| `tests/unit/ogMeta.test.tsx`（扩展）                | zh-CN 下 `document.title` / `og:title` 为中文且保留链名/哈希前缀；切换 locale 后重算；en 断言保留                                                                                                                |
+| `tests/unit/localBackup*.test.ts`（扩展）           | `be:locale` 进备份、恢复后 `setLocale` 生效                                                                                                                                                                      |
+
+- 浏览器冒烟清单（真实 Chromium，每波或收尾）：Settings 切到中文即时生效、刷新与深链保持、`<html lang="zh-CN">`、`document.title`
+  中文、haze-ui Dialog 按钮（确认/取消）中文、各页 1280 /
+  390 无横向溢出（中文长度与 CJK 断行）。
+
+### 5.3 诚实度契约
+
+- `tests/unit/dataCoverageManifest.test.ts` 扩展为**双语**检查：每条路由的
+  `detail`
+  在 en 与 zh-CN 都存在、非空；coverage 等级词汇表（§8）在两语言下键值对应；英文 caveat 断言原样保留，中文新增等价断言（中文文案同样被钉死）。
+- 中文文案同样遵守诚实度模型：`partial`
+  不写成完整、空不等于不存在、未匹配不写「安全」、预计时间带 `~`。
+
+## 6. 守卫与审查
+
+- `pnpm i18n:check`（`tsx` 小脚本或直接以 `i18nCatalog.test.ts`
+  承担）：key 平齐、占位符一致、无空值；可选扫描源码 `t('…')`
+  调用确认无拼错的 key（类型已覆盖）、无未使用 key（低优先级）。
+- **不进 eslint**：全量检查 JSX 文本的规则误报高（代码/符号/技术词），v1 用测试守卫 + 审查清单。
+- PR 审查清单：新增/改动界面文案是否走目录；en 目录是否保持原文（若刻意改文案，测试断言同步改并说明）；中文是否遵守 §8 术语与诚实度词汇；是否引入拼接句子。
+
+## 7. 迁移波次
+
+按路由/依赖顺序；每波独立可合并，出波即绿（`typecheck` + `lint` +
+`vitest --changed`；改 tests 时全量
+`--maxWorkers=4`；涉及页面时真实浏览器抽查）。
+
+| 波次                                | 范围                                                                                                                                                                                                                                                                 | 主要产出                                                                | 验收                                                                                  |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| **W0 基础设施**                     | `src/i18n/*`、`be:locale`、`LocaleProvider` 接线、Settings 语言切换、`DocumentTitle` 改动（仅壳层 key）、`tests/setup.ts`                                                                                                                                            | 目录骨架 + 运行时 + 完整性/解析测试；实测目录体积决定是否动态加载 zh-CN | en 全绿、零既有断言改动；切 zh-CN 后顶栏/语言选择器/haze-ui Dialog 按钮中文；刷新保持 |
+| **W1 诚实度与状态层**               | `CoverageBadge`、`PageCoverageBadge`、`dataCoverage.ts`、`NotFound`、`RouterError`、`LoadingState`、`BackendOfflineState`、`SetupRequiredScreen`、`ErrorBoundary`、`ChainResetBanner`、通用 toast                                                                    | coverage 词汇表 + 全路由 detail 双语；双语 manifest 测试                | 英文断言不变；zh 词汇与 detail 抽查；`dataCoverageManifest` 双语通过                  |
+| **W2 壳层 + Blocks + Transactions** | `TopNavigation/*`、`CommandPalette`、`SearchBox`、`ChainSelector`、`ThemeToggle`、`RpcSettingsEntry`、`Home/Landing`、`Home`、`Blocks/*`、`Transactions/List`、`Pending`、`Detail`（含 7.1–7.4 全部卡片）、`StateDiff`/`BalanceChanges`/`CallTrace`/`OpcodeTrace` 等 | 对应域目录 + zh 抽查                                                    | 页面测试全绿；zh 抽查；390px                                                          |
+| **W3 Address**                      | `Address/index`、`addressView/*`、holdings/approvals/transactions/deep scan/index-source/label editor/phishing                                                                                                                                                       | 同上                                                                    | 同上                                                                                  |
+| **W4 Contract**                     | `Contract/*`（Info/Source/ABI/Events/Storage/Interact/Proxy/CompileVerify/Artifact/Inferred ABI/Read-all/Diamond）                                                                                                                                                   | 同上                                                                    | 同上                                                                                  |
+| **W5 其余视图**                     | `Tokens`、`Token`、`Charts`、`Broadcast`、`Dev`、`Tools`、`Sql`、`Signatures`、`Ops`（含 metadata packs 卡）、`Coverage/Legend`、`Help` 索引                                                                                                                         | 同上                                                                    | 同上                                                                                  |
+| **W6 动态文案与长文**               | `format.ts` 时间/数字、`formatContractCallError` 等错误格式化、`metaDescribe.ts`、`helpContent.ts` 全文（目录 `help.*` 或 `src/i18n/help/`）                                                                                                                         | 时间/错误/标题/Help 双语                                                | `ogMeta` 双语；时间/错误 zh 抽查；Help 双语非空                                       |
+
+- 顺序理由：W1 先做因为测试钉子最密、最能验证「en 不变 +
+  zh 新增」的流水线；W2–W5 按用户访问路径；W6 的 Help 长文篇幅最大、依赖最少，放最后（也可提前独立成波）。
+- 规模（估计）：~150 个含文案文件，1,500–2,000 条 key；W2–W5 是量的主体，每波 20–50 文件。
+
+## 8. 术语与诚实度词汇
+
+### 8.1 coverage 等级词汇（固定，`CoverageBadge` / legend / `dataCoverage` 共用）
+
+| code（不翻）       | English            | 简体中文         |
+| ------------------ | ------------------ | ---------------- |
+| `live`             | Live               | 实时             |
+| `cached-immutable` | Cached (immutable) | 已缓存（不可变） |
+| `discovered`       | Discovered         | 发现             |
+| `sampled`          | Sampled            | 抽样             |
+| `partial`          | Partial            | 部分             |
+| `unavailable`      | Unavailable        | 不可用           |
+
+### 8.2 关键术语（节选；翻译时以此为准）
+
+| English                                    | 简体中文                                                      |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| block / transaction / event log            | 区块 / 交易 / 事件日志                                        |
+| pending (tx) / mempool                     | 待处理（交易）/ 待处理池                                      |
+| contract / verified / unverified           | 合约 / 已验证 / 未验证                                        |
+| source code / ABI / storage layout         | 源代码 / ABI / 存储布局                                       |
+| proxy / implementation / beacon / facet    | 代理 / 实现合约 / 信标 / 分面（facet 首次出现可保留英文注解） |
+| state diff / balance changes               | 状态变更 / 余额变化                                           |
+| call trace / opcode / revert               | 调用追踪 / 操作码 / 回滚（revert）                            |
+| read / write contract                      | 读取合约 / 写入合约                                           |
+| signature / selector                       | 签名 / 选择器                                                 |
+| token / holder / transfer                  | 代币 / 持有者 / 转账                                          |
+| deep scan / watch subscription             | 深度扫描 / 监听订阅                                           |
+| coverage / partial / gap                   | 覆盖度 / 部分 / 缺口                                          |
+| nonce / gas / gas price                    | nonce / gas / gas 价格                                        |
+| impersonate / snapshot / reset（dev node） | 模拟身份 / 快照 / 重置                                        |
+| artifact (build)                           | 构建产物                                                      |
+
+### 8.3 诚实度措辞（中文同样必须遵守）
+
+- 未匹配钓鱼集 ≠ 安全：不出现「该地址安全」类表述；命中只写警示与来源。
+- 空 ≠ 不存在：覆盖度未知处写「未扫描/未覆盖」，不写「没有」。
+- 缺口保持缺口：`partial` 的扫描结果用「部分」/「未完成」标注。
+- 预计时间只写 `~` 加抽样斜率，不写确定的秒数。
+- 数据来源/时间可见：来源徽章与时间戳保留。
+
+## 9. 风险与缓解
+
+| 风险                                       | 缓解                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| 643+ 处文案断言被迁移破坏                  | en 目录逐字保留原文；各波只跑定向 + `--changed`，改 tests 时全量；不重写断言            |
+| 组件测试无 Provider                        | `t` 读模块级 locale；`useLocale` 无 Provider 返回模块级值；Provider 只在根挂            |
+| 拼句导致中文语序/空格错乱                  | 规则：整句 key + 参数；审查清单；占位符一致性测试                                       |
+| 中文文案更长、CJK 断行导致 390px 溢出/挤压 | 每波浏览器 390px 冒烟；长按钮/标签优先允许换行而非截断；发现溢出即修样式                |
+| 目录体积                                   | W0 实测 gzip 后的 en + zh-CN；超阈值改动态加载 zh-CN，加载失败回退 en                   |
+| haze-ui 内置串遗漏                         | W0 接 `LocaleProvider` 并验证 Dialog/Toast/Select/Pagination；mock 补透传 Provider      |
+| 诚实度词汇漂移                             | §8 固定词汇表 + `dataCoverageManifest` 双语测试钉住                                     |
+| 初始化语言闪烁                             | `index.tsx` 顶层同步 `initLocale()` 设 `html lang`（与 theme 相同做法），首次渲染前完成 |
+| 备份/恢复与 locale 不同步                  | `be:locale` 进 `STORAGE_KEY_MANIFEST` + 备份；恢复后调用 `setLocale` 重渲染；测试覆盖   |
+
+## 10. 验收标准
+
+- Settings 内可切换 English
+  / 简体中文；即时生效；刷新、深链、备份恢复后保持；`<html lang>` 与
+  `document.lang` 同步；`document.title` / `og:title` / `og:description`
+  随语言与路由变化。
+- haze-ui 组件内置文案（确认/取消、关闭、占位符、分页等）随语言切换。
+- 全部界面、状态页、错误态、coverage 词汇与 `dataCoverage`
+  detail、时间/错误/标题、Help 长文有中文；英文目录与迁移前逐字一致（差异为零，除 §2 列出的不翻译项）。
+- `i18nCatalog.test.ts`、`i18nLocale.test.ts`、各波 zh 抽查、`dataCoverageManifest`
+  双语、`ogMeta` 双语通过；既有英文断言零删除。
+- 真实浏览器冒烟：切语言、刷新保持、深链标题、haze-ui
+  Dialog 中文按钮、1280/390 无横向溢出、无 console 错误。
+- `pnpm typecheck`、`pnpm lint`、`pnpm build` 通过；改动 `tests/` 时全量
+  `vitest --maxWorkers=4` 通过。
+- ADR 已追加（消息目录结构 + locale 策略）；`docs/CONFIG.md`（`be:locale`
+  与备份行为）、`README.md`、`CHANGELOG.md` 更新。
+
+## 11. 决策（2026-12-24 确认：全部按推荐默认）
+
+| #   | 决策                                                               | 确认结果                                                                    |
+| --- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| 1   | 自研目录 vs 引入 react-intl / lingui / i18next                     | **自研**（零依赖、强类型、无需 Provider；见 §3）                            |
+| 2   | 首访语言策略                                                       | **默认 en；浏览器语言以 `zh` 开头时首访自动 `zh-CN`**；显式选择后以存储为准 |
+| 3   | Help 长文（346 行）是否纳入 v1                                     | **纳入，W6 单独一波**（可与 W5 合并，若想早做也可提前）                     |
+| 4   | `metadataPackCatalog` / `rpcPresets` 描述是否翻译                  | **v1 不翻**（第三方数据/配置内容，结构上可迁移）                            |
+| 5   | `be:locale` 是否进备份                                             | **进**（与 `be:theme` 一致）                                                |
+| 6   | 静态 HTML 壳（`index.html`、`og-meta.ts`、`manifest.webmanifest`） | **保留英文**（本地工具的分享卡片/安装名；浏览器内动态 title/meta 已本地化） |
+| 7   | 语言切换器位置                                                     | **Settings 弹窗**（通用设置区），顶栏不新增按钮                             |
+
+## 12. 实施偏差记录
+
+### W0（2026-12-24）
+
+- **没有单独的 `LocaleBoundary` 组件**：`useLocale()` 订阅在 `src/index.tsx` 的
+  `Root` 里直接调用、并自己包 haze-ui `LocaleProvider`——若用包 `{children}`
+  的边界组件，React 会因 children 元素引用不变而跳过子树重渲染。
+- **路由页面需自订阅（浏览器冒烟发现）**：`@native-router/react` 的 `<View />`
+  返回该次导航缓存的route element（`useSyncExternalStore`
+  的快照，元素引用稳定），所以根组件重渲染时
+  `<DocumentTitle/>`/`ConnectionStatus`/`CommandPalette`/haze-ui
+  Toast 都会更新，但**页面组件本身不会重渲染**（`Home` 里的
+  `TopNavigation`/`NavLinks` 不更新，只有自带 `useLocale()` 的 `RpcConfig`
+  与 context 消费方更新）。修正：`NavLinks` 自己调用
+  `useLocale()`；约定任何渲染本地化文案、且不保证被已订阅父组件重渲染的组件都调用
+  `useLocale()`（各路由页面在 W2–W5 外置时于顶部调用一次；页面重渲染会生成新的子元素树，整页文案更新且保留状态）。`React.memo`
+  组件（目前只有 `events/eventTable/EventRow`）被本地化时同样需自己调用
+  `useLocale()`。
+- **目录体积**：W0 两条目录源码约 3 KB（W2–W5 完成后复测是否超过 §4.1 的 50
+  KB 阈值；未到阈值则继续静态 import）。
+- **W0 顺带外置了 `nav.*`
+  与 Settings 语言区**（原计划 W2 的壳层）：切换后需要立即可见的验证面，W2 剩余的壳层文案照常进行。
+- **`metaDescribe` 标题仍为英文**：`deriveDocumentTitle` /
+  `deriveMetaDescription` 接受保留参数 `_locale`（由 `DocumentTitle`
+  传入并作为 effect 依赖，切换时重跑），目录化的标题在 W6 落地。
+- **`tPlural` / `pluralKey`
+  已实现但暂无复数 key**：首个复数文案出现时（W2/W6）再加 key 并补选键测试；目录测试已强制
+  `.one`/`.other` 成对出现。
+- **`be:locale` 是备份 v4 里的追加字段**（`browser.locale`，未选过为
+  `null`；旧备份缺该字段按 `null` 解析，不升
+  `BACKUP_VERSION`）；`executeRestore` 写完存储后立即
+  `syncLocaleFromStorage()`。
+- **测试基线重置**：`tests/setup.ts` 每个用例前移除 `be:locale` 并
+  `syncLocaleFromStorage()` （不写存储），默认回到 `en`；haze-ui mock 补
+  `LocaleProvider` 透传。

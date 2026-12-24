@@ -1044,13 +1044,38 @@ quadrantChart
 
 | 条目             | 现状                                                                            | 说明                                                                                                               | 前置     |
 | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
-| i18n             | 没有任何 i18n 基础设施（`i18n`、`react-intl`、`lingui` 零命中）；文案被测试钉死 | 先做 zh-CN；先出文案外置与测试改造的设计（决策 6）                                                                 | 先出方案 |
+| i18n             | 基础设施 + 壳层已落地（W0，2026-12-24）：`src/i18n` 目录/运行时、`be:locale`、Settings 语言选择、haze-ui `LocaleProvider`、`nav.*`+Settings 语言区双语；其余文案待按波次外置 | 先做 zh-CN；方案见 [i18n-design-zh.md](./i18n-design-zh.md)，ADR [0011](./adr/0011-i18n-messages-zh-cn.md)（决策 6） | W1–W6 进行中 |
 | Blob 内容内置    | 交易页只有版本化哈希和 Blobscan 外链                                            | `eth_getBlobSidecars` 或信标层 `blob_sidecars` 取保留期内的 blob，Blobscan API v2 回退；超出保留期标 `unavailable` | —        |
 | 离线签名库       | `SignatureService`：openchain 签名缓存，带负 TTL                                | openchain 导出端点、Sourcify 签名库 Parquet 一键导入 DuckDB；断网也能解方法名                                      | —        |
 | Vyper 验证       | 本地编译只支持 solc                                                             | 先经 Sourcify 透传；本地 vyper 编译后置                                                                            | 8.1      |
 | 人读交易摘要     | 无                                                                              | 只覆盖能由已解码数据生成的简单动作（转账、swap、approve）；生成不了就不显示                                        | 7.3      |
 | Node 引擎下限    | `engines.node >= 26`，CI 只有 26；运行时依赖里最低的是 `evmole` 的 22           | 加 22 / 24 的 CI 矩阵找出真实阻塞项，确认可降再改 engines（阻塞项未知，属推断）                                    | 需要调查 |
 | ERC-165 接口徽章 | 无                                                                              | 用 `supportsInterface` 批量探测（ERC-20 / 721 / 1155 / 1967 / 2981 等）                                            | 9.2      |
+
+### i18n 方案（2026-12-24，先出方案）
+
+设计文档：[`i18n-design-zh.md`](./i18n-design-zh.md)。要点：
+
+- **架构**：自研类型化消息目录（`src/i18n`，`en` 为 source of truth、`zh-CN` 必须逐 key 补齐；`t(key, params)` + `useLocale` + `LocaleBoundary`，无依赖）；haze-ui 自带 `LocaleProvider`（`zhCN`/`enUS`）承载其组件内置文案（Dialog 确认/取消、Toast 关闭、Select/Pagination 占位等）。
+- **默认英文 + 首访中文浏览器自动 zh-CN**：`be:locale` 持久化（进 `STORAGE_KEY_MANIFEST` 与备份）、`<html lang>`、`document.title`/`og:*` 同步。
+- **测试改造**：默认 locale=`en` 且英文目录与今天逐字一致 → 643 处 `getByText` 等既有断言继续有效、基本不改；新增目录完整性/占位符测试、locale 解析测试、每波 zh-CN 抽查、`dataCoverageManifest` 双语与 `ogMeta` 双语。不删断言、不把文案断言换成 testid。
+- **波次**：W0 基础设施 → W1 诚实度与状态层 → W2 壳层+Blocks+Transactions → W3 Address → W4 Contract → W5 其余视图 → W6 动态文案（时间/错误/标题）与 Help 长文。
+- **不翻**：错误码/协议输出/第三方目录描述（metadata packs、RPC presets、builtin labels）/CSV 表头/静态 HTML 壳。
+- **7 项决策**（2026-12-24 已按推荐默认确认，见设计文档 §11）：自研目录、en 默认 + 中文浏览器自动、Help 纳入 v1 单独一波、目录描述 v1 不翻、locale 进备份、静态壳保留英文、切换器放 Settings。
+
+### i18n 实施记录
+
+#### W0 基础设施（已完成，2026-12-24）
+
+- **目录与运行时**（`src/i18n/`）：`catalog/types.ts`（`PlaceholderNames` / `ParamsFor` 模板字面量提取）、`catalog/en/{nav,settings}.ts` + `catalog/en/index.ts`（`enMessages`，key/参数类型的 source of truth）、`catalog/zh-CN/{nav,settings}.ts` + `catalog/zh-CN/index.ts`（`Record<MessageKey, string>`）、`locale.ts`（`t`/`translate`、`formatMessage`、`pluralKey`/`tPlural`、`resolveLocale`/`resolveInitialLocale`/`initLocale`/`getLocale`/`setLocale`/`syncLocaleFromStorage`/`readStoredLocale`/`subscribeLocale`）、`index.ts`（`useLocale` = `useSyncExternalStore`）。
+- **接线**：`src/index.tsx` 顶层 `initLocale()`（首屏前设 `<html lang>`）、`Root` 调 `useLocale()` 并包 haze-ui `LocaleProvider locale={locale}`（haze-ui 对 `zh*` 自动选 `zhCN`）；`NavLinks` 全部用 `nav.*`（含 SQL/Ops admin aria-label）并自调 `useLocale()`；`RpcConfig` Settings 弹窗新增 Language 区（`select`，testid `settings-language-select`，`useLocale` 驱动即时刷新）。`DocumentTitle` 用 `useLocale` 并在 locale 变化时重跑（`deriveDocumentTitle/deriveMetaDescription` 接受保留参数 `_locale`，目录化标题在 W6）。
+- **浏览器冒烟发现的订阅问题与修正**：`@native-router/react` 的 `<View />` 返回该次导航缓存的 route element（元素引用稳定），所以根组件重渲染时外层壳与 haze-ui Toast 会更新，但**路由页面自身不重渲染**（`Home` 里的 `NavLinks` 初次冒烟停留在英文，直到 reload 才变中文）。修正：`NavLinks` 自己调用 `useLocale()`；**约定**：渲染本地化文案、且不保证被已订阅父组件重渲染的组件调用 `useLocale()`（各路由页面在 W2–W5 外置时于组件顶部调用一次；`React.memo` 组件被本地化时同样）。ADR-0011 与设计文档 §4.2/§12 已记录。
+- **持久化与备份**：`LOCALE_STORAGE_KEY = 'be:locale'` 入 `STORAGE_KEY_MANIFEST`（`includeInBackup: true`）；备份 v4 追加 `browser.locale`（未选过为 null；旧备份缺字段按 null 解析；非法值 malformed）；`executeRestore` 写完存储后 `syncLocaleFromStorage()` 立即生效。
+- **决策 2 实现**：存储的有效显式值优先；否则 `navigator.languages[0]` 是 `zh`/`zh-*`/`zh_*` → `zh-CN`，否则 `en`；自动探测不写存储。
+- **测试**：新 `i18nCatalog.test.ts`（9：双语 key 平齐/非空去空白/占位符一致/复数成对、`formatMessage`、`pluralKey`）、`i18nLocale.test.tsx`（15：`resolveLocale` 各分支、`setLocale` 持久化+`<html lang>`+单次通知、`syncLocaleFromStorage`、存储写失败内存兜底、`initLocale` 自动探测不落盘、`useLocale` harness 实时切换、无 Provider 直接渲染 `t()`、zh 壳层 key）、`i18nSettings.test.tsx`（3）、`i18nNav.test.tsx`（1）；`tests/setup.ts` 每用例清 `be:locale` + `syncLocaleFromStorage()` 复位 en，haze-ui mock 补 `LocaleProvider` 透传；`localBackup.test.ts`（locale 计划写入/跳过、非法值拒绝、缺字段兼容）、`backupRestore.test.ts`（显式 choice 导出/null、恢复即时生效）、`storageKeys.test.ts`（`be:locale` 字面量、导出 totality fixture）、`rpcConfigBackup.test.tsx` 夹具补 `locale: null`。
+- **文档**：ADR [`0011`](./adr/0011-i18n-messages-zh-cn.md)（+索引）；设计文档状态/决策/§12 偏差记录；`docs/CONFIG.md` 浏览器偏好节；CHANGELOG。
+- **偏差**：无独立 `LocaleBoundary`（根组件 `useLocale()` 订阅 + 页面/组件自订阅约定，见上）；W0 顺带外置 `nav.*` 与 Settings 语言区；`tPlural` 无复数 key 测试待 W2/W6；目录体积 W0 实测 ~3 KB（两条目录源码，未到动态加载阈值）。
+- **验证**：见交付说明（`pnpm typecheck`、`pnpm lint`、定向测试、`vitest --changed`、全量、`pnpm build`、真实浏览器冒烟）。浏览器冒烟（Anvil 1.7.1 + 一次性 DuckDB 开发栈）：默认 en（`<html lang="en">`、`be:locale` 为空、nav 英文）；Settings 切到 简体中文 后 **即时** nav 变 区块/交易/…、SQL/Ops aria-label 中文、heading 语言 / label 显示语言、`<html lang="zh-CN">`、`be:locale=zh-CN`；真实 haze-ui toast 关闭按钮 aria-label 由 `Close` 变 `关闭`；刷新后保持 zh-CN；切回 English 即时还原；新文档中 `navigator.languages=['zh-CN','en']` 且无存储时自动 zh-CN 且不落盘；390px 无横向溢出；全程无 console 错误。`document.title` 仍为英文（W6 目录化）。
 
 ## 11. 不做
 

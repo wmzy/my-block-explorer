@@ -17,6 +17,7 @@ source files), Decision, Consequences.
 | [0008](./0008-route-mounting-discipline.md)     | Route mounting discipline         | Integration-owned route table/api-app wiring; sub-app gates scoped to their own prefix (Hono `*` hoisting hazard)               |
 | [0009](./0009-mcp-read-only-surface.md)         | MCP read-only surface             | Every MCP tool is read-only (`readOnlyHint`); write classes and dev-node controls never enter MCP (decision 4)                  |
 | [0010](./0010-catalog-only-distribution.md)     | Catalog-only distribution         | The package ships directories and manifests only — never bundled third-party data; index sources are opt-in and probed (decision 5) |
+| [0011](./0011-i18n-messages-zh-cn.md)           | Typed message catalogs (zh-CN)    | In-house typed `en` → `zh-CN` catalog (zero deps, no provider required); haze-ui `LocaleProvider` for its built-ins; route pages subscribe with `useLocale()` |
 
 ## Adding a new ADR
 

@@ -11,6 +11,7 @@ import CommandPalette from '@/components/CommandPalette';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { contractSourceLoader } from '@/services/dataloaders';
 import { deriveDocumentTitle, deriveMetaDescription } from '@/util/metaDescribe';
+import { useLocale } from '@/i18n';
 
 import RouterError from './RouterError';
 import NotFound from './NotFound';
@@ -147,6 +148,7 @@ const setMetaContent = (attribute: 'name' | 'property', key: string, content: st
 
 export function DocumentTitle() {
   const router = useRouter();
+  const locale = useLocale();
 
   useEffect(() => {
     const sync = () => {
@@ -155,16 +157,20 @@ export function DocumentTitle() {
         router.baseUrl !== '' && pathname.startsWith(router.baseUrl)
           ? pathname.slice(router.baseUrl.length)
           : pathname;
-      const title = deriveDocumentTitle(localPath, search);
+      const title = deriveDocumentTitle(localPath, search, locale);
       document.title = title;
       setMetaContent('property', 'og:title', title);
-      setMetaContent('property', 'og:description', deriveMetaDescription(localPath, search));
+      setMetaContent(
+        'property',
+        'og:description',
+        deriveMetaDescription(localPath, search, locale),
+      );
       setMetaContent('property', 'og:type', 'website');
       setMetaContent('name', 'twitter:card', 'summary');
     };
     sync();
     return router.history.listen(sync);
-  }, [router]);
+  }, [router, locale]);
 
   return null;
 }

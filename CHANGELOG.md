@@ -9,6 +9,34 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 i18n foundation (W0): typed message catalogs, language switch,
+  haze-ui LocaleProvider, nav + language section localized** — first wave of
+  the zh-CN plan ([docs/i18n-design-zh.md](docs/i18n-design-zh.md), ADR-0011).
+  `src/i18n/` ships a zero-dependency typed catalog: `catalog/en` is the source
+  of truth (keys + `{name}` placeholder params derived at the type level),
+  `catalog/zh-CN` is `Record<MessageKey, string>`; runtime `t(key, params)` /
+  `formatMessage` / `pluralKey`+`tPlural` (`Intl.PluralRules`) and locale
+  store (`getLocale`/`setLocale`/`subscribeLocale`/`syncLocaleFromStorage`/
+  `initLocale`/`useLocale` via `useSyncExternalStore`) — `t()` works without a
+  React provider, the app root subscribes with `useLocale()` so a switch
+  re-renders the tree without remounting state, and wraps haze-ui
+  `LocaleProvider locale={locale}` so haze-ui's own strings (Dialog
+  Confirm/Cancel, Toast Close, Select/Pagination placeholders) follow the
+  locale (its bundled `zhCN` pack). New `be:locale` preference (manifest entry,
+  `includeInBackup: true`, additive `browser.locale` in backup v4, restored
+  locale applied immediately; first-visit auto-detect `zh*` → `zh-CN`, else
+  `en`, without persisting); `initLocale()` sets `<html lang>` before first
+  render. Settings modal gains a Language section (English / 简体中文) and the
+  top navigation links + admin aria-labels are catalog-backed (`nav.*`), so
+  switching is visible end to end today. `DocumentTitle` re-runs on locale
+  change (catalog-backed titles land in W6). English copy is byte-identical to
+  the pre-extraction text, so all existing English assertions stay pinned;
+  new tests: `i18nCatalog` (9), `i18nLocale` (15), `i18nSettings` (3),
+  `i18nNav` (1), plus backup/storage-keys fixtures and test-setup locale reset.
+  Browser smoke: en ↔ zh-CN switch, refresh persistence, haze-ui Dialog
+  buttons in Chinese, 390px no overflow. Remaining waves W1–W6 extract the
+  rest of the copy (coverage/state layer, shell+Blocks+Transactions, Address,
+  Contract, remaining views, time/errors/meta/Help).
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

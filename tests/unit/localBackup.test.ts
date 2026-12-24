@@ -13,6 +13,7 @@ import {
 } from '@/util/localBackup';
 import { THEME_STORAGE_KEY } from '@/themePreference';
 import { IPFS_GATEWAY_STORAGE_KEY } from '@/services/nftMetadata';
+import { LOCALE_STORAGE_KEY } from '@/util/storageKeys';
 import {
   PRIVATE_NOTE_KEY_PREFIX,
   PRIVATE_NOTE_MAX_CHARS,
@@ -62,6 +63,7 @@ const PARTS: BackupParts = {
   browser: {
     watchlist: ['0x1234567890AbCdEf1234567890aBcDeF12345678'],
     theme: 'dark',
+    locale: 'zh-CN',
     ipfsGateway: 'https://pin.mydomain.dev',
     customAbis: [
       {
@@ -161,6 +163,21 @@ describe('parseBackup rejections (typed, whole-file)', () => {
     if (!parsed.ok) expect(parsed.error.kind).toBe('malformed');
   });
 
+  it('rejects an unsupported locale value', () => {
+    const bad = { ...base, browser: { ...base.browser, locale: 'fr-FR' } };
+    const parsed = parseBackup(JSON.stringify(bad));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error.kind).toBe('malformed');
+  });
+
+  it('treats a missing locale as null — backups written before the field existed still restore', () => {
+    const { locale: _omitted, ...browserWithoutLocale } = base.browser;
+    const legacy = { ...base, browser: browserWithoutLocale };
+    const parsed = parseBackup(JSON.stringify(legacy));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.file.browser.locale).toBeNull();
+  });
+
   it('rejects customAbis keys that do not spell custom-abi:<chainId>:<lowercase address>', () => {
     const smuggled = {
       ...base,
@@ -216,6 +233,7 @@ describe('planRestore merge planner', () => {
 
     expect(plan.storageWrites).toEqual([
       { key: THEME_STORAGE_KEY, value: 'dark', overwrites: false },
+      { key: LOCALE_STORAGE_KEY, value: 'zh-CN', overwrites: false },
       { key: IPFS_GATEWAY_STORAGE_KEY, value: 'https://pin.mydomain.dev', overwrites: false },
       { key: abiKey, value: PARTS.browser.customAbis[0].abi, overwrites: false },
     ]);
@@ -257,6 +275,7 @@ describe('planRestore merge planner', () => {
   it('skips keys already holding the backup value and flags real overwrites', () => {
     const current = new Map<string, string>([
       [THEME_STORAGE_KEY, 'light'],
+      [LOCALE_STORAGE_KEY, 'zh-CN'],
       [abiKey, '[]'],
     ]);
     const plan = planRestore(file, key => current.get(key) ?? null);
@@ -277,6 +296,7 @@ describe('planRestore merge planner', () => {
         browser: {
           watchlist: null,
           theme: null,
+          locale: null,
           ipfsGateway: null,
           customAbis: [],
           privateNotes: [],

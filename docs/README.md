@@ -19,6 +19,8 @@ it:
   conventions for contributors
 - [improvement-plan-zh.md](./improvement-plan-zh.md)
   — 改进计划（中文，是计划而非已发布行为）：竞品对比得出的待办项、优先级、验收标准
+- [i18n-design-zh.md](./i18n-design-zh.md) —
+  i18n 方案（中文，zh-CN）：架构选型、目录与 API、测试改造设计、迁移波次、术语表与诚实度词汇
 
 [adr/](./adr/) — architecture decision records (the durable _why_ behind the
 conventions CONTRIBUTING states as rules); [adr/README.md](./adr/README.md) is

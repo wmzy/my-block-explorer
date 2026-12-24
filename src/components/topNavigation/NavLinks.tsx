@@ -1,10 +1,14 @@
 import { useRouter } from '@native-router/react';
 import { cx } from '@linaria/core';
 import { useDevNode } from '@/services/devNode';
+import { t, useLocale } from '@/i18n';
 import { goTo } from './goTo';
 import { navLinks, navLink, navLinkMuted, navDivider } from './styles/bar';
 
 export function NavLinks({ currentChainId }: { currentChainId: number }) {
+  // @native-router's <View> returns the cached route element, so a route page does not
+  // re-render from the root's locale subscription alone — localized components subscribe.
+  useLocale();
   const router = useRouter();
   const devProbe = useDevNode(currentChainId);
   const showDevEntry = devProbe.probe?.status === 'dev';
@@ -16,28 +20,28 @@ export function NavLinks({ currentChainId }: { currentChainId: number }) {
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/blocks`)}
       >
-        Blocks
+        {t('nav.blocks')}
       </button>
       <button
         type="button"
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/transactions`)}
       >
-        Transactions
+        {t('nav.transactions')}
       </button>
       <button
         type="button"
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/pending`)}
       >
-        Pending
+        {t('nav.pending')}
       </button>
       <button
         type="button"
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/broadcast`)}
       >
-        Broadcast
+        {t('nav.broadcast')}
       </button>
       {showDevEntry && (
         <button
@@ -45,7 +49,7 @@ export function NavLinks({ currentChainId }: { currentChainId: number }) {
           className={navLink}
           onClick={() => goTo(router, `/chain/${currentChainId}/dev`)}
         >
-          Dev
+          {t('nav.dev')}
         </button>
       )}
       <button
@@ -53,44 +57,44 @@ export function NavLinks({ currentChainId }: { currentChainId: number }) {
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/contracts`)}
       >
-        Contracts
+        {t('nav.contracts')}
       </button>
       <button
         type="button"
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/tokens`)}
       >
-        Tokens
+        {t('nav.tokens')}
       </button>
       <button
         type="button"
         className={navLink}
         onClick={() => goTo(router, `/chain/${currentChainId}/charts`)}
       >
-        Charts
+        {t('nav.charts')}
       </button>
       <button type="button" className={navLink} onClick={() => goTo(router, '/tools')}>
-        Tools
+        {t('nav.tools')}
       </button>
       <button type="button" className={navLink} onClick={() => goTo(router, '/help')}>
-        Help
+        {t('nav.help')}
       </button>
       <span className={navDivider} data-testid="nav-admin-divider" aria-hidden="true" />
       <button
         type="button"
         className={cx(navLink, navLinkMuted)}
-        aria-label="SQL console (admin)"
+        aria-label={t('nav.sqlAria')}
         onClick={() => goTo(router, '/sql')}
       >
-        SQL
+        {t('nav.sql')}
       </button>
       <button
         type="button"
         className={cx(navLink, navLinkMuted)}
-        aria-label="Ops overview (admin)"
+        aria-label={t('nav.opsAria')}
         onClick={() => goTo(router, '/ops')}
       >
-        Ops
+        {t('nav.ops')}
       </button>
     </div>
   );

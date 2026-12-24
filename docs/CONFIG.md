@@ -124,6 +124,19 @@ a manually entered URL (setup screen) persists in localStorage under
 `my-block-explorer-api-url`. The admin token persists under
 `my-block-explorer-admin-token`.
 
+## Interface language (i18n)
+
+English (`en`) is the default. The Settings modal (⚙️ RPC settings → Language)
+switches between `en` and `zh-CN` immediately; the explicit choice persists in
+localStorage under `be:locale` (`src/i18n/locale.ts`, declared in
+`STORAGE_KEY_MANIFEST` with `includeInBackup: true`) and is carried by backup
+files as `browser.locale` (additive field inside backup v4; backups without it
+parse as `null`; restoring a backup with a locale applies it without reload).
+On first visit, with no stored choice, a browser whose first preferred language
+starts with `zh` auto-selects `zh-CN` — that auto-detected default is not
+persisted. `<html lang>` follows the active locale. Design:
+[i18n-design-zh.md](./i18n-design-zh.md); ADR-0011.
+
 ## Cache behavior (code constants, not configurable)
 
 Persistent-fetch cache TTLs: verified contract source 30 days; proxy contracts

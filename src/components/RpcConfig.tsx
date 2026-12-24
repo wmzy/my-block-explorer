@@ -27,6 +27,7 @@ import {
 } from '../util/rpcConfigService';
 import { parseBackup, planRestore, type RestorePlan } from '@/util/localBackup';
 import { readStorageItem } from '@/util/storageAccess';
+import { setLocale, t, useLocale, type Locale } from '@/i18n';
 import {
   collectBackupParts,
   executeRestore,
@@ -191,7 +192,8 @@ const customFormStyles = css`
       font-size: 14px;
     }
 
-    input {
+    input,
+    select {
       width: 100%;
       padding: 10px 12px;
       border: 1px solid var(--haze-color-border);
@@ -427,6 +429,8 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const [ipfsGatewayInput, setIpfsGatewayInput] = useState(() => getIpfsGateway());
   const [ipfsGatewayStored, setIpfsGatewayStored] = useState(() => getIpfsGateway());
 
+  const locale = useLocale();
+
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -440,6 +444,7 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
   const adminTokenInputId = useId();
   const customFormId = useId();
   const ipfsGatewayInputId = useId();
+  const languageSelectId = useId();
 
   const loadCurrentConfig = useCallback(async () => {
     try {
@@ -980,10 +985,28 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
         </div>
       </div>
       <div className={sectionStyles}>
+        <h3>{t('settings.language.label')}</h3>
+        <p>{t('settings.language.description')}</p>
+        <div className={customFormStyles}>
+          <div className="form-group">
+            <label htmlFor={languageSelectId}>{t('settings.language.selectLabel')}</label>
+            <select
+              id={languageSelectId}
+              data-testid="settings-language-select"
+              value={locale}
+              onChange={event => setLocale(event.target.value as Locale)}
+            >
+              <option value="en">{t('settings.language.en')}</option>
+              <option value="zh-CN">{t('settings.language.zhCN')}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div className={sectionStyles}>
         <h3>Backup &amp; restore</h3>
         <p>
           Export your address labels, custom chains and this browser's preferences (watchlist,
-          theme, IPFS gateway, custom ABIs) to one JSON file, and restore them here
+          theme, language, IPFS gateway, custom ABIs) to one JSON file, and restore them here
           or on another machine.
         </p>
         <div className={`${buttonStyles} btn-group`}>

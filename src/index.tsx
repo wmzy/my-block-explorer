@@ -3,8 +3,9 @@ import { cx } from '@linaria/core';
 import { lightTheme, motion, spacing, typography } from 'haze-ui';
 import 'haze-ui/css/tokens.css';
 import '@/theme.css';
-import { ToastContainer } from 'haze-ui';
+import { LocaleProvider, ToastContainer } from 'haze-ui';
 import App from '@/views';
+import { initLocale, useLocale } from '@/i18n';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { DiscoveryGate } from '@/components/ServiceSetup';
 import { ServiceDiscoveryProvider } from '@/hooks/ServiceDiscoveryContext';
@@ -33,31 +34,40 @@ import { ensureBuiltInChainsLoaded } from '@/config/chains';
 })();
 
 setDocumentThemeAttribute(readThemePreference());
+// Resolve the interface language before the first render (sets <html lang>), like the theme.
+initLocale();
 
 void ensureBuiltInChainsLoaded();
 
 function Root() {
+  // Subscribing here (not in a child) makes a language switch re-create the element tree,
+  // so every `t()`-using descendant re-renders without remounting state.
+  const locale = useLocale();
   const { status, error, isScanning, setApiUrl, discover, switchedFromManual } =
     useServiceDiscovery();
 
   return (
-    // All four haze-ui scopes are token carriers; without `motion`, every var(--haze-duration-*) is invalid.
-    <div className={cx(lightTheme, spacing, typography, motion)}>
-      <ToastContainer>
-        <DiscoveryGate
-          status={status}
-          error={error}
-          isScanning={isScanning}
-          setApiUrl={setApiUrl}
-          discover={discover}
-          switchedFromManual={switchedFromManual}
-        >
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
-        </DiscoveryGate>
-      </ToastContainer>
-    </div>
+    // haze-ui's LocaleProvider picks its bundled zh-CN copy for zh* locales (dialogs, toasts,
+    // selects, pagination). All four haze-ui scopes are token carriers; without `motion`,
+    // every var(--haze-duration-*) is invalid.
+    <LocaleProvider locale={locale}>
+      <div className={cx(lightTheme, spacing, typography, motion)}>
+        <ToastContainer>
+          <DiscoveryGate
+            status={status}
+            error={error}
+            isScanning={isScanning}
+            setApiUrl={setApiUrl}
+            discover={discover}
+            switchedFromManual={switchedFromManual}
+          >
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
+          </DiscoveryGate>
+        </ToastContainer>
+      </div>
+    </LocaleProvider>
   );
 }
 

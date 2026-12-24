@@ -2,6 +2,8 @@ import { expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { setApiBase } from '@/util/apiBase';
+import { LOCALE_STORAGE_KEY } from '@/util/storageKeys';
+import { syncLocaleFromStorage } from '@/i18n/locale';
 import { isControl } from 'react-use-control';
 import React from 'react';
 import { readdirSync, unlinkSync } from 'node:fs';
@@ -71,6 +73,9 @@ vi.mock('haze-ui', () => ({
   lightTheme: {},
   spacing: {},
   typography: {},
+  LocaleProvider: ({ children }: { children?: React.ReactNode }) => children ?? null,
+  enUS: {},
+  zhCN: {},
   ToastContainer: () => null,
   toast: sharedToastMock,
   Input: (props: MockProps) => {
@@ -246,6 +251,10 @@ const originalConsole = { ...console };
 beforeEach(() => {
   console.warn = vi.fn();
   console.error = vi.fn();
+  // Default every test to English without leaving a be:locale entry in storage
+  // (mirrors the browser default; zh-CN tests call setLocale explicitly).
+  localStorage.removeItem(LOCALE_STORAGE_KEY);
+  syncLocaleFromStorage();
 });
 
 afterEach(() => {

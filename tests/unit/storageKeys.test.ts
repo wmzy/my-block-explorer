@@ -8,6 +8,7 @@ import {
   IPFS_GATEWAY_STORAGE_KEY,
   LAST_CHAIN_STORAGE_KEY,
   LAST_HEAD_STORAGE_PREFIX,
+  LOCALE_STORAGE_KEY,
   MANUAL_BASE_STORAGE_KEY,
   ONBOARDING_DISMISSED_STORAGE_KEY,
   PRIVATE_NOTE_KEY_PREFIX,
@@ -34,6 +35,7 @@ const manifestById = (id: string): StorageKeyManifestEntry | undefined =>
 describe('storage key manifest hygiene', () => {
   it('keeps every canonical literal byte-identical — values written by older builds live under them', () => {
     expect(THEME_STORAGE_KEY).toBe('be:theme');
+    expect(LOCALE_STORAGE_KEY).toBe('be:locale');
     expect(SEARCH_HISTORY_STORAGE_KEY).toBe('be:searchHistory');
     expect(VALUE_UNIT_STORAGE_KEY).toBe('be:valueUnit');
     expect(IPFS_GATEWAY_STORAGE_KEY).toBe('be:ipfsGateway');
@@ -99,6 +101,7 @@ describe('export totality — the manifest drives what a backup carries', () => 
 
   const FIXTURES: Record<string, { key: string; value: string; marker: string }> = {
     theme: { key: THEME_STORAGE_KEY, value: 'dark', marker: 'dark' },
+    locale: { key: LOCALE_STORAGE_KEY, value: 'zh-CN', marker: 'zh-CN' },
     ipfsGateway: {
       key: IPFS_GATEWAY_STORAGE_KEY,
       value: 'https://fixture-gateway.example',
@@ -131,6 +134,7 @@ describe('export totality — the manifest drives what a backup carries', () => 
     expect(notes).toEqual([]);
     expect(browser.watchlist).toBeNull();
     expect(browser.theme).toBe('dark');
+    expect(browser.locale).toBe('zh-CN');
     expect(browser.ipfsGateway).toBe('https://fixture-gateway.example');
     expect(browser.customAbis).toEqual([{ key: FIXTURES.customAbi.key, abi: FIXTURES.customAbi.value }]);
     expect(browser.privateNotes).toEqual([]);
@@ -141,6 +145,7 @@ describe('export totality — the manifest drives what a backup carries', () => 
     expect(collectBrowserParts(notes)).toEqual({
       watchlist: null,
       theme: null,
+      locale: null,
       ipfsGateway: null,
       customAbis: [],
       privateNotes: [],
@@ -202,6 +207,7 @@ describe('export totality — the manifest drives what a backup carries', () => 
     const browser: BackupBrowserParts = {
       watchlist: ['0x1234567890abcdef1234567890abcdef12345678'],
       theme: 'dark',
+      locale: 'zh-CN',
       ipfsGateway: 'https://fixture-gateway.example',
       customAbis: [{ key: FIXTURES.customAbi.key, abi: FIXTURES.customAbi.value }],
       privateNotes: [

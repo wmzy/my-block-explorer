@@ -33,6 +33,8 @@ vi.mock('@/util/rpcConfigService', () => ({
 }));
 
 import { collectBackupParts, executeRestore } from '@/services/backupRestore';
+import { LOCALE_STORAGE_KEY } from '@/util/storageKeys';
+import { getLocale, setLocale } from '@/i18n/locale';
 
 beforeEach(() => {
   mockGet.mockReset();
@@ -67,10 +69,22 @@ describe('collectBackupParts — honest degradation', () => {
     expect(parts.browser).toEqual({
       watchlist: null,
       theme: 'dark',
+      locale: null,
       ipfsGateway: 'https://pin.mydomain.dev',
       customAbis: [{ key: 'custom-abi:1:0x1234567890abcdef1234567890abcdef12345678', abi: '[]' }],
       privateNotes: [],
     });
+  });
+
+  it('exports an explicit locale choice and keeps it null when never picked', async () => {
+    mockGet.mockRejectedValue(new ApiError('Network error', 0));
+
+    const withoutChoice = await collectBackupParts();
+    expect(withoutChoice.browser.locale).toBeNull();
+
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const withChoice = await collectBackupParts();
+    expect(withChoice.browser.locale).toBe('zh-CN');
   });
 
   it('attributes a 403 label read to the admin gate', async () => {
@@ -337,5 +351,24 @@ describe('executeRestore — per-item reporting', () => {
       adminDenied: true,
       failures: [{ name: 'B (chain 137)', message: 'URL rejected' }],
     });
+  });
+
+  it('applies a restored locale choice immediately instead of waiting for a reload', async () => {
+    expect(getLocale()).toBe('en');
+
+    const report = await executeRestore({
+      storageWrites: [{ key: LOCALE_STORAGE_KEY, value: 'zh-CN', overwrites: false }],
+      labelPuts: [],
+      chainPosts: [],
+      rpcConfigPosts: [],
+      legacyWatchlistSkipped: 0,
+    });
+
+    expect(report.storage.written).toBe(1);
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
+    expect(getLocale()).toBe('zh-CN');
+    expect(document.documentElement.lang).toBe('zh-CN');
+
+    setLocale('en');
   });
 });

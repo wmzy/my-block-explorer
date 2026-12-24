@@ -5,6 +5,7 @@ import { parseHttpUrl } from '@/util/validation';
 import {
   CUSTOM_ABI_KEY_RE,
   IPFS_GATEWAY_STORAGE_KEY,
+  LOCALE_STORAGE_KEY,
   THEME_STORAGE_KEY,
 } from '@/util/storageKeys';
 import { PRIVATE_NOTE_MAX_CHARS } from '@/util/privateNotes';
@@ -48,6 +49,8 @@ export type BackupPrivateNote = { chainId: number; address: string; note: string
 export type BackupBrowserParts = {
   watchlist: string[] | null;
   theme: string | null;
+  /** Explicit language choice (`en` | `zh-CN`); null when never picked. */
+  locale: string | null;
   ipfsGateway: string | null;
   customAbis: BackupCustomAbi[];
   privateNotes: BackupPrivateNote[];
@@ -55,6 +58,7 @@ export type BackupBrowserParts = {
 
 export const BACKUP_SECTION_ENTRY_IDS: readonly string[] = [
   'theme',
+  'locale',
   'ipfsGateway',
   'customAbi',
 ];
@@ -234,7 +238,7 @@ export function parseBackup(json: string): ParsedBackup {
 
   const { browser } = raw;
   if (!isRecord(browser)) return malformed('browser must be an object.');
-  const { watchlist, theme, ipfsGateway, customAbis } = browser;
+  const { watchlist, theme, locale, ipfsGateway, customAbis } = browser;
 
   let parsedWatchlist: string[] | null = null;
   if (watchlist !== null && watchlist !== undefined) {
@@ -256,6 +260,14 @@ export function parseBackup(json: string): ParsedBackup {
 
   if (theme !== null && theme !== 'light' && theme !== 'dark' && theme !== 'system') {
     return malformed('browser.theme must be "light", "dark", "system" or null.');
+  }
+  // `locale` is additive inside backup v4: older files omit it and parse as null.
+  let parsedLocale: string | null = null;
+  if (locale !== undefined && locale !== null) {
+    if (locale !== 'en' && locale !== 'zh-CN') {
+      return malformed('browser.locale must be "en", "zh-CN" or null.');
+    }
+    parsedLocale = locale;
   }
   if (ipfsGateway !== null && (typeof ipfsGateway !== 'string' || ipfsGateway.length === 0)) {
     return malformed('browser.ipfsGateway must be a non-empty string or null.');
@@ -348,6 +360,7 @@ export function parseBackup(json: string): ParsedBackup {
       browser: {
         watchlist: parsedWatchlist,
         theme,
+        locale: parsedLocale,
         ipfsGateway,
         customAbis: parsedAbis,
         privateNotes,
@@ -404,8 +417,9 @@ export function planRestore(
     storageWrites.push({ key, value, overwrites: current !== null });
   };
 
-  const { watchlist, theme, ipfsGateway, customAbis, privateNotes } = file.browser;
+  const { watchlist, theme, locale, ipfsGateway, customAbis, privateNotes } = file.browser;
   if (theme !== null) planWrite(THEME_STORAGE_KEY, theme);
+  if (locale !== null) planWrite(LOCALE_STORAGE_KEY, locale);
   if (ipfsGateway !== null) planWrite(IPFS_GATEWAY_STORAGE_KEY, ipfsGateway);
   for (const { key, abi } of customAbis) planWrite(key, abi);
 

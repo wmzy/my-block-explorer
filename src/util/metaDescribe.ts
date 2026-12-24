@@ -10,7 +10,13 @@ const shortHash = (value: string): string => `${value.slice(0, 10)}…`;
 const searchChainId = (search: string): number | null =>
   parseChainIdParam(new URLSearchParams(search).get('chain') ?? undefined);
 
-export function deriveDocumentTitle(pathname: string, search: string): string {
+// `_locale` is threaded from DocumentTitle so a language switch re-runs the effect today;
+// the catalog-backed titles land when metaDescribe is extracted (i18n wave W6).
+export function deriveDocumentTitle(
+  pathname: string,
+  search: string,
+  _locale: string = 'en',
+): string {
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {
@@ -70,7 +76,11 @@ export function deriveDocumentTitle(pathname: string, search: string): string {
 const FALLBACK_DESCRIPTION =
   'A modern blockchain explorer for Ethereum and compatible networks — blocks, transactions, addresses and contracts.';
 
-export function deriveMetaDescription(pathname: string, search: string): string {
+export function deriveMetaDescription(
+  pathname: string,
+  search: string,
+  _locale: string = 'en',
+): string {
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {

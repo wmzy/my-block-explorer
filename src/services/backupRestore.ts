@@ -25,6 +25,8 @@ import {
 } from '@/util/storageKeys';
 import { readStorageItem } from '@/util/storageAccess';
 import { errorMessage, sleep } from '@/util/errorHandler';
+import { LOCALE_STORAGE_KEY } from '@/util/storageKeys';
+import { readStoredLocale, syncLocaleFromStorage } from '@/i18n/locale';
 
 const BACKUP_FILENAME = 'explorer-backup.json';
 
@@ -310,6 +312,8 @@ export function collectBrowserParts(
   return {
     watchlist: null,
     theme: exactValue(families, 'theme') === null ? null : readThemePreference(),
+    // Only an explicit choice travels; an auto-detected default is per-browser.
+    locale: exactValue(families, 'locale') === null ? null : readStoredLocale(),
     ipfsGateway: exactValue(families, 'ipfsGateway') === null ? null : getIpfsGateway(),
     customAbis,
     privateNotes: [],
@@ -376,6 +380,11 @@ export async function executeRestore(plan: RestorePlan): Promise<RestoreReport> 
     } catch (error) {
       report.storage.failures.push({ key: write.key, message: errorMessage(error, 'unknown error') });
     }
+  }
+
+  // A restored language choice takes effect immediately instead of waiting for a reload.
+  if (plan.storageWrites.some(write => write.key === LOCALE_STORAGE_KEY)) {
+    syncLocaleFromStorage();
   }
 
   for (const item of plan.labelPuts) {

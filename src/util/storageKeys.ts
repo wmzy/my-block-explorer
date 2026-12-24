@@ -1,5 +1,7 @@
 export const THEME_STORAGE_KEY = 'be:theme';
 
+export const LOCALE_STORAGE_KEY = 'be:locale';
+
 export const SEARCH_HISTORY_STORAGE_KEY = 'be:searchHistory';
 
 export const VALUE_UNIT_STORAGE_KEY = 'be:valueUnit';
@@ -51,6 +53,13 @@ export const STORAGE_KEY_MANIFEST: readonly StorageKeyManifestEntry[] = [
     owner: 'src/themePreference.ts',
     kind: 'exact',
     key: THEME_STORAGE_KEY,
+    includeInBackup: true,
+  },
+  {
+    id: 'locale',
+    owner: 'src/i18n/locale.ts',
+    kind: 'exact',
+    key: LOCALE_STORAGE_KEY,
     includeInBackup: true,
   },
   {

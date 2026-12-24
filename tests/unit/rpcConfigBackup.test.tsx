@@ -81,6 +81,7 @@ const PARTS: BackupParts = {
   browser: {
     watchlist: ['0x1234567890abcdef1234567890abcdef12345678'],
     theme: 'dark',
+    locale: null,
     ipfsGateway: 'https://pin.mydomain.dev',
     customAbis: [{ key: 'custom-abi:1:0x1234567890abcdef1234567890abcdef12345678', abi: '[]' }],
     privateNotes: [],
