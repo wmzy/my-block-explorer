@@ -236,6 +236,7 @@ export default [
                 '@/util/realTimeData',
                 '@/util/callTraceRpc',
                 '@/util/stateDiffRpc',
+                '@/util/opcodeTraceRpc',
                 '@/util/contractInteraction',
                 '@/util/rpcConfigService',
                 '@/util/http',

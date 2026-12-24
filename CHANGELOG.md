@@ -9,6 +9,28 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 opcode trace (aggregates + failed-frame pcs)** — tx details gain
+  a lazy **Opcodes & Gas** card backed by `debug_traceTransaction`'s default
+  struct logger (`disableStack` / `disableMemory` / `disableStorage`, 15 s
+  budget, 5-minute cached promise per tx, bare-params fallback when a node
+  rejects the options object). `src/util/evmOpcodes.ts` carries a 149-entry
+  Cancun opcode table (code, category, description, immediate bytes) plus
+  inferrers; `src/util/opcodeTrace.ts` is the pure analyzer: normalization,
+  per-opcode own-gas aggregation (a CALL-family opcode's node `gasCost`
+  includes forwarded gas — the child's first-step `gas`, or the call-tracer
+  child's `gas` for code-less calls, is subtracted), top-10 hottest (frame, pc)
+  pairs, frame alignment against the call-tracer tree (children consumed in
+  order at each CALL-family opcode; EOA / precompile calls consume their child
+  without producing steps; depth-only frames when no call tracer is available),
+  and failed frames with their last REVERT / INVALID pc (falls back to the last
+  executed step for out-of-gas failures). Traces over 200,000 steps are
+  analyzed up to the cap, returned as aggregates only and marked partial;
+  empty `structLogs` (plain transfer, or Anvil without `--steps-tracing`)
+  renders an honest hint. `OpcodeTraceCard` shows failed frames with a
+  12-step window ending at the failing step, the gas-by-opcode table (top 20 +
+  count note), hot PCs, and a gas-accounting caveat; unsupported RPCs and
+  timeouts degrade without affecting other cards
+
 - **2026-12-24 local dev-node console** — new chain-scoped page
   `/chain/:chainId/dev` (Dev nav entry shown only when `web3_clientVersion`
   says `anvil`/`hardhat`, or `anvil_nodeInfo` answers; direct navigation on any

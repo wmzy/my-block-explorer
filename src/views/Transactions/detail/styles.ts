@@ -197,3 +197,96 @@ export const balanceChangesAmountStyle = css`
   font-family: var(--haze-font-mono);
   white-space: nowrap;
 `;
+
+export const opcodeSectionStyle = css`
+  display: flex;
+  flex-direction: column;
+  gap: var(--haze-space-2);
+`;
+
+export const opcodeSectionTitleStyle = css`
+  margin: 0;
+  font-size: var(--haze-text-sm);
+  font-weight: var(--haze-weight-semibold);
+  color: var(--haze-color-text);
+`;
+
+export const opcodeMonoStyle = css`
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+  overflow-wrap: anywhere;
+`;
+
+export const opcodeFailedItemStyle = css`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--haze-space-2);
+  padding-bottom: var(--haze-space-4);
+  border-bottom: 1px solid var(--haze-color-border);
+
+  &:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+`;
+
+export const opcodeFailedErrorStyle = css`
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-danger);
+  overflow-wrap: anywhere;
+`;
+
+export const opcodeMonoButtonStyle = css`
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-primary);
+  cursor: pointer;
+  text-align: left;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    text-decoration: underline;
+  }
+`;
+
+export const opcodeStepWindowStyle = css`
+  display: flex;
+  flex-direction: column;
+  gap: var(--haze-space-1);
+  width: 100%;
+  min-width: 0;
+  padding: var(--haze-space-2) var(--haze-space-3);
+  border: 1px solid var(--haze-color-border);
+  border-radius: var(--haze-radius-md);
+  overflow-x: auto;
+`;
+
+export const opcodeStepRowStyle = css`
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--haze-space-1) var(--haze-space-3);
+  font-family: var(--haze-font-mono);
+  font-size: var(--haze-text-xs);
+  white-space: nowrap;
+`;
+
+export const opcodeStepTargetStyle = css`
+  padding: 0 var(--haze-space-2);
+  background: var(--haze-color-bg-subtle);
+  box-shadow: inset 2px 0 0 var(--haze-color-primary);
+`;
+
+export const opcodePartialLineStyle = css`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--haze-space-2);
+  margin: 0;
+  font-size: var(--haze-text-xs);
+  color: var(--haze-color-text-muted);
+`;

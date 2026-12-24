@@ -93,6 +93,15 @@ own server): https://wmzy.github.io/my-block-explorer/
   proxy implementation or a pasted custom ABI), pairs `bytes` args with the
   child call they encode (`execTransaction.data`, multicall `callData`), and
   toggles Decoded / Raw; frames without an ABI stay selector-only
+- **Opcodes & gas** — tx details summarize `debug_traceTransaction` default
+  struct logs: failed frames with each frame's REVERT / INVALID pc and a
+  last-12-steps window, a per-opcode gas table (own gas — gas forwarded by
+  CALL-family opcodes is excluded so it is not double counted; intrinsic gas
+  and refunds are not included), and the top 10 hottest (frame, pc) pairs.
+  Frames align to the call tracer (code-less calls consume their child frame
+  without steps); without it the card falls back to depth-inferred frames.
+  Traces over 200,000 steps are analyzed up to the cap and marked partial;
+  Anvil needs `--steps-tracing` to record steps (empty state says so)
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

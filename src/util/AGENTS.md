@@ -43,6 +43,16 @@ util/
 │                          #   outputs, revert, direct-child bytes pairing) +
 │                          #   collectTraceAbiTargets/abiHasFunctionSelector
 │                          #   (shared by the tx card and MCP)
+├── evmOpcodes.ts          # EVM opcode table (149 entries, Cancun) + inferrers:
+│                          #   opcodeInfo/opcodeCategory/isCallFamilyOpcode/
+│                          #   isRevertOpcode/immediateBytesOf (pure)
+├── opcodeTrace.ts         # analyzeOpcodeTrace (pure sync): struct-logger steps →
+│                          #   own-gas aggregates, hot pcs, call-trace frame
+│                          #   alignment, failed-frame REVERT/INVALID pcs;
+│                          #   200k-step partial cap (tx card, MCP later)
+├── opcodeTraceRpc.ts      # Opcode trace's browser RPC read: fetchOpcodeTrace
+│                          #   (default tracer stripped + callTracer, 15s budget,
+│                          #   5-min cache; OpcodeTraceUnsupportedError)
 ├── withTimeout.ts         # TimeoutError + withTimeout / withTimeoutOrNull
 ├── ttlLruCache.ts         # createTtlLruCache (TTL + LRU, injectable clock)
 ├── scanLadder.ts          # getLogs chunk-ladder constants + provider-ceiling
@@ -79,6 +89,9 @@ util/
 | TTL cache                   | ttlLruCache.ts     | `createTtlLruCache()`                     |
 | Retry logic                 | errorHandler.ts    | `withRetry()`                             |
 | Analyze RPC errors          | rpcErrorHandler.ts | `analyzeRpcError()`                       |
+| Opcode trace (browser RPC)  | opcodeTraceRpc.ts  | `fetchOpcodeTrace()`                      |
+| Opcode trace analysis       | opcodeTrace.ts     | `analyzeOpcodeTrace()`                    |
+| Opcode table / inferrers    | evmOpcodes.ts      | `opcodeInfo()` / `isCallFamilyOpcode()`   |
 
 ## KEY PATTERNS
 
@@ -116,8 +129,9 @@ load.
 
 The old barrel's exclusion boundary survives as a convention: modules
 whose import graph reaches the browser RPC layer — `realTimeData`,
-`rpcConfigService`, `contractInteraction`, `callTraceRpc`, `stateDiffRpc` — must
-never be re-exported through any future aggregation point.
+`rpcConfigService`, `contractInteraction`, `callTraceRpc`, `stateDiffRpc`,
+`opcodeTraceRpc` — must never be re-exported through any future aggregation
+point.
 
 Layering rules (lint-enforced since the boundary sweep):
 

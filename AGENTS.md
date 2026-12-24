@@ -162,7 +162,7 @@ server, wait for the previous process to exit.
 6. **Runtime boundaries:** browser code must not import
    `@/database`, `@/server`, `@/routes`, `@/mcp`; backend code must not
    import the browser RPC graph (`util/realTimeData`,
-   `callTraceRpc`, `stateDiffRpc`, `contractInteraction`, `rpcConfigService`),
+   `callTraceRpc`, `stateDiffRpc`, `opcodeTraceRpc`, `contractInteraction`, `rpcConfigService`),
    `@/util/http`,
    `@/util/apiBase`, hooks/views/components or React. Enforced in
    `eslint.config.mjs`; do not weaken it with disables.

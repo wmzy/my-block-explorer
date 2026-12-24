@@ -53,6 +53,7 @@ import { RevertReasonCard } from './detail/RevertReasonCard';
 import { SafeMultisigCard } from './detail/SafeMultisigCard';
 import { StateDiffCard } from './detail/StateDiffCard';
 import { BalanceChangesCard } from './detail/BalanceChangesCard';
+import { OpcodeTraceCard } from './detail/OpcodeTraceCard';
 import {
   approxHintStyle,
   blobHashListStyle,
@@ -494,6 +495,7 @@ export default function TransactionDetail() {
                   txHash={txInfo.hash}
                   txGasUsed={txInfo.gasUsed ?? null}
                 />
+                <OpcodeTraceCard chainId={currentChainId} txHash={txInfo.hash} />
                 <BalanceChangesCard
                   chainId={currentChainId}
                   txHash={txInfo.hash}

@@ -103,20 +103,20 @@ quadrantChart
 规模：S = 一两个模块加单测；M = 新模块 + 视图 + 若干测试；L
 = 多模块，需要拆成多波。
 
-| 编号 | 条目                                            | 优先级 | 规模      | 依赖            |
-| ---- | ----------------------------------------------- | ------ | --------- | --------------- |
-| 7.1  | ~~State Diff~~（已完成 2026-12-23）             | P0     | M         | —               |
-| 7.2  | ~~余额变化表~~（已完成 2026-12-23）             | P0     | S         | 7.1             |
-| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）          | P0     | M–L       | —               |
-| 7.4  | 操作码追踪与 gas 剖析                           | P0     | L（可拆） | 7.3             |
-| 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24） | P0     | M         | —               |
-| 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）       | P0     | S + M     | 建议在 8.1 之后 |
-| 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）         | P0     | M–L       | —               |
-| 9.1  | 地址历史索引源产品化                            | P1     | M + M     | —               |
-| 9.2  | 读合约一次读全部 + ABI 推断                     | P1     | S–M       | —               |
-| 9.3  | 代理解析补齐与冲突告警                          | P1     | M         | —               |
-| 9.4  | MCP 工具面                                      | P1     | 每工具 S  | 7.1、7.3、7.4   |
-| 9.5  | 元数据：logo、ENS 头像、标签包                  | P1     | M         | —               |
+| 编号 | 条目                                                | 优先级 | 规模      | 依赖            |
+| ---- | --------------------------------------------------- | ------ | --------- | --------------- |
+| 7.1  | ~~State Diff~~（已完成 2026-12-23）                 | P0     | M         | —               |
+| 7.2  | ~~余额变化表~~（已完成 2026-12-23）                 | P0     | S         | 7.1             |
+| 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）              | P0     | M–L       | —               |
+| 7.4  | ~~操作码追踪与 gas 剖析~~（7.4a 已完成 2026-12-24） | P0     | L（可拆） | 7.3             |
+| 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24）     | P0     | M         | —               |
+| 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）           | P0     | S + M     | 建议在 8.1 之后 |
+| 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）             | P0     | M–L       | —               |
+| 9.1  | 地址历史索引源产品化                                | P1     | M + M     | —               |
+| 9.2  | 读合约一次读全部 + ABI 推断                         | P1     | S–M       | —               |
+| 9.3  | 代理解析补齐与冲突告警                              | P1     | M         | —               |
+| 9.4  | MCP 工具面                                          | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.5  | 元数据：logo、ENS 头像、标签包                      | P1     | M         | —               |
 
 ## 6. 通用约束
 
@@ -282,24 +282,74 @@ quadrantChart
     不识别 Safe 槽 0 单例（9.3）；代理实现地址大小写不同会导致一次重复的 `/abi`
     请求（无害）；线上验证用本地手动验证写入 ABI 模拟，未连 Sourcify。
 
-### 7.4 操作码追踪与 gas 剖析
+### 7.4 操作码追踪与 gas 剖析（7.4a 已完成，2026-12-24；7.4b / 7.4c 待做）
 
 - **目标**：交易页提供 (a) 失败帧及其 pc 列表（"跳到 revert"）；(b) 按操作码聚合的 gas 表和前 N 个热 pc；(c) 懒加载的反汇编 / 栈视图。源码映射后置：第一版接受没有源码映射（决策 7）。
 - **证据**：Blockscout 的 Raw Trace；Anvil
   DevNet 的步进调试器和 gas 剖析；Tenderly 的火焰图；Phalcon 的 debugger。
-- **现状**：`structLog`、`opcode`、`disassem` 零命中。
+- **现状（7.4a 之前）**：`structLog`、`opcode`、`disassem` 零命中。
 - **设计**：
   - 新增 `src/util/opcodeTraceRpc.ts`：先用默认 tracer（关 stack / memory /
     storage）取 structLogs 的
-    `pc`、`op`、`gas`、`gasCost`、`depth`；用户选中某帧后再请求保留 stack 的一段。
+    `pc`、`op`、`gas`、`gasCost`、`depth`；用户选中某帧后再请求保留 stack 的一段（7.4b）。
   - 新增 `src/util/evmOpcodes.ts`：操作码表和推断器。
-  - 与 7.3 的帧按 depth 和 pc 区间对齐。
-- **降级**：structLogs 超过阈值（建议 20 万条）时只返回聚合并标
-  `partial`；预算建议 15 秒。
+  - 新增
+    `src/util/opcodeTrace.ts`（纯函数，MCP 可复用）：归一化、按操作码聚合自有 gas、热 pc、帧对齐、失败帧 pc。
+  - 与 7.3 的帧按 depth 和 CALL 类操作码顺序对齐（不是 pc 区间；见实现记录）。
+- **降级**：structLogs 超过 20 万条时只返回聚合并标 `partial`；预算 15 秒。
 - **诚实度**：没有源码映射时只显示 pc 和操作码，不假装对应到源码行。
 - **风险**：复杂交易的 trace 可达数十 MB；公共 RPC 普遍禁用或超时。
-- **验收**：操作码表单测；pc 与帧的对齐单测；大 trace 截断路径测试；Anvil 浏览器冒烟。
-- **拆分**：7.4a 聚合 + 失败 pc（先做）；7.4b 反汇编 / 栈；7.4c sourceMap。
+- **验收**：
+  - ✓ 操作码表单测（12 例）：149 个操作码的编号/分类/描述、PUSH1–32 立即数字节、推断器与未知操作码。
+  - ✓ 分析器单测（24 例）：归一化与畸形条目、CALL 自有成本（转发 gas 扣除）、排序与热 pc 分组/上限、真实探针拓扑的帧对齐（无代码 CALL 不抢步）、三层嵌套、无 callTracer 退化、OOG 型失败（`fromLastStep`）、200,001 步截断、根帧失败标记。
+  - ✓
+    RPC 单测（12 例）：两种 tracer 并行请求、callTracer 失败退化、不支持分类、`-32602`
+    参数回退、缓存复用/失败丢弃/超时。
+  - ✓ 卡片单测（11 例）：懒加载、失败帧与 12 步窗口、gas 表截断提示、partial/empty/unsupported/error、换交易迟到结果丢弃。
+  - ✓ Anvil 1.7.1（`--steps-tracing`）浏览器冒烟：探针交易显示 576 步 · 4 帧 ·
+    1 失败，失败帧 `#3 STATICCALL 0xa16e…d2be 0x132e4f3c` / `execution reverted`
+    / 按钮 `revert: pc 156 · REVERT`，点击后 12 行步窗末行即
+    `pc 156 REVERT`；GAS 表 SSTORE 3 次 42,200（50.4%）、CALL 3 次 34,500（41.2%
+    = EOA 调用 34,300 + 两个真实 CALL 各 100）、STATICCALL 1 次 100；热 pc 首位
+    `#0 … pc 235 CALL 34,300`；展开前 0 个 trace 请求、展开后 2 个（structLogs +
+    callTracer）；纯转账交易显示空状态；与 Call
+    Trace 同页展开互不影响；1280px 与 390px 无横向溢出、无 console 错误。
+  - 未做：7.4b 反汇编 / 栈视图；7.4c
+    sourceMap。unsupported 与 partial 的浏览器路径仅单测覆盖（真实节点造不出）。
+- **实现记录（2026-12-24）**：
+  - 文件：`src/util/evmOpcodes.ts`（149 个操作码：0x00–0x0b、0x10–0x1d、0x20、0x30–0x3f、0x40–0x4a、0x50–0x5f、PUSH1–32、DUP1–16、SWAP1–16、LOG0–4、0xf0–0xf5、0xfa、0xfd–0xff，含 Cancun 的 PUSH0
+    / TLOAD / TSTORE / MCOPY / BLOBHASH /
+    BLOBBASEFEE）、`src/util/opcodeTrace.ts`（纯同步分析）、`src/util/opcodeTraceRpc.ts`（默认 tracer +
+    callTracer 并行、15 秒预算、5 分钟 TTL LRU
+    32 条、失败不入缓存、选项被拒时回退无选项请求）、`src/views/Transactions/detail/OpcodeTraceCard.tsx`（+
+    `styles.ts` 追加样式）；卡片挂在 `Detail.tsx` 的 Call Trace 之后。
+  - 对齐规则：callTracer 的 DFS 前序每个节点即一帧（索引 = 前序序号）；在帧的 CALL 类操作码步处按类型顺序消耗下一个子帧（类型不匹配的子帧跳过，成为
+    `stepCount: 0` 的帧），下一步 depth 变深才入栈——实测 EOA
+    / 预编译调用不产生 depth+1 步但 callTracer 仍列出子帧，所以不能只在 depth 变化时对齐。无 callTracer（或 callTracer 失败）时按 depth 变化推断帧，标签为
+    `#N depth D frame`，并显示未对齐提示。
+  - 自有 gas：非 CALL 类操作码取节点 `gasCost`；CALL 类操作码的 `gasCost`
+    含转发 gas（实测 Anvil：父 `gasCost 25584`、子首步 `gas 25484`
+    → 自有 100；EOA 调用 `gasCost 62791`、callTracer 子帧 `gas 0x6f4b`
+    → 自有 34300），有子步时扣下一深度步的 `gas`，无子步时扣 callTracer 子帧的
+    `gas`。表内份额分母是各操作码自有 gas 之和，不声称等于交易
+    `gasUsed`（后者含 21,000 固有成本与退款）；脚注说明。
+  - 失败帧：callTracer 的 `error` / `revertReason`
+    或帧内出现 REVERT/INVALID 即失败；pc 取帧内最后一个 REVERT/INVALID 步，没有则取最后执行步（`fromLastStep: true`，如 OOG）。交易级
+    `failed`
+    为真时根帧一律标失败——即使 REVERT 步只在被 catch 的子帧里（集成期修正并补测试）。
+  - 截断：原始步数超过 200,000 时只分析前 200,000 步，`steps`
+    返回空数组（释放内存），`totalSteps`
+    保留原始数、`partial: true`，聚合 / 热 pc
+    / 帧区间基于已分析前缀；UI 此时不提供步窗。
+  - 状态：空状态（`totalSteps === 0`）在 Anvil 未加 `--steps-tracing`
+    或纯转账（无字节码）时出现，文案同时提示两种原因；Anvil 1.7.1 不加
+    `--steps-tracing` 时默认 tracer 返回 `structLogs: []`（实测）。
+  - 与 Call Trace 同时展开时 callTracer 会各发一次（未共享缓存，无功能影响）。
+  - 没做到的：7.4b / 7.4c；unsupported /
+    partial 的真实浏览器路径未测（单测覆盖）；公共 RPC 未验证（普遍禁用
+    `debug_*`）。
+- **拆分**：7.4a 聚合 + 失败 pc（已完成 2026-12-24）；7.4b 反汇编 / 栈；7.4c
+  sourceMap。
 
 ## 8. P0-B 开发闭环
 
