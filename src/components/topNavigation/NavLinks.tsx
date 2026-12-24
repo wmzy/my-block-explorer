@@ -1,10 +1,13 @@
 import { useRouter } from '@native-router/react';
 import { cx } from '@linaria/core';
+import { useDevNode } from '@/services/devNode';
 import { goTo } from './goTo';
 import { navLinks, navLink, navLinkMuted, navDivider } from './styles/bar';
 
 export function NavLinks({ currentChainId }: { currentChainId: number }) {
   const router = useRouter();
+  const devProbe = useDevNode(currentChainId);
+  const showDevEntry = devProbe.probe?.status === 'dev';
 
   return (
     <div className={navLinks}>
@@ -36,6 +39,15 @@ export function NavLinks({ currentChainId }: { currentChainId: number }) {
       >
         Broadcast
       </button>
+      {showDevEntry && (
+        <button
+          type="button"
+          className={navLink}
+          onClick={() => goTo(router, `/chain/${currentChainId}/dev`)}
+        >
+          Dev
+        </button>
+      )}
       <button
         type="button"
         className={navLink}

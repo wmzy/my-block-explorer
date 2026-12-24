@@ -19,6 +19,20 @@ vi.mock('@native-router/core', () => ({
   navigate: mockNavigate,
 }));
 
+const { mockUseDevNode } = vi.hoisted(() => ({
+  mockUseDevNode: vi.fn(
+    (
+      _chainId: number,
+    ): { checking: boolean; probe: import('@/services/devNode').DevNodeProbe | null } => ({
+      checking: false,
+      probe: null,
+    }),
+  ),
+}));
+vi.mock('@/services/devNode', () => ({
+  useDevNode: (chainId: number) => mockUseDevNode(chainId),
+}));
+
 vi.mock('../../src/components/RpcConfig', () => ({
   default: ({ _open }: { _open?: unknown }) => (
     <div data-testid="rpc-config-modal">RPC Config Modal</div>
@@ -1106,5 +1120,32 @@ describe('tools entry and palette trigger', () => {
     } finally {
       Object.defineProperty(nav, 'platform', { value: original, configurable: true });
     }
+  });
+});
+
+describe('dev node entry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the Dev entry on a dev node and links to the chain console', () => {
+    mockUseDevNode.mockReturnValueOnce({
+      checking: false,
+      probe: { status: 'dev', kind: 'anvil', clientVersion: 'anvil/v1.7.1', chainId: 137 },
+    });
+    renderTopNavigation({ currentChainId: 137 });
+    const dev = screen.getByRole('button', { name: 'Dev' });
+    fireEvent.click(dev);
+    expect(mockNavigate).toHaveBeenCalledWith(mockRouter, '/chain/137/dev');
+    expect(mockUseDevNode).toHaveBeenCalledWith(137);
+  });
+
+  it('hides the Dev entry when the RPC is not a dev node', () => {
+    mockUseDevNode.mockReturnValueOnce({
+      checking: false,
+      probe: { status: 'not-dev', clientVersion: 'Geth/v1.14', chainId: 137 },
+    });
+    renderTopNavigation({ currentChainId: 137 });
+    expect(screen.queryByRole('button', { name: 'Dev' })).not.toBeInTheDocument();
   });
 });

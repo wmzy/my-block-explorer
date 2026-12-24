@@ -42,6 +42,10 @@ const routes = createRoutes({
       component: () => import('./Broadcast'),
     },
     {
+      path: '/chain/:chainId/dev',
+      component: () => import('./Dev'),
+    },
+    {
       path: '/chain/:chainId/contracts',
       component: () => import('./Contracts/List'),
     },

@@ -29,6 +29,9 @@ import {
 import { parseStateOverrideInput, toViemStateOverride } from './stateOverrideInput';
 import { argsKey } from './types';
 import { noticeBoxError, noticeBoxOk } from './styles';
+import { sendFromNodeAccount, type DevNodeKind } from '@/services/devNode';
+import { errorMessage } from '@/util/errorHandler';
+import { formatAddress } from '@/util/format';
 
 const functionNameReadStyles = css`
   font-weight: 600;
@@ -205,6 +208,17 @@ const walletNoteStyles = css`
   color: var(--haze-color-text-muted);
 `;
 
+const devSelectStyles = css`
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--haze-color-border);
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 13px;
+  background: var(--haze-color-bg);
+  color: var(--haze-color-text);
+`;
+
 const walletQuietStyles = css`
   margin-top: 8px;
   font-size: 13px;
@@ -290,6 +304,12 @@ type WalletSendState =
   | { phase: 'rejected' }
   | { phase: 'error'; message: string };
 
+type DevSendState =
+  | { phase: 'idle' }
+  | { phase: 'sending' }
+  | { phase: 'sent'; txHash: string }
+  | { phase: 'error'; message: string };
+
 export function FunctionCallForm({
   func,
   onCall,
@@ -303,6 +323,8 @@ export function FunctionCallForm({
   abi,
   initialArgs,
   defaultExpanded = false,
+  devNodeKind = null,
+  devAccounts,
 }: {
   func: EnhancedContractFunction;
   onCall: (
@@ -323,6 +345,8 @@ export function FunctionCallForm({
   abi?: Abi;
   initialArgs?: readonly string[];
   defaultExpanded?: boolean;
+  devNodeKind?: DevNodeKind | null;
+  devAccounts?: readonly string[];
 }) {
   const [args, setArgs] = useState<string[]>(() =>
     func.inputs.map((_, index) => initialArgs?.[index] ?? ''),
@@ -425,6 +449,15 @@ export function FunctionCallForm({
 
   const showsWalletSend = func.interactionType === 'write' && walletProvider !== null;
 
+  const [devSendAccount, setDevSendAccount] = useState('');
+  const [devSend, setDevSend] = useState<DevSendState>({ phase: 'idle' });
+  const devSendAccounts = devAccounts ?? [];
+  const showsDevSend =
+    func.interactionType === 'write' && devNodeKind !== null && devSendAccounts.length > 0;
+  const devSendFrom = devSendAccounts.includes(devSendAccount)
+    ? devSendAccount
+    : (devSendAccounts[0] ?? '');
+
   const handleSendWithWallet = async (): Promise<void> => {
     const calldata = encodedCall.ok ? encodedCall.calldata : null;
     if (walletProvider === null || contractAddress === undefined || calldata === null) return;
@@ -475,6 +508,25 @@ export function FunctionCallForm({
       }
       const reverted = describeRevertedCall(error, abi);
       setWalletSend({ phase: 'error', message: reverted ?? providerErrorMessage(error) });
+    }
+  };
+
+  const handleSendViaNode = async (): Promise<void> => {
+    const calldata = encodedCall.ok ? encodedCall.calldata : null;
+    if (devNodeKind === null || contractAddress === undefined || calldata === null) return;
+    if (devSendFrom === '') return;
+
+    setDevSend({ phase: 'sending' });
+    try {
+      const txHash = await sendFromNodeAccount(chainId, {
+        from: devSendFrom as `0x${string}`,
+        to: contractAddress,
+        data: calldata,
+        ...(isPayable && valueWei !== '' ? { valueWei: BigInt(valueWei) } : {}),
+      });
+      setDevSend({ phase: 'sent', txHash });
+    } catch (error) {
+      setDevSend({ phase: 'error', message: errorMessage(error, 'Unknown error') });
     }
   };
 
@@ -691,6 +743,38 @@ export function FunctionCallForm({
             </button>
           )}
 
+          {showsDevSend && (
+            <>
+              <select
+                className={devSelectStyles}
+                data-testid="dev-send-account"
+                aria-label="Dev node account to send from"
+                value={devSendFrom}
+                onChange={e => setDevSendAccount(e.target.value)}
+              >
+                {devSendAccounts.map(address => (
+                  <option key={address} value={address}>
+                    {formatAddress(address, 6)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={buttonSendStyles}
+                data-testid="dev-send-button"
+                disabled={!encodedCall.ok || devSend.phase === 'sending'}
+                onClick={() => void handleSendViaNode()}
+                title={
+                  encodedCall.ok
+                    ? 'Send this call from the selected node account — the dev node signs it, no injected wallet needed'
+                    : encodedCall.reason
+                }
+              >
+                {devSend.phase === 'sending' ? 'Sending...' : 'Send via node'}
+              </button>
+            </>
+          )}
+
           <button
             type="button"
             className={copyButtonStyles}
@@ -738,6 +822,13 @@ export function FunctionCallForm({
           </div>
         )}
 
+        {showsDevSend && (
+          <div className={walletNoteStyles} data-testid="dev-send-hint">
+            Sent from a node account — unlocked or impersonated accounts are signed by the dev
+            node itself, so no injected wallet is needed.
+          </div>
+        )}
+
         {walletSwitchNote && (
           <div role="status" className={walletQuietStyles}>
             {walletSwitchNote}
@@ -766,6 +857,29 @@ export function FunctionCallForm({
           <div className={cx(noticeBoxError, functionErrorStyles)}>
             <div className={functionErrorTitleStyles}>Wallet send error:</div>
             <div className={functionErrorContentStyles}>{walletSend.message}</div>
+          </div>
+        )}
+
+        {devSend.phase === 'sent' && (
+          <div className={cx(noticeBoxOk, resultSuccessStyles)} data-testid="dev-send-result">
+            <div className={resultTitleStyles}>Sent via node — transaction broadcast:</div>
+            <div className={resultContentStyles}>
+              <CopyableHash
+                value={devSend.txHash}
+                href={`/chain/${chainId}/tx/${devSend.txHash}`}
+              />
+            </div>
+          </div>
+        )}
+
+        {devSend.phase === 'error' && (
+          <div
+            role="alert"
+            className={cx(noticeBoxError, functionErrorStyles)}
+            data-testid="dev-send-error"
+          >
+            <div className={functionErrorTitleStyles}>Dev node send error:</div>
+            <div className={functionErrorContentStyles}>{devSend.message}</div>
           </div>
         )}
 

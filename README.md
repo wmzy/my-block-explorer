@@ -43,6 +43,16 @@ own server): https://wmzy.github.io/my-block-explorer/
   `forge verify-contract` / `hardhat-verify`, and auto-verification from local
   Foundry/Hardhat build artifacts (`ARTIFACT_DIRS`; scan results on the Ops
   page)
+- **Local dev-node console** — when the selected chain's RPC is Anvil or Hardhat
+  (`web3_clientVersion`), a **Dev** entry appears in the navigation
+  (`/chain/:chainId/dev`): `eth_accounts` / impersonation (tracked in this
+  browser), set balance / nonce / code / storage, automine + interval mining,
+  mine blocks, time travel, browser-local snapshots with revert, pending-pool
+  drop / replace (pool listing where the node exposes `txpool_content`, drop by
+  hash on Hardhat) and node reset with the explorer's cached-data clear.
+  Everything runs directly against the chain RPC — nothing is stored on the
+  backend — and the Interact write forms gain a "Send via node" path for
+  unlocked/impersonated accounts
 - **Token pages (lightweight)** — ERC-20 detection on contract addresses
   (name/symbol/decimals/totalSupply via Multicall3), token-centric transfer scan
   (filter by emitting contract), and discovered top holders with explicit "may

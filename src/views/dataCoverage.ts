@@ -50,6 +50,13 @@ export const ROUTE_COVERAGE: Readonly<Record<string, RouteCoverageDeclaration>> 
       'The pre-flight decode and the broadcast itself run live through the chain RPC; nothing is persisted.',
     badge: false,
   },
+  '/chain/:chainId/dev': {
+    kind: 'data',
+    level: 'live',
+    detail:
+      'Dev-node controls (accounts, mining, time, snapshots, reset) run live through the chain RPC; snapshot and impersonation lists are recorded in this browser only.',
+    badge: false,
+  },
   '/chain/:chainId/contracts': {
     kind: 'data',
     level: 'cached-immutable',

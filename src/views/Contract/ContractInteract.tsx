@@ -21,6 +21,8 @@ import type { ContractSource } from './types';
 import { describeCallError } from '@/util/paramParsing';
 import { fetchContractAbi } from '@/services/contracts';
 import { useInjectedProvider } from '@/util/wallet';
+import { fetchDevAccounts, useDevNode } from '@/services/devNode';
+import { errorMessage } from '@/util/errorHandler';
 import { useDebouncedValue } from '@/util/useDebouncedQueryParam';
 
 const functionListStyles = css`
@@ -286,6 +288,11 @@ export function ContractInteract({
   });
   const debouncedNameFilter = useDebouncedValue(filters.name, 300);
 
+  const { probe: devNodeProbe } = useDevNode(chainId);
+  const devNodeKind = devNodeProbe?.status === 'dev' ? devNodeProbe.kind : null;
+  const [devAccounts, setDevAccounts] = useState<readonly string[]>([]);
+  const [devAccountsError, setDevAccountsError] = useState<string | null>(null);
+
   const contractIdentity = `${chainId}:${contractAddress}`;
   const contractIdentityRef = useRef(contractIdentity);
   if (contractIdentityRef.current !== contractIdentity) {
@@ -296,6 +303,8 @@ export function ContractInteract({
     setGlobalBlockNumber('');
     setBlockError('');
     setFilters({ readWrite: 'all', source: 'all', name: '' });
+    setDevAccounts([]);
+    setDevAccountsError(null);
   }
 
   const walletProvider = useInjectedProvider();
@@ -350,6 +359,26 @@ export function ContractInteract({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the contract data (or its merged facet ABIs) changes
   }, [chainId, contractAddress, contractSource, abiOverride, facetMerge]);
+
+  // Unlocked / impersonated node accounts feed the "Send via node" row on write forms.
+  useEffect(() => {
+    if (devNodeKind === null) return;
+    let cancelled = false;
+    fetchDevAccounts(chainId)
+      .then(accounts => {
+        if (cancelled) return;
+        setDevAccounts(accounts.map(account => account.address));
+        setDevAccountsError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setDevAccounts([]);
+        setDevAccountsError(errorMessage(error, 'Unknown error'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chainId, devNodeKind]);
 
   const resolveTargetABI = (): string | undefined => {
     const baseABI = abiOverride ?? contractSource?.abi;
@@ -624,6 +653,8 @@ export function ContractInteract({
           abi={revokeDecodeAbi}
           initialArgs={revokeSelection.call.args}
           defaultExpanded
+          devNodeKind={devNodeKind}
+          devAccounts={devAccounts}
         />
       </div>
     );
@@ -755,6 +786,13 @@ export function ContractInteract({
           : 'Write functions simulate locally — or send them from your wallet below. This explorer never sees your keys.'}
       </div>
 
+      {devNodeKind !== null && devAccountsError !== null && (
+        <div role="alert" className={walletIntroStyles} data-testid="dev-accounts-error">
+          The dev node&apos;s accounts could not be loaded, so “Send via node” is hidden:{' '}
+          {devAccountsError}
+        </div>
+      )}
+
       {filteredFunctions.length > 0 ? (
         <div className={functionListStyles}>
           {filteredFunctions.map((func, index) => (
@@ -775,6 +813,8 @@ export function ContractInteract({
               contractAddress={contractAddress}
               walletProvider={walletProvider}
               abi={decodeAbi}
+              devNodeKind={devNodeKind}
+              devAccounts={devAccounts}
             />
           ))}
         </div>

@@ -9,6 +9,42 @@ commit subjects rather than a curated release notes process.
 
 ## Unreleased
 
+- **2026-12-24 local dev-node console** — new chain-scoped page
+  `/chain/:chainId/dev` (Dev nav entry shown only when `web3_clientVersion`
+  says `anvil`/`hardhat`, or `anvil_nodeInfo` answers; direct navigation on any
+  other RPC renders an honest "not a local dev node" card with the reported
+  client version). Everything goes straight to the chain RPC through
+  `src/services/devNode.ts` (8 s request budget, viem client, method maps per
+  node kind with unsupported-fallbacks; Hardhat's `-32004` and Anvil's `-32601`
+  both classify as unsupported): account list (`eth_accounts` merged with a
+  browser-local impersonation list, because Hardhat omits impersonated
+  addresses from `eth_accounts`), impersonate / stop, `setBalance`, `setNonce`,
+  `setCode`, `setStorageAt`, automine toggle, interval mining (ms in the UI —
+  converted to Anvil's whole seconds, Hardhat's native ms), mine N blocks,
+  `evm_increaseTime` / `evm_setNextBlockTimestamp`, `evm_snapshot` /
+  `evm_revert` with a browser-only snapshot list (revert prunes the reverted and
+  newer snapshots and refreshes head/accounts), pending pool via
+  `txpool_content` (honest unsupported notice + drop-by-hash on Hardhat),
+  `dropTransaction`, replacement via same-nonce `eth_sendTransaction` with
+  bumped fees, and node reset (optional fork URL) that confirms, clears the
+  browser lists, acknowledges the head and runs the existing cached-data clear
+  with the result shown. Resets/reverts/drops require a haze-ui `Dialog`
+  confirmation. The Interact write forms (and revoke form) gain a "Send via
+  node" select + button for unlocked or impersonated accounts
+  (`sendFromNodeAccount`). New browser-local storage keys `be:devSnapshots:*`
+  and `be:devImpersonated:*` (registered in the storage manifest, not backed
+  up). `dataCoverage` declares the page `live`; `docs/ARCHITECTURE.md` route
+  list updated. **Verification**: typecheck, eslint (0 errors), `vitest run
+  --changed`, full `vitest run --maxWorkers=4`; real browser smoke against
+  Anvil 1.7.1 and Hardhat 2.22.17 on chain 31337 — setBalance reflected on the
+  address page (7.25 ETH), impersonated account sent `increment()` through the
+  Write panel (Anvil mined it: `number()=1`), snapshot → mine → revert restored
+  the block, automine-off pending tx listed in the pool and dropped, interval
+  mining advanced blocks (stopped cleanly), increase-time reported, reset
+  confirmed and cleared 1 cached contract source; Hardhat detected, same flows
+  with `txpool_content` unsupported + drop-by-hash confirmed, and a mock
+  "Geth" RPC on chain 1 rendered the not-dev card with no Dev nav entry; 390px
+  no horizontal overflow, no console errors.
 - **2026-12-24 automatic verification from build artifacts** — new
   `ARTIFACT_DIRS` (comma-separated Foundry `out/` and Hardhat
   `artifacts/build-info` dirs) scanned non-blocking at startup and on demand via

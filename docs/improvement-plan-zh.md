@@ -111,7 +111,7 @@ quadrantChart
 | 7.4  | 操作码追踪与 gas 剖析                           | P0     | L（可拆） | 7.3             |
 | 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24） | P0     | M         | —               |
 | 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）       | P0     | S + M     | 建议在 8.1 之后 |
-| 8.3  | 本地节点控制台                                  | P0     | M–L       | —               |
+| 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）         | P0     | M–L       | —               |
 | 9.1  | 地址历史索引源产品化                            | P1     | M + M     | —               |
 | 9.2  | 读合约一次读全部 + ABI 推断                     | P1     | S–M       | —               |
 | 9.3  | 代理解析补齐与冲突告警                          | P1     | M         | —               |
@@ -471,7 +471,7 @@ quadrantChart
     `CompileVerifyPanel` 未做浏览器端对 `context:prefix=target`
     remapping 的实测（单测覆盖）；全量构建 `pnpm build` 未跑。
 
-### 8.3 本地节点控制台
+### 8.3 本地节点控制台（已完成，2026-12-24）
 
 - **目标**：对 Anvil / Hardhat 节点提供可视化控制——账户与 impersonation、余额 /
   nonce / code / storage 写入、挖矿模式与时间、快照 / 回滚、交易池 drop /
@@ -497,11 +497,63 @@ quadrantChart
 - **约束**：新页面要进路由表（集成者接线）、`docs/ARCHITECTURE.md` 和
   `dataCoverage.ts`。
 - **验收**：
-  - Anvil：`setBalance`
-    后地址页余额更新；impersonate 后 Write 面板发送成功；snapshot → 发交易 →
-    revert 后区块回退；drop 交易；切换 interval mining。
-  - Hardhat 节点上做等价冒烟。
-  - 非开发链不显示入口。
+  - ✓ Anvil 1.7.1：`setBalance` 0x…1234 → 7.25 ETH 后地址页余额实时显示 7.25
+    ETH；impersonate 后 Write 面板（`dev-send-account` 选中 0x…1234）经
+    `eth_sendTransaction` 发出 `increment()` 成功，链上
+    `number()=1`、该账户 nonce 1、收据 status true；快照 → 挖块 →
+    revert 后区块回退且页面头部与快照清单同步刷新；automine 关闭 → 写入面板发交易 →
+    Dev 页池子列出该 pending 交易 → Drop 确认后池子清空；interval
+    1000ms 后区块推进、Stop 后停住；`evm_increaseTime`
+    结果可见；Reset 确认后 head
+    #0、清掉 1 条合约缓存、浏览器本地快照与 impersonation 列表清空。
+  - ✓ Hardhat 2.22.17：探测为 `hardhat`（20 个账户）；setBalance /
+    impersonate（Hardhat 的 `eth_accounts`
+    不含 impersonated 地址，由浏览器本地列表合并显示）；impersonate 后 Write 面板发送成功（pending）；`txpool_content`
+    不支持 → 池子卡片诚实显示 "This node does not list its pending
+    pool"，改用 drop-by-hash 确认后 "Dropped 0x3dc7… from the
+    pool"；snapshot/revert、mine 2、interval 400ms（head
+    3→8）、Reset 全部成功；390px 无横向溢出、无 console 错误。
+  - ✓ 非开发链：chain 1 的 RPC 指向 mock
+    Geth（`web3_clientVersion = Geth/v1.14.0-stable`）→ `/chain/1/dev` 显示 "Not
+    a local dev node" +
+    clientVersion，导航栏不出现 Dev；Hardhat/Anvil 链才显示 Dev 入口。
+- **实现记录（2026-12-24）**：
+  - 文件：`src/services/devNode.ts`（905 行：`devRpc`
+    8s 预算/错误分类、探测缓存 30s、方法映射与回退、浏览器本地快照/impersonation 列表、池子解析、reset）、`src/views/Dev/*`（页面、Node/Accounts/Snapshots/Pool/Reset 卡片、确认 Dialog）、`FunctionCallForm`/`ContractInteract`
+    的 "Send via node"、`NavLinks` 条件 Dev 入口、路由表
+    `/chain/:chainId/dev`、`dataCoverage`（live）、`storageKeys`
+    新前缀与清单、`docs/ARCHITECTURE.md`。
+  - viem 2.56.9 没有 `viem/anvil` / `viem/actions`
+    的 anvil 动作导出（动手前已确认），因此统一走
+    `client.request({ method, params })`
+    的裸 RPC 层，错误链按 code/message 分类。
+  - 实测方法差异（真实节点）：Hardhat 用 `-32004`、Anvil 用 `-32601`
+    表示方法不支持；Hardhat 不支持 `hardhat_setAutomine`（用
+    `evm_setAutomine`）、`txpool_content`、`anvil_getIntervalMining`；Anvil 的
+    `anvil_setIntervalMining` 单位是**整秒**（小数被 `-32602`
+    拒绝，`anvil_getIntervalMining` 返回秒或 null），而 Hardhat 的
+    `evm_setIntervalMining`
+    是毫秒——服务层统一以毫秒为契约：Anvil 向上取整到整秒转换，getter 秒→毫秒、null 视为 off；Hardhat 无 getter
+    → UI 显示 "unknown — node does not report it"。
+  - 浏览器冒烟抓到的两处问题并修掉：revert 成功后只刷新快照清单不刷新 head/accounts（现在
+    `onReverted`
+    触发 head/accounts 刷新）；初始冒烟里 400ms 在 Anvil 上实际是 400 秒（见上的单位修正）。
+  - 快照清单存浏览器 localStorage（`be:devSnapshots:<chainId>`），页面注明"THIS
+    BROWSER
+    only"；revert 会删掉该快照及其之后的所有快照，保留更早的。impersonation 列表同样存浏览器本地（`be:devImpersonated:<chainId>`），供 Write 面板与 Hardhat 账户合并使用；reset 时两份列表都清空并调用
+    `acknowledgeChainReset(chainId, newHead)` +
+    `clearChainCachedData(chainId)`（后端离线时 reset 仍成功，`clearError`
+    如实显示）。
+  - Hardhat 的 pending 池无法列出（`txpool_content` 不支持），drop-by-hash 用
+    `hardhat_dropTransaction`（确认框后执行）；Anvil 池子行支持 Drop /
+    Replace（replace 用同 nonce、+20% maxFee / +10%
+    priority 的 EIP-1559 重发，节点拒绝时原文显示，创建类交易不提供 replace）。
+  - 候选链与导航：`useDevNode` 每链缓存 30s；NavLinks 仅在 `status === 'dev'`
+    时渲染 Dev 按钮；页面探测走 `probeDevNode`
+    直接调用（失败可 Retry，清缓存后重探）。非开发节点的直达页显示 clientVersion 与指引。
+  - 没做到的：没有给 Hardhat 实现池子列出（节点不支持）；替换交易对 legacy（gasPrice-only）pending
+    tx 以 EIP-1559 重发并在 UI 注明；浏览器本地列表不跨设备；无自动轮询（interval 挖矿期间头部显示需点 Refresh 或在任一操作后刷新）；`pnpm build`
+    未跑。
 
 ## 9. P1
 

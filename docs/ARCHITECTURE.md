@@ -14,7 +14,7 @@ to a lazily imported view. Every data page is scoped by a `/chain/:chainId`
 prefix; the full current path set (see the file — it is the source of truth):
 
 Chain-scoped pages: `/chain/:chainId` · `/blocks` · `/transactions` ·
-`/pending` · `/broadcast` · `/contracts` · `/tokens` · `/token/:address` ·
+`/pending` · `/broadcast` · `/dev` · `/contracts` · `/tokens` · `/token/:address` ·
 `/charts` · `/block/:blockNumber` (numbers only, not hashes) · `/tx/:txHash` ·
 `/address/:address` · `/contract/:address` · `/contract/:address/events`.
 
