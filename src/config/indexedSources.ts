@@ -44,6 +44,12 @@ export function indexedTxSourceFor(
   return parse(raw).get(chainId) ?? null;
 }
 
+export function allIndexedTxSources(
+  raw: string | undefined = process.env.INDEXER_TX_APIS,
+): Map<number, IndexedTxSource> {
+  return parse(raw);
+}
+
 export function resetIndexedSourceCache(): void {
   cache.clear();
 }

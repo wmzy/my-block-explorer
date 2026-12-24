@@ -6,6 +6,9 @@ export type ContractFunction = {
   inputs: readonly ContractFunctionInput[];
   outputs: readonly ContractFunctionOutput[];
   stateMutability: 'pure' | 'view' | 'nonpayable' | 'payable';
+  // Real 4-byte selector for guessed (bytecode-inferred) functions, whose
+  // placeholder names do not hash to the selector.
+  selector?: `0x${string}`;
 };
 
 export type ContractFunctionInput = {

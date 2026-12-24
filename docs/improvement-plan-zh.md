@@ -112,10 +112,10 @@ quadrantChart
 | 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24）            | P0     | M         | —               |
 | 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）                  | P0     | S + M     | 建议在 8.1 之后 |
 | 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）                    | P0     | M–L       | —               |
-| 9.1  | 地址历史索引源产品化                                       | P1     | M + M     | —               |
-| 9.2  | 读合约一次读全部 + ABI 推断                                | P1     | S–M       | —               |
-| 9.3  | 代理解析补齐与冲突告警                                     | P1     | M         | —               |
-| 9.4  | MCP 工具面                                                 | P1     | 每工具 S  | 7.1、7.3、7.4   |
+| 9.1  | ~~地址历史索引源产品化~~（已完成 2026-12-24）              | P1     | M + M     | —               |
+| 9.2  | ~~读合约一次读全部 + ABI 推断~~（已完成 2026-12-24）       | P1     | S–M       | —               |
+| 9.3  | ~~代理解析补齐与冲突告警~~（已完成 2026-12-24）            | P1     | M         | —               |
+| 9.4  | ~~MCP 工具面~~（已完成 2026-12-24）                        | P1     | 每工具 S  | 7.1、7.3、7.4   |
 | 9.5  | 元数据：logo、ENS 头像、标签包                             | P1     | M         | —               |
 
 ## 6. 通用约束
@@ -676,36 +676,100 @@ quadrantChart
 
 ## 9. P1
 
-### 9.1 地址历史索引源产品化
+### 9.1 地址历史索引源产品化（已完成，2026-12-24）
 
 - **目标**：主网类链的地址交易历史从"启发式 + 深扫"扩展到"可选的外部索引源"，并能在应用内配置。
 - **证据**：所有同类都有完整历史（自建索引或 `ots_`
   原生索引）；本项目的地址路由声明为 `discovered`。
-- **现状**：`INDEXER_TX_APIS`
+- **现状（之前）**：`INDEXER_TX_APIS`
   是纯环境变量（`src/config/indexedSources.ts`）。后端 `AddressService`
   在配置了该链时调用
   `fetchIndexedTransactions`（`src/services/IndexedTxService.ts`），只取第 1 页（最多 200 行）；失败回退启发式。两种方式的数据级 coverage 都是
-  `partial`，索引源结果带 `source: { kind: 'indexer', host }`。
+  `partial`，索引源结果带 `source: { kind: 'indexer', host }`——但
+  `/transactions` 路由此前没有把 `source` 透传给前端。
 - **设计**：
-  - (a) 每链索引源存 DuckDB（沿 `user_rpc_configs` 的配置表模式）+
-    REST（opt-in 层）+ 地址页 `DiscoveryGate` 里的"添加索引源"入口。
-  - (b) 内置一份免 key 公共源目录（各链 Blockscout 公共实例、Routescan 免 key 档），只作建议，随包分发的只有目录和清单（决策 5）；用户点击才启用，启用前明示"地址将发送给
+  - (a) 每链索引源存 DuckDB（表 `address_index_sources`，沿 `user_rpc_configs`
+    的配置表模式，迁移 0023）+ REST（opt-in 层）+ 地址页 Transactions 标签里的
+    **Add index source**
+    入口（`IndexSourceControl`：当前源状态、目录建议、显式同意提示、自定义 URL、移除）。
+  - (b) 内置一份免 key 公共源目录（`src/config/indexSourceCatalog.ts`：Blockscout 公共实例 6 链、Routescan 免 key 档 6 个链/网络，共 12 条），只作建议，随包分发的只有目录和清单（决策 5，ADR-0010）；用户点击才启用，启用前明示"地址将发送给
     <host>"。
-  - (c) 添加时探测端点可用性。
+  - (c) 添加时探测端点可用性：`POST /api/index-sources` 先以
+    `module=account&action=txlist` 探测（可带当前查看的地址作为探测地址），失败
+    `422 probe_failed` 且不写库。
   - (d) 翻页：实时向外部源请求对应页，不落库（决策 2）。本波不做，先观察 (a)(b)(c) 的用量。
 - **诚实度**：外部索引的覆盖面无法由我们验证，页面级别仍是
   `discovered`，徽章标注来源 host。接入索引源绝不升为 `complete`（`complete`
-  只来自创世锚定的深扫，ADR-0002）。不落库（决策 2）：没有新表，也没有迁移。
+  只来自创世锚定的深扫，ADR-0002）。外部索引历史不落库（决策 2）：没有历史表、没有历史迁移；新表
+  `address_index_sources` 只是每链源配置（与 `user_rpc_configs`
+  同类，属于设计 (a)）。
 - **验收**：
-  - 配置源后地址页历史明显变全，来源可见。
-  - 源故障时回退启发式，页面标明。
-  - 未配置时行为与现在完全一致。
-  - 探测失败的源不能启用。
+  - ✓ 配置源后地址页历史明显变全，来源可见（"Indexed by <host> — an external
+    source… Coverage is partial…"行 + 页面覆盖徽章 detail；`/transactions`
+    响应透传 `source`）。
+  - ✓ 源故障时回退启发式，页面标明（`indexerFallback: { host }` + "External
+    index source <host> failed — showing heuristic RPC results
+    instead." 警告 + 徽章 detail 点名失败 host）。
+  - ✓ 未配置时行为与现在完全一致（基线冒烟与既有测试逐步一致；DB 行未配置且无 env 时走原启发式路径）。
+  - ✓ 探测失败的源不能启用（422
+    `probe_failed` + 不落库；目录条目与自定义 URL 两条入口都验证）。
+- **实现记录（2026-12-24）**：
+  - 存储：`address_index_sources` （`chain_id`
+    PK、`base_url`、`host`、`created_at`、`updated_at`；`src/database/schema.ts` +
+    `drizzle/0023_curved_switch.sql`，drizzle-kit 生成并附带 snapshot/journal）。
+  - 后端：`src/services/IndexedTxService.ts` 新增共享
+    `classifyTxListResponse`（`status "1"` + 数组 → rows；`status "0"` + "No
+    transactions found" / 空数组 → honest
+    empty，按数据返回空页而不再回退启发式；NOTOK/其他 →
+    error）；`src/services/AddressIndexSourceService.ts`（`probe`
+    10 秒超时 + 延迟测量、`upsert` 先探测后写库、`created`/`replaced` 保留
+    `createdAt`；`listEffective` 合并 DB（`origin: "db"`）与 `INDEXER_TX_APIS`
+    未覆盖的链（`origin: "env"`）；`sourceForChain`
+    DB 行优先、DB 读失败降级 env；`remove` 返回
+    `{ removed, envManaged }`）；`src/config/indexedSources.ts` 增
+    `allIndexedTxSources`；`src/services/AddressService.ts` 新增可注入的
+    `resolveIndexedSource`（默认 DB → env）并给启发式回退结果（含
+    `search-failed`）附加可缓存的
+    `indexerFallback: { host }`；`src/routes/addresses.ts` 首次把 `source` /
+    `indexerFallback` 透传到 `/transactions` 响应。
+  - REST（`src/routes/index-sources.ts`，挂载于
+    `/api`）：`GET /index-sources`（有效源 + 目录；`baseUrl` 对不受信来源按
+    `rpc-configs` 同款规则脱敏并给
+    `urlRedacted`）；`POST /index-sources`（opt-in 管理员 + 5/min·2 限流；校验
+    `missing_fields`/`invalid_chain_id`/`invalid_url`/`invalid_address`；探测成功才写库并清地址历史缓存，返回
+    `{ success, action }`）；`DELETE /index-sources/:chainId`（200 /
+    `404 not_found` / `409 managed_by_env`；清缓存）。OpenAPI 新增
+    `Index Sources`
+    tag 与三条路径，`docs/API.md`、`docs/CONFIG.md`、ADR-0010、README、CHANGELOG 同步。
+  - 前端：`src/services/indexSources.ts`（REST + `useIndexSources`
+    查询钩子）；`src/views/Address/IndexSourceControl.tsx`（状态行 db/env/none、目录建议（名称 —
+    host、限速说明、同意句、Enable）、自定义 URL 表单与 "Test &
+    enable"、忙碌态、行内错误、仅 DB 源可 Remove）；`src/views/Address/index.tsx`（挂载控件；索引/回退提示；索引结果不再显示启发式部分历史警告，空结果提示 "No
+    transactions reported by
+    `<host>`."；onChanged 清前端地址查询缓存并 refetch）；`src/views/Address/coverage.ts`（外部索引 →
+    `discovered` detail 点明 host 与"无法本地验证完整性"；回退 → `partial`
+    detail 点名失败 host 与窗口）。
+  - 冒烟（Anvil 1.7.1 + 一次性 DuckDB + 本地 mock Etherscan 索引源
+    `127.0.0.1:14001`，另用真实 Routescan 免 key 端点）：基线 2 笔启发式交易 + 启发式警告；添加自定义源（同意提示 → 探测成功）后 3 行（含 1 笔只有索引源知道的旧交易）+
+    "Indexed by 127.0.0.1:14001 … Coverage is
+    partial" + 启发式警告消失；刷新后配置持久（DuckDB）；错误路径探测 → 行内
+    `Endpoint probe failed: HTTP 404` 且已存源不变；mock 返回 NOTOK
+    → 刷新后回退为 2 行启发式 + 回退警告 + 徽章 detail 点名失败 host；移除后回到基线并刷新仍为启发式。Chain
+    1 目录页：Blockscout /
+    Routescan 两条建议与同意句可见；真实 Routescan 探测成功并落库，地址页显示 10 行主网结果与 "Indexed
+    by
+    api.routescan.io" 部分覆盖说明；Blockscout 探测失败（`fetch failed`）且未替换已存源。`INDEXER_TX_APIS`
+    独立实例：`GET` 显示 `origin: "env"`，`DELETE` 返回
+    `409 managed_by_env`，地址历史走 env 源（`method: "indexed"`）。脱敏：回环来源给完整
+    `baseUrl`，不受信 `Origin` 得到 `https://api.routescan.io/…` +
+    `urlRedacted: true`。1280px 与 390px（面板展开）无横向溢出，31337 流程无 console 错误。
+  - 没做到的：翻页（(d)）未做——外部源只取第 1 页（≤200 行），分页仍在前端切片；真实主网大地址的长时间稳定性、公共源限速触发的 429 重试未专门压测（失败即回退并标明）；`INDEXER_TX_APIS`
+    与 DB 行同链时 DB 优先只有单测覆盖；备份/恢复未纳入索引源配置。
 
-### 9.2 读合约：一次读全部 + 未验证 ABI 推断
+### 9.2 读合约：一次读全部 + 未验证 ABI 推断（已完成，2026-12-24）
 
 - **证据**：Etherscan、Blockscout、Otterscan 都一次渲染全部 getter；Otterscan 对未验证合约用 WhatsABI 并带显式警告。
-- **现状**：`ContractInteract.tsx` 是逐函数表单；`src/util/multicall.ts`
+- **现状（之前）**：`ContractInteract.tsx` 是逐函数表单；`src/util/multicall.ts`
   已有 Multicall3 地址和结果窄化器；`evmole` 已是依赖（后端
   `StorageLayoutService` 用它取布局）。
 - **设计**：Read 区用 Multicall3 的 `aggregate3`
@@ -714,16 +778,84 @@ quadrantChart
   chip。推断出的 ABI 不含状态可变性，所以在 Write 面板使用推断 ABI 前必须经过
   `scanAbiRisks`（`src/util/abiRiskScan.ts`）的风险提示。
 - **验收**：
-  - 20 个 getter 的合约一次 RPC 完成（请求计数测试）。
-  - 任一 getter revert 不影响其他。
-  - 未验证合约显示 guessed 标记。
-  - 浏览器冒烟。
+  - ✓ 20 个 getter 的合约一次 RPC 完成（请求计数测试 + 真实 Anvil 21 个 getter
+    1 次 `aggregate3` 请求）。
+  - ✓ 任一 getter revert 不影响其他（`reverting()` 失败显示
+    `nope`，其余 20 个成功）。
+  - ✓ 未验证合约显示 guessed 标记（25 个函数全部带 guessed
+    chip + 横幅 + 风险扫描）。
+  - ✓ 浏览器冒烟（开发栈与生产构建两套，1280px / 390px）。
+- **实现记录（2026-12-24）**：
+  - 读全部：`src/util/readAllGetters.ts` 直接编码 Multicall3 `aggregate3`
+    并只发一次 `client.call`（不依赖 viem 的 `multicall`
+    分块/解码）；逐项解码返回数据或 revert 原因（`Error(string)` / `Panic` /
+    ABI 自定义 error / 原始 hex
+    ≤74 字符）；guessed 或无 outputs 的 getter 保留原始 hex。Multicall3 不存在（`eth_call`
+    返回 `0x`，例如未 fork 的新 Anvil）时回退为逐项
+    `eth_call`（并发 4），`mode: 'individual'` 上报实际请求数。
+    `src/views/Contract/ReadAllGettersPanel.tsx`
+    显示按钮、模式说明（`Read in 1 Multicall3 request (aggregate3)` /
+    `Multicall3 unavailable — read individually with N RPC calls`）、逐行结果/原因、失败计数与区块过期提示；`ContractInteract.tsx`
+    的处理函数把逐项结果写进与手动 Query 相同的 `results` / `errors`
+    键（`<signature>-[]-<block>`），展开函数卡片即可看到同一结果。Write 过滤下隐藏面板。
+  - ABI 推断：`src/util/inferredAbi.ts` 用动态 `import('evmole')` 跑
+    `contractInfo(code, { selectors: true, arguments: true, stateMutability: true })`
+    （只保留 `dispatch: 'abi'`；selector 归一化为
+    `0x`+8 位小写），`buildInferredAbi`
+    再把结果与现有 openchain 签名查询（`useSignaturesBatched`）合并：解析到的 name/输入类型优先（支持 tuple/array 规范类型解析成 viem
+    components），未解析的以 selector
+    hex 作函数名、evmole 参数类型作输入，outputs 恒为空。`src/views/Contract/useInferredContractAbi.ts`
+    对目标地址（proxy 实现视图用实现地址）取字节码并推断；
+    `ContractInteract.tsx`
+    在有效 ABI 无条目时进入推断模式：横幅给出已解析 name 数量、`scanAbiRisks`
+    的名字级风险旗标（Pausable /
+    Ownership 等）、存在 write 时的 guessed-write 风险提示。
+    `ContractTabPanels.tsx` 不再在 Interact 标签拦截无 ABI 情况（ABI /
+    Events 标签仍保留 custom ABI 粘贴提示）；推断失败/无字节码时保留 "Contract
+    ABI not available" 文案并说明原因。
+  - 原始 selector 调用：`src/util/guessedCalls.ts` + `castCommand.ts` /
+    `viemScript.ts` /
+    `functionSelector.ts`：guessed 函数用记录的 4 字节 selector 加
+    `encodeAbiParameters` 拼 calldata（绝不哈希占位函数名）；raw 读走 `eth_call`
+    返回原始 hex，raw 写入模拟走 `eth_call` +
+    `eth_estimateGas`（支持 value/from/stateOverride）；cast/viem 复制脚本改用 calldata 形式；`getFunctionSelector`
+    优先返回记录的 selector。`FunctionCallForm.tsx` 增加 guessed chip、guessed
+    write 警告与 raw-hex 结果说明。
+  - 类型面：`src/types/storage-layout-fetcher.d.ts` 的 `declare module 'evmole'`
+    补齐 selectors/arguments/stateMutability 选项与返回类型（去掉
+    `any`），因此暴露了 `StorageLayoutService.ts`
+    里 evmole 十六进制 slot 字符串与
+    `StorageMember.slot: \`${number}\``的旧有宽窄不匹配（旧`any` 掩盖）——在该调用点加了一行带注释的断言，未放宽全局类型。
+  - 验证：`tests/unit/readAllGetters.test.ts`（20，含真实 viem 传输层请求计数：20
+    getter 恰好 1 次
+    `eth_call`、revert 隔离、Multicall3 缺失回退、并发 ≤4、guessed
+    raw）；`tests/unit/inferredAbi.test.ts`（16，含 MiniStore 真实 evmole 推断、tuple 解析、签名合并优先级）；`tests/unit/guessedCalls.test.ts`（34）；`tests/unit/util/functionSelector.test.ts`
+    扩展；`tests/unit/pages/contractInferredAbi.test.tsx`（5）。真实浏览器冒烟（Anvil
+    1.7.1 + `anvil_setCode`
+    注入 Multicall3 运行时 + 部署 25 函数 Market 合约，开发栈 + 生产构建）：25/25
+    selector 经签名查询解析、Pausable/Ownership 风险旗标、`price()` raw 读返回
+    `0x…2a`、`reverting()` 显示 `nope`、`setPrice(99)` 经 "Send via
+    node" 广播后链上价格变为 99（selector calldata 正确性端到端）；"Read all
+    getters (21)" 在有 Multicall3 时只发 1 个 `eth_call`（`0x82ad56cb`
+    aggregate3）、20 成功 + 1 失败 `nope`；移除 Multicall3 后提示
+    `Multicall3 unavailable — read individually with 21 RPC calls`
+    且结果不变；粘贴 custom ABI 后横幅消失、同一按钮解出 `price() 99` /
+    `name() Market` 并回填卡片结果；390px 无横向溢出；生产构建加载惰性
+    `evmole-*.js` + `evmole_bg-*.wasm` （各 200）后同样工作，无 console 错误。
+  - 与计划的偏差 / 没做到的：实际 evmole 0.9.3 API 是
+    `{ selectors: true, arguments: true, stateMutability: true }`（不存在
+    `selectors: 'abi'`），且它**会**给出状态可变性但属静态推断、不提供函数名与返回类型——因此名称/参数类型由 openchain查询补全、返回数据保持原始 hex；可变性保留 guessed 并在写入前展示
+    `scanAbiRisks`
+    提示（计划中"不含状态可变性"的描述已按实际 API 修正）；unresolved
+    selector 仍以 `0x<selector>` 可读可写；evmole 对 tuple 参数会低估（实测
+    `(uint256,address)` 报成
+    `uint256`），有签名查询结果时以签名类型为准；P2 的 ERC-165 接口徽章不在本项（依赖项）。
 
-### 9.3 代理解析补齐与冲突告警
+### 9.3 代理解析补齐与冲突告警（已完成，2026-12-24）
 
 - **证据**：Blockscout 另有 clone-with-immutable-args、resolved_delegate_proxy、master_copy 等模式，并上报
   `conflicting_implementations`（代理伪造攻击之后加的 PR #12846）。
-- **现状**：浏览器侧 `resolveProxyImplementation.ts` 的顺序是 1167 字节码 →
+- **现状（之前）**：浏览器侧 `resolveProxyImplementation.ts` 的顺序是 1167 字节码 →
   EIP-1967 实现槽 → EIP-1822 槽 → Beacon 槽 →
   Beacon 字节码，首个命中即返回。后端 `mapSourcifyProxyType`
   把 Sourcify 的代理类型映射成 9 种 `ProxyType`，用 `implementation()` /
@@ -735,22 +867,139 @@ quadrantChart
     code 取最长公共前缀匹配，标 inferred。
   - (d) EIP-7702 委托账户（code 为 `0xef0100` 加地址）提供"按委托实现读取"。
 - **验收**：
-  - OpenZeppelin 的几种代理、Gnosis
-    Safe、Beacon、Diamond 在 Anvil 上的浏览器冒烟。
-  - 伪造的双信号合约显示冲突警示。
-  - 无冲突时结果与现在一致。
+  - ✓ OpenZeppelin 的几种代理、Gnosis
+    Safe、Beacon、Diamond 在 Anvil 上的浏览器冒烟（见实现记录）。
+  - ✓ 伪造的双信号合约显示冲突警示（两种：1967 槽 + 1822 槽；1167 字节码 + 1967 槽）。
+  - ✓ 无冲突时结果与现在一致（原有 4 个浏览器扫描用例的结论文本/链接不变，只多了槽探测次数）。
+- **实现记录（2026-12-24）**：
+  - 共享信号采集：`src/util/proxyDetection.ts` 新增 `detectProxyOnChain(client, address, options)` 与纯判定
+    `resolveProxySignals(signals)`、`detectedProxyImplementations(detected)`；解码器
+    `decodeCloneWithArgs`（OZ 5.1 EIP-1167 stub + 参数、Solady、wighawag）、`decodeEip7702Delegate`、
+    `looksLikeSafeProxy`、`normalizeFacetAddresses`；新常量 `ZEPPELINOS_IMPLEMENTATION_SLOT`、
+    `SAFE_SINGLETON_SLOT` 与 getter/loupe 选择器。浏览器 `resolveProxyImplementation.ts` 与后端
+    `ContractSourceService._detectProxyImpl` 共用同一采集器（后端保留 `isContractAddress`
+    候选校验与 beacon 失败回退 beacon 地址的旧行为）。
+  - 采集的信号（并行）：EIP-1967 实现槽、EIP-1967 beacon 槽（+ beacon `implementation()`）、ZeppelinOS
+    槽、EIP-1822 PROXIABLE 槽；字节码 EIP-1167 精确匹配、CWIA 前缀模板（`inferred: true`）、EIP-7702
+    委托、beacon 前缀；`implementation()` / `masterCopy()` getter（仅字节码含 selector 时探测）；Safe
+    形态或 getter 失败时回退读存储槽 0；`facetAddresses()` loupe（Diamond facets）。
+  - 冲突判定：不同信号的实现地址集合互不相交即冲突（地址相同或 Diamond facet 与其他信号有交集不算冲突）；冲突时
+    `conflicts` 列出全部候选（按既有优先级排序），浏览器 `ProxyDetectionCard` 用 `role=alert` 警告（`Conflicting
+    implementations — on-chain signals disagree…`）逐条并列候选链接、不再展示单一 Implementation；后端返回/持久化
+    `conflictingImplementations`（迁移 0024 `contract_sources.conflicting_implementations`，
+    `saveProxyInfo` 同时保存 `implementationAddresses` 与冲突列表），`ContractInfoCard` 同样警告并列候选；
+    `traceAbi` 改用 `detectedProxyImplementations` 尝试全部候选（上限 10），MCP `get_contract` 透传冲突列表。
+  - kind → ProxyType 映射：eip1967→transparent、eip1822→uups、beacon、eip1167、diamond、gnosis-safe、
+    zeppelinos、eip7702（新 `ProxyType` 成员）、implementation-getter→unknown；`masterCopy()`
+    getter 现在报 `gnosis-safe`（此前为 `unknown`，测试已更新）。
+  - EIP-7702「按委托实现读取」：`getContractSource` 未验证分支遇到 `0xef0100` 设计器时解析委托合约，返回
+    `isProxy: true, proxyType: 'eip7702', implementationAddress: delegate, implementationContract`;
+    Contract 页显示 "EIP-7702 Delegation" 徽章，Interact 默认按委托实现读取（未验证委托走 evmole 推断的
+    委托 ABI，调用仍发往被委托地址）；地址页显示 "Read via delegate →" 链接与 "EIP-7702 Delegated Account"
+    Proxy Type 行。
+  - 偏差 / 没做到的：计划 (c) 写的"与候选实现的 runtime code 取最长公共前缀"在 CWIA 场景不可行（CWIA
+    stub 内嵌实现地址、尾部才是不可变参数，没有候选实现注册表），实际按 OZ/Solady/wighawag 已知模板前缀匹配并标
+    `inferred`；证据里提到的 `resolved_delegate_proxy` / `ERC-7760` 不在设计条目内，未加；Sourcify
+    已验证代理仍直接采用 Sourcify 的 `proxyResolution`（不额外做链上冲突比对）；冲突状态下 Contract 页的
+    `isProxy`/Diamond 视图切换仍以主信号为准（两张卡片都并列警示，但页面级代理 affordance 未改）。
+  - 冒烟（Anvil 1.7.1 + 一次性 DuckDB 开发栈）：EIP-1967 代理、Beacon 代理 + `implementation()`、EIP-2535
+    Diamond（`facetAddresses()` 两个 facet）、Safe v1.3.0 / v1.5.0（`masterCopy()` getter）、Safe v1.0.0（槽
+    0 回退）、EIP-1167 精确 clone、OZ/Solady/wighawag CWIA（`inferred` 徽章）、伪造 1967+1822 与 1167+1967
+    双信号（冲突警示 + 两个候选链接）、EIP-7702 委托账户（地址页 "Read via delegate →"，Contract 页
+    "Read as Proxy" 经委托查询 `totalSupply()` 返回 `0x67932` = 424242）；1280px 与 390px 无横向溢出，无 console
+    错误。后端冲突持久化由单测覆盖（Anvil 上本页的本地验证路径不触发 `enhanceWithProxyInfo` 的 detectProxy）。
+  - 测试：`tests/unit/util/proxyDetection.test.ts` 55 例（新增解码器 / 冲突判定 / diamond / inferred）；新
+    `tests/unit/pages/proxyResolver.test.ts` 24 例；`contractSourceService.test.ts` 扩展（EIP-1822 / CWIA /
+    7702 / Diamond / 冲突 / 槽 0 回退 / 持久化往返 / 7702 委托源解析）；`contractPage.test.tsx`（冲突、推断、diamond、
+    7702、Safe 与 ContractInfoCard 冲突）、`traceAbi.test.ts`（冲突与 facet 候选）、`addressPage.test.tsx`
+    （Read via delegate 链接与 EIP-7702 行）更新。
 
-### 9.4 MCP 工具面
+### 9.4 MCP 工具面（已完成，2026-12-24）
 
 - **证据**：Etherscan 免 key 17 个工具（多出 internal txs、token
   transfers、ENS、logs、gas oracle）；Tenderly 60 个；Blockscout 16 个但仅托管。
-- **现状**：12 个只读工具（见 `docs/MCP.md`），没有 trace、logs、gas、token 类。
+- **现状（之前）**：12 个只读工具（见
+  `docs/MCP.md`），没有 trace、logs、gas、token 类。
 - **设计**：全部只读，复用已有能力——`trace_transaction`（复用 7.3 的
   `traceDecode`）、`get_transaction_logs`、`get_state_changes`（7.1 之后）、`find_failures`（一笔交易内失败帧的列表）、`get_internal_transactions`、`get_token_transfers`（窗口扫描）、`get_gas_oracle`（feeHistory
   → safe / proposed /
   fast）、`resolve_ens_name`。MCP 永久只读（决策 4）：写入类和节点控制不进 MCP。
-- **验收**：每个新工具带诚实字段（覆盖级别、来源原样透传）；`docs/MCP.md`
-  的工具表同步；有契约测试。
+- **验收**：
+  - ✓ 工具集从 12 个扩到 20 个，全部
+    `readOnlyHint: true`（`tests/unit/mcpServer.test.ts`
+    断言完整名单与只读标注）；`docs/MCP.md`
+    工具表与诚实度契约同步；新增 ADR-0009 把"永久只读"写成长期规则。
+  - ✓ 协议级单测：`mcpTraceTools.test.ts` 35 例（trace / logs / state changes /
+    find failures / internal txs 与 4 个纯 helper）、`mcpChainTools.test.ts`
+    24 例（token transfers / gas oracle / ENS）、`mcpTraceAbiRest.test.ts`
+    17 例（缓存、代理实现候选、后端不可达、25 地址上限、错误不缓存）、`mcpRpc.test.ts`
+    新增 9 例（6 个新 gateway 方法的 JSON-RPC 形状）。
+  - ✓ 真实 MCP stdio 端到端（Anvil 1.7.1
+    `--steps-tracing` + 一次性 DuckDB 的后端，探针合约 `Probe` 经 8.1 端点验证为
+    `local-compile`）：`tools/list`
+    20 个全部只读；8 个新工具逐个断言（见实现记录）。
+- **实现记录（2026-12-24）**：
+  - 文件：`src/mcp/rpc.ts`（`RpcReader` / `RpcGateway` 新增
+    `getBlockNumber`、`debugTrace`、`traceReplay`、`feeHistory`、`ethGetLogs`、`getEnsAddress`，统一经
+    `clientRequest` 裸 JSON-RPC）、`src/mcp/common.ts`（从 `tools.ts`
+    抽出的共享 helper：`ok` / `fail` / `jsonText` / `jsonSafe` /
+    `requireAddress` / `refFrom` / `chainBrief` / `McpDeps`
+    等）、`src/mcp/traceAbiRest.ts`（后端 `/source` ABI 解析：60 秒 / 256 条 TTL
+    LRU + in-flight 共享，`found` / `missing` 才缓存、错误不缓存；`verified`
+    候选 + 未覆盖 selector 时取 `implementationAddress` 候选，标签
+    `implementation 0x…`；25 地址上限；后端不可达时提前停止并记入
+    `summary.errors`）、`src/mcp/traceTools.ts` +
+    `src/mcp/traceHelpers.ts`（5 个追踪类工具与纯 helper）、`src/mcp/chainTools.ts`（3 个链数据工具；token 转移窗口上限 5,000 块、起始分块 1000、`isRetryableChunkError`
+    时减半到 10，最小分块仍失败则 partial）、`src/util/tokenTransferDecode.ts`（导出
+    `TOKEN_TRANSFER_TOPIC0S`，解码行为不变）、`src/mcp/server.ts`（挂载两个新注册函数并更新 instructions）。
+  - 输出约定：全部沿用诚实度词汇——`trace_transaction` /
+    `get_internal_transactions` / `get_state_changes` 为
+    `live`，`get_transaction_logs` 待打包交易为 `unavailable` +
+    `receiptPending: true`，`find_failures` 在无操作码步（`--steps-tracing`
+    缺失或节点不支持默认 tracer 而 callTracer 可用）时降级为 `partial` 且
+    `pc: null`，`get_token_transfers` 为 `live` / `sampled`（触及 limit，带
+    `resumeFromBlock` 与去重说明）/ `partial`（范围持续失败）；每条结果带
+    `source`（如 `rpc:debug_traceTransaction(callTracer)`）与
+    `note`；整数（wei、gas、nonce、余额）经 `bigintJsonReplacer`
+    一律十进制字符串。
+  - `trace_transaction`：callTracer 树按前序展平为 `frames`（`index` /
+    `parentIndex` / `depth` / `selector` / `inputBytes` /
+    `outputBytes`，`includeRawData` 才带 `input` / `output` hex），`decode`
+    默认 true 时先 `resolveTraceAbiLookup`（只走 REST，不触碰浏览器 RPC 图）再
+    `decodeTrace`，`abiResolution` 回报检查/命中/错误；`maxFrames`
+    默认 500（上限 2000）超出记 `truncated`。`get_internal_transactions`
+    默认只列带 value 的子帧（`omittedZeroValueFrames` 计数，`includeZeroValue`
+    展开全部）。`find_failures` 复用 7.4a `analyzeOpcodeTrace`（选项被拒
+    `-32602` 时回退无选项请求；默认 tracer 不支持而 callTracer 可用时用空
+    `structLogs` 合成 `partial` 结果）。`get_state_changes` 先 `prestateTracer`
+    diffMode，失败回退
+    `trace_replayTransaction ['stateDiff']`，两者都不支持才报明确错误。`get_gas_oracle`
+    默认 20 块、`[10, 50, 90]` 分位（严格递增校验），safe=最低 / proposed=居中 /
+    fast=最高分位，优先级费按块整数平均，`maxFee = 下一块 baseFee + 优先级`，节点无 reward 时
+    `rewardsAvailable: false` 且优先级为 null。`resolve_ens_name` 仅 chainId
+    1（viem `getEnsAddress`），错误经 URL 脱敏。
+  - 端到端实测（Anvil 1.7.1，`run()` 交易 3 帧 / `sendValue` 1 个带值子帧 /
+    ERC-20 mint+transfer 两笔 `Transfer` 日志 / `set(42)`
+    状态变更）：`trace_transaction` 根帧 `run()`、子帧 `fail(uint256 x=7)`
+    revert 文本
+    `seven`、`fail(uint256 x=3)`、`abiResolution {addressesChecked: 1, addressesWithAbi: 1, errors: []}`；`decode: false` +
+    `includeRawData: true` + `maxFrames: 1` → `truncated: true` 且带 `input`
+    hex；`get_transaction_logs`
+    `Transfer(from, to, value: "250")`；`get_state_changes`
+    3 个账户、存储槽 0 由 `0x2` 变 `0x2a`；`find_failures` 失败帧
+    `#1 STATICCALL 0x5fbd…0aa3 0x132e4f3c`、`pc 504 REVERT`、`stepIndex 384`、`totalSteps 660`、`failed: false`；`get_internal_transactions`
+    `sendValue` 子帧 `value: 500000000000000000`，`run()`
+    默认省略 2 个零值子帧、`includeZeroValue: true`
+    列出 2 个 STATICCALL；`get_token_transfers` 窗口 1..6（默认 `toBlock`
+    取最新块）1 次请求 2 条 `erc20`（mint 1000、transfer 250），`limit: 1` →
+    `sampled` + `resumeFromBlock: 2`，9,001 块窗口 → `isError`；`get_gas_oracle`
+    `blocksSampled: 7`、`baseFeePerGasWei: "452182970"`、`rewardsAvailable: true`；`resolve_ens_name`
+    非主网 → 明确 `isError`。
+  - 没做到的：真实主网 ENS 解析与公共 RPC 的 tracing 行为未在本次冒烟验证（仅 Anvil 本地）；`trace_replayTransaction`
+    回退、后端不可达降级、`latest` 等异常分支只有单测；`resolve_ens_name`
+    只做正向解析（无反向 address→name）；`get_token_transfers`
+    只覆盖 ERC-20/721/1155 标准 Transfer 事件且每次最多 5,000 块；未新增
+    `get_balance_changes` 工具（计划清单外）。
 
 ### 9.5 元数据：logo、ENS 头像、标签包
 
@@ -813,15 +1062,15 @@ flowchart LR
 2026-12-23 由维护者确定。条目正文里的"决策 N"指下表。决策 4、5 是长期约定，实现对应条目时按
 `docs/adr/README.md` 的流程各记一条 ADR。
 
-| 编号 | 决策                                           | 影响条目 | 落地时要做的事                                                                             |
-| ---- | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
-| 1    | 新增 `verificationSource: 'artifact'`          | 8.2      | 扩展 `VerificationSource` 联合类型和来源 chip；声明取代顺序（建议与 `local-compile` 同级） |
-| 2    | 外部索引历史不落库                             | 9.1      | 没有新表和迁移；本波只做 (a)(b)(c)，翻页如做则实时请求外部源                               |
-| 3    | Etherscan 端点的 `apikey` 映射到 `ADMIN_TOKEN` | 8.1      | 未配置时放行，与现有 opt-in 写端点一致；文档写明 forge / hardhat 的配置方法                |
-| 4    | MCP 永久只读                                   | 9.4      | 写入类和节点控制永不进 MCP；`docs/MCP.md` 把只读写成长期规则                               |
-| 5    | 只分发目录和清单，不分发数据                   | 9.1、9.5 | 公共源目录和数据包清单随包；下载由用户触发                                                 |
-| 6    | i18n 先做中文，先出方案                        | §10      | 先出文案外置与测试改造的设计，范围 zh-CN                                                   |
-| 7    | 7.4 第一版接受没有源码映射                     | 7.4      | 第一版只到 pc + 操作码；sourceMap 是后续项                                                 |
+| 编号 | 决策                                           | 影响条目 | 落地时要做的事                                                                                                                   |
+| ---- | ---------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 新增 `verificationSource: 'artifact'`          | 8.2      | 扩展 `VerificationSource` 联合类型和来源 chip；声明取代顺序（建议与 `local-compile` 同级）                                       |
+| 2    | 外部索引历史不落库                             | 9.1      | 不建历史表、不为历史做迁移（源配置表 `address_index_sources` 属于 (a) 的每链配置）；本波只做 (a)(b)(c)，翻页如做则实时请求外部源 |
+| 3    | Etherscan 端点的 `apikey` 映射到 `ADMIN_TOKEN` | 8.1      | 未配置时放行，与现有 opt-in 写端点一致；文档写明 forge / hardhat 的配置方法                                                      |
+| 4    | MCP 永久只读                                   | 9.4      | 写入类和节点控制永不进 MCP；`docs/MCP.md` 把只读写成长期规则                                                                     |
+| 5    | 只分发目录和清单，不分发数据                   | 9.1、9.5 | 公共源目录和数据包清单随包；下载由用户触发                                                                                       |
+| 6    | i18n 先做中文，先出方案                        | §10      | 先出文案外置与测试改造的设计，范围 zh-CN                                                                                         |
+| 7    | 7.4 第一版接受没有源码映射                     | 7.4      | 第一版只到 pc + 操作码；sourceMap 是后续项                                                                                       |
 
 ## 14. 核实方法与局限
 

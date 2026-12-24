@@ -4,7 +4,13 @@ import {
   parseFormArgsForBuild,
   type ParamComponent,
 } from './paramParsing';
-import { type CastableFunction, toAbiFunction } from './castCommand';
+import { errorMessage } from './errorHandler';
+import {
+  type CastableFunction,
+  encodeSelectorCalldata,
+  resolveGuessedSelector,
+  toAbiFunction,
+} from './castCommand';
 import { VIEM_CHAIN_EXPORTS } from '@/util/viemChainExports';
 
 export type ViemChainInfo = {
@@ -43,9 +49,20 @@ export function buildViemScript({
   chain: ViemChainInfo;
   errors?: readonly unknown[];
 }): ViemScript {
+  const guessed = resolveGuessedSelector(func);
+  if (guessed !== undefined && !guessed.ok) return guessed;
   const parsed = parseFormArgsForBuild(func, rawArgs, overloadInputCounts);
   if (!parsed.ok) return { ok: false, reason: parsed.reason };
   const { values, effectiveInputs } = parsed;
+
+  let calldata: `0x${string}` | undefined;
+  if (guessed !== undefined) {
+    try {
+      calldata = encodeSelectorCalldata(guessed.selector, effectiveInputs, values);
+    } catch (error) {
+      return { ok: false, reason: `cannot encode calldata: ${errorMessage(error)}` };
+    }
+  }
 
   const isRead = func.stateMutability === 'view' || func.stateMutability === 'pure';
   const exportName = VIEM_CHAIN_EXPORTS.get(chain.id);
@@ -101,6 +118,22 @@ export function buildViemScript({
   lines.push(`  transport: http(${tsString(rpcUrl)}),`);
   lines.push('});');
   lines.push('');
+
+  if (calldata !== undefined) {
+    lines.push('// This ABI entry is guessed from bytecode, so the calldata was built from');
+    lines.push('// the real 4-byte selector instead of the (placeholder) function signature.');
+    lines.push(isRead ? 'const result = await client.call({' : 'const hash = await client.sendTransaction({');
+    lines.push(`  to: ${tsString(contractAddress)},`);
+    lines.push(`  data: ${tsString(calldata)},`);
+    if (!isRead && func.stateMutability === 'payable' && valueWei !== undefined && valueWei !== '') {
+      lines.push(`  value: ${valueWei}n,`);
+    }
+    lines.push('});');
+    lines.push('');
+    lines.push(isRead ? 'console.log(result.data);' : 'console.log(hash);');
+
+    return { ok: true, script: lines.join('\n') };
+  }
 
   const functionEntry = formatAbiEntry(toAbiFunction(func, effectiveInputs));
   lines.push('const abi = [');

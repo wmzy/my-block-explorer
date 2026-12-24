@@ -5,7 +5,90 @@ import { checksumAddress, isValidAddress } from '../../util/address';
 import { ageHours } from '../../util/negativeCache';
 import type { Address } from 'viem';
 import type { ContractFile, ProxyType, VerificationSource } from '@/types/contractSource';
+import type {
+  DetectedProxyKind,
+  DetectedProxySignal,
+  DetectedProxyVia,
+} from '@/util/proxyDetection';
 import type { ContractCreationInfo, ContractSource } from './types';
+import type { ProxyInfoExtras } from './proxyDetection';
+
+const PROXY_SIGNAL_KINDS: ReadonlySet<string> = new Set<DetectedProxyKind>([
+  'eip1967',
+  'eip1822',
+  'beacon',
+  'eip1167',
+  'diamond',
+  'gnosis-safe',
+  'zeppelinos',
+  'eip7702',
+  'implementation-getter',
+]);
+
+const PROXY_SIGNAL_VIAS: ReadonlySet<string> = new Set<DetectedProxyVia>([
+  'bytecode',
+  'storage-slot',
+  'beacon-slot',
+  'getter',
+  'loupe',
+  'slot-zero',
+]);
+
+const ZERO_ADDRESS_RE = /^0x0{40}$/i;
+const HEX_VALUE_RE = /^0x[0-9a-fA-F]*$/;
+
+function parseProxySignal(value: unknown): DetectedProxySignal | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const { kind, via, implementation } = record;
+  if (typeof kind !== 'string' || !PROXY_SIGNAL_KINDS.has(kind)) {
+    return null;
+  }
+  if (typeof via !== 'string' || !PROXY_SIGNAL_VIAS.has(via)) {
+    return null;
+  }
+  if (
+    typeof implementation !== 'string' ||
+    ZERO_ADDRESS_RE.test(implementation) ||
+    !isValidAddress(implementation)
+  ) {
+    return null;
+  }
+  const slot = record.slot;
+  return {
+    kind: kind as DetectedProxyKind,
+    via: via as DetectedProxyVia,
+    implementation: checksumAddress(implementation),
+    ...(typeof slot === 'string' && HEX_VALUE_RE.test(slot) ? { slot: slot as `0x${string}` } : {}),
+    ...(record.inferred === true ? { inferred: true } : {}),
+  };
+}
+
+function parseConflictingImplementations(
+  raw: string | null | undefined,
+): DetectedProxySignal[] | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return undefined;
+    }
+    const signals: DetectedProxySignal[] = [];
+    for (const entry of parsed) {
+      const signal = parseProxySignal(entry);
+      if (signal) {
+        signals.push(signal);
+      }
+    }
+    return signals.length > 0 ? signals : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const creationInfoKey = (chainId: number, address: Address) =>
   and(eq(contractCreationInfo.chainId, chainId), eq(contractCreationInfo.address, address));
@@ -164,6 +247,9 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
         // ignore malformed JSON
       }
     }
+    const conflictingImplementations = parseConflictingImplementations(
+      row.conflictingImplementations,
+    );
     return {
       chainId: row.chainId,
       address: row.address,
@@ -184,6 +270,7 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
       proxyType: (row.proxy as ProxyType) ?? undefined,
       implementationAddress: row.implementation ?? undefined,
       implementationAddresses,
+      conflictingImplementations,
     };
   } catch (error) {
     logger.error({ err: error }, 'Database query error');
@@ -211,6 +298,10 @@ export async function saveToDatabase(contractSource: ContractSource): Promise<vo
       ? JSON.stringify(contractSource.implementationAddresses)
       : null;
 
+    const conflictingImplementationsJson = contractSource.conflictingImplementations?.length
+      ? JSON.stringify(contractSource.conflictingImplementations)
+      : null;
+
     const row: typeof contractSources.$inferInsert = {
       chainId: contractSource.chainId,
       address: contractSource.address,
@@ -228,6 +319,7 @@ export async function saveToDatabase(contractSource: ContractSource): Promise<vo
       proxy: contractSource.proxyType ?? null,
       implementation: implAddress,
       implementationAddresses: implementationAddressesJson,
+      conflictingImplementations: conflictingImplementationsJson,
       verificationDate: contractSource.verifiedAt ?? new Date(),
       lastUpdated: contractSource.lastChecked ?? new Date(),
     };
@@ -250,19 +342,36 @@ export async function saveProxyInfo(
   address: Address,
   proxyType: ProxyType | undefined,
   implementationAddress: Address | undefined,
+  extras?: ProxyInfoExtras,
 ): Promise<void> {
   try {
     const implAddress: `0x${string}` | null = implementationAddress
       ? checksumAddress(implementationAddress)
       : null;
 
+    const setValues: {
+      proxy: ProxyType | null;
+      implementation: `0x${string}` | null;
+      lastUpdated: Date;
+      implementationAddresses?: string | null;
+      conflictingImplementations?: string | null;
+    } = {
+      proxy: proxyType ?? null,
+      implementation: implAddress,
+      lastUpdated: new Date(),
+    };
+    if (extras) {
+      setValues.implementationAddresses = extras.implementationAddresses?.length
+        ? JSON.stringify(extras.implementationAddresses)
+        : null;
+      setValues.conflictingImplementations = extras.conflictingImplementations?.length
+        ? JSON.stringify(extras.conflictingImplementations)
+        : null;
+    }
+
     await db
       .update(contractSources)
-      .set({
-        proxy: proxyType ?? null,
-        implementation: implAddress,
-        lastUpdated: new Date(),
-      })
+      .set(setValues)
       .where(and(eq(contractSources.chainId, chainId), eq(contractSources.address, address)));
   } catch (error) {
     logger.error({ err: error }, 'Failed to save proxy info');

@@ -36,6 +36,25 @@ describe('addressTransactions contract', () => {
     expect(txUnavailabilityReasonSchema.options).toContain('search-failed');
   });
 
+  it('accepts the external index source and its fallback marker', () => {
+    const indexed = addressTransactionPageSchema.safeParse({
+      ...page,
+      source: { kind: 'indexer', host: 'eth.blockscout.com' },
+    });
+    expect(indexed.success).toBe(true);
+
+    const fallback = addressTransactionPageSchema.safeParse({
+      ...page,
+      indexerFallback: { host: 'eth.blockscout.com' },
+    });
+    expect(fallback.success).toBe(true);
+
+    expect(
+      addressTransactionPageSchema.safeParse({ ...page, source: { kind: 'rpc', host: 'x' } })
+        .success,
+    ).toBe(false);
+  });
+
   it('requires the counter and a transaction list', () => {
     expect(addressTransactionPageSchema.safeParse({ transactions: [] }).success).toBe(false);
     expect(

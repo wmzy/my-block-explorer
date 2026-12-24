@@ -1,4 +1,4 @@
-import { db, indexedAddresses } from '../database/init';
+import { db, indexedAddresses, addressIndexSources } from '../database/init';
 import { eq, and } from 'drizzle-orm';
 import { rpcManager } from './RpcManager';
 import { contractSourceService } from './ContractSourceService';
@@ -11,7 +11,7 @@ import { codeVerdict } from '../util/address';
 import { withTimeout } from '../util/withTimeout';
 import { MAX_WINDOW_BLOCKS } from '../util/scanLadder';
 import { createLogger } from '../server/logger';
-import { indexedTxSourceFor } from '../config/indexedSources';
+import { indexedTxSourceFor, type IndexedTxSource } from '../config/indexedSources';
 import { fetchIndexedTransactions } from './IndexedTxService';
 import type { AddressTxFilters } from '@/types/addressTransactions';
 import type { AddressContractSnapshot } from '@/types/address';
@@ -42,6 +42,7 @@ export type AddressTransactionsResult = {
   method: string;
   coverage: 'complete' | 'partial' | 'none';
   source?: { kind: 'indexer'; host: string };
+  indexerFallback?: { host: string };
   reason?: 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
   searchWindowBlocks?: number;
   balancePoints?: DiscoveredBalancePoint[];
@@ -307,6 +308,15 @@ const binarySearchBalanceChanges = async (
   return results;
 };
 
+// A configured external source that failed leaves a marker on the heuristic answer so
+// the UI can say the external indexer failed and heuristic results are shown. With no
+// failure the result object is returned untouched.
+const withIndexerFallback = (
+  result: AddressTransactionsResult,
+  host: string | undefined,
+): AddressTransactionsResult =>
+  host === undefined ? result : { ...result, indexerFallback: { host } };
+
 type TxSearchCacheEntry = {
   result: AddressTransactionsResult;
   budget: number;
@@ -318,6 +328,7 @@ type AddressServiceDeps = {
   rpcManager: typeof import('./RpcManager').rpcManager;
   contractSourceService: typeof import('./ContractSourceService').contractSourceService;
   now?: () => number;
+  resolveIndexedSource?: (chainId: number) => Promise<IndexedTxSource | null>;
 };
 
 const createAddressService = (deps: AddressServiceDeps) => {
@@ -344,6 +355,28 @@ const createAddressService = (deps: AddressServiceDeps) => {
     }
   };
   const now = deps.now ?? Date.now;
+
+  // DB row first (a configured DB source wins over the env fallback), then the
+  // INDEXER_TX_APIS env map. An unreadable DB (or a test double without one) degrades
+  // to the env map instead of failing the address-history read.
+  const resolveIndexedSource: (chainId: number) => Promise<IndexedTxSource | null> =
+    deps.resolveIndexedSource ??
+    (async chainId => {
+      try {
+        const rows = await db
+          .select({ baseUrl: addressIndexSources.baseUrl, host: addressIndexSources.host })
+          .from(addressIndexSources)
+          .where(eq(addressIndexSources.chainId, chainId))
+          .limit(1);
+        if (rows.length > 0) return { baseUrl: rows[0].baseUrl, host: rows[0].host };
+      } catch (error) {
+        logger.warn(
+          { err: error, chainId },
+          'Index source table unreadable; falling back to INDEXER_TX_APIS',
+        );
+      }
+      return indexedTxSourceFor(chainId);
+    });
 
   const txSearchCache = createTtlLruCache<TxSearchCacheEntry>({
     ttlMs: TX_RESULT_TTL_MS,
@@ -626,7 +659,8 @@ const createAddressService = (deps: AddressServiceDeps) => {
         };
       };
 
-      const indexedSource = indexedTxSourceFor(chainId);
+      const indexedSource = await resolveIndexedSource(chainId);
+      let indexerFallbackHost: string | undefined;
       if (indexedSource !== null) {
         const indexedBudget = canonicalDiscoveryBudget(neededItems);
         const indexed = await fetchIndexedTransactions(indexedSource, address, indexedBudget);
@@ -645,6 +679,7 @@ const createAddressService = (deps: AddressServiceDeps) => {
           { chainId, address, host: indexedSource.host },
           'Indexed source failed or answered outside the contract; falling back to the RPC heuristic',
         );
+        indexerFallbackHost = indexedSource.host;
       }
 
       const runSharedSearch = (
@@ -673,18 +708,22 @@ const createAddressService = (deps: AddressServiceDeps) => {
 
       try {
         const { result, budget } = await runSharedSearch(neededItems);
-        writeTxSearchCache(cacheKey, result, budget);
-        return shapeServedPage(result);
+        const served = withIndexerFallback(result, indexerFallbackHost);
+        writeTxSearchCache(cacheKey, served, budget);
+        return shapeServedPage(served);
       } catch (error) {
         logger.error({ err: error }, `Binary search failed for ${address}`);
-        return {
-          transactions: [],
-          total: 0,
-          method: 'fallback',
-          coverage: 'none',
-          reason: 'search-failed',
-          ...(options?.includeBalancePoints ? { balancePoints: [] } : {}),
-        };
+        return withIndexerFallback(
+          {
+            transactions: [],
+            total: 0,
+            method: 'fallback',
+            coverage: 'none',
+            reason: 'search-failed',
+            ...(options?.includeBalancePoints ? { balancePoints: [] } : {}),
+          },
+          indexerFallbackHost,
+        );
       }
     },
 

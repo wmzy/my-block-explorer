@@ -4,6 +4,7 @@ import { planRpcTransport } from '@/config/rpcTransport';
 import { listCustomChainIds, registerCustomChain, removeCustomChain, type CustomChain } from '@/config/customChains';
 import type { ExplorerApi } from './rest';
 import type { BlockTag as ExplorerBlockTag } from '@/types/events';
+import { clientRequest } from '@/util/traceFormat';
 
 export type BlockTag = ExplorerBlockTag | 'pending';
 
@@ -48,6 +49,21 @@ export type RpcReader = {
     chainId: number,
     params: { to: Address; fragment: AbiFunction; args: readonly unknown[]; ref?: BlockRef },
   ): Promise<unknown>;
+  /** Latest block number as a JS safe integer. */
+  getBlockNumber(chainId: number): Promise<number>;
+  /** Raw `debug_traceTransaction` with an optional tracer config object. */
+  debugTrace(chainId: number, hash: `0x${string}`, config?: Record<string, unknown>): Promise<unknown>;
+  /** Raw `trace_replayTransaction` for the given trace types (e.g. `['stateDiff']`). */
+  traceReplay(chainId: number, hash: `0x${string}`, traceTypes: readonly string[]): Promise<unknown>;
+  /** Raw `eth_feeHistory` result for the latest blocks. */
+  feeHistory(chainId: number, blockCount: number, rewardPercentiles: readonly number[]): Promise<unknown>;
+  /** Raw `eth_getLogs` result; `topic0s` OR-matches the first topic. */
+  ethGetLogs(
+    chainId: number,
+    filter: { address?: Address; fromBlock: number; toBlock: number; topic0s?: readonly string[] },
+  ): Promise<unknown>;
+  /** ENS forward resolution on the chain's ENS registry (viem `getEnsAddress`). */
+  getEnsAddress(chainId: number, name: string): Promise<Address | null>;
 };
 
 type RemoteState = {
@@ -250,5 +266,71 @@ export class RpcGateway implements RpcReader {
       args: params.args,
       ...block,
     });
+  }
+
+  async getBlockNumber(chainId: number): Promise<number> {
+    const { client } = await this.clientFor(chainId);
+    return Number(await client.getBlockNumber());
+  }
+
+  async debugTrace(
+    chainId: number,
+    hash: `0x${string}`,
+    config?: Record<string, unknown>,
+  ): Promise<unknown> {
+    const { client } = await this.clientFor(chainId);
+    return clientRequest(client, {
+      method: 'debug_traceTransaction',
+      params: config === undefined ? [hash] : [hash, config],
+    });
+  }
+
+  async traceReplay(
+    chainId: number,
+    hash: `0x${string}`,
+    traceTypes: readonly string[],
+  ): Promise<unknown> {
+    const { client } = await this.clientFor(chainId);
+    return clientRequest(client, {
+      method: 'trace_replayTransaction',
+      params: [hash, [...traceTypes]],
+    });
+  }
+
+  async feeHistory(
+    chainId: number,
+    blockCount: number,
+    rewardPercentiles: readonly number[],
+  ): Promise<unknown> {
+    const { client } = await this.clientFor(chainId);
+    return clientRequest(client, {
+      method: 'eth_feeHistory',
+      params: [toHex(blockCount), 'latest', [...rewardPercentiles]],
+    });
+  }
+
+  async ethGetLogs(
+    chainId: number,
+    filter: { address?: Address; fromBlock: number; toBlock: number; topic0s?: readonly string[] },
+  ): Promise<unknown> {
+    const { client } = await this.clientFor(chainId);
+    return clientRequest(client, {
+      method: 'eth_getLogs',
+      params: [
+        {
+          ...(filter.address ? { address: filter.address } : {}),
+          fromBlock: toHex(filter.fromBlock),
+          toBlock: toHex(filter.toBlock),
+          ...(filter.topic0s !== undefined && filter.topic0s.length > 0
+            ? { topics: [[...filter.topic0s]] }
+            : {}),
+        },
+      ],
+    });
+  }
+
+  async getEnsAddress(chainId: number, name: string): Promise<Address | null> {
+    const { client } = await this.clientFor(chainId);
+    return client.getEnsAddress({ name });
   }
 }

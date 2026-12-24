@@ -1,70 +1,24 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
-import type { Address } from 'viem';
 import { getChainType, POPULAR_CHAINS, SUPPORTED_CHAINS } from '@/config/chains';
-import { bigintJsonReplacer } from '@/util/jsonReplacer';
 import { parseSlotNumber } from '@/util/storageSlots';
-import { addressVerdict, codeVerdict } from '@/util/address';
+import { codeVerdict } from '@/util/address';
 import { errorMessage } from '@/util/errorHandler';
 import { redactUrlsInText } from '@/util/redactUrlText';
 import { coerceArgs, parseFunctionFragment } from './abi';
-import { MCP_BLOCK_TAGS, type BlockRef, type BlockTag, type ChainMeta, type RpcReader } from './rpc';
-import { McpApiError, McpBackendUnreachableError, type ExplorerApi } from './rest';
-
-type McpDeps = {
-  api: ExplorerApi;
-  rpc: RpcReader;
-};
-
-const read_only: ToolAnnotations = { readOnlyHint: true };
-
-function jsonText(value: unknown): string {
-  return JSON.stringify(value, bigintJsonReplacer, 2) ?? 'null';
-}
-
-function jsonSafe(value: unknown): unknown {
-  return JSON.parse(jsonText(value)) as unknown;
-}
-
-function ok(payload: unknown): CallToolResult {
-  const safe = jsonSafe(payload);
-  return {
-    content: [{ type: 'text', text: jsonText(payload) }],
-    ...(safe !== null && typeof safe === 'object' && !Array.isArray(safe)
-      ? { structuredContent: safe as Record<string, unknown> }
-      : {}),
-  };
-}
-
-function fail(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: redactUrlsInText(message) }], isError: true };
-}
-
-const chainIdParam = z
-  .number()
-  .int()
-  .describe('EVM chain id (e.g. 1 Ethereum, 137 Polygon) — call list_chains for known ids');
-const addressParam = z.string().describe('Contract or account address (0x-hex)');
-
-function requireAddress(input: string): Address {
-  const verdict = addressVerdict(input);
-  if (verdict.tier === 'invalid-shape') {
-    throw new Error(`Invalid address: ${input} (expected 0x followed by 40 hex characters)`);
-  }
-  if (verdict.tier === 'invalid-checksum') {
-    throw new Error(
-      `Invalid address: ${input} (fails the EIP-55 checksum — use the checksummed form ${verdict.checksummed})`,
-    );
-  }
-  return verdict.checksummed;
-}
-
-function refFrom(params: { blockNumber?: number; blockTag?: BlockTag }): BlockRef {
-  if (params.blockNumber !== undefined) return { blockNumber: params.blockNumber };
-  if (params.blockTag !== undefined) return { blockTag: params.blockTag };
-  return { blockTag: 'latest' };
-}
+import {
+  addressParam,
+  chainBrief,
+  chainIdParam,
+  fail,
+  ok,
+  read_only,
+  refFrom,
+  requireAddress,
+  type McpDeps,
+} from './common';
+import { MCP_BLOCK_TAGS } from './rpc';
+import { McpApiError, McpBackendUnreachableError } from './rest';
 
 export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
   const { api, rpc } = deps;
@@ -230,6 +184,13 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
           proxyType?: string;
           implementationAddress?: string;
           implementationAddresses?: string[];
+          conflictingImplementations?: Array<{
+            kind: string;
+            via: string;
+            implementation: string;
+            slot?: string;
+            inferred?: boolean;
+          }>;
           implementationContract?: { address?: string; name?: string; verificationStatus?: string; verificationSource?: string };
           creationTxHash?: string;
           creationBlockNumber?: number;
@@ -284,6 +245,9 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
         proxyType: source.proxyType,
         implementationAddress: source.implementationAddress,
         implementationAddresses: source.implementationAddresses,
+        ...(source.conflictingImplementations
+          ? { conflictingImplementations: source.conflictingImplementations }
+          : {}),
         implementation:
           source.implementationContract === undefined
             ? undefined
@@ -484,8 +448,4 @@ export function registerExplorerTools(server: McpServer, deps: McpDeps): void {
       return ok({ chain: chainBrief(meta), address, slot: slotBigint.toString(), value });
     },
   );
-}
-
-function chainBrief(meta: ChainMeta): { chainId: number; name: string; symbol: string; rpcSource: ChainMeta['rpcSource'] } {
-  return { chainId: meta.chainId, name: meta.name, symbol: meta.symbol, rpcSource: meta.rpcSource };
 }

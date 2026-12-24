@@ -7,7 +7,11 @@ import Contract from '@/views/Contract';
 import { post } from '@/util/http';
 import { ApiError } from '@/util/apiError';
 import { createRpcClient } from '@/util/realTimeData';
-import { EIP1967_BEACON_SLOT, EIP1967_IMPLEMENTATION_SLOT } from '@/util/proxyDetection';
+import {
+  EIP1822_PROXIABLE_SLOT,
+  EIP1967_BEACON_SLOT,
+  EIP1967_IMPLEMENTATION_SLOT,
+} from '@/util/proxyDetection';
 import type { PublicClient } from 'viem';
 import { useContractCreation, useContractSource, useStorageLayout } from '@/services/contracts';
 
@@ -413,10 +417,10 @@ describe('Contract view locked tabs and force refresh', () => {
     expect(screen.getByLabelText('Custom ABI JSON')).toHaveFocus();
 
     await user.click(screen.getByRole('button', { name: 'Interact' }));
+    expect(await screen.findByTestId('contract-interact')).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Paste an ABI to unlock this tab' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('contract-interact')).not.toBeInTheDocument();
+      screen.queryByRole('heading', { name: 'Paste an ABI to unlock this tab' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a success notice after a force refresh clears the cache', async () => {
@@ -560,6 +564,100 @@ describe('Contract view proxy implementation rendering', () => {
     );
     expect(screen.queryByText(/Diamond proxy/)).not.toBeInTheDocument();
     expect(screen.queryByText('Facets')).not.toBeInTheDocument();
+  });
+
+  it('names the EIP-7702 delegation without appending "Proxy" to the badge', async () => {
+    vi.mocked(useContractSource).mockReturnValue(
+      mockHookResult({
+        contractSource: {
+          ...verifiedSourceResponse.contractSource,
+          isProxy: true,
+          proxyType: 'eip7702' as const,
+          implementationAddress: IMPL,
+        },
+      }),
+    );
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByText('EIP-7702 Delegation')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: IMPL })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${IMPL}`,
+    );
+  });
+
+  it('warns about conflicting implementations instead of naming one Implementation', async () => {
+    const OTHER = '0x2220000000000000000000000000000000002222';
+    vi.mocked(useContractSource).mockReturnValue(
+      mockHookResult({
+        contractSource: {
+          ...singleProxySourceResponse.contractSource,
+          conflictingImplementations: [
+            {
+              kind: 'eip1967',
+              via: 'storage-slot',
+              implementation: IMPL,
+              slot: EIP1967_IMPLEMENTATION_SLOT,
+            },
+            {
+              kind: 'eip1822',
+              via: 'storage-slot',
+              implementation: OTHER,
+              slot: EIP1822_PROXIABLE_SLOT,
+            },
+          ],
+        },
+      }),
+    );
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    const warning = await screen.findByTestId('contract-proxy-conflict-warning');
+    expect(warning).toHaveAttribute('role', 'alert');
+    expect(warning).toHaveTextContent(
+      'Conflicting implementations — on-chain proxy signals disagree about this contract\'s implementation. Do not trust a single source; the proxy may be malformed or spoofed.',
+    );
+
+    const candidates = screen.getAllByTestId('proxy-conflict-candidate');
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]).toHaveTextContent('EIP-1967 Proxy');
+    expect(within(candidates[0]).getByRole('link', { name: IMPL })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${IMPL}`,
+    );
+    expect(candidates[0]).toHaveTextContent(`(${EIP1967_IMPLEMENTATION_SLOT})`);
+    expect(candidates[1]).toHaveTextContent('EIP-1822 Proxy');
+    expect(within(candidates[1]).getByRole('link', { name: OTHER })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${OTHER}`,
+    );
+    expect(candidates[1]).toHaveTextContent(`(${EIP1822_PROXIABLE_SLOT})`);
+
+    expect(screen.getByText('EIP-1967 Transparent Proxy')).toBeInTheDocument();
+    expect(screen.queryByText('Implementation', { selector: 'span' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Facets', { selector: 'span' })).not.toBeInTheDocument();
+  });
+
+  it('skips the diamond facet list while implementations conflict', async () => {
+    vi.mocked(useContractSource).mockReturnValue(
+      mockHookResult({
+        contractSource: {
+          ...diamondSourceResponse.contractSource,
+          conflictingImplementations: [
+            { kind: 'eip1967', via: 'storage-slot', implementation: IMPL },
+            { kind: 'diamond', via: 'loupe', implementation: FACET_0 },
+          ],
+        },
+      }),
+    );
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByTestId('contract-proxy-conflict-warning')).toBeInTheDocument();
+    expect(screen.getAllByTestId('proxy-conflict-candidate')).toHaveLength(2);
+    expect(
+      screen.getByText('Proxy Type', { selector: 'span' }).parentElement,
+    ).toHaveTextContent('Diamond (EIP-2535) Proxy');
+    expect(screen.queryByText('Facets', { selector: 'span' })).not.toBeInTheDocument();
+    expect(screen.queryByText(`DiamondCutFacet (${FACET_0})`)).not.toBeInTheDocument();
   });
 });
 
@@ -730,19 +828,12 @@ describe('Contract view proxy with unverified implementation (B2)', () => {
     expect(screen.queryByText(/Implementation not verified/)).not.toBeInTheDocument();
   });
 
-  it('unlocks Interact the same way from its tier copy', async () => {
-    const user = userEvent.setup();
+  it('renders Interact on the unverified implementation tier so the browser can guess its ABI', async () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(proxyVerifiedImplUnverified));
     renderAt(`/chain/1/contract/${ADDRESS}?tab=interact`);
 
-    expect(
-      await screen.findByText(
-        'Implementation not verified — paste its ABI, or switch to the Proxy view to use the proxy\'s own ABI.',
-      ),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Switch to Proxy view' }));
-    expect(await screen.findByTestId('contract-interact')).toBeInTheDocument();
+    const interact = await screen.findByTestId('contract-interact');
+    expect(interact).toHaveAttribute('data-abi-override', '');
   });
 
   it('keeps the blanket no-ABI copy for a contract with no ABI anywhere', async () => {
@@ -872,17 +963,26 @@ describe('Contract view on-chain proxy detection', () => {
 
   const PLAIN_RUNTIME = '0x608060405234801561001157600080fd5b50';
 
+  type ReadContractRequest = { functionName: string };
+  type ReadContractResult = string | readonly string[];
+  type ReadContractBehavior =
+    | ReadContractResult
+    | ((request: ReadContractRequest) => ReadContractResult);
+
   const rpcClientMock = (behavior: {
     code?: string;
     storageBySlot?: Record<string, string>;
-    readContractResult?: string;
+    readContractResult?: ReadContractBehavior;
   }) => {
     const client = {
       getCode: vi.fn(async () => behavior.code ?? '0x'),
       getStorageAt: vi.fn(
         async ({ slot }: { slot: string }) => behavior.storageBySlot?.[slot] ?? ZERO_SLOT,
       ),
-      readContract: vi.fn(async () => behavior.readContractResult ?? '0x'),
+      readContract: vi.fn(async (request: ReadContractRequest): Promise<ReadContractResult> => {
+        const result = behavior.readContractResult;
+        return typeof result === 'function' ? result(request) : result ?? '0x';
+      }),
     } as unknown as PublicClient;
     vi.mocked(createRpcClient).mockResolvedValue(client);
     return client;
@@ -910,10 +1010,10 @@ describe('Contract view on-chain proxy detection', () => {
         /Detected on-chain via implementation storage slot — not verified source data/,
       ),
     ).toBeInTheDocument();
-    expect(client.getStorageAt).toHaveBeenCalledTimes(1);
+    expect(client.getStorageAt).toHaveBeenCalledTimes(4);
   });
 
-  it('answers EIP-1167 clones from bytecode alone without any storage probe', async () => {
+  it('answers EIP-1167 clones from bytecode while still probing slots for conflicts', async () => {
     vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
     const cloneRuntime = `0x363d3d373d3d3d363d73${IMPL.slice(2)}5af43d82803e903d91602b57fd5bf3`;
     const client = rpcClientMock({ code: cloneRuntime });
@@ -928,7 +1028,9 @@ describe('Contract view on-chain proxy detection', () => {
     expect(
       screen.getByText(/Detected on-chain via runtime bytecode pattern — not verified source data/),
     ).toBeInTheDocument();
-    expect(client.getStorageAt).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('proxy-inferred-badge')).not.toBeInTheDocument();
+    expect(client.getStorageAt).toHaveBeenCalledTimes(4);
+    expect(client.readContract).toHaveBeenCalledTimes(1);
   });
 
   it('static-calls the beacon for the real implementation', async () => {
@@ -958,7 +1060,7 @@ describe('Contract view on-chain proxy detection', () => {
     expect(
       await screen.findByRole('heading', { name: 'Contract Information' }),
     ).toBeInTheDocument();
-    expect(client.getStorageAt).toHaveBeenCalledTimes(3);
+    expect(client.getStorageAt).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole('heading', { name: 'Proxy Detection' })).not.toBeInTheDocument();
   });
 
@@ -1014,5 +1116,140 @@ describe('Contract view on-chain proxy detection', () => {
     expect(await screen.findByText('TestToken')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Proxy Detection' })).not.toBeInTheDocument();
     expect(vi.mocked(createRpcClient)).not.toHaveBeenCalled();
+  });
+
+  const OTHER = '0x2220000000000000000000000000000000002222';
+  const DELEGATE = '0x7700000000000000000000000000000000000777';
+  const MASTER_COPY = '0x9990000000000000000000000000000000009999';
+  const FACET_A = '0x3000000000000000000000000000000000000001';
+  const FACET_B = '0x3000000000000000000000000000000000000002';
+
+  it('lists every conflicting signal instead of one authoritative implementation', async () => {
+    vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
+    rpcClientMock({
+      code: PLAIN_RUNTIME,
+      storageBySlot: {
+        [EIP1967_IMPLEMENTATION_SLOT]: paddedSlotAddress(IMPL),
+        [EIP1822_PROXIABLE_SLOT]: paddedSlotAddress(OTHER),
+      },
+    });
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    const warning = await screen.findByTestId('proxy-conflict-warning');
+    expect(warning).toHaveAttribute('role', 'alert');
+    expect(warning).toHaveTextContent(
+      'Conflicting implementations — on-chain signals disagree about this proxy\'s implementation. Do not trust a single source; the proxy may be malformed or spoofed.',
+    );
+
+    const candidates = screen.getAllByTestId('proxy-conflict-candidate');
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]).toHaveTextContent('EIP-1967 Proxy');
+    expect(within(candidates[0]).getByRole('link', { name: IMPL })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${IMPL}`,
+    );
+    expect(candidates[0]).toHaveTextContent(
+      `implementation storage slot (${EIP1967_IMPLEMENTATION_SLOT})`,
+    );
+    expect(candidates[1]).toHaveTextContent('EIP-1822 Proxy');
+    expect(within(candidates[1]).getByRole('link', { name: OTHER })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${OTHER}`,
+    );
+    expect(candidates[1]).toHaveTextContent(
+      `implementation storage slot (${EIP1822_PROXIABLE_SLOT})`,
+    );
+
+    expect(screen.queryByText('Implementation', { selector: 'span' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Detected Via', { selector: 'span' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Conflicting on-chain signals — not verified source data/),
+    ).toBeInTheDocument();
+  });
+
+  it('marks a clone-with-immutable-args implementation as inferred', async () => {
+    vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
+    const cloneWithArgsRuntime = `0x363d3d373d3d3d363d73${IMPL.slice(2)}5af43d82803e903d91602b57fd5bf3${'0'.repeat(62)}42`;
+    rpcClientMock({ code: cloneWithArgsRuntime });
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByRole('heading', { name: 'Proxy Detection' })).toBeInTheDocument();
+    expect(screen.getByText('Minimal (EIP-1167) Proxy')).toBeInTheDocument();
+    expect(screen.getByTestId('proxy-inferred-badge')).toHaveTextContent('inferred');
+    expect(screen.getByRole('link', { name: IMPL })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${IMPL}`,
+    );
+    expect(
+      screen.getByText(
+        /Detected on-chain via runtime bytecode pattern \(inferred\) — not verified source data/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('lists every facet of an EIP-2535 diamond answered by facetAddresses()', async () => {
+    vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
+    rpcClientMock({
+      code: PLAIN_RUNTIME,
+      readContractResult: ({ functionName }) =>
+        functionName === 'facetAddresses' ? [FACET_A, FACET_B] : '0x',
+    });
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByText('Diamond (EIP-2535) Proxy')).toBeInTheDocument();
+    expect(screen.getByText('Facets', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: FACET_A })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${FACET_A}`,
+    );
+    expect(screen.getByRole('link', { name: FACET_B })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${FACET_B}`,
+    );
+    expect(screen.queryByText('Implementation', { selector: 'span' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Detected on-chain via facetAddresses\(\) loupe call — not verified source data/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('links the delegate of an EIP-7702 delegated account', async () => {
+    vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
+    rpcClientMock({ code: `0xef0100${DELEGATE.slice(2)}` });
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByText('EIP-7702 Delegated Account')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: DELEGATE })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${DELEGATE}`,
+    );
+    expect(screen.queryByTestId('proxy-inferred-badge')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Detected on-chain via runtime bytecode pattern — not verified source data/),
+    ).toBeInTheDocument();
+  });
+
+  it('reads the Gnosis Safe masterCopy() getter as the implementation', async () => {
+    vi.mocked(useContractSource).mockReturnValue(mockHookResult(unverifiedSourceResponse));
+    const client = rpcClientMock({
+      code: `0x608060405273ffffffffffffffffffffffffffffffffffffffff6000541663a619486e8152506004016020806101a08339810160408190529081019061014091610160916100e6565b9052905060405180910390f3`,
+      readContractResult: MASTER_COPY,
+    });
+    renderAt(`/chain/1/contract/${ADDRESS}`);
+
+    expect(await screen.findByText('Gnosis Safe Proxy')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: MASTER_COPY })).toHaveAttribute(
+      'href',
+      `/chain/1/contract/${MASTER_COPY}`,
+    );
+    expect(client.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: 'masterCopy' }),
+    );
+    expect(
+      screen.getByText(
+        /Detected on-chain via implementation\(\) \/ masterCopy\(\) getter call — not verified source data/,
+      ),
+    ).toBeInTheDocument();
   });
 });

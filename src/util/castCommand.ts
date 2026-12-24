@@ -1,6 +1,7 @@
-import { encodeFunctionData } from 'viem';
+import { encodeAbiParameters, encodeFunctionData } from 'viem';
 import type { AbiFunction, AbiParameter } from 'viem';
 import { errorMessage } from './errorHandler';
+import { normalizeFunctionSelector } from './functionSelector';
 import {
   ARRAY_SUFFIX_PATTERN,
   INT_TYPE_PATTERN,
@@ -13,6 +14,9 @@ export type CastableFunction = {
   name: string;
   inputs: readonly ParamDescriptor[];
   stateMutability: 'pure' | 'view' | 'nonpayable' | 'payable';
+  // Real 4-byte selector of a guessed (bytecode-inferred) function, whose
+  // placeholder name does not hash to it.
+  selector?: string;
 };
 
 type CastCommand =
@@ -27,6 +31,8 @@ type CastCommand =
     ok: false;
     reason: string;
   };
+
+type GuessedSelector = { ok: true; selector: `0x${string}` } | { ok: false; reason: string };
 
 export function buildCastCommand({
   func,
@@ -43,23 +49,29 @@ export function buildCastCommand({
   valueWei?: string;
   overloadInputCounts?: readonly number[];
 }): CastCommand {
+  const guessed = resolveGuessedSelector(func);
+  if (guessed !== undefined && !guessed.ok) return guessed;
   const parsed = parseFormArgsForBuild(func, rawArgs, overloadInputCounts);
   if (!parsed.ok) return { ok: false, reason: parsed.reason };
   const { values, effectiveInputs } = parsed;
 
   let calldata: string;
   try {
-    calldata = encodeFunctionData({
-      abi: [toAbiFunction(func, effectiveInputs)],
-      functionName: func.name,
-      args: values,
-    });
+    calldata =
+      guessed === undefined
+        ? encodeFunctionData({
+            abi: [toAbiFunction(func, effectiveInputs)],
+            functionName: func.name,
+            args: values,
+          })
+        : encodeSelectorCalldata(guessed.selector, effectiveInputs, values);
   } catch (error) {
     return { ok: false, reason: `cannot encode calldata: ${errorMessage(error)}` };
   }
 
   const mode = func.stateMutability === 'view' || func.stateMutability === 'pure' ? 'call' : 'send';
-  const useCalldataForm = effectiveInputs.some(input => isCompositeType(input.type));
+  const useCalldataForm =
+    guessed !== undefined || effectiveInputs.some(input => isCompositeType(input.type));
 
   const parts = [`cast ${mode}`, contractAddress];
   if (useCalldataForm) {
@@ -130,4 +142,27 @@ function toAbiParameter(input: ParamComponent): AbiParameter {
         type: input.type,
         components: input.components.map(toAbiParameter),
       };
+}
+
+/**
+ * Selector of a selector-carrying (guessed) function: undefined when the
+ * function is encoded by signature, `ok: false` when the selector is malformed.
+ */
+export function resolveGuessedSelector(func: Pick<CastableFunction, 'selector'>):
+  | GuessedSelector
+  | undefined {
+  if (func.selector === undefined) return undefined;
+  const selector = normalizeFunctionSelector(func.selector);
+  return selector === null
+    ? { ok: false, reason: 'invalid function selector' }
+    : { ok: true, selector };
+}
+
+/** Validated selector + ABI-encoded args. Throws when the args cannot be encoded. */
+export function encodeSelectorCalldata(
+  selector: `0x${string}`,
+  inputs: readonly ParamComponent[],
+  args: readonly unknown[],
+): `0x${string}` {
+  return `${selector}${encodeAbiParameters(inputs.map(toAbiParameter), args).slice(2)}`;
 }

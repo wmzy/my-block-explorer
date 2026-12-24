@@ -272,6 +272,95 @@ export const configPaths: Record<string, PathItemObject> = {
     },
   },
 
+  '/index-sources': {
+    get: {
+      tags: ['Index Sources'],
+      summary: 'List effective address-history index sources plus the shipped catalog',
+      description:
+          `DB-configured sources (origin "db") plus INDEXER_TX_APIS env entries for ` +
+          `chains without a DB row (origin "env" — a DB row always wins). baseUrl is ` +
+          `the full URL only for CORS-allowlisted Origins / Origin-less loopback ` +
+          `sockets; everyone else gets scheme + host and urlRedacted: true. catalog is ` +
+          `the shipped directory of keyless public endpoints (no explorer data ` +
+          `bundled). Only source configuration is stored — external indexed history ` +
+          `is never persisted. ${AUTH_OPEN}`,
+      operationId: 'listIndexSources',
+      responses: {
+        200: ok(
+          fields({
+            sources: arr(
+              fields({
+                chainId: int(),
+                host: str(),
+                baseUrl: str('Full or scheme+host per reader trust'),
+                urlRedacted: bool(),
+                origin: str('db | env'),
+                updatedAt: str('ISO-8601 UTC — DB rows only'),
+              }),
+            ),
+            catalog: arr(
+              fields({
+                chainId: int(),
+                name: str(),
+                baseUrl: str(),
+                host: str(),
+                notes: str(),
+              }),
+            ),
+          }),
+        ),
+      },
+    },
+    post: {
+      tags: ['Index Sources'],
+      summary: 'Upsert an address-history index source (probe-first)',
+      description:
+          `Probes the endpoint's Etherscan-compatible ` +
+          `\`module=account&action=txlist\` contract before writing: HTTP errors, ` +
+          `non-JSON bodies and NOTOK envelopes are rejected with 422 probe_failed and ` +
+          `nothing is stored. chainId need not be a built-in chain. Only the source ` +
+          `configuration is persisted — external indexed history is never stored. ` +
+          `Rate limit 5/min · burst 2. ${AUTH_OPT_IN}`,
+      operationId: 'upsertIndexSource',
+      requestBody: jsonBody(
+        fields({
+          chainId: int('Required — positive integer (custom chains allowed)'),
+          url: str('Required — absolute http(s) URL, no embedded credentials'),
+          address: str('Optional — 0x-prefixed EVM address used for the probe'),
+        }),
+      ),
+      responses: {
+        200: ok(fields({ success: bool(), action: str('created | replaced') })),
+        400: error(
+          '400',
+          'missing_fields / invalid_chain_id / invalid_url / invalid_address / invalid_json.',
+        ),
+        422: error(
+          '422',
+          'probe_failed — the endpoint did not answer the Etherscan txlist contract.',
+        ),
+      },
+    },
+  },
+  '/index-sources/{chainId}': {
+    delete: {
+      tags: ['Index Sources'],
+      summary: 'Remove a configured address-history index source',
+      description:
+          `Deletes the DB row and clears cached address-history results. A chain whose ` +
+          `source comes from INDEXER_TX_APIS is env-managed: 409 managed_by_env (remove ` +
+          `it from the env var). ${AUTH_OPT_IN}`,
+      operationId: 'deleteIndexSource',
+      parameters: [chainIdParam()],
+      responses: {
+        200: ok(fields({ success: bool() })),
+        400: error('400', 'invalid_chain_id.'),
+        404: error('404', 'not_found — no index source configured for this chain.'),
+        409: error('409', 'managed_by_env.'),
+      },
+    },
+  },
+
   '/chains/{chainId}/watch': {
     get: {
       tags: ['Watch'],

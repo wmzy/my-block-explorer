@@ -157,3 +157,34 @@ describe('GET /chains/:chainId/addresses/:address/transactions — window param'
     expect(body.total).toBe(0);
   });
 });
+
+describe('GET /chains/:chainId/addresses/:address/transactions — index source markers', () => {
+  beforeEach(() => {
+    vi.mocked(addressService.getAddressTransactions).mockReset();
+  });
+
+  it('forwards source and indexerFallback from the service result', async () => {
+    vi.mocked(addressService.getAddressTransactions).mockResolvedValue({
+      ...mockTxResult(),
+      method: 'indexed',
+      source: { kind: 'indexer', host: 'indexer.example' },
+      indexerFallback: { host: 'indexer.example' },
+    });
+
+    const res = await requestTx('');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.source).toEqual({ kind: 'indexer', host: 'indexer.example' });
+    expect(body.indexerFallback).toEqual({ host: 'indexer.example' });
+  });
+
+  it('omits both markers when the service result carries neither', async () => {
+    vi.mocked(addressService.getAddressTransactions).mockResolvedValue(mockTxResult());
+
+    const body = await (await requestTx('')).json();
+
+    expect('source' in body).toBe(false);
+    expect('indexerFallback' in body).toBe(false);
+  });
+});

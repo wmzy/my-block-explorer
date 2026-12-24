@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createAddressService, addressService } from '@/services/AddressService';
+import { resetIndexedSourceCache } from '@/config/indexedSources';
 
 describe('AddressService - Basic Tests', () => {
   describe('factory', () => {
@@ -325,5 +326,216 @@ describe('AddressService - discovery single-flight', () => {
     expect(client.getBalance).toHaveBeenCalledTimes(1);
     expect(list.transactions).toEqual([]);
     expect(history.balancePoints).toEqual([]);
+  });
+});
+
+describe('AddressService - indexed source resolution and fallback', () => {
+  const INDEXED_SOURCE = { baseUrl: 'https://indexer.example/api', host: 'indexer.example' };
+
+  const jsonResponse = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  const fetchMockFor = (body: unknown) => vi.fn(async (_url: string) => jsonResponse(body));
+
+  const indexedRow = () => ({
+    hash: `0x${'ab'.repeat(32)}`,
+    blockNumber: '100',
+    timeStamp: '1759324000',
+    from: '0x1111111111111111111111111111111111111111',
+    to: '0x2222222222222222222222222222222222222222',
+    value: '1000',
+    input: '0xa9059cbb0000',
+  });
+  const indexedPage = { status: '1', result: [indexedRow()] };
+  const notok = { status: '0', message: 'NOTOK', result: 'Invalid API Key' };
+  const honestEmpty = {
+    status: '0',
+    message: 'No transactions found',
+    result: 'No transactions found',
+  };
+
+  const makeHeuristicClient = () => ({
+    getTransactionCount: vi.fn().mockResolvedValue(5),
+    getBlockNumber: vi.fn().mockResolvedValue(128n),
+    getBalance: vi.fn(async ({ blockNumber }: { blockNumber?: bigint }) => {
+      if (blockNumber === undefined || blockNumber >= 100n) return 3n;
+      if (blockNumber >= 60n) return 2n;
+      if (blockNumber >= 20n) return 1n;
+      return 0n;
+    }),
+    getBlock: vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({
+      number: blockNumber,
+      timestamp: 1_700_000_000n,
+      transactions: [100n, 60n, 20n].includes(blockNumber)
+        ? [
+            {
+              hash: `0xtx-${blockNumber.toString()}`,
+              from: TEST_ADDRESS,
+              to: '0x9999999999999999999999999999999999999999',
+              value: blockNumber * 1_000n,
+            },
+          ]
+        : [],
+    })),
+  });
+
+  const makeIndexedService = (
+    client: Record<string, unknown>,
+    resolveIndexedSource: (chainId: number) => Promise<{ baseUrl: string; host: string } | null>,
+  ) =>
+    createAddressService({
+      db: {} as any,
+      indexedAddresses: {} as any,
+      rpcManager: { getClient: vi.fn().mockResolvedValue(client) } as any,
+      contractSourceService: {} as any,
+      resolveIndexedSource,
+    });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    resetIndexedSourceCache();
+  });
+
+  it('serves an indexed page as method "indexed", partial coverage and the source host', async () => {
+    const fetchMock = fetchMockFor(indexedPage);
+    vi.stubGlobal('fetch', fetchMock);
+    const client = makeHeuristicClient();
+    const service = makeIndexedService(client, async () => INDEXED_SOURCE);
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result.method).toBe('indexed');
+    expect(result.coverage).toBe('partial');
+    expect(result.source).toEqual({ kind: 'indexer', host: 'indexer.example' });
+    expect(result.indexerFallback).toBeUndefined();
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0].blockNumber).toBe(100n);
+    expect(client.getTransactionCount).not.toHaveBeenCalled();
+    const requested = new URL(fetchMock.mock.calls[0][0]);
+    expect(requested.origin + requested.pathname).toBe('https://indexer.example/api');
+    expect(requested.searchParams.get('action')).toBe('txlist');
+    expect(requested.searchParams.get('address')).toBe(TEST_ADDRESS);
+  });
+
+  it('serves an honest empty indexer answer as indexed — no heuristic fallback', async () => {
+    vi.stubGlobal('fetch', fetchMockFor(honestEmpty));
+    const client = makeHeuristicClient();
+    const service = makeIndexedService(client, async () => INDEXED_SOURCE);
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result).toMatchObject({
+      transactions: [],
+      total: 0,
+      method: 'indexed',
+      coverage: 'partial',
+      source: { kind: 'indexer', host: 'indexer.example' },
+    });
+    expect(result.indexerFallback).toBeUndefined();
+    expect(client.getTransactionCount).not.toHaveBeenCalled();
+  });
+
+  it('marks the heuristic answer when the indexer fails, and the cache keeps the marker', async () => {
+    const fetchMock = fetchMockFor(notok);
+    vi.stubGlobal('fetch', fetchMock);
+    const client = makeHeuristicClient();
+    const service = makeIndexedService(client, async () => INDEXED_SOURCE);
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result.method).toBe('binary-search');
+    expect(result.coverage).toBe('partial');
+    expect(result.indexerFallback).toEqual({ host: 'indexer.example' });
+    expect(result.source).toBeUndefined();
+    expect(result.transactions.length).toBeGreaterThan(0);
+
+    const getBlockCalls = client.getBlock.mock.calls.length;
+    const cached = await service.getAddressTransactions(1, TEST_ADDRESS);
+    expect(cached.method).toBe('binary-search');
+    expect(cached.indexerFallback).toEqual({ host: 'indexer.example' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(client.getBlock).toHaveBeenCalledTimes(getBlockCalls);
+  });
+
+  it('keeps the marker on a search-failed answer after an indexer failure', async () => {
+    vi.stubGlobal('fetch', fetchMockFor(notok));
+    const client = {
+      getTransactionCount: vi.fn().mockRejectedValue(new Error('rpc down')),
+      getBlockNumber: vi.fn().mockRejectedValue(new Error('rpc down')),
+      getBalance: vi.fn().mockRejectedValue(new Error('rpc down')),
+    };
+    const service = makeIndexedService(client, async () => INDEXED_SOURCE);
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result).toMatchObject({
+      method: 'fallback',
+      coverage: 'none',
+      reason: 'search-failed',
+      indexerFallback: { host: 'indexer.example' },
+    });
+  });
+
+  it('leaves the heuristic result untouched when no source is configured', async () => {
+    const fetchMock = fetchMockFor(indexedPage);
+    vi.stubGlobal('fetch', fetchMock);
+    const client = makeHeuristicClient();
+    const service = makeIndexedService(client, async () => null);
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result.method).toBe('binary-search');
+    expect('source' in result).toBe(false);
+    expect('indexerFallback' in result).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('default resolver prefers the DB-configured source over INDEXER_TX_APIS', async () => {
+    vi.stubEnv('INDEXER_TX_APIS', JSON.stringify({ 1: 'https://env.example/api' }));
+    const fetchMock = fetchMockFor(indexedPage);
+    vi.stubGlobal('fetch', fetchMock);
+    const db = {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(async () => [
+              { baseUrl: 'https://db.example/api', host: 'db.example' },
+            ]),
+          })),
+        })),
+      })),
+    };
+    const service = createAddressService({
+      db: db as any,
+      indexedAddresses: {} as any,
+      rpcManager: { getClient: vi.fn() } as any,
+      contractSourceService: {} as any,
+    });
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result.source).toEqual({ kind: 'indexer', host: 'db.example' });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('https://db.example/api');
+  });
+
+  it('default resolver degrades to INDEXER_TX_APIS when the DB is unreadable', async () => {
+    vi.stubEnv('INDEXER_TX_APIS', JSON.stringify({ 1: 'https://env.example/api' }));
+    const fetchMock = fetchMockFor(indexedPage);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createAddressService({
+      db: undefined as any,
+      indexedAddresses: {} as any,
+      rpcManager: { getClient: vi.fn() } as any,
+      contractSourceService: {} as any,
+    });
+
+    const result = await service.getAddressTransactions(1, TEST_ADDRESS);
+
+    expect(result.source).toEqual({ kind: 'indexer', host: 'env.example' });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('https://env.example/api');
   });
 });

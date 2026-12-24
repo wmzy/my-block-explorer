@@ -26,10 +26,23 @@ util/
 │                          #   from views/)
 ├── multicall.ts           # MULTICALL3_ADDRESS + readMulticallValue/Bigint/
 │                          #   Result outcome narrowers (pure)
+├── readAllGetters.ts      # readAllZeroArgGetters: one Multicall3 aggregate3
+│                          #   eth_call for all zero-arg getters + per-item
+│                          #   revert decoding + individual fallback (concurrency 4)
+├── inferredAbi.ts         # inferAbiFromBytecode (lazy evmole WASM) +
+│                          #   buildInferredAbi: guessed EnhancedContractFunction
+│                          #   entries merged with signature outcomes
+├── guessedCalls.ts        # encodeGuessedCalldata + readRawContract +
+│                          #   simulateRawContract for selector-carrying guessed ABI
 ├── scanParams.ts          # refreshSchema (?refresh=1) + readStrictInt
 │                          #   (transfers/approvals shared query params)
 ├── dbTime.ts              # secondsToDate + toIsoTimestamp (naive-UTC-safe
 │                          #   DuckDB datetime parsing — the ONE home)
+├── proxyDetection.ts      # Proxy slots/selectors + bytecode decoders
+│                          #   (EIP-1167, CWIA, EIP-7702, Safe, getters) +
+│                          #   detectProxyOnChain signal collector shared by the
+│                          #   browser resolver and backend, resolveProxySignals
+│                          #   conflict decision, detectedProxyImplementations
 ├── callTraceRpc.ts        # Trace family's browser RPC read: rpcRequest
 │                          #   (narrow untyped cast) + fetchCallTraceTree
 ├── stateDiffRpc.ts        # State diff's browser RPC read: fetchStateDiff
@@ -88,6 +101,9 @@ util/
 | Fetch blocks                | blockRpcData.ts    | `getLatestBlocks()`, `getBlockByNumber()` |
 | Validate address (2-tier)   | address.ts         | `addressVerdict()`, `isAddressShape()`    |
 | Multicall3 batch reads      | multicall.ts       | `readMulticallBigint()`, `MULTICALL3_ADDRESS` |
+| Read all zero-arg getters   | readAllGetters.ts  | `readAllZeroArgGetters()`                 |
+| Unverified ABI inference    | inferredAbi.ts     | `inferAbiFromBytecode()` / `buildInferredAbi()` |
+| Raw calls for guessed ABI   | guessedCalls.ts    | `encodeGuessedCalldata()` / `readRawContract()` / `simulateRawContract()` |
 | Truncate address/hash       | format.ts          | `truncateMiddle()`, `formatAddress()`     |
 | Native amount display       | format.ts          | `formatNativeDisplay()`                   |
 | Timeout a promise           | withTimeout.ts     | `withTimeout()` / `withTimeoutOrNull()`   |
@@ -136,8 +152,8 @@ load.
 The old barrel's exclusion boundary survives as a convention: modules
 whose import graph reaches the browser RPC layer — `realTimeData`,
 `rpcConfigService`, `contractInteraction`, `callTraceRpc`, `stateDiffRpc`,
-`opcodeTraceRpc` — must never be re-exported through any future aggregation
-point.
+`opcodeTraceRpc`, `readAllGetters`, `guessedCalls` — must never be re-exported
+through any future aggregation point.
 
 Layering rules (lint-enforced since the boundary sweep):
 

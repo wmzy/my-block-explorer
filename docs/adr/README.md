@@ -15,6 +15,8 @@ source files), Decision, Consequences.
 | [0006](./0006-verification-sources.md)          | Verification sources              | DB → Sourcify → blockscan, then manual/local-compile; immutable caching with bounded failure TTLs; no API keys                  |
 | [0007](./0007-browser-capability-surface.md)    | Browser capability surface        | Traces/mempool/gas/prices run on the user's RPC in the browser with honest unsupported states — never backend-indexed           |
 | [0008](./0008-route-mounting-discipline.md)     | Route mounting discipline         | Integration-owned route table/api-app wiring; sub-app gates scoped to their own prefix (Hono `*` hoisting hazard)               |
+| [0009](./0009-mcp-read-only-surface.md)         | MCP read-only surface             | Every MCP tool is read-only (`readOnlyHint`); write classes and dev-node controls never enter MCP (decision 4)                  |
+| [0010](./0010-catalog-only-distribution.md)     | Catalog-only distribution         | The package ships directories and manifests only — never bundled third-party data; index sources are opt-in and probed (decision 5) |
 
 ## Adding a new ADR
 

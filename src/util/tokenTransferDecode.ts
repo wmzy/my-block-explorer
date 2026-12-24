@@ -25,6 +25,13 @@ const TRANSFER_TOPIC0 = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55
 const TRANSFER_SINGLE_TOPIC0 = '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62';
 const TRANSFER_BATCH_TOPIC0 = '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb';
 
+/** First topics (`OR`) of every log the decoder understands: Transfer, TransferSingle, TransferBatch. */
+export const TOKEN_TRANSFER_TOPIC0S: readonly string[] = [
+  TRANSFER_TOPIC0,
+  TRANSFER_SINGLE_TOPIC0,
+  TRANSFER_BATCH_TOPIC0,
+];
+
 const UINT256_WORD = /^0x[0-9a-fA-F]{64}$/;
 const UINT256_WORD_PAIR = /^0x[0-9a-fA-F]{128}$/;
 

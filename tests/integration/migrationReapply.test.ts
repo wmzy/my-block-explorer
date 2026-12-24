@@ -5,7 +5,11 @@ import { join } from 'node:path';
 
 const tempDir = mkdtempSync(join(tmpdir(), 'be-migration-reapply-'));
 const dbPath = join(tempDir, 'chain.db');
-const MIGRATION_FILE_COUNT = readdirSync('drizzle').filter(f => f.endsWith('.sql')).length;
+const MIGRATION_FILES = readdirSync('drizzle')
+  .filter(f => f.endsWith('.sql'))
+  .sort();
+const MIGRATION_FILE_COUNT = MIGRATION_FILES.length;
+const LAST_MIGRATION = MIGRATION_FILES.at(-1)?.replace(/\.sql$/, '');
 
 const DROPPED_BY_0017 = [
   'access_history',
@@ -73,9 +77,10 @@ describe('adapter migration re-apply guard', () => {
     expect(new Set(first.journal.map(r => r.name)).size).toBe(MIGRATION_FILE_COUNT);
 
     expect(first.tables).toContain('provider_limits_by_kind');
+    expect(first.tables).toContain('address_index_sources');
     expect(first.tables).not.toContain('provider_limits');
     expect(first.isNullable('address_labels', 'label')).toBe(true);
-    expect(first.journal.at(-1)?.name).toBe('0022_flippant_blink');
+    expect(first.journal.at(-1)?.name).toBe(LAST_MIGRATION);
   });
 
   it('second boot of a fully-migrated db re-applies nothing', async () => {

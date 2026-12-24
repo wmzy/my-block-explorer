@@ -15,6 +15,9 @@ vi.mock('@/views/Contract/useStoredCustomAbi', () => ({ readStoredCustomAbi: vi.
 const TOKEN = '0x2222222222222222222222222222222222222222';
 const IMPL = '0x4444444444444444444444444444444444444444';
 const MIXED = '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B';
+const OTHER = '0x5555555555555555555555555555555555555555';
+const FACET_A = '0x3000000000000000000000000000000000000001';
+const FACET_B = '0x3000000000000000000000000000000000000002';
 const TOKEN_LOWER = TOKEN.toLowerCase();
 
 const tokenAbi = parseAbi([
@@ -22,6 +25,7 @@ const tokenAbi = parseAbi([
   'function balanceOf(address account) returns (uint256)',
 ]);
 const otherAbi = parseAbi(['function mint(address to)']);
+const burnAbi = parseAbi(['function burn(uint256 amount)']);
 const transferSelector = toFunctionSelector(tokenAbi[0]);
 const balanceSelector = toFunctionSelector(tokenAbi[1]);
 const mintSelector = toFunctionSelector(otherAbi[0]);
@@ -266,5 +270,74 @@ describe('resolveTraceAbis', () => {
     expect(fetchAbi).toHaveBeenCalledTimes(6);
     expect(result.resolved.size).toBe(6);
     expect(result.timedOut).toEqual([]);
+  });
+
+  it('fetches every conflicting implementation instead of picking one', async () => {
+    fetchAbi.mockImplementation(async (_chainId, address) => {
+      if (address === IMPL) return answer(otherAbi, 'full match');
+      if (address === OTHER) return answer(burnAbi, 'full match');
+      return undefined;
+    });
+    resolveProxy.mockResolvedValue({
+      kind: 'eip1967',
+      implementation: IMPL,
+      via: 'storage-slot',
+      conflicts: [
+        { kind: 'eip1967', via: 'storage-slot', implementation: IMPL },
+        { kind: 'eip1822', via: 'storage-slot', implementation: OTHER },
+      ],
+    });
+
+    const result = await resolveTraceAbis(1, [{ address: TOKEN, selectors: [mintSelector] }]);
+
+    expect(result.resolved.get(TOKEN_LOWER)).toEqual([
+      { abi: otherAbi, kind: 'implementation', label: 'implementation 0x444444…444444' },
+      { abi: burnAbi, kind: 'implementation', label: 'implementation 0x555555…555555' },
+    ]);
+    expect(fetchAbi).toHaveBeenCalledTimes(3);
+    expect(fetchAbi).toHaveBeenCalledWith(1, IMPL);
+    expect(fetchAbi).toHaveBeenCalledWith(1, OTHER);
+  });
+
+  it('fetches every diamond facet ABI', async () => {
+    fetchAbi.mockImplementation(async (_chainId, address) => {
+      if (address === FACET_A) return answer(otherAbi, 'full match');
+      if (address === FACET_B) return answer(burnAbi, 'full match');
+      return undefined;
+    });
+    resolveProxy.mockResolvedValue({
+      kind: 'diamond',
+      implementation: FACET_A,
+      via: 'loupe',
+      facets: [FACET_A, FACET_B],
+    });
+
+    const result = await resolveTraceAbis(1, [{ address: TOKEN, selectors: [mintSelector] }]);
+
+    expect(result.resolved.get(TOKEN_LOWER)).toEqual([
+      { abi: otherAbi, kind: 'implementation', label: 'implementation 0x300000…000001' },
+      { abi: burnAbi, kind: 'implementation', label: 'implementation 0x300000…000002' },
+    ]);
+    expect(fetchAbi).toHaveBeenCalledTimes(3);
+  });
+
+  it('caps implementation candidates at ten', async () => {
+    const facetAt = (index: number): `0x${string}` =>
+      `0x${(0x400 + index).toString(16).padStart(40, '0')}`;
+    const facets = Array.from({ length: 12 }, (_, index) => facetAt(index));
+    fetchAbi.mockImplementation(async (_chainId, address) =>
+      address === TOKEN ? undefined : answer(otherAbi, 'full match'),
+    );
+    resolveProxy.mockResolvedValue({
+      kind: 'diamond',
+      implementation: facetAt(0),
+      via: 'loupe',
+      facets,
+    });
+
+    const result = await resolveTraceAbis(1, [{ address: TOKEN, selectors: [mintSelector] }]);
+
+    expect(fetchAbi).toHaveBeenCalledTimes(11);
+    expect(result.resolved.get(TOKEN_LOWER)).toHaveLength(10);
   });
 });

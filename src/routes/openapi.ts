@@ -75,6 +75,11 @@ export const openApiDocument: OpenApiDocument = {
       description: 'Server-wide per-chain RPC overrides (URLs redacted for untrusted readers).',
     },
     {
+      name: 'Index Sources',
+      description:
+        'Per-chain address-history index source configuration (URLs redacted for untrusted readers).',
+    },
+    {
       name: 'Watch',
       description: 'Server-side address watch subscriptions with webhook delivery.',
     },

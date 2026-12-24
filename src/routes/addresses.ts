@@ -267,6 +267,8 @@ app.get(
         coverage: coverageLifted ? 'complete' : result.coverage,
         reason: coverageLifted ? 'deep-scan' : result.reason,
         searchWindowBlocks: result.searchWindowBlocks,
+        ...(result.source ? { source: result.source } : {}),
+        ...(result.indexerFallback ? { indexerFallback: result.indexerFallback } : {}),
         ...(includeBalanceHistory
           ? {
               balancePoints: result.balancePoints ?? [],

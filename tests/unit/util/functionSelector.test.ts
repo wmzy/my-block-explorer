@@ -1,16 +1,40 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ContractFunction } from '@/types/contractInteraction';
-import { getFunctionSelector } from '@/util/functionSelector';
+import { getFunctionSelector, normalizeFunctionSelector } from '@/util/functionSelector';
 
 describe('functionSelector', () => {
+  describe('normalizeFunctionSelector', () => {
+    it('keeps a lowercase selector', () => {
+      expect(normalizeFunctionSelector('0x70a08231')).toBe('0x70a08231');
+    });
+
+    it('lowercases the hex digits', () => {
+      expect(normalizeFunctionSelector('0x70A08231')).toBe('0x70a08231');
+    });
+
+    it.each([
+      '',
+      '0x',
+      '70a08231',
+      '0X70a08231',
+      '0x70a0823',
+      '0x70a082311',
+      '0x70a0823g',
+      ' 0x70a08231',
+      '0x70a08231 ',
+    ])('rejects %j', selector => {
+      expect(normalizeFunctionSelector(selector)).toBeNull();
+    });
+  });
+
   describe('getFunctionSelector', () => {
     it('returns correct selector for balanceOf(address)', () => {
       const func: ContractFunction = {
         name: 'balanceOf',
         type: 'function',
         inputs: [{ name: 'account', type: 'address' }],
-        outputs: [{ name: '', type: 'uint256' }],
+        outputs: [{ name: '', type: 'address' }],
         stateMutability: 'view',
       };
       expect(getFunctionSelector(func)).toBe('0x70a08231');
@@ -65,6 +89,34 @@ describe('functionSelector', () => {
         stateMutability: 'view',
       } as ContractFunction;
       expect(getFunctionSelector(func)).toBeNull();
+    });
+
+    describe('with a recorded selector', () => {
+      const balanceOf: ContractFunction = {
+        name: 'balanceOf',
+        type: 'function',
+        inputs: [{ name: 'account', type: 'address' }],
+        outputs: [{ name: '', type: 'uint256' }],
+        stateMutability: 'view',
+      };
+
+      it('returns the recorded selector instead of hashing the placeholder name', () => {
+        expect(
+          getFunctionSelector({ ...balanceOf, name: 'guessed_0', selector: '0xdeadbeef' }),
+        ).toBe('0xdeadbeef');
+      });
+
+      it('normalizes the recorded selector', () => {
+        expect(getFunctionSelector({ ...balanceOf, selector: '0xDEADBEEF' })).toBe('0xdeadbeef');
+      });
+
+      it('returns null for a malformed recorded selector without hashing the name', () => {
+        expect(getFunctionSelector({ ...balanceOf, selector: '0xdeadbee' })).toBeNull();
+      });
+
+      it('ignores an undefined selector', () => {
+        expect(getFunctionSelector({ ...balanceOf, selector: undefined })).toBe('0x70a08231');
+      });
     });
   });
 });

@@ -21,6 +21,7 @@ import {
 } from '@/views/Address/search';
 import { TxFilterBar, distinctRowSelectors } from '@/views/Address/TxFilterBar';
 import { deriveAddressCoverage } from '@/views/Address/coverage';
+import { IndexSourceControl } from '@/views/Address/IndexSourceControl';
 import { DeepScan } from '@/views/Address/DeepScan';
 import { scanJobFromTxPayload } from '@/services/addressScan';
 import { isBackendUnreachable } from '@/util/http';
@@ -28,6 +29,7 @@ import { getApiBase } from '@/util/apiBase';
 import { ownResult } from '@/util/useQuery';
 import { useAddressLabel } from '@/services/labels';
 import {
+  clearAddressTransactionsCache,
   useAddressInfo,
   useAddressTransactions,
   type AddressInfoResponse,
@@ -135,6 +137,8 @@ type AddressTxPage = {
   coverage?: 'complete' | 'partial' | 'none';
   reason?: 'no-transactions' | 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
   searchWindowBlocks?: number;
+  source?: { kind: 'indexer'; host: string };
+  indexerFallback?: { host: string };
 };
 
 const activityTabs: ReadonlyArray<{ id: ActivityTabId; label: string }> = [
@@ -311,8 +315,7 @@ export default function Address() {
     rpcCode: code,
   });
   const rpcClassifiesContract = codeVerdict(code) !== 'eoa';
-  const showsContractLink =
-    addressType !== 'delegated-eoa' && (persistent?.isContract === true || rpcClassifiesContract);
+  const showsContractLink = persistent?.isContract === true || rpcClassifiesContract;
 
   const tokenOverviewReads = useTokenOverview(currentChainId, address, addressType === 'contract');
   const tokenClassification = classifyTokenOverview(tokenOverviewReads);
@@ -464,6 +467,8 @@ export default function Address() {
       reason: txReason,
       searchWindowBlocks: txSearchWindowBlocks,
       deepScanCoverage: scanJobFromTxPayload(txData)?.coverage,
+      sourceHost: txData?.source?.host,
+      indexerFallbackHost: txData?.indexerFallback?.host,
     },
     transfersScan: {
       scanned: transfersScanned,
@@ -702,7 +707,9 @@ export default function Address() {
                           to={`/chain/${currentChainId}/contract/${address}`}
                           className={linkStyle}
                         >
-                          View Contract Details →
+                          {addressType === 'delegated-eoa'
+                            ? 'Read via delegate →'
+                            : 'View Contract Details →'}
                         </TypedLink>
                       </InfoItem>
                     )}
@@ -738,7 +745,9 @@ export default function Address() {
                     {persistent?.isProxy && (
                       <>
                         <InfoItem label="Proxy Type">
-                          {persistent.proxyType ?? 'Standard Proxy'}
+                          {persistent.proxyType === 'eip7702'
+                            ? 'EIP-7702 Delegated Account'
+                            : persistent.proxyType ?? 'Standard Proxy'}
                         </InfoItem>
                         {persistent.implementationAddress && (
                           <InfoItem label="Implementation">
@@ -955,11 +964,28 @@ export default function Address() {
                         This list covers external transactions only — internal transfers are traced
                         in the Internal Txns tab, token transfers in the Token Transfers tab.
                       </p>
+                      <IndexSourceControl
+                        chainId={currentChainId}
+                        address={address}
+                        onChanged={() => {
+                          clearAddressTransactionsCache();
+                          void txQuery.refetch();
+                        }}
+                      />
                       {txQuery.data?.source !== undefined && (
                         <p className={holdingsHint}>
                           Indexed by {txQuery.data.source.host} — an external source, not the local
-                          RPC scan.
+                          RPC scan. Coverage is partial: the provider&apos;s completeness cannot be
+                          verified here.
                         </p>
+                      )}
+                      {txQuery.data?.indexerFallback !== undefined && (
+                        <div data-testid="indexer-fallback-banner">
+                          <Alert variant="warning">
+                            External index source {txQuery.data.indexerFallback.host} failed —
+                            showing heuristic RPC results instead.
+                          </Alert>
+                        </div>
                       )}
 
                       <TxFilterBar
@@ -1044,6 +1070,7 @@ export default function Address() {
 
                       {!txQuery.loading &&
                         !txQuery.error &&
+                        txQuery.data?.source === undefined &&
                         txCoverage === 'partial' &&
                         txReason !== 'no-outgoing-transactions' && (
                         <>
@@ -1083,6 +1110,18 @@ export default function Address() {
 
                       {!txQuery.loading &&
                         !txQuery.error &&
+                        txQuery.data?.source !== undefined &&
+                        transactions.length === 0 &&
+                        txTotal === 0 &&
+                        !hasTxFilters && (
+                        <Alert variant="info">
+                          No transactions reported by {txQuery.data.source.host}.
+                        </Alert>
+                      )}
+
+                      {!txQuery.loading &&
+                        !txQuery.error &&
+                        txQuery.data?.source === undefined &&
                         transactions.length === 0 &&
                         txTotal === 0 &&
                         txCoverage === undefined && (

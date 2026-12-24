@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
-import { indexedTxSourceFor, resetIndexedSourceCache } from '@/config/indexedSources';
-import { fetchIndexedTransactions } from '@/services/IndexedTxService';
+import {
+  allIndexedTxSources,
+  indexedTxSourceFor,
+  resetIndexedSourceCache,
+} from '@/config/indexedSources';
+import { classifyTxListResponse, fetchIndexedTransactions } from '@/services/IndexedTxService';
 
 const SOURCE = { baseUrl: 'https://indexer.example/api', host: 'indexer.example' };
 const ADDRESS = '0x1234567890abcdef1234567890abcdef12345678';
@@ -64,6 +68,65 @@ describe('indexed source configuration', () => {
     expect(indexedTxSourceFor(2, raw)).toBeNull();
     expect(indexedTxSourceFor(1, 'not json')).toBeNull();
   });
+
+  it('enumerates every configured source by chain id', () => {
+    const raw = '{"10":"https://op.indexer.example/api","1":"https://eth.indexer.example/api"}';
+
+    // Integer-like object keys enumerate in ascending numeric order.
+    expect([...allIndexedTxSources(raw).entries()]).toEqual([
+      [1, { baseUrl: 'https://eth.indexer.example/api', host: 'eth.indexer.example' }],
+      [10, { baseUrl: 'https://op.indexer.example/api', host: 'op.indexer.example' }],
+    ]);
+    expect(allIndexedTxSources('not json').size).toBe(0);
+  });
+});
+
+describe('classifyTxListResponse', () => {
+  it('classifies a status-1 array result as rows', () => {
+    const rows = [{ hash: '0xabc' }];
+    expect(classifyTxListResponse({ status: '1', result: rows })).toEqual({
+      kind: 'rows',
+      rows,
+    });
+    expect(classifyTxListResponse({ status: '1', result: [] })).toEqual({ kind: 'rows', rows: [] });
+  });
+
+  it('classifies status-0 no-transactions answers as empty (message, string result, empty array)', () => {
+    expect(
+      classifyTxListResponse({ status: '0', message: 'No transactions found', result: '' }),
+    ).toEqual({ kind: 'empty' });
+    expect(classifyTxListResponse({ status: '0', result: 'No transactions found' })).toEqual({
+      kind: 'empty',
+    });
+    expect(classifyTxListResponse({ status: '0', message: 'NOTOK', result: [] })).toEqual({
+      kind: 'empty',
+    });
+  });
+
+  it('classifies NOTOK and non-object bodies as errors carrying the provider message', () => {
+    const notok = classifyTxListResponse({
+      status: '0',
+      message: 'NOTOK',
+      result: 'Invalid API Key',
+    });
+    expect(notok.kind).toBe('error');
+    if (notok.kind === 'error') {
+      expect(notok.message).toContain('NOTOK');
+      expect(notok.message).toContain('Invalid API Key');
+    }
+
+    expect(classifyTxListResponse(null).kind).toBe('error');
+    expect(classifyTxListResponse([]).kind).toBe('error');
+    expect(classifyTxListResponse({ status: '1', result: 'not an array' }).kind).toBe('error');
+
+    const long = classifyTxListResponse({
+      status: '0',
+      message: 'NOTOK',
+      result: `Invalid API Key ${'x'.repeat(500)}`,
+    });
+    expect(long.kind).toBe('error');
+    if (long.kind === 'error') expect(long.message.length).toBeLessThanOrEqual(200);
+  });
 });
 
 describe('fetchIndexedTransactions', () => {
@@ -83,8 +146,8 @@ describe('fetchIndexedTransactions', () => {
     expect(second.selector).toBeNull();
   });
 
-  it('resolves null on a non-success status or a malformed envelope', async () => {
-    respond({ status: '0', result: 'No transactions found' });
+  it('resolves null on a NOTOK envelope or a malformed response', async () => {
+    respond({ status: '0', message: 'NOTOK', result: 'Invalid API Key' });
     expect(await fetchIndexedTransactions(SOURCE, ADDRESS, 25)).toBeNull();
 
     respond({ status: '1', result: { not: 'an array' } });
@@ -104,7 +167,21 @@ describe('fetchIndexedTransactions', () => {
 
   it('keeps an honestly empty answer as data (no fallback scan)', async () => {
     respond({ status: '1', result: [] });
-    const page = await fetchIndexedTransactions(SOURCE, ADDRESS, 25);
-    expect(page).toEqual({ transactions: [], total: 0 });
+    expect(await fetchIndexedTransactions(SOURCE, ADDRESS, 25)).toEqual({
+      transactions: [],
+      total: 0,
+    });
+
+    respond({ status: '0', message: 'No transactions found', result: 'No transactions found' });
+    expect(await fetchIndexedTransactions(SOURCE, ADDRESS, 25)).toEqual({
+      transactions: [],
+      total: 0,
+    });
+
+    respond({ status: '0', message: 'No transactions found', result: [] });
+    expect(await fetchIndexedTransactions(SOURCE, ADDRESS, 25)).toEqual({
+      transactions: [],
+      total: 0,
+    });
   });
 });

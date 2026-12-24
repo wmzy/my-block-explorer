@@ -237,3 +237,82 @@ describe('deriveAddressCoverage deep-scan lift', () => {
     expect(loading.detail[2]).toContain('heuristic scan running');
   });
 });
+
+describe('deriveAddressCoverage external index source', () => {
+  it('reports an indexed page as discovered by the external source, never as a local scan', () => {
+    const summary = deriveAddressCoverage({
+      ...settled,
+      txHistory: { ...settled.txHistory, sourceHost: 'eth.blockscout.com' },
+    });
+    expect(summary.level).toBe('discovered');
+    expect(summary.detail[2]).toBe(
+      'Transaction history: indexed by eth.blockscout.com (external index source) — partial coverage; completeness cannot be verified locally',
+    );
+
+    const completeClaim = deriveAddressCoverage({
+      ...settled,
+      txHistory: {
+        ...settled.txHistory,
+        coverage: 'complete',
+        deepScanCoverage: 'complete',
+        sourceHost: 'eth.blockscout.com',
+      },
+    });
+    expect(completeClaim.detail[2]).toBe(summary.detail[2]);
+  });
+
+  it('keeps failure, deferred and loading states ahead of the indexed marker', () => {
+    const failed = deriveAddressCoverage({
+      ...settled,
+      txHistory: { ...settled.txHistory, failed: true, sourceHost: 'eth.blockscout.com' },
+    });
+    expect(failed.detail[2]).toContain('history search failed');
+
+    const deferred = deriveAddressCoverage({
+      ...settled,
+      txHistory: { ...settled.txHistory, active: false, sourceHost: 'eth.blockscout.com' },
+    });
+    expect(deferred.detail[2]).toContain('scan deferred');
+
+    const loading = deriveAddressCoverage({
+      ...settled,
+      txHistory: { ...settled.txHistory, loading: true, sourceHost: 'eth.blockscout.com' },
+    });
+    expect(loading.detail[2]).toContain('heuristic scan running');
+  });
+
+  it('names the failed external source on the heuristic fallback line and stays partial', () => {
+    const summary = deriveAddressCoverage({
+      ...settled,
+      txHistory: { ...settled.txHistory, indexerFallbackHost: 'eth.blockscout.com' },
+    });
+    expect(summary.level).toBe('partial');
+    expect(summary.detail[2]).toBe(
+      'Transaction history: external index source eth.blockscout.com failed — showing the heuristic RPC scan within the last 10,000,000 blocks — token transfers and internal transfers live in their own tabs and are not included',
+    );
+  });
+
+  it('keeps the nonce-zero wording when the fallback scan has no outgoing transactions', () => {
+    const detail = lines({
+      ...settled,
+      txHistory: {
+        ...settled.txHistory,
+        reason: 'no-outgoing-transactions',
+        indexerFallbackHost: 'eth.blockscout.com',
+      },
+    });
+    expect(detail[2]).toContain('no outgoing transactions found (nonce is 0)');
+  });
+
+  it('lets the indexed line win when both markers are present', () => {
+    const detail = lines({
+      ...settled,
+      txHistory: {
+        ...settled.txHistory,
+        sourceHost: 'eth.blockscout.com',
+        indexerFallbackHost: 'eth.blockscout.com',
+      },
+    });
+    expect(detail[2]).toContain('indexed by eth.blockscout.com');
+  });
+});

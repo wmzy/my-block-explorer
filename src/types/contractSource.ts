@@ -1,3 +1,5 @@
+import type { DetectedProxySignal } from '@/util/proxyDetection';
+
 export type ProxyType =
   | 'transparent'
   | 'uups'
@@ -7,6 +9,7 @@ export type ProxyType =
   | 'gnosis-safe'
   | 'diamond'
   | 'eip1167'
+  | 'eip7702'
   | 'unknown';
 
 // Provenance of a verification: a remote verifier, a local mark, or none.
@@ -46,5 +49,7 @@ export type ContractSourceBase<Addr = string, Time = string> = {
   proxyType?: ProxyType;
   implementationAddress?: Addr;
   implementationAddresses?: Addr[];
+  /** on-chain proxy signals that disagree about the implementation address */
+  conflictingImplementations?: DetectedProxySignal[];
   implementationContract?: ContractSourceBase<Addr, Time>;
 };

@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import './helpers/token/contractInteractionMock';
+
+vi.mock('@/util/realTimeData', () => ({
+  createRpcClient: vi.fn(),
+  getContractCode: vi.fn(async () => '0x'),
+}));
 import {
   READ_ABI,
   TRANSFER_ABI as IMPL_ABI,
@@ -146,6 +151,9 @@ describe('ContractInteract abiOverride', () => {
     renderInteractAt(PROXY_ADDRESS, unverified);
 
     expect(await screen.findByText('Contract ABI not available')).toBeInTheDocument();
+    expect(await screen.findByTestId('abi-inference-error')).toHaveTextContent(
+      'no bytecode found at this address',
+    );
   });
 
   it('queries reads with contractSource null — the override alone is the ABI', async () => {

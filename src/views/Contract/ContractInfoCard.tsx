@@ -19,6 +19,7 @@ import {
 } from './styles';
 import type { ContractCreationInfo, ContractSource } from './types';
 import { PROXY_TYPE_LABELS } from './resolveProxyImplementation';
+import { ProxyConflictWarning } from './ProxyDetectionCard';
 
 const proxyTypeBadgeStyles = css`
   display: inline-block;
@@ -82,6 +83,11 @@ const cacheNoticeStyles = css`
   margin-bottom: 12px;
   font-size: 13px;
 `;
+
+const proxyTypeBadgeLabel = (proxyType: ContractSource['proxyType']): string =>
+  proxyType === 'eip7702'
+    ? PROXY_TYPE_LABELS.eip7702
+    : `${PROXY_TYPE_LABELS[proxyType ?? 'unknown'] ?? proxyType?.toUpperCase()} Proxy`;
 
 const sourcifyVerifyUrl = (chainId: number, address: string) =>
   `https://verify.sourcify.dev/widget?chainId=${chainId}&address=${address}`;
@@ -158,6 +164,9 @@ export function ContractInfoCard({
   diamondFacets,
   onConfigureRpc,
 }: ContractInfoCardProps) {
+  const conflicting = contractSource.conflictingImplementations ?? [];
+  const hasConflicts = conflicting.length > 0;
+
   return (
     <div className={cardStyles}>
       <div className={cardHeaderStyles}>
@@ -181,6 +190,15 @@ export function ContractInfoCard({
         >
           {cacheNotice.text}
         </div>
+      )}
+      {hasConflicts && (
+        <ProxyConflictWarning
+          chainId={currentChainId}
+          signals={conflicting}
+          message="Conflicting implementations — on-chain proxy signals disagree about this contract's implementation. Do not trust a single source; the proxy may be malformed or spoofed."
+          testId="contract-proxy-conflict-warning"
+          className={cacheNoticeStyles}
+        />
       )}
       <InfoGrid className={infoGridStyles}>
         {contractSource.name && (
@@ -268,40 +286,39 @@ export function ContractInfoCard({
           <>
             <InfoItem label="Proxy Type">
               <span className={cx(badgeOk, proxyTypeBadgeStyles)}>
-                {PROXY_TYPE_LABELS[contractSource.proxyType ?? 'unknown'] ??
-                  contractSource.proxyType?.toUpperCase()}{' '}
-                Proxy
+                {proxyTypeBadgeLabel(contractSource.proxyType)}
               </span>
             </InfoItem>
-            {isDiamond ? (
-              <InfoItem label="Facets">
-                {diamondFacets.map((facet, index) => (
-                  <div key={facet}>
+            {!hasConflicts &&
+              (isDiamond ? (
+                <InfoItem label="Facets">
+                  {diamondFacets.map((facet, index) => (
+                    <div key={facet}>
+                      <TypedLink
+                        className={linkStyle}
+                        to={`/chain/${currentChainId}/contract/${facet}`}
+                      >
+                        {index === 0 && contractSource.implementationContract?.name
+                          ? `${contractSource.implementationContract.name} (${facet})`
+                          : facet}
+                      </TypedLink>
+                    </div>
+                  ))}
+                </InfoItem>
+              ) : (
+                contractSource.implementationAddress && (
+                  <InfoItem label="Implementation">
                     <TypedLink
                       className={linkStyle}
-                      to={`/chain/${currentChainId}/contract/${facet}`}
+                      to={`/chain/${currentChainId}/contract/${contractSource.implementationAddress}`}
                     >
-                      {index === 0 && contractSource.implementationContract?.name
-                        ? `${contractSource.implementationContract.name} (${facet})`
-                        : facet}
+                      {contractSource.implementationContract?.name
+                        ? `${contractSource.implementationContract.name} (${contractSource.implementationAddress})`
+                        : contractSource.implementationAddress}
                     </TypedLink>
-                  </div>
-                ))}
-              </InfoItem>
-            ) : (
-              contractSource.implementationAddress && (
-                <InfoItem label="Implementation">
-                  <TypedLink
-                    className={linkStyle}
-                    to={`/chain/${currentChainId}/contract/${contractSource.implementationAddress}`}
-                  >
-                    {contractSource.implementationContract?.name
-                      ? `${contractSource.implementationContract.name} (${contractSource.implementationAddress})`
-                      : contractSource.implementationAddress}
-                  </TypedLink>
-                </InfoItem>
-              )
-            )}
+                  </InfoItem>
+                )
+              ))}
           </>
         )}
 

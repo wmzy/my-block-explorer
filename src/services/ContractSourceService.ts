@@ -4,16 +4,11 @@ import { eq, and, sql } from 'drizzle-orm';
 import { createLogger } from '../server/logger';
 
 const logger = createLogger('contract-source-service');
-import { addressEquals, checksumAddress, codeVerdict } from '../util/address';
+import { checksumAddress, codeVerdict } from '../util/address';
 import { withTimeoutOrNull } from '../util/withTimeout';
 import type { Address } from 'viem';
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
-import {
-  EIP1967_BEACON_SLOT,
-  EIP1967_IMPLEMENTATION_SLOT,
-  decodeMinimalProxy,
-  slotValueToAddress,
-} from '../util/proxyDetection';
+import { decodeEip7702Delegate, detectProxyOnChain } from '../util/proxyDetection';
 
 import {
   getCachedCreationInfo,
@@ -32,11 +27,10 @@ import {
   freshResolutionState,
   resolutionKey,
   childResolutionState,
-  IMPLEMENTATION_ABI,
-  MASTER_COPY_ABI,
-  isValidResultAddress,
   mapSourcifyProxyType,
+  proxyTypeForKind,
 } from './contractSource/proxyDetection';
+import type { ProxyInfo, ProxyInfoExtras } from './contractSource/proxyDetection';
 import { generateFunctionSignature, generateEventSignature } from './contractSource/abiUtils';
 import type { ProxyResolutionState } from './contractSource/proxyDetection';
 import type { AbiError, AbiEvent, AbiFunction } from './contractSource/abiUtils';
@@ -241,6 +235,7 @@ export class ContractSourceService {
         return this.enhanceWithProxyInfo(blockscanResult, undefined, state);
       }
 
+      let eip7702Delegate: Address | null = null;
       try {
         const client = await rpcManager.getClient(chainId);
         const code = await client.getCode({ address });
@@ -252,11 +247,41 @@ export class ContractSourceService {
           await this.clearCache(chainId, address);
           return null;
         }
+        eip7702Delegate = decodeEip7702Delegate(code);
       } catch (error) {
         logger.warn(
           { err: error, chainId, address },
           'On-chain code check failed; falling back to unverified',
         );
+      }
+
+      if (eip7702Delegate) {
+        const delegateContract = await this.getContractSource(
+          chainId,
+          eip7702Delegate,
+          childResolutionState(state),
+        ).catch((error: unknown) => {
+          logger.warn(
+            { err: error, chainId, delegate: eip7702Delegate },
+            'Delegated implementation source unavailable; serving the delegation alone',
+          );
+          return null;
+        });
+        const delegatedContract: ContractSource = {
+          chainId,
+          address,
+          sourceCode: '',
+          abi: '[]',
+          verificationStatus: 'unverified',
+          verificationSource: 'unknown',
+          lastChecked: new Date(),
+          isProxy: true,
+          proxyType: 'eip7702',
+          implementationAddress: eip7702Delegate,
+          ...(delegateContract ? { implementationContract: delegateContract } : {}),
+        };
+        await this.cacheSource(delegatedContract);
+        return delegatedContract;
       }
 
       const unverifiedContract: ContractSource = {
@@ -473,84 +498,9 @@ export class ContractSourceService {
     }
   }
 
-  private async handleProxyContract(
-    chainId: number,
-    address: Address,
-    proxyInfo: {
-      isProxy: boolean;
-      proxyType?: ProxyType;
-      implementationAddress?: Address;
-    },
-    state: ProxyResolutionState = freshResolutionState(),
-  ): Promise<ContractSource | null> {
-    try {
-      let proxyContract: ContractSource | null = null;
-
-      proxyContract = await this.fetchFromSourcify(chainId, address, state);
-
-      if (!proxyContract) {
-        const blockscanResult = await this.fetchFromBlockscan(chainId, address);
-
-        if (blockscanResult && addressEquals(blockscanResult.address, address)) {
-          proxyContract = blockscanResult;
-        }
-      }
-
-      proxyContract ??= {
-        chainId,
-        address,
-        name: `TransparentUpgradeableProxy`,
-        sourceCode:
-          '// This is a proxy contract. The actual implementation is at the implementation address.',
-        abi: JSON.stringify([
-          {
-            inputs: [],
-            name: 'implementation',
-            outputs: [{ internalType: 'address', name: '', type: 'address' }],
-            stateMutability: 'view',
-            type: 'function',
-          },
-        ]),
-        verificationStatus: 'unverified' as const,
-        verificationSource: 'none' as const,
-        lastChecked: new Date(),
-      };
-
-      let implementationContract: ContractSource | null = null;
-      if (proxyInfo.implementationAddress) {
-        implementationContract = await this.getContractSource(
-          chainId,
-          proxyInfo.implementationAddress,
-          childResolutionState(state),
-        ).catch((error: unknown) => {
-          logger.warn(
-            { err: error, chainId, implementation: proxyInfo.implementationAddress },
-            'Implementation source unavailable; serving the proxy record alone',
-          );
-          return null;
-        });
-      }
-
-      return {
-        ...proxyContract,
-        isProxy: true,
-        proxyType: proxyInfo.proxyType,
-        implementationAddress: proxyInfo.implementationAddress,
-        implementationContract: implementationContract ?? undefined,
-      };
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to handle proxy contract');
-      return null;
-    }
-  }
-
   private async enhanceWithProxyInfo(
     contract: ContractSource,
-    proxyInfo?: {
-      isProxy: boolean;
-      proxyType?: ProxyType;
-      implementationAddress?: Address;
-    },
+    proxyInfo?: ProxyInfo,
     state: ProxyResolutionState = freshResolutionState(),
   ): Promise<ContractSource> {
     try {
@@ -560,6 +510,12 @@ export class ContractSourceService {
             isProxy: true,
             proxyType: contract.proxyType,
             implementationAddress: contract.implementationAddress,
+            ...(contract.implementationAddresses?.length
+              ? { implementationAddresses: contract.implementationAddresses }
+              : {}),
+            ...(contract.conflictingImplementations?.length
+              ? { conflictingImplementations: contract.conflictingImplementations }
+              : {}),
           };
         } else {
           proxyInfo = await this.detectProxy(contract.chainId, contract.address);
@@ -576,11 +532,16 @@ export class ContractSourceService {
         return contract;
       }
 
+      const proxyExtras: ProxyInfoExtras = {
+        implementationAddresses: proxyInfo.implementationAddresses,
+        conflictingImplementations: proxyInfo.conflictingImplementations,
+      };
       await this.saveProxyInfo(
         contract.chainId,
         contract.address,
         proxyInfo.proxyType,
         proxyInfo.implementationAddress,
+        proxyExtras,
       );
 
       const implementationToResolve = proxyInfo.implementationAddress;
@@ -609,6 +570,12 @@ export class ContractSourceService {
         proxyType: proxyInfo.proxyType,
         implementationAddress: proxyInfo.implementationAddress,
         implementationContract: implementationContract ?? undefined,
+        ...(proxyInfo.implementationAddresses?.length
+          ? { implementationAddresses: proxyInfo.implementationAddresses }
+          : {}),
+        ...(proxyInfo.conflictingImplementations?.length
+          ? { conflictingImplementations: proxyInfo.conflictingImplementations }
+          : {}),
       };
     } catch (error) {
       logger.error({ err: error }, 'Failed to enhance with proxy info');
@@ -616,168 +583,38 @@ export class ContractSourceService {
     }
   }
 
-  private async detectProxy(
-    chainId: number,
-    address: Address,
-  ): Promise<{
-    isProxy: boolean;
-    proxyType?: ProxyType;
-    implementationAddress?: Address;
-  }> {
+  private async detectProxy(chainId: number, address: Address): Promise<ProxyInfo> {
     const detected = await withTimeoutOrNull(this._detectProxyImpl(chainId, address), 15_000);
     return detected ?? { isProxy: false };
   }
 
-  private async _detectProxyImpl(
-    chainId: number,
-    address: Address,
-  ): Promise<{
-    isProxy: boolean;
-    proxyType?: ProxyType;
-    implementationAddress?: Address;
-  }> {
+  private async _detectProxyImpl(chainId: number, address: Address): Promise<ProxyInfo> {
     try {
-      const client = await rpcManager.getClient(chainId);
-
       const isContract = await this.isContractAddress(chainId, address);
       if (!isContract) {
         return { isProxy: false };
       }
 
-      try {
-        const implementationData = await client.getStorageAt({
-          address,
-          slot: EIP1967_IMPLEMENTATION_SLOT,
-        });
-
-        const implementationAddress = implementationData
-          ? slotValueToAddress(implementationData)
-          : null;
-
-        if (implementationAddress) {
-          const isValidImplementation = await this.isContractAddress(
-            chainId,
-            implementationAddress,
-          );
-
-          if (isValidImplementation) {
-            return {
-              isProxy: true,
-              proxyType: 'transparent',
-              implementationAddress,
-            };
-          }
-        }
-      } catch (error) {
-        logger.warn({ err: error }, 'Failed to check EIP-1967 implementation slot');
+      const client = await rpcManager.getClient(chainId);
+      const detected = await detectProxyOnChain(client, address, {
+        isContract: candidate => this.isContractAddress(chainId, candidate),
+        beaconFallbackToBeaconAddress: true,
+      });
+      if (!detected) {
+        return { isProxy: false };
       }
 
-      try {
-        const beaconData = await client.getStorageAt({
-          address,
-          slot: EIP1967_BEACON_SLOT,
-        });
-
-        const beaconAddress = beaconData ? slotValueToAddress(beaconData) : null;
-
-        if (beaconAddress) {
-          try {
-            const beaconImpl = await client.readContract({
-              address: beaconAddress,
-              abi: IMPLEMENTATION_ABI,
-              functionName: 'implementation',
-            });
-
-            if (isValidResultAddress(beaconImpl)) {
-              return {
-                isProxy: true,
-                proxyType: 'beacon',
-                implementationAddress: checksumAddress(beaconImpl),
-              };
-            }
-            logger.warn(
-              { beaconAddress, beaconImpl },
-              'Beacon implementation() returned an invalid address',
-            );
-          } catch (error) {
-            logger.warn(
-              { err: error, beaconAddress },
-              'Failed to read implementation() from beacon contract',
-            );
-          }
-
-          return {
-            isProxy: true,
-            proxyType: 'beacon',
-            implementationAddress: beaconAddress,
-          };
-        }
-      } catch (error) {
-        logger.warn({ err: error }, 'Failed to check beacon slot');
-      }
-
-      const ZEPPELIN_OS_SLOT = '0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3';
-
-      try {
-        const zeppelinData = await client.getStorageAt({
-          address,
-          slot: ZEPPELIN_OS_SLOT,
-        });
-
-        const implAddress = zeppelinData ? slotValueToAddress(zeppelinData) : null;
-        if (implAddress) {
-          const isValid = await this.isContractAddress(chainId, implAddress);
-          if (isValid) {
-            return {
-              isProxy: true,
-              proxyType: 'zeppelinos',
-              implementationAddress: implAddress,
-            };
-          }
-        }
-      } catch (error) {
-        logger.warn({ err: error }, 'Failed to check ZeppelinOS slot');
-      }
-
-      try {
-        const code = await client.getCode({ address });
-        if (code) {
-          const implAddress = decodeMinimalProxy(code);
-          if (implAddress) {
-            return {
-              isProxy: true,
-              proxyType: 'eip1167',
-              implementationAddress: implAddress,
-            };
-          }
-        }
-      } catch (error) {
-        logger.warn({ err: error }, 'Failed to check EIP-1167 bytecode');
-      }
-
-      for (const [abi, fnName] of [
-        [IMPLEMENTATION_ABI, 'implementation'],
-        [MASTER_COPY_ABI, 'masterCopy'],
-      ] as const) {
-        try {
-          const result = await client.readContract({ address, abi, functionName: fnName });
-          if (isValidResultAddress(result)) {
-            const implAddress = checksumAddress(result);
-            const isValid = await this.isContractAddress(chainId, implAddress);
-            if (isValid) {
-              return {
-                isProxy: true,
-                proxyType: 'unknown',
-                implementationAddress: implAddress,
-              };
-            }
-          }
-        } catch (error) {
-          logger.debug({ err: error, address, fnName }, 'ABI fallback probe failed');
-        }
-      }
-
-      return { isProxy: false };
+      return {
+        isProxy: true,
+        proxyType: proxyTypeForKind(detected.kind),
+        ...(detected.implementation ? { implementationAddress: detected.implementation } : {}),
+        ...(detected.facets && detected.facets.length > 0
+          ? { implementationAddresses: detected.facets }
+          : {}),
+        ...(detected.conflicts && detected.conflicts.length > 0
+          ? { conflictingImplementations: detected.conflicts }
+          : {}),
+      };
     } catch (error) {
       logger.error({ err: error }, 'Failed to detect proxy');
       return { isProxy: false };
@@ -808,8 +645,9 @@ export class ContractSourceService {
     address: Address,
     proxyType: ProxyType | undefined,
     implementationAddress: Address | undefined,
+    extras?: ProxyInfoExtras,
   ): Promise<void> {
-    return saveProxyInfo(chainId, address, proxyType, implementationAddress);
+    return saveProxyInfo(chainId, address, proxyType, implementationAddress, extras);
   }
 
   private async refreshManualMark(chainId: number, address: Address): Promise<void> {

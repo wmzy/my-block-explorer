@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => {
     contractName?: string;
     verificationStatus?: 'verified' | 'unverified' | 'partial';
     sourceCodeAvailable?: boolean;
+    isProxy?: boolean;
+    proxyType?: string;
+    implementationAddress?: string;
   };
   type RealTimeResult = {
     data?: {
@@ -79,6 +82,8 @@ const mocks = vi.hoisted(() => {
     reason?: 'no-transactions' | 'no-outgoing-transactions' | 'zero-balance' | 'search-failed';
     searchWindowBlocks?: number;
     deepScan?: unknown;
+    source?: { kind: 'indexer'; host: string };
+    indexerFallback?: { host: string };
   };
   const initialAddressTxPage: AddressTxPageMock = {
     transactions: mockTransactions,
@@ -131,6 +136,35 @@ const mocks = vi.hoisted(() => {
     | undefined,
     balanceLoading: false,
     balanceError: undefined as Error | undefined,
+    indexSourceRefetch: vi.fn<() => void>(),
+    addIndexSource: vi.fn<
+      (
+        chainId: number,
+        url: string,
+        address?: string,
+      ) => Promise<{ success: boolean; action?: string }>
+    >(async () => ({ success: true, action: 'created' })),
+    removeIndexSource: vi.fn<(chainId: number) => Promise<{ success: boolean }>>(async () => ({
+      success: true,
+    })),
+    clearAddressTransactionsCache: vi.fn<() => void>(),
+    indexSources: {
+      sources: [] as Array<{
+        chainId: number;
+        host: string;
+        baseUrl: string;
+        urlRedacted?: boolean;
+        origin: 'db' | 'env';
+        updatedAt?: string;
+      }>,
+      catalog: [] as Array<{
+        chainId: number;
+        name: string;
+        baseUrl: string;
+        host: string;
+        notes: string;
+      }>,
+    },
   };
 });
 
@@ -161,6 +195,7 @@ vi.mock('../../../src/config/chains', () => ({
 }));
 
 vi.mock('@/services/addresses', () => ({
+  clearAddressTransactionsCache: mocks.clearAddressTransactionsCache,
   useAddressInfo: () => ({
     data: mocks.addressInfo,
     loading: false,
@@ -177,6 +212,18 @@ vi.mock('@/services/addresses', () => ({
       refetch: mocks.txRefetch,
     };
   },
+}));
+
+vi.mock('@/services/indexSources', () => ({
+  useIndexSources: () => ({
+    data: mocks.indexSources,
+    loading: false,
+    fetching: false,
+    error: undefined,
+    refetch: mocks.indexSourceRefetch,
+  }),
+  addIndexSource: mocks.addIndexSource,
+  removeIndexSource: mocks.removeIndexSource,
 }));
 
 vi.mock('@/services/addressRealTime', () => ({
@@ -293,6 +340,7 @@ describe('Address view', () => {
       transactions: mocks.mockTransactions,
       total: mocks.mockTransactions.length,
     };
+    mocks.indexSources = { sources: [], catalog: [] };
     mocks.realTime = {
       data: {
         chainId: 1,
@@ -694,7 +742,7 @@ describe('Address view', () => {
     expect(screen.queryByText('View Contract Details →')).not.toBeInTheDocument();
   });
 
-  it('shows Delegated EOA (EIP-7702) with the delegate in a tooltip and no contract link', async () => {
+  it('shows Delegated EOA (EIP-7702) with the delegate in a tooltip and a link to read via it', async () => {
     mocks.addressInfo.address = { isContract: true };
     const delegate = `0x${'ab'.repeat(20)}`;
     mocks.contractCode = `0xef0100${delegate.slice(2)}`;
@@ -706,6 +754,8 @@ describe('Address view', () => {
       'title',
       `EIP-7702 delegation — code is executed by ${getAddress(delegate)}`,
     );
+    const link = screen.getByText('Read via delegate →').closest('a');
+    expect(link?.getAttribute('href')).toBe(`/chain/1/contract/${mocks.testAddress}`);
     expect(screen.queryByText('View Contract Details →')).not.toBeInTheDocument();
   });
 
@@ -716,8 +766,26 @@ describe('Address view', () => {
     renderPage();
 
     expect(await screen.findByText('Delegated EOA (EIP-7702)')).toBeInTheDocument();
+    const link = screen.getByText('Read via delegate →').closest('a');
+    expect(link?.getAttribute('href')).toBe(`/chain/1/contract/${mocks.testAddress}`);
     expect(screen.queryByText('View Contract Details →')).not.toBeInTheDocument();
     expect(screen.queryByText('Externally Owned Account (EOA)')).not.toBeInTheDocument();
+  });
+
+  it('labels an EIP-7702 proxy row as a delegated account', async () => {
+    const delegate = `0x${'ab'.repeat(20)}`;
+    mocks.addressInfo.address = {
+      isContract: true,
+      isProxy: true,
+      proxyType: 'eip7702',
+      implementationAddress: delegate,
+    };
+    mocks.contractCode = `0xef0100${delegate.slice(2)}`;
+
+    renderPage();
+
+    expect(await screen.findByText('EIP-7702 Delegated Account')).toBeInTheDocument();
+    expect(screen.queryByText('eip7702')).not.toBeInTheDocument();
   });
 
   it('warns about an unknown data source instead of a trusted empty state when coverage is missing', async () => {
@@ -748,6 +816,96 @@ describe('Address view', () => {
     expect(screen.getByText(/within the last 600,000 blocks/)).toBeInTheDocument();
     const routescanLinks = screen.getAllByText('Routescan');
     expect(routescanLinks.length).toBe(2);
+  });
+
+  it('shows the Indexed by note and hides the heuristic partial banner for an indexed result', async () => {
+    mocks.addressTransactions = {
+      transactions: mocks.mockTransactions,
+      total: mocks.mockTransactions.length,
+      coverage: 'partial',
+      source: { kind: 'indexer', host: 'eth.blockscout.com' },
+    };
+
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        /Indexed by eth\.blockscout\.com — an external source, not the local RPC scan\. Coverage is partial: the provider's completeness cannot be verified here\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Partial history - transactions are discovered heuristically/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('coverage-badge-toggle'));
+    expect(screen.getByTestId('coverage-badge-detail')).toHaveTextContent(
+      'indexed by eth.blockscout.com (external index source)',
+    );
+  });
+
+  it('reports an empty indexed result as the source answer, never as an unknown data source', async () => {
+    mocks.addressTransactions = {
+      transactions: [],
+      total: 0,
+      coverage: 'partial',
+      source: { kind: 'indexer', host: 'eth.blockscout.com' },
+    };
+
+    renderPage();
+
+    expect(
+      await screen.findByText('No transactions reported by eth.blockscout.com.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Transaction data source unknown/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No transactions found')).not.toBeInTheDocument();
+  });
+
+  it('warns when the configured index source failed and heuristic results are shown', async () => {
+    mocks.addressTransactions = {
+      transactions: mocks.mockTransactions,
+      total: mocks.mockTransactions.length,
+      coverage: 'partial',
+      searchWindowBlocks: 600_000,
+      indexerFallback: { host: 'eth.blockscout.com' },
+    };
+
+    renderPage();
+
+    expect(await screen.findByTestId('indexer-fallback-banner')).toHaveTextContent(
+      'External index source eth.blockscout.com failed — showing heuristic RPC results instead.',
+    );
+    expect(
+      screen.getByText(/Partial history - transactions are discovered heuristically/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('coverage-badge-toggle'));
+    expect(screen.getByTestId('coverage-badge-detail')).toHaveTextContent(
+      'external index source eth.blockscout.com failed — showing the heuristic RPC scan',
+    );
+  });
+
+  it('clears the transaction cache and refetches the list after removing the index source', async () => {
+    mocks.indexSources = {
+      sources: [
+        {
+          chainId: 1,
+          host: 'eth.blockscout.com',
+          baseUrl: 'https://eth.blockscout.com/api',
+          origin: 'db',
+        },
+      ],
+      catalog: [],
+    };
+    const txRefetch = vi.fn();
+    mocks.txRefetch = txRefetch;
+
+    renderPage();
+
+    expect(
+      await screen.findByText('Index source: eth.blockscout.com (external indexer)'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('index-source-remove'));
+    await waitFor(() => expect(mocks.removeIndexSource).toHaveBeenCalledWith(1));
+    expect(mocks.clearAddressTransactionsCache).toHaveBeenCalled();
+    expect(txRefetch).toHaveBeenCalled();
   });
 
   it('Search deeper escalates the window: 4x the effective one, passed to the tx query', async () => {

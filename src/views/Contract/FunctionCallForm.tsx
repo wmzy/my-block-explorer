@@ -28,7 +28,7 @@ import {
 } from '@/util/paramParsing';
 import { parseStateOverrideInput, toViemStateOverride } from './stateOverrideInput';
 import { argsKey } from './types';
-import { noticeBoxError, noticeBoxOk } from './styles';
+import { noticeBoxError, noticeBoxOk, noticeBoxWarn } from './styles';
 import { sendFromNodeAccount, type DevNodeKind } from '@/services/devNode';
 import { errorMessage } from '@/util/errorHandler';
 import { formatAddress } from '@/util/format';
@@ -290,6 +290,18 @@ const selectorReadStyles = css`
 const selectorWriteStyles = css`
   background: var(--haze-color-warning-subtle);
   color: var(--haze-color-warning);
+`;
+
+const guessedChipStyles = css`
+  background: var(--haze-color-warning-subtle);
+  color: var(--haze-color-warning);
+  border: 1px solid color-mix(in srgb, var(--haze-color-warning) 25%, transparent);
+`;
+
+const guessedWriteWarningStyles = css`
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.4;
 `;
 
 const badgeRowStyles = css`
@@ -609,6 +621,11 @@ export function FunctionCallForm({
         {func.interactionType}
       </span>
       <span className={selectorStyles}>{func.source}</span>
+      {func.guessed && (
+        <span className={cx(selectorStyles, guessedChipStyles)} data-testid="guessed-chip">
+          guessed
+        </span>
+      )}
     </span>
   );
 
@@ -716,6 +733,17 @@ export function FunctionCallForm({
               </Collapsible>
             </div>
           </>
+        )}
+
+        {func.guessed && func.interactionType === 'write' && (
+          <div
+            role="status"
+            className={cx(noticeBoxWarn, guessedWriteWarningStyles)}
+            data-testid="guessed-write-warning"
+          >
+            Guessed ABI — this function&apos;s signature and state mutability were inferred from
+            bytecode. Verify what it does before sending a transaction.
+          </div>
         )}
 
         <div className={formFooterStyles}>
@@ -899,6 +927,11 @@ export function FunctionCallForm({
                   })
                 : String(result)}
             </div>
+            {func.guessed && (
+              <div className={walletNoteStyles} data-testid="guessed-raw-result-note">
+                Guessed ABI has no output types — return data is raw hex.
+              </div>
+            )}
           </div>
         )}
 

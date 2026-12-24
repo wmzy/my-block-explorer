@@ -48,6 +48,17 @@ export const userRpcConfigs = duckdbTable('user_rpc_configs', {
   ...timestampColumns,
 });
 
+export const addressIndexSources = duckdbTable('address_index_sources', {
+  chainId: integer().primaryKey(),
+  baseUrl: varchar({ length: 500 }).notNull(),
+  host: varchar({ length: 255 }).notNull(),
+
+  ...timestampColumns,
+});
+
+export type AddressIndexSourceRecord = typeof addressIndexSources.$inferSelect;
+export type NewAddressIndexSource = typeof addressIndexSources.$inferInsert;
+
 export const customChains = duckdbTable('custom_chains', {
   chainId: integer().primaryKey(),
   name: varchar({ length: 255 }).notNull(),
@@ -148,6 +159,7 @@ export const contractSources = duckdbTable(
     proxy: varchar({ length: 50 }),
     implementation: address(),
     implementationAddresses: text(),
+    conflictingImplementations: text(),
     isVerified: boolean().default(false),
     verificationSource: varchar({ length: 50 }),
     verificationDate: datetime().default(sql`now()`),

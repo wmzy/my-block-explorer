@@ -22,6 +22,12 @@ function stubRpc(overrides: Partial<RpcReader> = {}): RpcReader {
     getAddressState: async () => ({ chain: CHAIN, balance: 1234500000000000000n, nonce: 42, code: '0x' }),
     getStorageAt: async () => '0x0000dead',
     callReadonly: async () => 18n,
+    getBlockNumber: async () => 19_000_000,
+    debugTrace: async () => ({}),
+    traceReplay: async () => ({}),
+    feeHistory: async () => ({}),
+    ethGetLogs: async () => [],
+    getEnsAddress: async () => null,
     ...overrides,
   };
 }
@@ -83,18 +89,26 @@ describe('MCP server over the real protocol path', () => {
     const list = await handle.client.listTools();
     const names = list.tools.map(tool => tool.name).sort();
     expect(names).toEqual([
+      'find_failures',
       'get_address_overview',
       'get_address_transactions',
       'get_block',
       'get_contract',
       'get_events',
+      'get_gas_oracle',
       'get_indexing_status',
+      'get_internal_transactions',
+      'get_state_changes',
       'get_storage_at',
+      'get_token_transfers',
       'get_transaction',
+      'get_transaction_logs',
       'health',
       'list_chains',
       'read_contract',
+      'resolve_ens_name',
       'search',
+      'trace_transaction',
     ]);
     for (const tool of list.tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);

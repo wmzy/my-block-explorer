@@ -1,6 +1,7 @@
 import type { Abi } from 'viem';
 
 import { fetchContractAbi } from '@/services/contracts';
+import { detectedProxyImplementations } from '@/util/proxyDetection';
 import { createTtlLruCache } from '@/util/ttlLruCache';
 import {
   abiHasFunctionSelector,
@@ -25,6 +26,7 @@ type ResolveTraceAbiOptions = {
 };
 
 const MAX_CONCURRENCY = 4;
+const MAX_IMPLEMENTATION_CANDIDATES = 10;
 const LOOKUP_LABEL = 'Trace ABI lookup';
 
 const cache = createTtlLruCache<readonly TraceAbiCandidate[]>({
@@ -76,10 +78,17 @@ const fetchCandidates = async (
     ownAbi === null || selectors.some(selector => !abiHasFunctionSelector(ownAbi, selector));
   if (candidates.length === 0 || uncovered) {
     const detected = await resolveProxyImplementation(chainId, address).catch(() => null);
-    const implementation = detected?.implementation ?? null;
-    if (implementation !== null) {
-      const implResponse = await fetchContractAbi(chainId, implementation).catch(() => undefined);
-      const implAbi = parseAbiList(implResponse?.abi);
+    const implementations = detectedProxyImplementations(detected).slice(
+      0,
+      MAX_IMPLEMENTATION_CANDIDATES,
+    );
+    const implResponses = await Promise.all(
+      implementations.map(implementation =>
+        fetchContractAbi(chainId, implementation).catch(() => undefined),
+      ),
+    );
+    implementations.forEach((implementation, index) => {
+      const implAbi = parseAbiList(implResponses[index]?.abi);
       if (implAbi !== null && hasFunctionItem(implAbi)) {
         candidates.push({
           abi: implAbi,
@@ -87,7 +96,7 @@ const fetchCandidates = async (
           label: `implementation ${truncatedAddress(implementation)}`,
         });
       }
-    }
+    });
   }
 
   if (candidates.length === 0) {

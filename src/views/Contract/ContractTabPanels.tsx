@@ -179,19 +179,16 @@ export function ContractTabPanels({
         />
       )}
 
-      {activeTab === 'interact' &&
-        (abiLocked && revokeIntent === null ? (
-          abiUnlockHint()
-        ) : (
-          <ContractInteract
-            chainId={currentChainId}
-            contractAddress={address}
-            contractSource={contractSource}
-            contractTarget={isProxy ? contractTarget : undefined}
-            abiOverride={serverAbiUnavailable && customAbiRaw ? customAbiRaw : undefined}
-            revoke={revokeIntent}
-          />
-        ))}
+      {activeTab === 'interact' && (
+        <ContractInteract
+          chainId={currentChainId}
+          contractAddress={address}
+          contractSource={contractSource}
+          contractTarget={isProxy ? contractTarget : undefined}
+          abiOverride={serverAbiUnavailable && customAbiRaw ? customAbiRaw : undefined}
+          revoke={revokeIntent}
+        />
+      )}
     </>
   );
 }

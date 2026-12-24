@@ -50,9 +50,18 @@ import {
   type ContractCreationInfo,
 } from '@/services/ContractSourceService';
 import { checksumAddress } from '@/util/address';
+import type { DetectedProxySignal } from '@/util/proxyDetection';
 import type { Address } from 'viem';
 
 describe('ContractSourceService - Proxy Detection', () => {
+  const EIP1967_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
+  const EIP1822_SLOT = '0xc5f16f0fcc639fa48a6947836d9850f504798523bf8c9a3a87d5876cf622bcf7';
+  const ZERO_SLOT = '0x0000000000000000000000000000000000000000000000000000000000000000';
+  const SAFE_BYTECODE =
+    '0x608060405273ffffffffffffffffffffffffffffffffffffffff60005416a619486e5c60da1b';
+  const PLAIN_BYTECODE = '0x608060405234801561001057600080fd5b50';
+  const slotValue = (address: string) => `0x${'0'.repeat(24)}${address.slice(2).toLowerCase()}`;
+
   let contractSourceService: ContractSourceService;
   let mockClient: any;
 
@@ -130,6 +139,7 @@ describe('ContractSourceService - Proxy Detection', () => {
       const chainId = 1;
 
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
 
       mockClient.getStorageAt
         .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000')
@@ -161,6 +171,7 @@ describe('ContractSourceService - Proxy Detection', () => {
       const chainId = 1;
 
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
 
       mockClient.getStorageAt
         .mockResolvedValueOnce('0x0000000000000000000000000000000000000000000000000000000000000000')
@@ -221,7 +232,9 @@ describe('ContractSourceService - Proxy Detection', () => {
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
       );
-      mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
+      mockClient.getCode.mockResolvedValue(
+        '0x608060405234801561001057600080fd5b50635c60da1b60005260206000f3',
+      );
 
       mockClient.readContract.mockResolvedValue(implementationAddress);
 
@@ -247,7 +260,7 @@ describe('ContractSourceService - Proxy Detection', () => {
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
       );
-      mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
+      mockClient.getCode.mockResolvedValue(SAFE_BYTECODE);
 
       mockClient.readContract
         .mockRejectedValueOnce(new Error('execution reverted'))
@@ -259,7 +272,7 @@ describe('ContractSourceService - Proxy Detection', () => {
 
       expect(result).toEqual({
         isProxy: true,
-        proxyType: 'unknown',
+        proxyType: 'gnosis-safe',
         implementationAddress: checksumAddress(masterCopyAddress),
       });
       expect(mockClient.readContract).toHaveBeenCalledWith(
@@ -274,11 +287,202 @@ describe('ContractSourceService - Proxy Detection', () => {
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
       );
-      mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
+      mockClient.getCode.mockResolvedValue(SAFE_BYTECODE);
 
       mockClient.readContract.mockResolvedValueOnce('0xdeadbeef').mockResolvedValueOnce(undefined);
 
       vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: false,
+      });
+    });
+
+    it('maps the EIP-1822 PROXIABLE slot to uups', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+      const chainId = 1;
+
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
+      mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) =>
+        slot === EIP1822_SLOT ? slotValue(implementationAddress) : ZERO_SLOT,
+      );
+      mockClient.readContract.mockResolvedValue(undefined);
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'uups',
+        implementationAddress: checksumAddress(implementationAddress),
+      });
+    });
+
+    it('detects clones-with-immutable-args bytecode as eip1167', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+      const chainId = 1;
+      const cwiaBytecode =
+        `0x363d3d373d3d3d363d73${implementationAddress.slice(2)}` +
+        '5af43d82803e903d91602b57fd5bf3aabb';
+
+      mockClient.getCode.mockResolvedValue(cwiaBytecode);
+      mockClient.getStorageAt.mockResolvedValue(ZERO_SLOT);
+      mockClient.readContract.mockResolvedValue(undefined);
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'eip1167',
+        implementationAddress: checksumAddress(implementationAddress),
+      });
+    });
+
+    it('detects an EIP-7702 delegation designator as eip7702', async () => {
+      const delegatedEoa = '0x1234567890123456789012345678901234567890';
+      const delegateAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+      const chainId = 1;
+
+      mockClient.getCode.mockResolvedValue(`0xef0100${delegateAddress.slice(2).toLowerCase()}`);
+      mockClient.getStorageAt.mockResolvedValue(ZERO_SLOT);
+      mockClient.readContract.mockResolvedValue(undefined);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, delegatedEoa);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'eip7702',
+        implementationAddress: checksumAddress(delegateAddress),
+      });
+    });
+
+    it('collects diamond facets via facetAddresses()', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const chainId = 1;
+      const F0 = '0xfac0000000000000000000000000000000000000';
+      const F1 = '0xfac1111111111111111111111111111111111111';
+
+      mockClient.getCode.mockResolvedValue(
+        '0x608060405234801561001057600080fd5b506352ef6b2c60005260206000f3',
+      );
+      mockClient.getStorageAt.mockResolvedValue(ZERO_SLOT);
+      mockClient.readContract.mockImplementation(
+        async ({ functionName }: { functionName: string }) =>
+          functionName === 'facetAddresses' ? [F0, F1] : undefined,
+      );
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'diamond',
+        implementationAddress: checksumAddress(F0),
+        implementationAddresses: [checksumAddress(F0), checksumAddress(F1)],
+      });
+    });
+
+    it('reports conflicting implementation signals when storage slots disagree', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const chainId = 1;
+      const impl1967 = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+      const impl1822 = '0xd9db270c1b5e3bd161e8c8503c55ceabee709552';
+
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
+      mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) => {
+        if (slot === EIP1967_SLOT) return slotValue(impl1967);
+        if (slot === EIP1822_SLOT) return slotValue(impl1822);
+        return ZERO_SLOT;
+      });
+      mockClient.readContract.mockResolvedValue(undefined);
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'transparent',
+        implementationAddress: checksumAddress(impl1967),
+        conflictingImplementations: [
+          {
+            kind: 'eip1967',
+            via: 'storage-slot',
+            implementation: checksumAddress(impl1967),
+            slot: EIP1967_SLOT,
+          },
+          {
+            kind: 'eip1822',
+            via: 'storage-slot',
+            implementation: checksumAddress(impl1822),
+            slot: EIP1822_SLOT,
+          },
+        ],
+      });
+    });
+
+    it('treats agreeing implementations as one proxy with no conflicts', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const chainId = 1;
+      const implementationAddress = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
+      mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) =>
+        slot === EIP1967_SLOT || slot === EIP1822_SLOT
+          ? slotValue(implementationAddress)
+          : ZERO_SLOT,
+      );
+      mockClient.readContract.mockResolvedValue(undefined);
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'transparent',
+        implementationAddress: checksumAddress(implementationAddress),
+      });
+    });
+
+    it('falls back to slot 0 when a Safe-shaped proxy masterCopy() getter fails', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const chainId = 1;
+      const singleton = '0xd9db270c1b5e3bd161e8c8503c55ceabee709552';
+
+      mockClient.getCode.mockResolvedValue(SAFE_BYTECODE);
+      mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) =>
+        slot === ZERO_SLOT ? slotValue(singleton) : ZERO_SLOT,
+      );
+      mockClient.readContract.mockRejectedValue(new Error('execution reverted'));
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockResolvedValue(true);
+
+      const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
+
+      expect(result).toEqual({
+        isProxy: true,
+        proxyType: 'gnosis-safe',
+        implementationAddress: checksumAddress(singleton),
+      });
+    });
+
+    it('filters an implementation candidate that fails the contract check', async () => {
+      const proxyAddress = '0x1234567890123456789012345678901234567890';
+      const chainId = 1;
+      const candidate = '0xef6958d7067013251100ce96a1181f7398ad52b5';
+
+      mockClient.getCode.mockResolvedValue(PLAIN_BYTECODE);
+      mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) =>
+        slot === EIP1967_SLOT ? slotValue(candidate) : ZERO_SLOT,
+      );
+      mockClient.readContract.mockResolvedValue(undefined);
+      vi.spyOn(contractSourceService as any, 'isContractAddress').mockImplementation(
+        (async (_chainId: number, address: string) =>
+          address.toLowerCase() !== candidate.toLowerCase()) as any,
+      );
 
       const result = await (contractSourceService as any).detectProxy(chainId, proxyAddress);
 
@@ -780,6 +984,289 @@ describe('ContractSourceService - not-a-contract gate & facet persistence', () =
       expect(result).not.toBeNull();
       expect(result?.implementationAddresses).toBeUndefined();
     });
+  });
+});
+
+describe('ContractSourceService - proxy conflicts & EIP-7702 delegation', () => {
+  const chainId = 1;
+  const contractAddress = '0xabc2222222222222222222222222222222222222' as Address;
+  const delegatedEoa = '0xabc3333333333333333333333333333333333333' as Address;
+  const implA = '0x1111111111111111111111111111111111111111' as Address;
+  const implB = '0x2222222222222222222222222222222222222222' as Address;
+  const delegateAddress = '0x3333333333333333333333333333333333333333' as Address;
+  const EIP1967_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
+  const EIP1822_SLOT = '0xc5f16f0fcc639fa48a6947836d9850f504798523bf8c9a3a87d5876cf622bcf7';
+  const ZERO_SLOT = `0x${'0'.repeat(64)}`;
+  const slotValue = (address: Address) => `0x${'0'.repeat(24)}${address.slice(2).toLowerCase()}`;
+  const conflicts: DetectedProxySignal[] = [
+    { kind: 'eip1967', via: 'storage-slot', implementation: implA, slot: EIP1967_SLOT },
+    { kind: 'eip1822', via: 'storage-slot', implementation: implB, slot: EIP1822_SLOT },
+  ];
+
+  let service: ContractSourceService;
+  let mockClient: {
+    getCode: ReturnType<typeof vi.fn>;
+    getStorageAt: ReturnType<typeof vi.fn>;
+    readContract: ReturnType<typeof vi.fn>;
+  };
+  let selectQueue: Array<Array<unknown>>;
+  let insertValues: Array<Record<string, unknown>>;
+  let updateSets: Array<Record<string, unknown>>;
+
+  const jsonResponse = (payload: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => payload,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mockClient = {
+      getCode: vi.fn(),
+      getStorageAt: vi.fn(),
+      readContract: vi.fn(),
+    };
+    mockGetClient.mockResolvedValue(mockClient);
+
+    selectQueue = [];
+    insertValues = [];
+    updateSets = [];
+
+    mockDb.select.mockImplementation(() => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => (selectQueue.length > 0 ? selectQueue.shift() : []),
+        }),
+      }),
+    }));
+    mockDb.insert.mockImplementation(() => ({
+      values: (v: Record<string, unknown>) => {
+        insertValues.push(v);
+        return { onConflictDoUpdate: async () => undefined };
+      },
+    }));
+    mockDb.delete.mockImplementation(() => ({ where: async () => undefined }));
+    (mockDb as Record<string, unknown>).update = vi.fn(() => ({
+      set: (v: Record<string, unknown>) => {
+        updateSets.push(v);
+        return { where: async () => undefined };
+      },
+    }));
+
+    service = new ContractSourceService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('persists detected conflicts through saveProxyInfo and returns them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) => {
+        const s = String(url);
+        if (s.includes('sourcify.dev') && s.toLowerCase().includes(contractAddress.toLowerCase())) {
+          return jsonResponse({
+            match: 'match',
+            abi: [],
+            compilation: { name: 'Proxied', compilerVersion: 'v0.8.20' },
+            sources: { 'Proxied.sol': { content: 'contract Proxied {}' } },
+          });
+        }
+        return { ok: false, status: 404 };
+      }),
+    );
+    mockClient.getCode.mockResolvedValue('0x608060405234801561001057600080fd5b50');
+    mockClient.getStorageAt.mockImplementation(async ({ slot }: { slot: string }) => {
+      if (slot === EIP1967_SLOT) return slotValue(implA);
+      if (slot === EIP1822_SLOT) return slotValue(implB);
+      return ZERO_SLOT;
+    });
+    mockClient.readContract.mockResolvedValue(undefined);
+
+    const result = await service.getContractSource(chainId, contractAddress);
+
+    expect(result?.isProxy).toBe(true);
+    expect(result?.proxyType).toBe('transparent');
+    expect(result?.implementationAddress).toBe(checksumAddress(implA));
+    expect(result?.conflictingImplementations).toEqual(conflicts);
+    expect(updateSets[0]).toMatchObject({
+      proxy: 'transparent',
+      implementation: checksumAddress(implA),
+      implementationAddresses: null,
+      conflictingImplementations: JSON.stringify(conflicts),
+    });
+  });
+
+  it('writes conflicts in saveToDatabase and reads them back via getStoredSource', async () => {
+    await (service as any).saveToDatabase({
+      chainId,
+      address: contractAddress,
+      sourceCode: '// proxy',
+      abi: '[]',
+      verificationStatus: 'verified',
+      verificationSource: 'sourcify',
+      lastChecked: new Date(),
+      isProxy: true,
+      proxyType: 'transparent',
+      implementationAddress: implA,
+      conflictingImplementations: conflicts,
+    });
+    expect(insertValues[0]?.conflictingImplementations).toBe(JSON.stringify(conflicts));
+
+    selectQueue.push([{ ...insertValues[0] }]);
+    const read = await service.getStoredSource(chainId, contractAddress);
+
+    expect(read?.conflictingImplementations).toEqual(conflicts);
+    expect(read?.implementationAddress).toBe(checksumAddress(implA));
+    expect(read?.proxyType).toBe('transparent');
+  });
+
+  it('ignores malformed conflict entries instead of failing the read', async () => {
+    selectQueue.push([
+      {
+        chainId,
+        address: contractAddress,
+        sourceCode: '// proxy',
+        sourceFiles: null,
+        abi: '[]',
+        contractName: null,
+        compilerVersion: null,
+        optimizationUsed: null,
+        runs: null,
+        constructorArguments: null,
+        evmVersion: null,
+        proxy: 'transparent',
+        implementation: implA,
+        implementationAddresses: null,
+        conflictingImplementations: JSON.stringify([
+          { kind: 'not-a-kind', via: 'storage-slot', implementation: implA },
+          { kind: 'eip1967', via: 'not-a-via', implementation: implA },
+          { kind: 'eip1967', via: 'storage-slot', implementation: 'not-an-address' },
+          {
+            kind: 'eip1967',
+            via: 'storage-slot',
+            implementation: implB,
+            slot: EIP1967_SLOT,
+            inferred: true,
+          },
+        ]),
+        isVerified: false,
+        verificationSource: 'unknown',
+        verificationDate: null,
+        lastUpdated: new Date(),
+      },
+    ]);
+
+    const read = await service.getStoredSource(chainId, contractAddress);
+
+    expect(read?.conflictingImplementations).toEqual([
+      {
+        kind: 'eip1967',
+        via: 'storage-slot',
+        implementation: implB,
+        slot: EIP1967_SLOT,
+        inferred: true,
+      },
+    ]);
+  });
+
+  it('leaves facet and conflict columns untouched when saveProxyInfo gets no extras', async () => {
+    await (service as any).saveProxyInfo(chainId, contractAddress, 'transparent', implA);
+
+    expect(updateSets).toHaveLength(1);
+    expect(updateSets[0]).not.toHaveProperty('implementationAddresses');
+    expect(updateSets[0]).not.toHaveProperty('conflictingImplementations');
+  });
+
+  it('carries cached conflicts when reusing cached proxy info', async () => {
+    selectQueue.push(
+      [
+        {
+          chainId,
+          address: contractAddress,
+          sourceCode: '// verified proxy',
+          sourceFiles: null,
+          abi: '[]',
+          contractName: 'Proxied',
+          compilerVersion: 'v0.8.20',
+          optimizationUsed: null,
+          runs: null,
+          constructorArguments: null,
+          evmVersion: null,
+          proxy: 'transparent',
+          implementation: checksumAddress(implA),
+          implementationAddresses: null,
+          conflictingImplementations: JSON.stringify(conflicts),
+          isVerified: true,
+          verificationSource: 'sourcify',
+          verificationDate: new Date(),
+          lastUpdated: new Date(),
+        },
+      ],
+      [],
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 404 })),
+    );
+    mockClient.getCode.mockResolvedValue('0x');
+
+    const result = await service.getContractSource(chainId, contractAddress);
+
+    expect(result?.conflictingImplementations).toEqual(conflicts);
+    expect(result?.implementationContract).toBeUndefined();
+    expect(updateSets[0]?.conflictingImplementations).toBe(JSON.stringify(conflicts));
+  });
+
+  it('reads an EIP-7702 delegated EOA via its delegate implementation', async () => {
+    const designator = `0xef0100${delegateAddress.slice(2).toLowerCase()}`;
+    mockClient.getCode.mockImplementation(async ({ address }: { address: string }) =>
+      address.toLowerCase() === delegatedEoa.toLowerCase()
+        ? designator
+        : '0x608060405234801561001057600080fd5b50',
+    );
+    mockClient.getStorageAt.mockResolvedValue(ZERO_SLOT);
+    mockClient.readContract.mockRejectedValue(new Error('execution reverted'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) => {
+        const s = String(url);
+        if (s.includes('sourcify.dev') && s.toLowerCase().includes(delegateAddress.toLowerCase())) {
+          return jsonResponse({
+            match: 'match',
+            abi: [{ type: 'function', name: 'ping', inputs: [], outputs: [] }],
+            compilation: { name: 'Delegate', compilerVersion: 'v0.8.20' },
+            sources: { 'Delegate.sol': { content: 'contract Delegate {}' } },
+          });
+        }
+        return { ok: false, status: 404 };
+      }),
+    );
+
+    const result = await service.getContractSource(chainId, delegatedEoa);
+
+    expect(result).not.toBeNull();
+    expect(result?.isProxy).toBe(true);
+    expect(result?.proxyType).toBe('eip7702');
+    expect(result?.implementationAddress).toBe(delegateAddress);
+    expect(result?.verificationStatus).toBe('unverified');
+    expect(result?.verificationSource).toBe('unknown');
+    expect(result?.sourceCode).toBe('');
+    expect(result?.abi).toBe('[]');
+    expect(result?.implementationContract?.address).toBe(delegateAddress);
+    expect(result?.implementationContract?.name).toBe('Delegate');
+    expect(result?.implementationContract?.verificationStatus).toBe('verified');
+    expect(result?.implementationContract?.implementationContract).toBeUndefined();
+    expect(
+      insertValues.some(
+        row =>
+          row.address === delegatedEoa &&
+          row.proxy === 'eip7702' &&
+          row.implementation === delegateAddress,
+      ),
+    ).toBe(true);
   });
 });
 

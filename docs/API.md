@@ -13,7 +13,8 @@ files are the source of truth.
   env. 🔐 **Opt-in tier** (`requireAdminTokenIfConfigured` — enforced only when
   `ADMIN_TOKEN` is set; without it requests pass through, keeping the
   zero-config local trust model): event-range mutations,
-  `POST`/`DELETE /api/rpc-configs`, contract `clear-cache`, storage-layout cache
+  `POST`/`DELETE /api/rpc-configs`, `POST`/`DELETE /api/index-sources`,
+  contract `clear-cache`, storage-layout cache
   delete, and `open-in-ide` — all non-destructive or regenerative operations
   (dropped caches re-fetch from upstream; the IDE endpoint only builds a URL),
   so a token-less local session stays fully functional. 🔒 **Fail-closed tier**
@@ -240,6 +241,34 @@ token (verified against the server on save).
 
 🔐 = `requireAdminTokenIfConfigured` (enforced only when `ADMIN_TOKEN` is set);
 🔒 = `requireAdminToken` (fail-closed). See the Auth bullet at the top.
+
+## Address-history index sources
+
+Per chain, address-history reads can use an external Etherscan-compatible
+index source (`module=account&action=txlist`) instead of the RPC heuristic.
+Only the source **configuration** is stored (DuckDB `address_index_sources`);
+external indexed history is **never persisted** — every address-history read
+asks the configured source live. An indexed answer carries
+`source: { kind: "indexer", host }` with `coverage: "partial"` (external
+coverage is never reported as complete); when the source fails or answers
+outside the contract the RPC heuristic is served with
+`indexerFallback: { host }` so clients can say the external source failed.
+**Probe-first**: `POST` probes the endpoint before storing; an endpoint that
+does not answer the txlist contract (HTTP error, non-JSON, NOTOK envelope) is
+rejected with `422 probe_failed` and nothing is written. `baseUrl` is redacted
+for untrusted readers exactly like RPC overrides; `GET` also returns the
+shipped `catalog` of keyless public endpoints (directory only, no bundled
+explorer data). A chain's `INDEXER_TX_APIS` env entry (`origin: "env"`) stays
+in effect only while no DB row exists for that chain.
+
+| Method & path                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/index-sources`                | List effective sources (`chainId`, `host`, `baseUrl`, `urlRedacted`, `origin: "db" \| "env"`, `updatedAt` for DB rows) + `catalog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `POST /api/index-sources`               | 🔐 Upsert `{ chainId, url, address? }`. Validation: `chainId` a positive integer (built-in chain NOT required), `url` an absolute http(s) URL with no embedded credentials, `address` (when present) a valid `0x`-prefixed address — violations → `400` (`missing_fields` / `invalid_chain_id` / `invalid_url` / `invalid_address` / `invalid_json`). The endpoint is probed first: failure → `422 probe_failed` (nothing stored). Response: `{ success: true, action: "created" \| "replaced" }`; cached address-history results are cleared |
+| `DELETE /api/index-sources/:chainId`    | 🔐 Remove the DB-configured source and clear cached address-history results → `{ success: true }`. `404 not_found` when none is configured; `409 managed_by_env` when the chain's source comes from `INDEXER_TX_APIS` (remove it there)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+🔐 = `requireAdminTokenIfConfigured` (enforced only when `ADMIN_TOKEN` is set).
+Writes are rate-limited to 5/min · burst 2.
 
 ## Debug
 

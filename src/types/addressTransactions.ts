@@ -45,5 +45,6 @@ export const addressTransactionPageSchema = z.looseObject({
   source: z
     .object({ kind: z.literal('indexer'), host: z.string() })
     .optional(),
+  indexerFallback: z.object({ host: z.string() }).optional(),
   deepScan: z.unknown().optional(),
 });

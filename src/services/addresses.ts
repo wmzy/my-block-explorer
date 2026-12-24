@@ -18,6 +18,7 @@ type AddressTransactionPage = {
   coverage?: TxCoverage;
   reason?: TxUnavailabilityReason;
   source?: { kind: 'indexer'; host: string };
+  indexerFallback?: { host: string };
   searchWindowBlocks?: number;
   window?: number;
   filtersApplied?: AddressTxFilters;
@@ -106,4 +107,10 @@ export function useAddressTransactions(
   filters?: AddressTxFilters,
 ) {
   return useAddressTransactionsQuery([chainId, address, limit, offset, searchWindow, filters]);
+}
+
+/** Drops every cached address transaction page — call when the address-history index source
+ * changes, so a list never mixes pages from two sources. */
+export function clearAddressTransactionsCache(): void {
+  addressTransactionsCache.clear();
 }

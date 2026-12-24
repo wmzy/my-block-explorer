@@ -183,7 +183,8 @@ class StorageLayoutService {
             contract: '',
             label: `var_${index}`,
             offset: record.offset,
-            slot: record.slot,
+            // evmole 0.9.3 returns hex slot strings (e.g. "0000…0001"); StorageMember models the slot as a numeric string.
+            slot: record.slot as `${number}`,
             type: typeKey,
           };
         },

@@ -45,6 +45,38 @@ declare module 'storage-layout-fetcher' {
 }
 
 declare module 'evmole' {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  export function contractInfo(bytecode: string, options?: { storage?: boolean }): any;
+  export type ContractInfoOptions = {
+    storage?: boolean;
+    selectors?: boolean;
+    arguments?: boolean;
+    stateMutability?: boolean;
+  };
+
+  export type ContractFunction = {
+    /** 4-byte selector as hex without the 0x prefix, e.g. 'aabbccdd'. */
+    selector: string;
+    bytecodeOffset?: number;
+    /** 'abi' when reached through the selector dispatch table, else 'fallback'. */
+    dispatch?: string;
+    /** Canonical comma-joined argument types, e.g. 'address,uint256'. */
+    arguments?: string;
+    stateMutability?: string;
+  };
+
+  export type StorageRecord = {
+    slot: string;
+    offset: number;
+    type: string;
+    reads?: string[];
+    writes?: string[];
+  };
+
+  export type ContractInfo = {
+    functions?: ContractFunction[];
+    storage?: StorageRecord[];
+    transientStorage?: StorageRecord[];
+  };
+
+  // evmole rejects a missing options object at runtime.
+  export function contractInfo(bytecode: string, options: ContractInfoOptions): ContractInfo;
 }

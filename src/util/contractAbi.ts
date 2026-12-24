@@ -6,6 +6,9 @@ export type FunctionSource = 'proxy' | 'impl';
 export type EnhancedContractFunction = ContractFunction & {
   interactionType: 'read' | 'write';
   source: FunctionSource;
+  // True when the ABI entry was inferred from bytecode (unverified contract),
+  // not read from a verified or user-pasted ABI.
+  guessed?: boolean;
 };
 
 export const isReadFunction = (func: Pick<ContractFunction, 'stateMutability'>): boolean =>

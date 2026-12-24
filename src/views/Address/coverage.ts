@@ -16,6 +16,8 @@ export type AddressCoverageInputs = {
     readonly reason?: string;
     readonly searchWindowBlocks?: number;
     readonly deepScanCoverage?: 'complete' | null;
+    readonly sourceHost?: string;
+    readonly indexerFallbackHost?: string;
   };
   readonly transfersScan: {
     readonly scanned: boolean;
@@ -74,6 +76,8 @@ const txHistorySource = ({
   reason,
   searchWindowBlocks,
   deepScanCoverage,
+  sourceHost,
+  indexerFallbackHost,
 }: AddressCoverageInputs['txHistory']): CoverageSource => {
   if (failed) {
     return {
@@ -89,6 +93,12 @@ const txHistorySource = ({
   }
   if (loading) {
     return { level: 'partial', detail: 'Transaction history: heuristic scan running…' };
+  }
+  if (sourceHost !== undefined) {
+    return {
+      level: 'discovered',
+      detail: `Transaction history: indexed by ${sourceHost} (external index source) — partial coverage; completeness cannot be verified locally`,
+    };
   }
   if (deepScanCoverage === 'complete') {
     return {
@@ -110,6 +120,14 @@ const txHistorySource = ({
         level: 'partial',
         detail:
           'Transaction history: no outgoing transactions found (nonce is 0) — incoming activity is undetectable without a full indexer',
+      };
+    }
+    if (indexerFallbackHost !== undefined) {
+      return {
+        level: 'partial',
+        detail: `Transaction history: external index source ${indexerFallbackHost} failed — showing the heuristic RPC scan within ${windowPhrase(
+          searchWindowBlocks,
+        )} — token transfers and internal transfers live in their own tabs and are not included`,
       };
     }
     return {

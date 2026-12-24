@@ -27,7 +27,7 @@ The complete list of env vars read by the code (grep `process.env` in `src/` —
 | `ALLOW_INSECURE_START`       | `src/startupChecks.ts`            | unset                         | `1` accepts the fatal startup posture (non-loopback bind + `ENABLE_DEBUG_API=1`) and starts anyway; the loud warning still fires |
 | `SERVE_STATIC_DIR`           | `src/server.ts`, `src/middleware/og-meta.ts` | CLI auto-detects packaged `dist/client` | SPA directory served by the API process (one origin; per-route og/twitter meta injected for JS-less requests). The CLI resolves the packaged build automatically; an explicit value wins, and an embedding caller can pass `serveStaticDir: null` to stay API-only |
 | `CORS_ALLOWED_ORIGINS`       | `src/middleware/cors-origins.ts`  | unset                         | Comma-separated extra allowed CORS origins, on top of loopback (always allowed) and `FRONTEND_URL`; re-read per request |
-| `INDEXER_TX_APIS`            | `src/config/indexedSources.ts`    | unset (RPC heuristic only)    | Opt-in indexed address-history sources, per chain: a JSON object `{ "<chainId>": "<Etherscan-compatible base URL>" }` (e.g. `{"1":"https://eth.blockscout.com"}`). Must speak `module=account&action=txlist`; any failure falls back to the RPC heuristic, and the UI labels the source host. Addresses are sent to that provider only when configured |
+| `INDEXER_TX_APIS`            | `src/config/indexedSources.ts`    | unset (RPC heuristic only)    | Opt-in indexed address-history sources, per chain: a JSON object `{ "<chainId>": "<Etherscan-compatible base URL>" }` (e.g. `{"1":"https://eth.blockscout.com/api"}` — the base must point at the `txlist` endpoint root, not the site root). Must speak `module=account&action=txlist`; any failure falls back to the RPC heuristic, and the UI labels the source host. A source stored in the app (`POST /api/index-sources`, `address_index_sources` table) wins for its chain; the env entry applies only while no DB row exists. External indexed history is never persisted. Addresses are sent to that provider only when configured |
 | `ARTIFACT_DIRS`              | `src/services/ArtifactVerifyService.ts` | unset                   | Comma-separated build-artifact directories (Foundry `out/`, Hardhat `artifacts/build-info`) scanned at startup and on `POST /api/ops/artifacts/rescan`. Each artifact is compiled with the official solc build and matched against deployments on chain 31337 plus user-configured chains; only a runtime-bytecode match is persisted (`verificationSource: 'artifact'`), unmatched/failed items stay in the ops summary. Foundry dirs need `foundry.toml` at or above them |
 | `RATE_LIMIT_DISABLED`        | `src/middleware/rate-limit.ts`    | unset                         | `1` disables the token-bucket rate limiters on the recomputation-heavy endpoints (CSV export, transfer sweeps, contract interaction) |
 | `EXPLORER_API_URL`           | `src/mcp/cli.ts`                  | `http://127.0.0.1:8201`       | Backend REST origin for the MCP CLI (`my-block-explorer-mcp`) — see [MCP.md](./MCP.md) |
@@ -77,6 +77,29 @@ browser)"** field that supplies the `x-admin-token` header
 with `ADMIN_TOKEN` unset the writes pass through (zero-config local session);
 with it set, the header must match (timing-safe compare). Effective RPC URL =
 user override if present, else the viem chain default (`getEffectiveRpcUrl`).
+
+## Address-history index sources
+
+Per-chain external address-history sources are configured in the **database**
+(`address_index_sources` table — configuration only; external indexed history
+is never stored) from the address page's Transactions tab ("Add index source")
+or through the API:
+
+```
+GET    /api/index-sources                 (open — sources + shipped catalog; baseUrl redacted for untrusted origins)
+POST   /api/index-sources                 (admin)  { chainId, url, address? } — probes the endpoint before storing
+DELETE /api/index-sources/:chainId        (admin)
+```
+
+The address page shows the built-in directory of keyless public endpoints
+(Blockscout instances, Routescan free tier — `src/config/indexSourceCatalog.ts`,
+directory only, no bundled data; ADR-0010). Enabling a suggestion or a custom
+URL warns that addresses on that chain will be sent to that host; the server
+probes `module=account&action=txlist` first and refuses to store an endpoint
+that fails the probe (422 `probe_failed`). Indexed answers are labelled with
+their host and stay `partial`; a failing source falls back to the RPC heuristic
+and the page says so. `INDEXER_TX_APIS` remains supported as an env fallback
+for chains with no stored row (a stored row wins).
 
 ## Frontend backend-selection state
 
