@@ -10,6 +10,7 @@ import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { getChainInfo, isChainSupported } from '@/config/chains';
 import { readRememberedChainId } from '@/views/Home/Landing';
+import { t, useLocale } from '@/i18n';
 
 const page = css`
   max-width: 640px;
@@ -40,10 +41,11 @@ function isNotAContractError(error: unknown): error is ApiError {
 }
 
 export default function RouterError({ error }: { error: unknown }) {
+  useLocale();
   const text = errorMessage(error);
 
-  const { handleRetryConnection, retryingConnection } = useReconnectRefetch(
-    () => window.location.reload(),
+  const { handleRetryConnection, retryingConnection } = useReconnectRefetch(() =>
+    window.location.reload(),
   );
 
   const matched: ReturnType<typeof useMatched> | undefined = useMatched();
@@ -63,21 +65,20 @@ export default function RouterError({ error }: { error: unknown }) {
       <div className={page}>
         <Card variant="outlined">
           <CardContent>
-            <Title level={3}>This address is not a contract</Title>
+            <Title level={3}>{t('routerError.notAContract.title')}</Title>
             <p className={message}>{text}</p>
-            <p>
-              It holds no on-chain code on {targetChainName} — it is an externally owned account (or
-              has none deployed). Open it as a regular address instead.
-            </p>
+            <p>{t('routerError.notAContract.body', { chain: targetChainName })}</p>
             {address !== undefined && (
               <p>
                 <TypedLink to={`/chain/${targetChainId}/address/${address}`}>
-                  View as address →
+                  {t('routerError.notAContract.viewAsAddress')}
                 </TypedLink>
               </p>
             )}
             <p>
-              <TypedLink to={`/chain/${targetChainId}`}>Back to {targetChainName}</TypedLink>
+              <TypedLink to={`/chain/${targetChainId}`}>
+                {t('common.backToChain', { chain: targetChainName })}
+              </TypedLink>
             </p>
           </CardContent>
         </Card>
@@ -104,13 +105,15 @@ export default function RouterError({ error }: { error: unknown }) {
     <div className={page}>
       <Card variant="outlined">
         <CardContent>
-          <Title level={3}>Something went wrong</Title>
+          <Title level={3}>{t('common.somethingWentWrong')}</Title>
           <p className={message}>{text}</p>
           <p>
-            <Button onClick={() => window.location.reload()}>Try again</Button>
+            <Button onClick={() => window.location.reload()}>{t('common.tryAgain')}</Button>
           </p>
           <p>
-            <TypedLink to={`/chain/${targetChainId}`}>Back to {targetChainName}</TypedLink>
+            <TypedLink to={`/chain/${targetChainId}`}>
+              {t('common.backToChain', { chain: targetChainName })}
+            </TypedLink>
           </p>
         </CardContent>
       </Card>

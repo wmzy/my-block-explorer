@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { panelEnterBase } from '@/components/ui/motion';
 import { CopyButton, copyButtonBase } from '@/components/ui/CopyButton';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 type SetupRequiredScreenProps = {
   error: string | null;
@@ -328,6 +330,7 @@ export function SetupRequiredScreen({
   onClose,
   isHttpsPage = document.location.protocol === 'https:',
 }: SetupRequiredScreenProps) {
+  useLocale();
   const [packageManager, setPackageManager] = useState<PackageManager>('npx');
   const [url, setUrl] = useState('');
 
@@ -376,33 +379,29 @@ export function SetupRequiredScreen({
         <header className={headerSectionStyle}>
           {onClose && (
             <Button variant="secondary" size="sm" className={backToAppStyle} onClick={onClose}>
-              ← Back to explorer
+              {t('setup.backToExplorer')}
             </Button>
           )}
-          <h1 className={titleStyle}>Block Explorer Setup</h1>
-          <p className={descriptionStyle}>
-            No local API service detected. Start a local service or connect to a remote endpoint.
-          </p>
+          <h1 className={titleStyle}>{t('setup.title')}</h1>
+          <p className={descriptionStyle}>{t('setup.description')}</p>
         </header>
 
         {isHttpsPage && (
           <Alert variant="warning" className={httpsNoticeStyle}>
-            This page is served over HTTPS, so the automatic scan of local ports may be blocked by
-            the browser (this varies by browser; Safari blocks it). Entering{' '}
-            <code>http://localhost:8201</code> in the API URL field usually works in Chrome and
-            Firefox. On Safari, run the frontend locally instead (<code>pnpm dev</code>).
+            {richMessage('setup.httpsNotice', {
+              url: <code>http://localhost:8201</code>,
+              dev: <code>pnpm dev</code>,
+            })}
           </Alert>
         )}
 
         <Card className={cardStyle}>
           <CardContent className={cardContentStyle}>
             <div className={cardTitleRowStyle}>
-              <h2 className={cardTitleStyle}>Install Local Service</h2>
-              <span className={recommendedBadgeStyle}>Recommended</span>
+              <h2 className={cardTitleStyle}>{t('setup.install.title')}</h2>
+              <span className={recommendedBadgeStyle}>{t('setup.install.recommended')}</span>
             </div>
-            <p className={cardDescriptionStyle}>
-              Run your own API service for optimal performance and data privacy.
-            </p>
+            <p className={cardDescriptionStyle}>{t('setup.install.description')}</p>
 
             <div className={tabContainerStyle}>
               {PACKAGE_MANAGERS.map(pm => (
@@ -421,17 +420,13 @@ export function SetupRequiredScreen({
               <div className={stepItemStyle}>
                 <div className={stepNumberStyle}>1</div>
                 <div className={stepContentStyle}>
-                  <p className={stepLabelStyle}>Run the command to start the service</p>
+                  <p className={stepLabelStyle}>{t('setup.install.step1')}</p>
                   <div className={codeBlockWrapperStyle}>
                     <code className={codeBlockStyle}>
                       <span className={commandPartStyle}>{commandBase}</span>
                       <span className={argPartStyle}> --port {commandPort}</span>
                     </code>
-                    <CopyButton
-                      text={currentCommand}
-                      label="Copy"
-                      className={codeActionStyle}
-                    />
+                    <CopyButton text={currentCommand} className={codeActionStyle} />
                   </div>
                 </div>
               </div>
@@ -439,9 +434,9 @@ export function SetupRequiredScreen({
               <div className={stepItemStyle}>
                 <div className={stepNumberStyle}>2</div>
                 <div className={stepContentStyle}>
-                  <p className={stepLabelStyle}>The page will automatically detect the service</p>
+                  <p className={stepLabelStyle}>{t('setup.install.step2')}</p>
                   <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                    Refresh
+                    {t('setup.install.refresh')}
                   </Button>
                 </div>
               </div>
@@ -450,18 +445,18 @@ export function SetupRequiredScreen({
         </Card>
 
         <div className={dividerStyle}>
-          <span className={dividerTextStyle}>or</span>
+          <span className={dividerTextStyle}>{t('setup.divider')}</span>
         </div>
 
         <Card className={cardStyle}>
           <CardContent className={cardContentStyle}>
-            <h2 className={cardTitleStyle}>Connect to Remote API</h2>
-            <p className={cardDescriptionStyle}>Connect to an externally hosted API service.</p>
+            <h2 className={cardTitleStyle}>{t('setup.remote.title')}</h2>
+            <p className={cardDescriptionStyle}>{t('setup.remote.description')}</p>
 
             <form className={formStyle} onSubmit={e => e.preventDefault()}>
               <div className={inputGroupStyle}>
                 <label className={labelStyle} htmlFor="api-url">
-                  API URL
+                  {t('setup.remote.apiUrl')}
                 </label>
                 <input
                   id="api-url"
@@ -481,7 +476,7 @@ export function SetupRequiredScreen({
                   disabled={!url.trim() || isConnecting}
                   onClick={handleConnect}
                 >
-                  Connect
+                  {t('setup.remote.connect')}
                 </Button>
               </div>
 

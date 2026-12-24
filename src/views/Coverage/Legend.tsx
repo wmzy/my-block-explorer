@@ -3,9 +3,10 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { Card, CardContent, CardTitle } from '@/components/ui/Card';
 import {
   COVERAGE_GLYPHS,
-  COVERAGE_WORDS,
+  coverageWord,
   type CoverageLevel,
 } from '@/components/ui/CoverageBadge';
+import { useLocale } from '@/i18n';
 
 type LevelLegend = {
   readonly level: CoverageLevel;
@@ -129,6 +130,7 @@ const paragraphStyle = css`
 `;
 
 export default function CoverageLegend() {
+  useLocale();
   return (
     <PageContainer narrow>
       <PageHeader
@@ -151,7 +153,7 @@ export default function CoverageLegend() {
                   <span className={glyphStyle} aria-hidden="true">
                     {COVERAGE_GLYPHS[level]}
                   </span>
-                  {capitalized(COVERAGE_WORDS[level])}
+                  {capitalized(coverageWord(level))}
                 </div>
                 <div>
                   <p className={definitionStyle}>{definition}</p>

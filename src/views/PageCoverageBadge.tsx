@@ -4,6 +4,7 @@ import {
   CoverageBadge,
   type CoverageSource,
 } from '@/components/ui/CoverageBadge';
+import { useLocale } from '@/i18n';
 import { ROUTE_COVERAGE, dataCoverageProps } from './dataCoverage';
 
 const gap = css`
@@ -17,6 +18,7 @@ export function PageCoverageBadge({
   routePath: string;
   sources?: readonly CoverageSource[];
 }) {
+  useLocale();
   const declaration = ROUTE_COVERAGE[routePath];
   if (declaration?.kind !== 'data' || !declaration.badge) {
     return null;

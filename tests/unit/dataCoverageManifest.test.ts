@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { routes } from '@/views';
 import { ROUTE_COVERAGE, dataCoverageProps } from '@/views/dataCoverage';
 import { deriveContractCoverage } from '@/views/Contract/coverage';
+import { getLocale, setLocale } from '@/i18n/locale';
 
 const routePaths = ((routes.children ?? []) as Array<{ path?: string }>)
   .map(route => route.path)
@@ -13,7 +14,7 @@ describe('data coverage manifest', () => {
     expect([...routePaths].sort()).toEqual([...Object.keys(ROUTE_COVERAGE)].sort());
   });
 
-  it('gives every data surface a non-empty detail and a known level', () => {
+  it('gives every data surface a non-empty detail in both locales and a known level', () => {
     const levels = new Set([
       'live',
       'cached-immutable',
@@ -22,10 +23,20 @@ describe('data coverage manifest', () => {
       'partial',
       'unavailable',
     ]);
-    for (const [path, declaration] of Object.entries(ROUTE_COVERAGE)) {
-      if (declaration.kind !== 'data') continue;
-      expect(declaration.detail.trim().length, path).toBeGreaterThan(20);
-      expect(levels.has(declaration.level), path).toBe(true);
+    const previous = getLocale();
+    try {
+      for (const locale of ['en', 'zh-CN'] as const) {
+        setLocale(locale);
+        for (const [path, declaration] of Object.entries(ROUTE_COVERAGE)) {
+          if (declaration.kind !== 'data') continue;
+          expect(declaration.detailKey.startsWith('coverage.route.'), path).toBe(true);
+          const detail = dataCoverageProps(path).detail.join('\n');
+          expect(detail.trim().length, `${locale} ${path}`).toBeGreaterThan(20);
+          expect(levels.has(declaration.level), path).toBe(true);
+        }
+      }
+    } finally {
+      setLocale(previous);
     }
   });
 

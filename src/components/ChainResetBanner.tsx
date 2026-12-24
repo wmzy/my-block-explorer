@@ -3,8 +3,9 @@ import { css } from '@linaria/core';
 import { Alert } from 'haze-ui';
 import { toast } from 'haze-ui';
 import { Button } from '@/components/ui/Button';
-import { ADMIN_TOKEN_REQUIRED_MESSAGE, describeApiError } from '@/util/adminGate';
+import { describeApiError } from '@/util/adminGate';
 import { formatNumber } from '@/util/format';
+import { t, tPlural, useLocale } from '@/i18n';
 import {
   acknowledgeChainReset,
   clearChainCachedData,
@@ -62,16 +63,18 @@ function chainResetCopy(
   const headMove =
     currentHead === null
       ? ''
-      : ` The head moved backwards (block ${formatNumber(storedBlockNumber)} → ${formatNumber(currentHead)}), which usually means the node was reset (anvil/hardhat).`;
+      : `${t('chainReset.headMoved', {
+        stored: formatNumber(storedBlockNumber),
+        current: formatNumber(currentHead),
+      })} `;
   return {
-    lead: 'This chain looks like it was reset — cached contract data may be stale.',
-    detail:
-      `${headMove} Cached contract sources, storage layouts and browse-cache rows for this chain were captured before the reset and may describe a chain that no longer exists.` +
-      ' Clearing drops those entries for this chain; they are refetched on demand. Already-indexed event data is kept.',
+    lead: t('chainReset.lead'),
+    detail: `${headMove}${t('chainReset.detail')}`,
   };
 }
 
 export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
+  useLocale();
   const { suspected, storedHead } = useChainResetDetection(chainId, head);
   const [hidden, setHidden] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -90,29 +93,33 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
       const counts = await clearChainCachedData(chainId);
       setCleared(counts);
       acknowledgeChainReset(chainId, head === null ? storedHead.blockNumber : Number(head));
+      const rowCount = counts.blocks + counts.transactions;
+      const clearedMessage = t('chainReset.toastCleared', {
+        sources: counts.contractSources,
+        sourceUnit: tPlural('chainReset.unit.cachedSource', counts.contractSources),
+        layouts: counts.storageLayouts,
+        layoutUnit: tPlural('chainReset.unit.layout', counts.storageLayouts),
+        rows: rowCount,
+        rowUnit: tPlural('chainReset.unit.row', rowCount),
+      });
       const clearedIndex = counts.indexed;
-      const plural = (n: number) => (n === 1 ? '' : 's');
-      const indexed =
+      const message =
         clearedIndex === undefined
-          ? ''
-          : ` Indexed side cleared: ${clearedIndex.events} event row${plural(clearedIndex.events)} across ${clearedIndex.ranges} range${plural(clearedIndex.ranges)}, ${clearedIndex.scans} deep-scan job${plural(clearedIndex.scans)}.`;
-      toast.success(
-        `Cleared ${counts.contractSources} cached contract source${
-          counts.contractSources === 1 ? '' : 's'
-        }, ${counts.storageLayouts} storage layout${
-          counts.storageLayouts === 1 ? '' : 's'
-        } and ${counts.blocks + counts.transactions} browse-cache row${
-          counts.blocks + counts.transactions === 1 ? '' : 's'
-        } — they will be refetched on demand.${indexed}`,
-      );
+          ? clearedMessage
+          : t('chainReset.toastJoin', {
+              first: clearedMessage,
+              second: t('chainReset.toastIndexed', {
+                events: clearedIndex.events,
+                eventUnit: tPlural('chainReset.unit.eventRow', clearedIndex.events),
+                ranges: clearedIndex.ranges,
+                rangeUnit: tPlural('chainReset.unit.range', clearedIndex.ranges),
+                scans: clearedIndex.scans,
+                scanUnit: tPlural('chainReset.unit.scan', clearedIndex.scans),
+              }),
+            });
+      toast.success(message);
     } catch (e) {
-      setError(
-        describeApiError(
-          e,
-          'Could not clear the cached data — the explorer API is unreachable or returned an error.',
-          ADMIN_TOKEN_REQUIRED_MESSAGE,
-        ),
-      );
+      setError(describeApiError(e, t('chainReset.clearError'), t('errors.adminTokenRequired')));
     } finally {
       setClearing(false);
     }
@@ -133,12 +140,14 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
           <div className={noteStyle}>{copy.detail}</div>
           {cleared !== null && (
             <div className={noteStyle} data-testid="chain-reset-cleared-note">
-              Cleared {cleared.contractSources} contract source
-              {cleared.contractSources === 1 ? '' : 's'}, {cleared.storageLayouts} storage layout
-              {cleared.storageLayouts === 1 ? '' : 's'} and{' '}
-              {cleared.blocks + cleared.transactions} browse-cache row
-              {cleared.blocks + cleared.transactions === 1 ? '' : 's'} for this chain — they will be
-              refetched on demand.
+              {t('chainReset.clearedNote', {
+                sources: cleared.contractSources,
+                sourceUnit: tPlural('chainReset.unit.source', cleared.contractSources),
+                layouts: cleared.storageLayouts,
+                layoutUnit: tPlural('chainReset.unit.layout', cleared.storageLayouts),
+                rows: cleared.blocks + cleared.transactions,
+                rowUnit: tPlural('chainReset.unit.row', cleared.blocks + cleared.transactions),
+              })}
             </div>
           )}
           {error !== null && (
@@ -158,7 +167,7 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
             }}
             data-testid="chain-reset-clear"
           >
-            Clear cached data
+            {t('chainReset.clear')}
           </Button>
           <Button
             variant="ghost"
@@ -166,7 +175,7 @@ export function ChainResetBanner({ chainId, head }: ChainResetBannerProps) {
             onClick={handleDismiss}
             data-testid="chain-reset-dismiss"
           >
-            Dismiss
+            {t('chainReset.dismiss')}
           </Button>
         </div>
       </div>

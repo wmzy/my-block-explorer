@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { copyText } from '@/util/clipboard';
+import { t } from '@/i18n';
 
 type CopyFeedbackState = 'idle' | 'ok' | 'fail';
 
@@ -74,7 +75,7 @@ export function useCopyFeedback({
 }
 
 export function useCopyLabel(state: CopyFeedbackState, idleLabel: string): string {
-  if (state === 'ok') return 'Copied ✓';
-  if (state === 'fail') return 'Copy failed';
+  if (state === 'ok') return t('common.copied');
+  if (state === 'fail') return t('common.copyFailed');
   return idleLabel;
 }

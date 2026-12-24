@@ -1,6 +1,8 @@
 import React from 'react';
 import { css } from '@linaria/core';
 
+import { t, useLocale } from '@/i18n';
+
 type ErrorBoundaryProps = {
   children: React.ReactNode;
   fallback?: React.ReactNode;
@@ -31,6 +33,19 @@ const fallbackButtonStyles = css`
   color: var(--haze-color-text);
 `;
 
+function ErrorBoundaryFallback({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
+  useLocale();
+  return (
+    <div className={fallbackStyles}>
+      <h2>{t('common.somethingWentWrong')}</h2>
+      <p className={fallbackMessageStyles}>{error?.message ?? t('common.unexpectedError')}</p>
+      <button onClick={onRetry} className={fallbackButtonStyles}>
+        {t('common.tryAgain')}
+      </button>
+    </div>
+  );
+}
+
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
@@ -52,18 +67,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       }
 
       return (
-        <div className={fallbackStyles}>
-          <h2>Something went wrong</h2>
-          <p className={fallbackMessageStyles}>
-            {this.state.error?.message ?? 'An unexpected error occurred.'}
-          </p>
-          <button
-            onClick={() => this.setState({ hasError: false, error: null })}
-            className={fallbackButtonStyles}
-          >
-            Try again
-          </button>
-        </div>
+        <ErrorBoundaryFallback
+          error={this.state.error}
+          onRetry={() => this.setState({ hasError: false, error: null })}
+        />
       );
     }
 

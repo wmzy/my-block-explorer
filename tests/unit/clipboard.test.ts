@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'haze-ui';
 import { copyText, toastCopy } from '@/util/clipboard';
+import { setLocale } from '@/i18n/locale';
 
 type ClipboardStub = { writeText: ReturnType<typeof vi.fn> } | undefined;
 
@@ -147,5 +148,31 @@ describe('toastCopy', () => {
 
     expect(toast.info).toHaveBeenCalledWith('Address copied to clipboard!', { duration: 2000 });
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('localizes the shared default wording under zh-CN', async () => {
+    setLocale('zh-CN');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubClipboard(writeText);
+
+    await expect(toastCopy('0xabc')).resolves.toBe(true);
+
+    expect(toast).toHaveBeenCalledWith('已复制到剪贴板！', {
+      variant: 'success',
+      duration: 2000,
+    });
+  });
+
+  it('localizes the shared failure wording under zh-CN', async () => {
+    setLocale('zh-CN');
+    stubClipboard();
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: () => false,
+    });
+
+    await expect(toastCopy('0xabc')).resolves.toBe(false);
+
+    expect(toast).toHaveBeenCalledWith('复制失败', { variant: 'danger', duration: 2000 });
   });
 });

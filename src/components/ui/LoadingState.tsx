@@ -1,6 +1,8 @@
 import { css, cx } from '@linaria/core';
 import { Skeleton } from 'haze-ui';
 
+import { t, useLocale } from '@/i18n';
+
 const loadingContainer = css`
   display: flex;
   flex-direction: column;
@@ -30,11 +32,12 @@ type LoadingStateProps = {
   className?: string;
 };
 
-export function LoadingState({ message = 'Loading...', className }: LoadingStateProps) {
+export function LoadingState({ message, className }: LoadingStateProps) {
+  useLocale();
   return (
     <div className={cx(loadingContainer, className)}>
       <Skeleton width="32px" height="32px" variant="circular" />
-      <span>{message}</span>
+      <span>{message ?? t('common.loading')}</span>
     </div>
   );
 }

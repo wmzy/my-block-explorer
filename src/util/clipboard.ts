@@ -1,4 +1,5 @@
 import { toast } from 'haze-ui';
+import { t } from '@/i18n';
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -41,14 +42,14 @@ export async function toastCopy(text: string, opts: ToastCopyOptions = {}): Prom
   const ok = await copyText(text);
   const duration = 2000;
   if (ok) {
-    const copied = opts.copied ?? 'Copied to clipboard!';
+    const copied = opts.copied ?? t('toast.copySuccess');
     if (opts.copiedKind === 'info') {
       toast.info(copied, { duration });
     } else {
       toast(copied, { variant: 'success', duration });
     }
   } else {
-    toast(opts.failed ?? 'Failed to copy', { variant: 'danger', duration });
+    toast(opts.failed ?? t('toast.copyFailure'), { variant: 'danger', duration });
   }
   return ok;
 }

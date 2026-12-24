@@ -5,17 +5,25 @@ import type { ReactNode } from 'react';
 import { Tag as HazeTag } from 'haze-ui/components/Tag';
 import 'haze-ui/css/tag.css';
 
+import { t, useLocale } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
+
 export type CoverageLevel =
   'live' | 'cached-immutable' | 'discovered' | 'sampled' | 'partial' | 'unavailable';
 
-export const COVERAGE_WORDS: Record<CoverageLevel, string> = {
-  'live': 'live',
-  'cached-immutable': 'cached',
-  'discovered': 'discovered',
-  'sampled': 'sampled',
-  'partial': 'partial',
-  'unavailable': 'unavailable',
+const COVERAGE_WORD_KEYS: Record<CoverageLevel, MessageKey> = {
+  'live': 'coverage.word.live',
+  'cached-immutable': 'coverage.word.cachedImmutable',
+  'discovered': 'coverage.word.discovered',
+  'sampled': 'coverage.word.sampled',
+  'partial': 'coverage.word.partial',
+  'unavailable': 'coverage.word.unavailable',
 };
+
+/** The localized vocabulary word for a coverage level (badge, legend, tests). */
+export function coverageWord(level: CoverageLevel): string {
+  return t(COVERAGE_WORD_KEYS[level]);
+}
 
 const COVERAGE_SEVERITY: Record<CoverageLevel, number> = {
   'live': 0,
@@ -41,7 +49,8 @@ export type CoverageSummary = {
   readonly detail: readonly string[];
 };
 
-const coverageLabel = (level: CoverageLevel): string => `Data coverage: ${COVERAGE_WORDS[level]}`;
+const coverageLabel = (level: CoverageLevel): string =>
+  t('coverage.label', { level: coverageWord(level) });
 
 export function aggregateCoverage(sources: readonly CoverageSource[]): CoverageSummary {
   if (sources.length === 0) {
@@ -182,6 +191,7 @@ type CoverageBadgeProps = {
 };
 
 export function CoverageBadge({ level, label, detail, className }: CoverageBadgeProps) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const hasDetail = detail !== undefined && detail.length > 0;
@@ -201,8 +211,8 @@ export function CoverageBadge({ level, label, detail, className }: CoverageBadge
             className={infoButtonStyle}
             aria-expanded={open}
             aria-controls={detailId}
-            aria-label={open ? 'Hide data coverage details' : 'Show data coverage details'}
-            title="What this coverage means, per data source"
+            aria-label={t(open ? 'coverage.toggle.hide' : 'coverage.toggle.show')}
+            title={t('coverage.toggle.title')}
             data-testid="coverage-badge-toggle"
             onClick={() => setOpen(prev => !prev)}
           >
@@ -218,7 +228,7 @@ export function CoverageBadge({ level, label, detail, className }: CoverageBadge
             ))}
           </ul>
           <TypedLink to="/about/coverage" className={detailLinkStyle}>
-            What do these levels mean?
+            {t('coverage.legendLink')}
           </TypedLink>
         </>
       )}

@@ -2,6 +2,7 @@ import { css } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { t, useLocale } from '@/i18n';
 
 const container = css`
   display: flex;
@@ -49,23 +50,21 @@ const actions = css`
 `;
 
 export default function NotFound() {
+  useLocale();
   return (
     <div className={container}>
       <Card className={content}>
         <CardContent>
           <div className={errorCode}>404</div>
-          <h1 className={title}>Page Not Found</h1>
-          <p className={description}>
-            Sorry, the page you are looking for does not exist. The link may be incorrect or the
-            page has been moved.
-          </p>
+          <h1 className={title}>{t('notFound.title')}</h1>
+          <p className={description}>{t('notFound.description')}</p>
 
           <div className={actions}>
             <TypedLink to="/">
-              <Button variant="primary">Go Home</Button>
+              <Button variant="primary">{t('notFound.goHome')}</Button>
             </TypedLink>
             <TypedLink to="/search">
-              <Button variant="outline">Search</Button>
+              <Button variant="outline">{t('notFound.search')}</Button>
             </TypedLink>
           </div>
         </CardContent>

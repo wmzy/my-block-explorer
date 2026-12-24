@@ -136,7 +136,7 @@ export function formatMessage(template: string, params?: Record<string, string |
   });
 }
 
-function lookup(key: string, params?: Record<string, string | number>): string {
+function rawMessage(key: string): string {
   const template: string | undefined = catalogFor(currentLocale)[key as MessageKey];
   if (template === undefined) {
     if (isDevEnvironment()) {
@@ -144,7 +144,16 @@ function lookup(key: string, params?: Record<string, string | number>): string {
     }
     return key;
   }
-  return formatMessage(template, params);
+  return template;
+}
+
+/** The raw localized template for `key` (placeholders intact), for rich-text rendering. */
+export function getMessageTemplate<K extends MessageKey>(key: K): string {
+  return rawMessage(key);
+}
+
+function lookup(key: string, params?: Record<string, string | number>): string {
+  return formatMessage(rawMessage(key), params);
 }
 
 export function translate<K extends MessageKey>(key: K, params?: MessageParams<K>): string {

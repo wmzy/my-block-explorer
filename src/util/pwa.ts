@@ -1,4 +1,5 @@
 import { toast } from 'haze-ui';
+import { t } from '@/i18n';
 
 function offerReload(worker: ServiceWorker): void {
   let reloaded = false;
@@ -8,11 +9,11 @@ function offerReload(worker: ServiceWorker): void {
     window.location.reload();
   };
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
-  toast.info('Reload to pick up the update.', {
-    title: 'A new version is available.',
+  toast.info(t('toast.updateReady'), {
+    title: t('toast.updateTitle'),
     duration: 0,
     action: {
-      label: 'Reload',
+      label: t('toast.reload'),
       onClick: () => worker.postMessage({ type: 'SKIP_WAITING' }),
     },
   });
@@ -26,7 +27,7 @@ export function registerPwa(): void {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register(swUrl)
-      .then((registration) => {
+      .then(registration => {
         let watched: ServiceWorker | null = null;
         const watchInstalling = () => {
           const installing = registration.installing;

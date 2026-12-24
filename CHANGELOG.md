@@ -37,6 +37,22 @@ commit subjects rather than a curated release notes process.
   buttons in Chinese, 390px no overflow. Remaining waves W1–W6 extract the
   rest of the copy (coverage/state layer, shell+Blocks+Transactions, Address,
   Contract, remaining views, time/errors/meta/Help).
+- **2026-12-24 i18n W1: coverage honesty vocabulary, route coverage details,
+  state pages, setup overlay and generic toasts localized** — second wave of
+  the zh-CN plan. `CoverageBadge` now renders the localized vocabulary
+  (`coverageWord`/`coverage.label`: 实时 / 已缓存（不可变） / 发现 / 抽样 / 部分 /
+  不可用) and `dataCoverage` carries typed `coverage.route.*` detail keys (19
+  routes, bilingual; `dataCoverageProps` resolves through `t`). `NotFound`,
+  `RouterError` (not-a-contract + generic), `LoadingState`, `ErrorState` /
+  `EmptyState` / `BackendOfflineState`, `SetupRequiredScreen` (HTTPS notice via
+  the new `richMessage` renderer for inline `<code>`), `ErrorBoundary` and
+  `ChainResetBanner` (pluralized count units via `tPlural`, success toast,
+  localized 403 guidance) all render from the catalog and subscribe with
+  `useLocale()`; generic copy feedback (`CopyButton` / `useCopyLabel`) and the
+  clipboard / PWA update toasts follow. English strings stay byte-identical to
+  the pre-extraction output, so English assertions remain pinned; new tests
+  `i18nW1` (7) + `i18nW1RouterError` (2), bilingual `dataCoverageManifest`,
+  plus zh cases in `clipboard.test` and `pwa.test`.
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

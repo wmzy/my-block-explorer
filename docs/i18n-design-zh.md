@@ -1,6 +1,6 @@
 # i18n 方案（zh-CN）
 
-> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0 已完成**（2026-12-24，偏差记于 §12），ADR 为
+> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0、W1 已完成**（2026-12-24，偏差记于 §12），ADR 为
 > [ADR-0011](./adr/0011-i18n-messages-zh-cn.md)。
 
 ## 1. 现状（事实）
@@ -416,3 +416,48 @@ truth；诚实度 caveat「改文案是刻意行为」的性质保留），预�
 - **测试基线重置**：`tests/setup.ts` 每个用例前移除 `be:locale` 并
   `syncLocaleFromStorage()` （不写存储），默认回到 `en`；haze-ui mock 补
   `LocaleProvider` 透传。
+
+### W1 诚实度与状态层（2026-12-24）
+
+- **`dataCoverage` 改为 key 驱动**：`RouteCoverageDeclaration` 的 `detail`
+  字段换成 `detailKey`（类型
+  `Extract<MessageKey, 'coverage.route.*'>`），19 条路由 detail 全部迁入
+  `catalog/{en,zh-CN}/coverage.ts` 的 `coverage.route.*`；`dataCoverageProps()`
+  经 `t()` 按当前 locale 输出。`dataCoverageManifest`
+  测试改为**双语**非空检查（en 与 zh-CN 下 detail 均 > 20 字符），`detailKey`
+  必须是 `coverage.route.` 前缀。
+- **coverage 词汇**：`COVERAGE_WORDS` 替换为
+  `coverageWord(level)`（`coverage.word.*`）， `aggregateCoverage` 的 label 走
+  `coverage.label`（`Data coverage: {level}` /
+  `数据覆盖度：{level}`）。**英文词保持迁移前原文**（`live`/`cached`/`discovered`/…，与§8.1 表格的 首字母大写 /
+  “Cached
+  (immutable)” 写法不同——en 目录必须是迁移前逐字原文，既有断言零改动）；中文词按 §8.1（`实时`/`已缓存（不可变）`/`发现`/`抽样`/`部分`/`不可用`）。
+  `Coverage/Legend` 的等级词随语言切换，定义/示例正文仍为英文，留待 W5。
+- **状态层组件**：`NotFound`、`RouterError`、`LoadingState`、`ErrorState`/`EmptyState`/
+  `BackendOfflineState`、`SetupRequiredScreen`、`ErrorBoundary`、`ChainResetBanner`
+  全部接目录并自调 `useLocale()`（W0 的路由页面订阅约定）。`ErrorBoundary`
+  是类组件：新增函数式 `ErrorBoundaryFallback` 子组件订阅 locale。
+- **`ChainResetBanner` 复数与拼接**：计数单位用 `tPlural` 的 `.one`/`.other`
+  对（`chainReset.unit.*`）；成功 toast 的两句由 `chainReset.toastJoin`（en
+  `{first} {second}`、zh
+  `{first}{second}`）拼接，避免在组件里写死中英文句间空格。403 指引用新的
+  `errors.adminTokenRequired`（英文与 `util/adminGate.ts` 的
+  `ADMIN_TOKEN_REQUIRED_MESSAGE` 逐字一致）；`adminGate`
+  常量与其他调用点留给 W6，`describeApiError` 的默认 short
+  guidance 仍为英文（W6 处理）。
+- **通用 toast / 复制反馈**（W1 一并向状态层收口）：`util/clipboard.ts` 的
+  `toastCopy` 默认文案（`toast.copy*`）、`util/pwa.ts`
+  更新提示（`toast.update*`/`toast.reload`）、 `CopyButton` 与
+  `useCopyLabel`（`common.copy`/`common.copied`/`common.copyFailed`）。
+- **富文本占位符**：`locale.ts` 新增 `getMessageTemplate(key)`，新增
+  `src/i18n/rich.tsx` 的
+  `richMessage(key, nodes)`——把占位符替换为 React 节点（如
+  `<code>`）并保留目标语言的词序；用于 `SetupRequiredScreen`
+  的 HTTPS 提示（`{url}` / `{dev}`）。
+- **新目录域**：`common.ts`、`coverage.ts`、`errors.ts`、`notFound.ts`、`routerError.ts`、
+  `backendOffline.ts`、`setup.ts`、`chainReset.ts`、`toast.ts`（en /
+  zh-CN 同构）。
+- **未在 W1 处理的相邻壳层**：`ServiceSetup` 的 `DiscoveryGate` /
+  `ScanningScreen` / `DegradedModeBanner` / `SwitchedBackendBanner` /
+  `ConnectionStatus` 属于壳层，随 W2 壳层波次迁移；`ErrorState`
+  调用点传入的具体错误句子随各自视图波次迁移。

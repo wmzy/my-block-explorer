@@ -2,6 +2,7 @@ import { css, cx } from '@linaria/core';
 import { Alert } from 'haze-ui';
 import { Button } from './Button';
 import type { ReactNode } from 'react';
+import { t, useLocale } from '@/i18n';
 
 const errorContainer = css`
   margin: var(--haze-space-5) 0;
@@ -18,7 +19,8 @@ type ErrorStateProps = {
   className?: string;
 };
 
-export function ErrorState({ message, onRetry, retryLabel = 'Retry', className }: ErrorStateProps) {
+export function ErrorState({ message, onRetry, retryLabel, className }: ErrorStateProps) {
+  useLocale();
   return (
     <div className={cx(errorContainer, className)}>
       <Alert variant="danger">
@@ -26,7 +28,7 @@ export function ErrorState({ message, onRetry, retryLabel = 'Retry', className }
         {onRetry && (
           <div className={errorActions}>
             <Button variant="outline" size="sm" onClick={onRetry}>
-              {retryLabel}
+              {retryLabel ?? t('common.retry')}
             </Button>
           </div>
         )}
@@ -41,11 +43,12 @@ type EmptyStateProps = {
   children?: ReactNode;
 };
 
-export function EmptyState({ message = 'No data found', className, children }: EmptyStateProps) {
+export function EmptyState({ message, className, children }: EmptyStateProps) {
+  useLocale();
   return (
     <div className={cx(errorContainer, className)}>
       <Alert variant="info">
-        {message}
+        {message ?? t('common.noData')}
         {children}
       </Alert>
     </div>
@@ -86,22 +89,15 @@ export function BackendOfflineState({
   onRetryConnection,
   retryConnectionPending = false,
 }: BackendOfflineStateProps) {
+  useLocale();
   return (
     <div className={cx(errorContainer, className)} role="alert">
       <Alert variant="warning">
         <div className={offlineBodyStyles}>
-          <strong>Backend offline — indexed data unavailable.</strong>
-          <p className={offlineTextStyles}>
-            Contract source, ABI and event data come from this explorer&apos;s indexing backend, not
-            from the chain RPC — blocks and transactions pages keep working without it. Start the
-            backend in a terminal:
-          </p>
+          <strong>{t('backendOffline.title')}</strong>
+          <p className={offlineTextStyles}>{t('backendOffline.body')}</p>
           <code className={offlineCodeStyles}>npx my-block-explorer --port 8201</code>
-          <p className={offlineTextStyles}>
-            To point the app at a running backend, open the setup panel from the banner at the top
-            of the page (reload the page if you dismissed it) or the connection badge in the
-            bottom-left corner.
-          </p>
+          <p className={offlineTextStyles}>{t('backendOffline.pointAt')}</p>
           {onRetryConnection && (
             <div className={errorActions}>
               <Button
@@ -110,7 +106,9 @@ export function BackendOfflineState({
                 onClick={onRetryConnection}
                 disabled={retryConnectionPending}
               >
-                {retryConnectionPending ? 'Retrying…' : 'Retry connection'}
+                {retryConnectionPending
+                  ? t('backendOffline.retrying')
+                  : t('backendOffline.retryConnection')}
               </Button>
             </div>
           )}

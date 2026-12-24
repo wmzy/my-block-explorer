@@ -1044,7 +1044,7 @@ quadrantChart
 
 | 条目             | 现状                                                                            | 说明                                                                                                               | 前置     |
 | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
-| i18n             | 基础设施 + 壳层已落地（W0，2026-12-24）：`src/i18n` 目录/运行时、`be:locale`、Settings 语言选择、haze-ui `LocaleProvider`、`nav.*`+Settings 语言区双语；其余文案待按波次外置 | 先做 zh-CN；方案见 [i18n-design-zh.md](./i18n-design-zh.md)，ADR [0011](./adr/0011-i18n-messages-zh-cn.md)（决策 6） | W1–W6 进行中 |
+| i18n             | 基础设施 + 壳层 + 诚实度与状态层已落地（W0、W1，2026-12-24）：目录/运行时、`be:locale`、Settings 语言选择、haze-ui `LocaleProvider`、`nav.*`、coverage 词汇与路由 detail 双语、状态页/错误态/Setup/ChainResetBanner、通用 toast；其余文案待按波次外置 | 先做 zh-CN；方案见 [i18n-design-zh.md](./i18n-design-zh.md)，ADR [0011](./adr/0011-i18n-messages-zh-cn.md)（决策 6） | W2–W6 进行中 |
 | Blob 内容内置    | 交易页只有版本化哈希和 Blobscan 外链                                            | `eth_getBlobSidecars` 或信标层 `blob_sidecars` 取保留期内的 blob，Blobscan API v2 回退；超出保留期标 `unavailable` | —        |
 | 离线签名库       | `SignatureService`：openchain 签名缓存，带负 TTL                                | openchain 导出端点、Sourcify 签名库 Parquet 一键导入 DuckDB；断网也能解方法名                                      | —        |
 | Vyper 验证       | 本地编译只支持 solc                                                             | 先经 Sourcify 透传；本地 vyper 编译后置                                                                            | 8.1      |
@@ -1076,6 +1076,16 @@ quadrantChart
 - **文档**：ADR [`0011`](./adr/0011-i18n-messages-zh-cn.md)（+索引）；设计文档状态/决策/§12 偏差记录；`docs/CONFIG.md` 浏览器偏好节；CHANGELOG。
 - **偏差**：无独立 `LocaleBoundary`（根组件 `useLocale()` 订阅 + 页面/组件自订阅约定，见上）；W0 顺带外置 `nav.*` 与 Settings 语言区；`tPlural` 无复数 key 测试待 W2/W6；目录体积 W0 实测 ~3 KB（两条目录源码，未到动态加载阈值）。
 - **验证**：见交付说明（`pnpm typecheck`、`pnpm lint`、定向测试、`vitest --changed`、全量、`pnpm build`、真实浏览器冒烟）。浏览器冒烟（Anvil 1.7.1 + 一次性 DuckDB 开发栈）：默认 en（`<html lang="en">`、`be:locale` 为空、nav 英文）；Settings 切到 简体中文 后 **即时** nav 变 区块/交易/…、SQL/Ops aria-label 中文、heading 语言 / label 显示语言、`<html lang="zh-CN">`、`be:locale=zh-CN`；真实 haze-ui toast 关闭按钮 aria-label 由 `Close` 变 `关闭`；刷新后保持 zh-CN；切回 English 即时还原；新文档中 `navigator.languages=['zh-CN','en']` 且无存储时自动 zh-CN 且不落盘；390px 无横向溢出；全程无 console 错误。`document.title` 仍为英文（W6 目录化）。
+
+#### W1 诚实度与状态层（已完成，2026-12-24）
+
+- **目录**：新增 `common`、`coverage`、`errors`、`notFound`、`routerError`、`backendOffline`、`setup`、`chainReset`、`toast` 九个域（en / zh-CN 同构），`en/index.ts` 与 `zh-CN/index.ts` 合并；`locale.ts` 新增 `getMessageTemplate(key)`，新 `src/i18n/rich.tsx` 的 `richMessage(key, nodes)` 支持占位符替换为 React 节点（内联 `<code>`，保持目标语言词序）。
+- **coverage 词汇与 dataCoverage**：`CoverageBadge` 的 `COVERAGE_WORDS` 换成 `coverageWord(level)`（`coverage.word.*`），label 走 `coverage.label`；`dataCoverage.ts` 的 `detail` 改为 `detailKey`（`coverage.route.*` 类型化 key），19 条路由 detail 双语（中文遵守诚实度措辞：partial/抽样/未完成/不宣称完整）；`dataCoverageProps()` 经 `t()` 输出；`Coverage/Legend` 等级词随语言切换。
+- **状态层**：`NotFound`、`RouterError`（not-a-contract 与通用卡片）、`LoadingState`、`ErrorState`/`EmptyState`/`BackendOfflineState`、`SetupRequiredScreen`、`ErrorBoundary`（函数式 fallback 订阅 locale）、`ChainResetBanner`（`tPlural` 计数单位 + 成功 toast + `toastJoin` 句间拼接 + 403 指引 `errors.adminTokenRequired`）；均自调 `useLocale()`。`SetupRequiredScreen` 的 HTTPS 提示用 `richMessage` 保留 `<code>` 片段。
+- **通用 toast/复制反馈**：`util/clipboard.ts`（`toast.copy*`）、`util/pwa.ts`（`toast.update*`/`toast.reload`）、`CopyButton` 与 `useCopyLabel`（`common.copy*`）。
+- **测试**：`dataCoverageManifest.test.ts` 改为双语 detail 非空 + `detailKey` 前缀；新 `i18nW1.test.tsx`（7：coverage 词/徽章实时切换、NotFound、Loading/Error/Empty/BackendOffline、ErrorBoundary、Setup HTTPS/复制、ChainResetBanner 中文 note/toast、useCopyLabel）、`i18nW1RouterError.test.tsx`（2）；`clipboard.test.ts` +2（zh 默认成功/失败文案）、`pwa.test.ts` +1（zh 更新提示）。英文断言零删除。
+- **偏差**：`Coverage/Legend` 的定义/示例正文与 `ServiceSetup` 的 DiscoveryGate/ScanningScreen/DegradedModeBanner/SwitchedBackendBanner/ConnectionStatus 留待 W2/W5；`adminGate` 常量与其他 403 调用点留待 W6；英文 coverage 词保持迁移前原文（`cached` 等），中文按 §8.1 的 `已缓存（不可变）`；`ErrorState`/`EmptyState` 默认值与 CopyButton 顺带外置。
+- **验证**：见交付说明（`pnpm typecheck`、`pnpm lint`、定向测试、`vitest --changed`、`pnpm build`、真实浏览器冒烟）。
 
 ## 11. 不做
 
