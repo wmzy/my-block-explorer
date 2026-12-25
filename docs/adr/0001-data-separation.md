@@ -8,10 +8,9 @@
 Explorer data splits into two classes with opposite lifecycles. Blocks, balances
 and nonces change every few seconds and are cheap to read from any RPC endpoint.
 Contract source/ABI, indexed events, labels and storage layouts are immutable or
-append-only and expensive to recompute. AGENTS.md → "UNIQUE STYLES → Data
-Separation Architecture" is the canonical description; service discovery
-"degrades, never blocks" (AGENTS.md → NOTES) means the frontend must render with
-no backend at all.
+append-only and expensive to recompute. The split is enforced by the
+client/server import boundary (`eslint.config.mjs`); service discovery degrades,
+never blocks, so the frontend must render with no backend at all.
 
 ## Decision
 

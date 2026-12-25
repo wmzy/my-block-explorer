@@ -8,10 +8,8 @@
 DuckDB allows a single writer per database file — there is no plausible
 multi-writer hosted deployment of this backend. The trust model is "one local
 user" (README → Security & admin). `src/startupChecks.ts` warns loudly on a
-non-loopback HOST without `ADMIN_TOKEN`. PM explicitly deferred accounts, API
-keys and hosted multi-tenant features as out of scope (AGENTS.md → 2026-09-23
-wave, "Deferred by PM decision"; re-pinned in the 2026-09-22/23
-"轻量本地运行定位" wave).
+non-loopback HOST without `ADMIN_TOKEN`. Accounts, API keys and hosted
+multi-tenant features are out of scope by product decision.
 
 ## Decision
 

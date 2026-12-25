@@ -5,15 +5,12 @@
 
 ## Context
 
-Two shared seams are touched by every feature wave: the frontend route table
+Two shared seams are touched by every feature change: the frontend route table
 (`src/views/index.tsx`) and the backend API mounts (`src/api-app.ts`). Parallel
-agents editing them collide. Separately, the 2026-09-25 wave #2 integration
-found that Hono **hoists a mounted sub-app's `app.use('*', gate)` to `<base>/*`
-on the parent app**, silently swallowing every sibling route mounted after it —
-the SQL console's strict gate had been 403'ing watch/SSE (and unknown `/api`
-paths) in every zero-config session since it landed, while per-route unit tests
-(mounting routes in isolation) stayed green (AGENTS.md → 2026-09-25 wave #2,
-"Integration-phase finds").
+work editing them collides. Separately, Hono **hoists a mounted sub-app's
+`app.use('*', gate)` to `<base>/*` on the parent app**, silently swallowing
+every sibling route mounted after it — while per-route unit tests (mounting
+routes in isolation) stay green.
 
 ## Decision
 

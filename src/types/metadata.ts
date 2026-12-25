@@ -1,4 +1,4 @@
-// Wire types for metadata packs (9.5): catalog status, install results, phishing flags and
+// Wire types for metadata packs: catalog status, install results, phishing flags and
 // label CSV import results. Shared by the backend routes/services and the browser client.
 
 export type MetadataPackId = 'token-logos' | 'public-labels' | 'phishing-addresses';

@@ -27,14 +27,18 @@ own server): https://wmzy.github.io/my-block-explorer/
   its own, plus keyboard shortcuts, a glossary and an FAQ. Reachable from the
   top bar, the command palette (Ctrl/Cmd+K) and the Tools hub; works with the
   backend offline
-- **700+ chains, zero config** — every chain defined in `viem/chains` (732 in
-  the pinned viem version) works out of the box; 10 popular chains are pinned at
-  the top of the chain picker (`POPULAR_CHAINS` in `src/config/chains.ts`)
+- **700+ chains, zero config** — every chain defined in `viem/chains` (709
+  unique chain IDs in the pinned viem version) works out of the box; 10 popular
+  chains are pinned at the top of the chain picker (`POPULAR_CHAINS` in
+  `src/config/chains.ts`)
 - **MCP server for AI assistants** — `npx my-block-explorer-mcp` exposes the
   explorer to Claude Desktop / Cursor / agent harnesses as read-only tools
   (blocks, transactions, balances, verified sources, indexed events, decoded
   call traces, state changes, failed frames, logs, token transfers, gas oracle,
   ENS) over the same honesty contracts as the UI ([docs/MCP.md](docs/MCP.md))
+- **English / 简体中文 interface** — switch language in Settings; the choice
+  persists and is included in backups; a first visit from a Chinese-language
+  browser starts in `zh-CN` ([docs/I18N.md](docs/I18N.md))
 - **On-demand event indexing** — index specific block ranges for a contract,
   query decoded events with argument filters, export CSV
 - **Contract tools** — verified source & ABI (Sourcify → Blockscan fallback),
@@ -52,11 +56,10 @@ own server): https://wmzy.github.io/my-block-explorer/
   facets via `facetAddresses()`, getter-based proxies, and EIP-7702 `0xef0100`
   delegations) and, when signals disagree, warns and lists every candidate
   implementation side by side instead of trusting the first; backend detection
-  persists conflicts and facets (`conflicting_implementations`, migration 0024).
-  EIP-7702 delegated accounts are readable through their delegate
-  implementation from the contract page ("Read as Proxy") and linked from the
-  address page ("Read via delegate →"); decoded call traces try every candidate
-  proxy implementation
+  persists conflicts and facets. EIP-7702 delegated accounts are readable
+  through their delegate implementation from the contract page ("Read as Proxy")
+  and linked from the address page ("Read via delegate →"); decoded call traces
+  try every candidate proxy implementation
 - **Metadata packs, token logos & phishing warning** — the Ops page installs
   user-triggered data packs from a catalog shipped with the package (no data is
   bundled or downloaded automatically): Trust Wallet **token logos** (indexed
@@ -64,13 +67,13 @@ own server): https://wmzy.github.io/my-block-explorer/
   under the metadata cache directory; shown beside tokens in the directory,
   token page and address holdings only once the pack is installed),
   `dawsbot/eth-labels` **public address labels** (stored with `source: 'pack'`;
-  built-in and your own labels win; label rows show provenance and updated
-  time; the same Ops card exports and imports labels as CSV), and the Forta
-  **phishing address set** (a flagged address shows a risk warning on its
-  address page — no match is never worded as "safe"). Each pack shows its
-  source, license, dataset list, item count and install time; Remove deletes
-  the pack's rows and logo cache. **ENS avatars** (`getEnsAvatar`, mainnet) are
-  shown beside the address page title only when an ENS name resolves
+  built-in and your own labels win; label rows show provenance and updated time;
+  the same Ops card exports and imports labels as CSV), and the Forta **phishing
+  address set** (a flagged address shows a risk warning on its address page — no
+  match is never worded as "safe"). Each pack shows its source, license, dataset
+  list, item count and install time; Remove deletes the pack's rows and logo
+  cache. **ENS avatars** (`getEnsAvatar`, mainnet) are shown beside the address
+  page title only when an ENS name resolves
 - **Read all getters & guessed ABI** — the Interact view reads every
   zero-argument getter in one Multicall3 `aggregate3` request (per-getter
   failure reasons; individual calls with a visible note where Multicall3 is not
@@ -155,13 +158,13 @@ own server): https://wmzy.github.io/my-block-explorer/
   (read at the block before the transaction; CREATE / CREATE2 frames use the
   call tracer's init code), view the disassembly with executed-pc counts
   (executed-only filter) or the frame's own executed steps, map instructions to
-  their Solidity source line when the contract has a stored source map
-  (Sourcify or local compile/artifact verification; runtime vs creation code
-  chosen by frame), and on demand fetch a stack-enabled trace to see each
-  step's stack (top first, full stack in the hover title). Loading is explicit —
-  no extra RPCs or source-map lookups until you click; without a source map,
-  historical state or backend the inspector says so; when code falls back to
-  `latest` it says that too
+  their Solidity source line when the contract has a stored source map (Sourcify
+  or local compile/artifact verification; runtime vs creation code chosen by
+  frame), and on demand fetch a stack-enabled trace to see each step's stack
+  (top first, full stack in the hover title). Loading is explicit — no extra
+  RPCs or source-map lookups until you click; without a source map, historical
+  state or backend the inspector says so; when code falls back to `latest` it
+  says that too
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally
@@ -177,7 +180,7 @@ own server): https://wmzy.github.io/my-block-explorer/
   hashed assets) for offline boot — blockchain data is never cached or served
   stale, and the dev server is never controlled
 - **Docker packaging** — multi-target `Dockerfile` (API + static web) and
-  `compose.yaml` (see [Deployment](docs/DEPLOYMENT.md))
+  `compose.yaml` (see [Deployment](docs/DEPLOYMENT.md#4-docker))
 - **Data separation** — ephemeral data (balances, latest blocks) is fetched in
   the browser directly from RPC; persistent data (sources, events, labels) is
   cached in DuckDB behind the local API
@@ -265,7 +268,7 @@ still builds a standalone nginx image for CDN/static hosting; in that topology
 the API needs `CORS_ALLOWED_ORIGINS` set to the page's origin and each visitor
 types the API URL into the setup screen once. Details, security notes
 (`ADMIN_TOKEN`, never `ENABLE_DEBUG_API` on shared hosts):
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4-docker-two-images-api--static-web).
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4-docker).
 
 ### Database migrations
 
@@ -281,12 +284,17 @@ in-app SQL console (`/sql`) or the DuckDB CLI.
 ### Tests / quality
 
 ```bash
-pnpm test            # Vitest (all)
-pnpm test:unit       # tests/unit only
-pnpm test:integration  # tests/integration only
-pnpm typecheck       # tsc --noEmit
-pnpm lint            # ESLint
+pnpm test               # Vitest (all)
+pnpm test:unit          # tests/unit only
+pnpm test:integration   # tests/integration only
+pnpm test:browser       # Playwright smoke (needs pnpm build)
+pnpm typecheck          # tsc --noEmit
+pnpm lint               # ESLint
 ```
+
+Vitest is transform-only; close every change with `pnpm typecheck`. For quick
+iteration use `pnpm vitest run --changed`; changes to tests, dependencies or the
+lockfile get one full `vitest run --maxWorkers=4` run.
 
 ## Ports and service discovery
 
@@ -314,9 +322,11 @@ pnpm lint            # ESLint
 One DuckDB file: `data/blockchain.db` (`DATABASE_URL`, default
 `duckdb://data/blockchain.db`) holds every persistent table, chain-scoped by
 composite keys — contract sources/ABIs, storage layouts, indexed event ranges
-and decoded logs, labels, watch subscriptions, custom chains, RPC configs and
-the read-through block/transaction cache. `data/chains/` is a legacy directory
-from the removed per-chain DB subsystem; nothing writes there.
+and decoded logs, labels, watch subscriptions, custom chains, RPC configs,
+address-history index source configs, deep-scan jobs/findings/internal
+transactions, signature cache, provider limits, metadata pack tables and the
+bounded read-through block/transaction cache. A legacy `data/chains/` directory
+from older versions may exist; nothing writes there anymore.
 
 ## Configuration
 
@@ -324,20 +334,27 @@ Environment variables actually read by the code (no example env file ships with
 the repo; RPC URLs come from viem chain defaults plus admin-gated overrides in
 the DB — not from env):
 
-| Variable                     | Where                                   | Effect                                                                                                                                                                                                                                                                     |
-| ---------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                       | server / vite                           | Standalone API port (default 8201); Vite dev server port (default 3000)                                                                                                                                                                                                    |
-| `DATABASE_URL`               | `src/database/drizzle.ts`               | Main DuckDB file (default `duckdb://data/blockchain.db`)                                                                                                                                                                                                                   |
-| `ADMIN_TOKEN`                | `src/middleware/admin-token.ts`         | When set, gates core-workflow writes (event ranges, scans, labels, watch, verify, rpc-configs, cache clears) and is required by the fail-closed SQL console / debug surface (see above)                                                                                    |
-| `HOST`                       | `src/server.ts`                         | Bind address; unset = `127.0.0.1` (loopback only)                                                                                                                                                                                                                          |
-| `SERVE_STATIC_DIR`           | `src/server.ts`                         | SPA directory served by the API process. The CLI resolves the packaged `dist/client` automatically; `null`/unset keeps API-only when embedding `createServer`                                                                                                              |
-| `ARTIFACT_DIRS`              | `src/services/ArtifactVerifyService.ts` | Comma-separated Foundry `out/` / Hardhat `artifacts/build-info` dirs scanned at startup and on rescan: compile + runtime-bytecode match against chain 31337 and configured chains, persisted as `verificationSource: 'artifact'`; unmatched items reported on the Ops page |
-| `CORS_ALLOWED_ORIGINS`       | `src/middleware/cors-origins.ts`        | Extra allowed CORS origins (comma-separated), in addition to loopback and `FRONTEND_URL`                                                                                                                                                                                   |
-| `ENABLE_DEBUG_API`           | `src/api-app.ts`                        | `1` mounts `/debug/db/query` (raw SQL) — dev only                                                                                                                                                                                                                          |
-| `LOG_LEVEL`                  | logger                                  | pino level (default `info`)                                                                                                                                                                                                                                                |
-| `HTTP_PROXY` / `HTTPS_PROXY` | server                                  | Proxy for outbound RPC calls                                                                                                                                                                                                                                               |
-| `FRONTEND_URL`               | CLI + CORS                              | URL opened by the CLI's `--open` flag; also added to the CORS origin allowlist                                                                                                                                                                                             |
-| `VITE_BASE`                  | build time                              | Base path for the Pages build (`pnpm build:pages` sets it)                                                                                                                                                                                                                 |
+| Variable                        | Where                                        | Effect                                                                                                                                                                                                                                                                     |
+| ------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                          | server / vite                                | Standalone API port (default 8201); Vite dev server port (default 3000)                                                                                                                                                                                                    |
+| `DATABASE_URL`                  | `src/database/drizzle.ts`                    | Main DuckDB file (default `duckdb://data/blockchain.db`)                                                                                                                                                                                                                   |
+| `ADMIN_TOKEN`                   | `src/middleware/admin-token.ts`              | Shared secret for the two-tier admin gate (`x-admin-token`, timing-safe compare; see [Security](#security--admin)). Also accepted as the `apikey` field of the Etherscan-compatible verification endpoint                                                                  |
+| `HOST`                          | `src/server.ts`                              | Bind address; unset/empty = `127.0.0.1` (loopback only). Non-loopback binds trigger startup security checks and a 10× lower rate-limit posture (local loopback binds get 10× budgets)                                                                                      |
+| `ALLOW_INSECURE_START`          | `src/startupChecks.ts`                       | `1` accepts the fatal posture (non-loopback `HOST` + `ENABLE_DEBUG_API=1`) and starts anyway; the loud warning still fires                                                                                                                                                 |
+| `ENABLE_DEBUG_API`              | `src/api-app.ts`                             | `1` mounts `POST /debug/db/query` (raw SQL; fail-closed on `ADMIN_TOKEN`). Refuses to start on a non-loopback bind unless `ALLOW_INSECURE_START=1`                                                                                                                         |
+| `SERVE_STATIC_DIR`              | `src/server.ts`, `src/middleware/og-meta.ts` | SPA directory served by the API process (per-route og/twitter meta for JS-less requests). The CLI resolves the packaged `dist/client` automatically; an explicit value wins; `null` keeps API-only when embedding `createServer`                                           |
+| `CORS_ALLOWED_ORIGINS`          | `src/middleware/cors-origins.ts`             | Extra allowed CORS origins (comma-separated), in addition to loopback and `FRONTEND_URL`                                                                                                                                                                                   |
+| `FRONTEND_URL`                  | CLI + CORS                                   | URL opened by the CLI's `--open` flag (default: this server's UI when the packaged client is present); also added to the CORS origin allowlist                                                                                                                             |
+| `LOG_LEVEL`                     | `src/server/logger.ts`                       | pino level (default `info`)                                                                                                                                                                                                                                                |
+| `NODE_ENV`                      | logger / vite                                | `development` enables pino-pretty and dev source maps; production build otherwise                                                                                                                                                                                          |
+| `HTTP_PROXY` / `HTTPS_PROXY`    | `src/server.ts`                              | Outbound RPC proxy via undici `EnvHttpProxyAgent`; lowercase variants honored; `NO_PROXY` defaults to `127.0.0.1,localhost,::1`                                                                                                                                            |
+| `ARTIFACT_DIRS`                 | `src/services/ArtifactVerifyService.ts`      | Comma-separated Foundry `out/` / Hardhat `artifacts/build-info` dirs scanned at startup and on rescan: compile + runtime-bytecode match against chain 31337 and configured chains, persisted as `verificationSource: 'artifact'`; unmatched items reported on the Ops page |
+| `INDEXER_TX_APIS`               | `src/config/indexedSources.ts`               | Opt-in per-chain external address-history sources as JSON `{ "<chainId>": "<txlist base URL>" }`; applies only while no DB row exists for the chain (see [Address-history index sources](docs/CONFIG.md#address-history-index-sources))                                    |
+| `RATE_LIMIT_DISABLED`           | `src/middleware/rate-limit.ts`               | `1` disables the token-bucket rate limiters (e.g. for load tests)                                                                                                                                                                                                          |
+| `SOURCIFY_SERVER_URL`           | `src/services/ContractVerifyService.ts`      | Sourcify server base URL (default `https://sourcify.dev/server`)                                                                                                                                                                                                           |
+| `EXPLORER_API_URL`              | `src/mcp/cli.ts`                             | Backend REST origin for the MCP CLI (`my-block-explorer-mcp`), default `http://127.0.0.1:8201` — see [docs/MCP.md](docs/MCP.md)                                                                                                                                            |
+| `VITE_BASE`                     | build time                                   | Base path for the Pages build (`pnpm build:pages` sets `/my-block-explorer/`)                                                                                                                                                                                              |
+| `API_PORT` / `API_PROXY_TARGET` | dev tooling                                  | `scripts/dev.mjs` API port (default 8201) / Vite proxy target (default `http://127.0.0.1:<API_PORT>`)                                                                                                                                                                      |
 
 ## Security & admin
 
@@ -351,27 +368,31 @@ endpoints are gated in two tiers, both keyed on the `x-admin-token` header
   the box. This tier covers the core-workflow writes:
   - event-range mutations: `POST/PATCH/DELETE …/events/ranges*`,
     `POST …/events/ranges/quick`, and `start`/`pause`/`resume`
-  - RPC-config writes: `POST` / `DELETE /api/rpc-configs`
-    (`GET /api/rpc-configs` is open but returns endpoint URLs **redacted to
-    scheme + host** for any origin the CORS policy doesn't already trust —
-    custom endpoints often embed API keys; loopback/allowlisted origins get full
-    URLs)
-  - cache clears: `POST /api/chains/:chainId/contracts/:address/clear-cache`
-    (drop cached contract source) and
-    `DELETE /api/chains/:chainId/contracts/:address/storage-layout/cache` (drop
-    cached storage layout)
+  - RPC-config writes (`POST` / `DELETE /api/rpc-configs`) and address-history
+    index-source writes (`POST` / `DELETE /api/index-sources`)
+  - labels (cross-chain list, CSV export/import) and watch-subscription writes,
+    metadata pack install/remove
+  - custom chains and per-chain cached-data reset, contract verification writes
+    (Sourcify, local compile, manual marks), clear-cache and storage-layout
+    cache deletes, open-in-ide, address deep-scan writes and artifact rescan
+  - `GET /api/rpc-configs` and `GET /api/index-sources` are open but return
+    endpoint URLs **redacted to scheme + host** for any origin the CORS policy
+    doesn't already trust — custom endpoints often embed API keys;
+    loopback/allowlisted origins get full URLs. `GET /api/ops/summary` is opt-in
+    gated like a write (it exposes storage/job state)
 - **Fail-closed admin/diagnostic surface** (`requireAdminToken`): rejected with
   403 whenever `ADMIN_TOKEN` is unset or the header doesn't match — there is no
   default token. This tier covers:
-  - `/api/sql/*` (the SQL console) and `/api/ops/uninstall` (data erase)
-  - `POST /debug/db/query` when `ENABLE_DEBUG_API=1` (opt-in; refuses to boot on
-    a non-loopback host)
+  - `/api/sql/*` (the SQL console) and the ops uninstall pair
+    (`/api/ops/uninstall/preview`, `/api/ops/uninstall`)
+  - `POST /debug/db/query` when `ENABLE_DEBUG_API=1`
 - In the UI, open the ⚙️ RPC settings modal and fill the **"Admin token (stored
   in this browser)"** field; it is kept in localStorage and attached to requests
   automatically (`src/util/adminAuth.ts`).
 - **`ENABLE_DEBUG_API=1`** mounts `POST /debug/db/query`, which executes
   arbitrary SQL against your databases. Never enable it on anything reachable by
-  others.
+  others; on a non-loopback host the server refuses to start unless
+  `ALLOW_INSECURE_START=1`.
 - With `ADMIN_TOKEN` unset, the opt-in-gated writes above are open to anyone who
   can reach the API. Combined with DuckDB's single-writer model, this is fine
   for a local single-user deployment but **must not** be exposed on a shared or
@@ -393,19 +414,19 @@ Cross-origin access uses an allowlist (`src/middleware/cors-origins.ts`), not
   `FRONTEND_URL`.
 - The Vite dev server applies the same shared allowlist to its own CORS config
   (imported relatively into `vite.config.ts`), so dev-server responses and the
-  bridged `/api` agree with the API's policy.
+  proxied `/api` agree with the API's policy.
 
 ## How the backend behaves
 
 Details a developer will run into:
 
 - **Event indexing is manual and range-based.** You add a block range for a
-  contract; `EventIndexingService` walks it in batches (up to two concurrent
-  range walks, the rest FIFO-waiting on a slot — one slot per range).
-  `start`/`resume` return `202` immediately; the UI polls range status. On
-  server start, ranges left in `indexing` by a previous process are reconciled
-  to `error` with _"Interrupted by server restart — resume to continue"_. Range
-  mutations are opt-in gated (see [Security](#security--admin)).
+  contract; `EventIndexingService` runs at most two concurrent range walks, the
+  rest FIFO-waiting on a slot (one slot per range). `start`/`resume` return
+  `202` immediately; the UI polls range status. On server start, ranges left in
+  `indexing` by a previous process are reconciled to `error` with _"Interrupted
+  by server restart — resume to continue"_. Range mutations are opt-in gated
+  (see [Security](#security--admin)).
 - **Reorg reconciliation.** Rows indexed below the finalized head stay
   `isFinalized = false`; at server start and after each range job, they are
   re-verified against their receipts — reorged-out rows are deleted, survivors
@@ -415,9 +436,8 @@ Details a developer will run into:
   re-walks can't inflate it.
 - **Range bounds are concrete numbers.** A bound may be submitted as a number or
   a block tag (`latest`, `finalized`, `safe`, `earliest`), but tags are resolved
-  to concrete block numbers once, at range creation — stored rows never carry
-  tag sentinels, and legacy rows that still do are resolved defensively when
-  indexing starts.
+  to concrete block numbers once, at range creation — stored rows always carry
+  concrete numbers.
 - **Creation-block honesty.** Contract-creation lookups return "unknown" rather
   than fabricating a boundary. Quick mode `all` starts at the creation block
   when known, from genesis when unknown; quick mode `first` fails with
@@ -430,7 +450,7 @@ Details a developer will run into:
 - **Cache TTLs** for persisted fetches: verified contract source 30 days;
   verified-proxy 24 h; unverified/partial source 1 h (including unverified
   proxies — unverified beats the proxy tier); contract-creation lookup failure
-  24 h; storage-layout `NOT_FOUND` 24 h.
+  24 h; storage-layout `NOT_FOUND` 24 h; signature `NOT_FOUND` 24 h.
 - **Address API returns persistent data only** — no balance or transaction count
   (the UI reads those live from RPC). Transaction history is heuristic
   (balance-change binary search) unless a per-chain external index source is
@@ -464,17 +484,26 @@ Details a developer will run into:
 
 ## Docs
 
-- [Installation](docs/INSTALLATION.md)
-- [Configuration](docs/CONFIG.md)
-- [Deployment](docs/DEPLOYMENT.md)
-- [API reference](docs/API.md)
+**Shipped in this package:** this README. **Repository docs:**
+
+- [Installation](docs/INSTALLATION.md) — install from source or npm, the three
+  run modes, Foundry/Hardhat verification, artifact auto-verification, uninstall
+- [Configuration](docs/CONFIG.md) — config file map, chain registry, DB-backed
+  configuration, browser state, i18n, caches
+- [Deployment](docs/DEPLOYMENT.md) — deployment shapes, Docker, security model,
+  PWA behavior
+- [API reference](docs/API.md) — HTTP endpoints (route files are the source of
+  truth)
 - [MCP server](docs/MCP.md) — the explorer as read-only tools for AI assistants
-- [Architecture](docs/ARCHITECTURE.md) — the system as shipped (routing, chain
-  switching, search dispatch, auto-discovery), followed by the original
-  design-time document
-- [Contributing](docs/CONTRIBUTING.md) ·
-  [architecture decision records](docs/adr/)
-- [Docs index](docs/README.md) · [historical archive](docs/archive/)
+- [Architecture](docs/ARCHITECTURE.md) — routing, chain model, search dispatch,
+  auto-discovery, backend jobs
+- [i18n](docs/I18N.md) — locale model, catalogs, conventions, coverage
+  vocabulary
+- [Contributing](docs/CONTRIBUTING.md) — setup, commands, testing discipline,
+  conventions
+- [Architecture decision records](docs/adr/) — durable decisions behind the
+  conventions
+- [Docs index](docs/README.md)
 
 ## License
 

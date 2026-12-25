@@ -1,5 +1,5 @@
-// Coverage honesty vocabulary (docs/i18n-design-zh.md §8.1) and the per-route
-// `dataCoverage` detail sentences. The English strings are the pre-i18n copy verbatim.
+// Coverage honesty vocabulary (docs/I18N.md) and the per-route `dataCoverage`
+// detail sentences. The English strings are the pre-i18n copy verbatim.
 
 export const coverage = {
   'coverage.label': 'Data coverage: {level}',

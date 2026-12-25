@@ -54,7 +54,7 @@ export const metadataPacksPaths: Record<string, PathItemObject> = {
       description:
         `Catalog entries in catalog order merged with the installed rows in DuckDB. ` +
         `Listing ships only the catalog and manifests — no pack data is downloaded ` +
-        `until a user explicitly installs one (decision 5, ` +
+        `until a user explicitly installs one (ADR-0010, ` +
         `docs/adr/0010-catalog-only-distribution.md). Rows installed from an earlier ` +
         `catalog are appended with inCatalog: false. Rate limit 30/min · burst 10. ${AUTH_OPEN}`,
       operationId: 'listMetadataPacks',

@@ -52,7 +52,7 @@ app.get('/metadata-packs', listLimiter, async c => {
 });
 
 // Installing downloads the pack's datasets from their upstream sources — explicit user
-// action only (decision 5, docs/adr/0010-catalog-only-distribution.md).
+// action only (ADR-0010: docs/adr/0010-catalog-only-distribution.md).
 app.post(
   '/metadata-packs/:packId/install',
   requireAdminTokenIfConfigured,

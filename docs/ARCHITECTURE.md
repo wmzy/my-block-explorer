@@ -1,26 +1,47 @@
 # Architecture
 
-System as shipped (maintained; English). Verified against the code — the cited
-files are the source of truth. Historical records (the original design-era
-document, wave logs) live in [archive/](./archive/).
+The system as shipped. The cited files are the source of truth; this document
+maps the moving parts and the reasons they are split that way ([adr/](./adr/)).
 
-## System as shipped
+## System overview
 
-### Routing and navigation
+Two data planes, split by lifecycle ([ADR-0001](./adr/0001-data-separation.md)):
+
+- **Browser ↔ chain RPC (viem):** ephemeral and node-capability data — blocks,
+  transactions, balances/nonces, contract reads/simulates, traces, mempool, gas
+  history, charts, fiat prices, ENS resolution, dev-node controls. Never routed
+  through the backend.
+- **Browser ↔ backend (Hono + DuckDB):** persistent data — contract
+  sources/ABIs, storage layouts, indexed events and ranges, labels, watch
+  subscriptions, custom chains, RPC configs, address-history index source
+  configs, deep-scan jobs/findings, signature cache, metadata packs, and the
+  bounded browse cache.
+
+**One origin by default.** The CLI serves the built SPA and the API from one
+process on port 8201 (same-origin marker in the HTML). Dev keeps the same shape:
+`scripts/dev.mjs` starts the real API on 8201 and Vite on 3000 proxies `/api` to
+it (`vite.config.ts` → `server.proxy`). Static hosting (GitHub Pages, Docker
+`web` target) is the secondary deployment and uses service discovery.
+
+The **MCP server** is a separate process with its own viem clients and REST
+access to the backend — it never holds a DuckDB handle ([MCP.md](./MCP.md),
+[ADR-0009](./adr/0009-mcp-read-only-surface.md)).
+
+## Routing and navigation
 
 There is no React Router and no nested routing. `src/views/index.tsx` defines
 one **flat `createRoutes` table** (`@native-router/react`), each route mapping
 to a lazily imported view. Every data page is scoped by a `/chain/:chainId`
 prefix; the full current path set (see the file — it is the source of truth):
 
-Chain-scoped pages: `/chain/:chainId` · `/blocks` · `/transactions` ·
-`/pending` · `/broadcast` · `/dev` · `/contracts` · `/tokens` · `/token/:address` ·
+Chain-scoped pages: `/chain/:chainId` · `/blocks` · `/transactions` · `/pending`
+· `/broadcast` · `/dev` · `/contracts` · `/tokens` · `/token/:address` ·
 `/charts` · `/block/:blockNumber` (numbers only, not hashes) · `/tx/:txHash` ·
 `/address/:address` · `/contract/:address` · `/contract/:address/events`.
 
 Chainless pages: `/` (dynamic redirect) · `/search` · `/sql` · `/ops` ·
-`/signatures` · `/tools` · `/help` (+ `/help/:topic`) · `/about/coverage`.
-The route table is the type contract (`AppPaths`, `TypedLink`), and
+`/signatures` · `/tools` · `/help` (+ `/help/:topic`) · `/about/coverage`. The
+route table is the type contract (`AppPaths`, `TypedLink`), and
 `tests/unit/app.test.tsx` pins the exact path set; every data page's coverage
 declaration lives in `src/views/dataCoverage.ts` (structural test pinned).
 
@@ -37,19 +58,25 @@ declaration lives in `src/views/dataCoverage.ts` (structural test pinned).
 - After a search resolves, `/search` writes the resolved chain back into the URL
   and renders a "Searched on {chain}" line, so deep links are shareable and
   unambiguous.
+- Router-level failures (including loader rejections) render `RouterError`,
+  which classifies backend-unreachable errors at that layer so every indexed
+  route gets the same offline state. Unknown paths render `NotFound`.
 
-### The chain model: the chain lives in the URL
+## The chain model: the chain lives in the URL
 
 There is no global chain state. Because the chain is a route param, a deep link
 is unambiguous, shareable and reload-safe; switching chains is _just a
 navigation_ — nothing is torn down or re-bootstrapped.
 
-- `src/config/chains.ts` — `SUPPORTED_CHAINS = Object.values(chains)` from
-  `viem/chains`: **every chain viem defines works, with no per-chain
-  registration**. In the pinned viem version that is 732 exports deduped to 704
-  unique chain ids (several exports are aliases or testnet twins of one id; the
-  picker dedupes by id). "Supported" means exactly `isChainSupported(id)` — an
-  id lookup in that set; a viem upgrade is what adds chains.
+- `src/config/chains.ts` is the chain registry. A curated
+  `STATIC_BUILT_IN_CHAINS` set (25 common chains) is available synchronously on
+  first paint; `ensureBuiltInChainsLoaded()` then loads the full `viem/chains`
+  registry (737 exports deduped to 709 unique chain IDs in the pinned viem
+  version). The picker dedupes by id. User-registered custom chains
+  (`custom_chains` table, `src/config/customChains.ts`) resolve through
+  `getChainInfo` and take precedence for their id.
+- `isChainSupported(id)` is the support check: a built-in registry id or a
+  registered custom chain. A viem upgrade is what adds built-in chains.
 - `POPULAR_CHAINS` pins 10 chains (mainnet, Polygon, BSC, Arbitrum, Base,
   Optimism, Avalanche, Fantom, Celo, Gnosis) at the top of the picker, marked
   ⭐. Testnets get a badge (`getChainType`). To pin a chain, add it to
@@ -88,60 +115,68 @@ chain ID X" error plus two **deterministic** recovery CTAs — _"Go to Mainnet"_
 a shared link behaves identically for every visitor) and _"Open chain list"_
 (the `/` landing route).
 
-**The chain selector UI.** `ChainSelector` (inside
-`src/components/TopNavigation.tsx`, top-right) shows the current chain name (+
-Testnet badge) and offers:
+**The chain selector UI.** `ChainSelector`
+(`src/components/topNavigation/ChainSelector.tsx`, top-right) shows the current
+chain name (+ Testnet badge) and offers:
 
 - a type-over filter — `searchChains()` matches name, chain id or native symbol,
-  with a "Found N chains · Press Enter to select first" hint;
-- keyboard: `Enter` picks the first filtered match, `Escape` closes; the search
-  term resets when the dropdown closes; click-outside closes;
+  with a "Found N chains · ↑↓ to highlight · Enter to select" hint;
+- keyboard: `ArrowUp`/`ArrowDown` move the highlight, `Enter` selects it,
+  `Escape` closes; the search term resets when the dropdown closes;
+  click-outside closes;
 - entries show `ID • native symbol`, ⭐ for `POPULAR_CHAINS`, testnet badges;
   the list comes from `getSortedChains()` (sorted by type and popularity,
-  deduped by id).
+  deduped by id), plus an "Add chain via RPC" form.
 
-**The top-bar layout.** The bar is **two rows at every width**: brand + search box
-+ right-hand controls (palette, theme, RPC, chain selector, version chip) share
-the primary row; the page links (blocks … Ops) own a wrapping second row — one
-row cannot hold all four groups inside the 1200px content column (the ten links
-alone measure ≈680px, the chain selector 180px, the controls ≈420px). The search
-box is the primary row's flexible member (`flex: 1 1 auto`, 240px floor, 640px
-ceiling; ≈420–520px of input on a desktop, full-width below 768px).
-`TopNavigation` publishes the bar's live height as `--app-nav-height` on `<html>`
-(ResizeObserver); anything sticky below the bar offsets by that variable — never
-a hardcoded pixel value — because the height changes with breakpoints and with
-the inline search notice.
+**The top-bar layout.** The bar is **two rows at every width**: brand + search
+box
 
-### Search dispatch (the top-bar search box)
+- right-hand controls (palette, theme, RPC, chain selector, version chip) share
+  the primary row; the page links (blocks … Ops) own a wrapping second row — one
+  row cannot hold all four groups inside the 1200px content column (the ten
+  links alone measure ≈680px, the chain selector 180px, the controls ≈420px).
+  The search box is the primary row's flexible member (`flex: 1 1 auto`, 240px
+  floor, 640px ceiling; ≈420–520px of input on a desktop, full-width below
+  768px). `TopNavigation` (`src/components/topNavigation/TopNavigation.tsx`)
+  publishes the bar's live height as `--app-nav-height` on `<html>`
+  (ResizeObserver); anything sticky below the bar offsets by that variable —
+  never a hardcoded pixel value — because the height changes with breakpoints
+  and with the inline search notice.
 
-One dispatcher (`navigateForQuery` in `src/components/TopNavigation.tsx`)
-sanitizes the input and classifies it with the shared `util/validation` helpers
-(the same pair every other search surface uses):
+## Search dispatch (the top-bar search box)
 
-- **Address** → deep-links straight to `/chain/:chainId/address/:address` on the
-  current chain.
-- **Block number** → deep-links straight to the block page (numbers only).
-- **Hash** → goes through the chain-scoped search API
-  (`GET /api/chains/:chainId/search` through the shared HTTP layer, whose base
-  resolves same-origin first and a discovered/manual backend otherwise) to
-  decide tx vs. block-hash; a block hash lands on the block page by number.
+`SearchBox` (`src/components/topNavigation/SearchBox.tsx`) delegates to
+`runSearchDispatch` in `src/services/searchDispatch.ts`, which sanitizes the
+input and classifies it with the shared `util/validation` helpers:
+
+- **Address** → records history and deep-links to
+  `/chain/:chainId/address/:address` on the current chain.
+- **Block number** → calls the chain-scoped search API
+  (`GET /api/chains/:chainId/search` through the shared HTTP layer) and
+  navigates to the block page; if the backend is unreachable, it falls back to
+  probing the chain RPC directly (`getBlockNumber` ≥ requested number) and
+  reports a miss/unreachable notice when that fails too.
+- **Hash** → calls the chain-scoped search API to decide tx vs. block-hash; a
+  block hash lands on the block page by number. On an unreachable backend it
+  probes the chain RPC (`getTransaction`, then `getBlock` by hash).
 - **ENS name** → resolved **client-side against a mainnet client**
-  (`createRpcClient(1)` — the ENS registry only exists on mainnet, so the lookup
-  target never changes with the viewed chain); the resolved address is then
-  viewed on the _current_ chain, and every ENS surface labels the result
-  "resolved on Ethereum". "Name not found" (definitive) and "resolution failed"
-  (RPC did not answer — offers Retry) are distinct outcomes.
+  (`resolveEnsForSearch` in `searchDispatch.ts` — the ENS registry only exists
+  on mainnet, so the lookup target never changes with the viewed chain). A
+  resolved name shows open-on-chain actions (primary chain and an alternate when
+  relevant) and the result is labelled "resolved on Ethereum". "Name not found"
+  (definitive) and "resolution failed" (RPC did not answer) are distinct
+  outcomes.
 - **Anything else** → `/search?q=…&chain=…` so the global search endpoint
   searches the current chain and its suggestions link back to that chain.
 
 Inline notices under the box distinguish a definitive miss, a degraded
-(data-source errored) response, and ENS resolved/failed outcomes. Focusing the
-box shows the **per-browser history dropdown** — entries live in localStorage
-(`be:searchHistory`, max 10, never sent to or read from the server) with a Clear
-button and per-item removal; a history entry re-runs on the chain it was
-recorded on.
+(data-source errored) response, an unreachable backend, and ENS resolved /
+not-found / failed outcomes. Focusing the box shows the **per-browser history
+dropdown** — entries live in localStorage (`be:searchHistory`, max 10, never
+sent to or read from the server) with a Clear button and per-item removal; a
+history entry re-runs on the chain it was recorded on.
 
-### RPC settings modal (`src/components/RpcConfig.tsx`)
+## RPC settings modal (`src/components/RpcConfig.tsx`)
 
 Opened from the **⚙️ RPC** button in `TopNavigation`, and from the "configure
 RPC" action of `RpcFunctionError` on contract pages.
@@ -159,49 +194,48 @@ RPC" action of `RpcFunctionError` on contract pages.
   localStorage (`src/util/adminAuth.ts`); the HTTP layer attaches it to every
   request automatically.
 
-### Frontend↔backend auto-discovery
+## Frontend ↔ backend auto-discovery
 
 How the frontend finds the API server: `src/hooks/useAutoDiscovery.ts` (hook) +
-`src/util/apiBase.ts` (base URL consumed by the HTTP layer) +
-the service-discovery gate in `src/index.tsx` (renders the `ServiceSetup` screen
-until a backend is found). The scan below only runs for a document WITHOUT the
-same-origin marker — the default `npx my-block-explorer` shape and the dev
-proxy both carry it and use their own origin with no scan and no setup screen.
-
-1. On mount, `autoDiscover()` scans **`localhost` ports 8201–8205**, probing
-   `GET /api/health` on each with an `AbortController` timeout (`probeHealth`).
-   Status machine: `idle → discovering → found | not-found | error`.
-2. The first healthy backend wins; its URL is persisted to localStorage
-   (`my-block-explorer-api-url`) and pushed into `setApiBase()` so every request
-   from `src/util/http.ts` (fetch-fun chain) is prefixed with it.
-3. If no port answers, the app shows the setup screen with a **manual URL
-   fallback**: the user types a backend URL, it is validated by probing
-   `/api/health`, then persisted like an auto-discovered one. The screen keeps
-   re-probing automatically (~4 s).
-4. `reconnect()` prefers the saved URL and falls back to a fresh port scan;
-   `disconnect()` clears runtime state but keeps the saved URL — a temporarily
-   unreachable saved URL only degrades to the localhost scan for that session
-   (the choice is **never auto-cleared**).
+`src/util/apiBase.ts` (base URL consumed by the HTTP layer) + the
+service-discovery gate in `src/index.tsx` (renders the `ServiceSetup` screen
+until a backend is found).
 
 **Same-origin mode outranks discovery.** When the document was served by the
 explorer API itself, it carries
 `<meta name="explorer-api" content="same-origin">` (`util/sameOriginMarker.ts`)
-and the client uses its own origin — no port scan, no setup screen. Both the
-CLI (`SERVE_STATIC_DIR` resolved from the packaged `dist/client`) and the Vite
-dev server (which injects the marker and proxies `/api` to the real API) serve
-such documents.
+and `getSameOriginApiBase()` returns the page's own origin — no port scan, no
+setup screen. Both the CLI (`SERVE_STATIC_DIR` resolved from the packaged
+`dist/client`) and the Vite dev server (which injects the marker through
+`vite.config.ts` and proxies `/api` to the real API) serve such documents.
+
+Otherwise discovery proceeds in this order:
+
+1. A previously **saved manual URL** (`my-block-explorer-api-url` in
+   localStorage) is probed first (`GET /api/health`, 5 s timeout). It is never
+   auto-cleared: if temporarily unreachable, the session falls through to the
+   localhost scan and shows a "switched from manual" banner.
+2. `autoDiscover()` scans **`localhost` ports 8201–8205** (`DEFAULT_PROBE_PORTS`
+   in `src/config/discovery.ts`), probing `GET /api/health` on each with a 1.5 s
+   timeout; the first healthy backend wins and is pushed into `setApiBase()`.
+   Status machine: `idle → discovering → found | not-found | error`.
+3. If nothing answers, the setup screen offers a **manual URL fallback** (also
+   used by hosted pages): the URL is probed via `/api/health`, then stored and
+   applied. The screen keeps re-probing automatically every ~4 s.
+4. `reconnect()` prefers the saved URL and falls back to a fresh port scan;
+   `disconnect()` clears runtime state but keeps the saved URL.
 
 What this means per run mode:
 
 - **Default (`npx my-block-explorer`, `pnpm start`)**: ONE process, ONE origin —
   SPA + API on 8201. Nothing to configure.
-- **Dev (`pnpm dev`)**: `scripts/dev.mjs` starts the REAL server on :8201
-  first (DuckDB, migrations, startup reconciliation and the watch timer all
-  run), waits for `/api/health`, then starts Vite on :3000 with `/api` proxied
-  to it. Vite injects the same-origin marker, so the frontend uses its own
-  origin; there is no second HTTP stack, so SSE streaming, shutdown and job
-  lifecycle behave exactly as in production. `pnpm dev:web` runs Vite alone
-  against an API you started yourself (same proxy target).
+- **Dev (`pnpm dev`)**: `scripts/dev.mjs` starts the REAL server on :8201 first
+  (DuckDB, migrations, startup reconciliation and the watch timer all run),
+  waits for `/api/health`, then starts Vite on :3000 with `/api` proxied to it.
+  Vite injects the same-origin marker, so the frontend uses its own origin;
+  there is no second HTTP stack, so SSE streaming, shutdown and job lifecycle
+  behave exactly as in production. `pnpm dev:web` runs Vite alone against an API
+  you started yourself (same proxy target).
 - **Static hosting (Pages/CDN, the Docker `web` target)**: discovery scans
   `localhost:8201-8205` or the user enters a URL once; that backend must allow
   the page's origin (`CORS_ALLOWED_ORIGINS`) and rejects cross-site writes. A
@@ -211,6 +245,37 @@ The topbar's backend version chip reads `ServiceInfo.version`
 (`{ host, port, url, version?, latency? }`) from the discovery layer's cached
 health probe — no extra request, never blocks rendering.
 
----
+## Backend (Hono + DuckDB)
 
-Historical design-era document (中文): [archive/architecture-design-zh.md](./archive/architecture-design-zh.md).
+- **API surface:** `src/api-app.ts` mounts the route modules in `src/routes/`
+  behind a root app that installs security headers, the host guard, CORS, and
+  the cross-site write rejection. Literal paths mount before sibling `:param`
+  patterns; sub-app middleware scopes its own prefix (never `'*'`, which Hono
+  hoists onto the parent — [ADR-0008](./adr/0008-route-mounting-discipline.md)).
+  The endpoint reference is [API.md](./API.md); the OpenAPI document lives in
+  `src/routes/openapi.ts` and a coverage test keeps it in sync with mounted
+  routes.
+- **Auth tiers:** read endpoints are open; opt-in workflow writes check
+  `x-admin-token` only when `ADMIN_TOKEN` is set; raw-power surfaces (SQL
+  console, uninstall pair, debug API) fail closed without a token. Details in
+  [README](../README.md#security--admin).
+- **Storage:** one DuckDB file behind the custom PostgreSQL-compatible Drizzle
+  adapter ([ADR-0004](./adr/0004-duckdb-drizzle-adapter.md)). Tables cover
+  contract sources/creation info, storage layouts, indexing ranges/events,
+  labels, watch subscriptions, custom chains, user RPC configs, address index
+  sources, signature cache, deep-scan jobs/findings/internal txs, provider
+  ceilings, metadata packs/token logo index/phishing addresses, and the
+  count-bounded browse cache (`services/browseCache.ts`). Migration SQL lives in
+  `drizzle/` and is applied at boot.
+- **In-process jobs:** no queue service. Event ranges run with at most **two
+  concurrent range walks** (the rest FIFO-wait on a slot,
+  `src/services/eventIndexing/rangeWalk.ts`); address deep scans also allow two
+  concurrent walks (`src/services/addressScan/scanWalk.ts`); watch subscriptions
+  tick every 4 s; reorg reconciliation verifies unfinalized rows at startup and
+  after range jobs; provider-ceiling learning remembers observed RPC limits.
+  Interrupted rows are reconciled on restart.
+- **Honesty contracts:** coverage levels and `CoverageBadge` derivations
+  ([ADR-0002](./adr/0002-honesty-coverage-model.md)); persistent cache TTLs and
+  export caps live in [CONFIG.md](./CONFIG.md).
+- **i18n:** frontend message catalogs and locale handling are documented in
+  [I18N.md](./I18N.md); the backend emits error codes, not UI sentences.

@@ -14,5 +14,5 @@ Quick facts:
 - DuckDB is single-writer: never point two server processes at
   `data/blockchain.db`.
 
-Decisions: [docs/adr](./docs/adr/README.md). History:
-[docs/archive/wave-log.md](./docs/archive/wave-log.md).
+Decisions: [docs/adr](./docs/adr/README.md). Docs index:
+[docs/README.md](./docs/README.md).

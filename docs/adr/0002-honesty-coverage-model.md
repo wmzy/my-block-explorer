@@ -13,8 +13,8 @@ defect. The fix waves introduced `CoverageBadge`
 (`src/components/ui/CoverageBadge.tsx`) with a fixed vocabulary —
 `live | cached-immutable | discovered | sampled | partial | unavailable` — plus
 pure derivations in `views/Address/coverage.ts` and
-`views/Contract/coverage.ts`, and the `/about/coverage` legend page (AGENTS.md →
-2026-09-23 wave notes).
+`views/Contract/coverage.ts`, the per-route declarations in
+`src/views/dataCoverage.ts`, and the `/about/coverage` legend page.
 
 ## Decision
 

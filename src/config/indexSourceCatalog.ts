@@ -1,6 +1,6 @@
 // Built-in directory of keyless public address-history index sources, shipped with the
 // package. Only the directory and its manifest entries ship here — no explorer data is
-// bundled (decision 5, docs/adr/0010-catalog-only-distribution.md). A user opts in per
+// bundled (ADR-0010: docs/adr/0010-catalog-only-distribution.md). A user opts in per
 // chain from the address page; every endpoint must speak the Etherscan-compatible
 // `module=account&action=txlist` contract and is probed before it is enabled.
 //

@@ -6,15 +6,12 @@
 ## Context
 
 We wanted Drizzle ORM ergonomics over DuckDB's embedded analytics storage; no
-official Drizzle DuckDB driver exists. AGENTS.md → "Custom DuckDB-PostgreSQL
-Adapter" and "Per-Chain Event Databases" describe the shipped design
-(`src/database/duckdb-postgres-adapter.ts` implements the `postgres` package
-interface so Drizzle can drive DuckDB). Hard lessons that shaped the rules
-below: TIMESTAMP_MS columns come back as `{millis}` value objects (not
-`{micros}`), DuckDB's `now()` writes local wall time under a non-UTC session,
-hand-written migrations without a meta snapshot get double-generated, and DuckDB
-rejects `ADD COLUMN NOT NULL` (AGENTS.md → 2026-09-22/23 and 2026-09-23/24 wave
-notes).
+official Drizzle DuckDB driver exists. `src/database/duckdb-postgres-adapter.ts`
+implements the `postgres` package interface so Drizzle can drive DuckDB. Hard
+lessons that shaped the rules below: TIMESTAMP_MS columns come back as
+`{millis}` value objects (not `{micros}`), DuckDB's `now()` writes local wall
+time under a non-UTC session, hand-written migrations without a meta snapshot
+get double-generated, and DuckDB rejects `ADD COLUMN NOT NULL`.
 
 ## Decision
 
@@ -25,13 +22,12 @@ notes).
   objects and strict-shape naive datetime strings to correctly-parsed `Date`s;
   `openSession()` pins every connection's session TZ to UTC; naive strings (no
   offset/Z) parse as UTC — reference implementation `toIsoTimestamp` in
-  `src/services/SearchService.ts`; never bare `new Date(str)`.
+  `src/util/dbTime.ts`; never bare `new Date(str)`.
 - **One DuckDB file** holds every table (`DATABASE_URL`, default
-  `data/blockchain.db`), chain-scoped by composite keys; the former per-chain
-  file subsystem was removed in 2026-11. The adapter's migration runner must
-  treat a recorded + hash-matching migration as applied (never re-verify by
-  object existence — later migrations legitimately DROP things), and it
-  tolerates duplicate-class `ALTER ... ADD COLUMN` on resume.
+  `data/blockchain.db`), chain-scoped by composite keys. The adapter's migration
+  runner must treat a recorded + hash-matching migration as applied (never
+  re-verify by object existence — later migrations legitimately DROP things),
+  and it tolerates duplicate-class `ALTER ... ADD COLUMN` on resume.
 - Hand-written migrations MUST add a meta snapshot or the next
   `pnpm db:generate` re-emits their diff (drizzle-kit diffs against the last
   snapshot, not the database).
@@ -45,8 +41,6 @@ notes).
 - The adapter is a maintained seam — new Drizzle/DuckDB features need
   adapter-level verification, and adapter bugs masquerade as binding errors
   (`adaptError` wraps conversion failures).
-- Historical dev-DB rows written by the old local-time `now()` may read
-  TZ-shifted; fresh writes are exact.
 - **Cost, recorded honestly:** the adapter is ~900 lines of hand-written
   postgres-interface emulation plus a migration runner, and several
   silent-data-corruption classes originated there (timestamp value objects,

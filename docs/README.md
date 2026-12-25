@@ -1,30 +1,29 @@
 # Project docs
 
-Lean, maintained set — the code stays the source of truth; these files explain
-it:
+The code is the source of truth; these files explain it. The root
+[README](../README.md) is the package-shipped overview and quickstart.
 
-- [README](../README.md) — top-level: positioning, features, security model,
-  verified behavior notes. Start here.
-- [INSTALLATION.md](./INSTALLATION.md) — install from source, the three run
-  modes, troubleshooting
-- [CONFIG.md](./CONFIG.md) — everything actually configurable (env vars, config
-  files, RPC overrides)
-- [API.md](./API.md) — API reference (route files are the source of truth)
-- [MCP.md](./MCP.md) — the MCP server: running it, client configs, tool surface
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — the system as shipped (routing, chain
-  switching, search dispatch, same-origin/discovery), with the design-era
-  document archived
-- [DEPLOYMENT.md](./DEPLOYMENT.md) — real deployment shapes + security warnings
+- [README.md](../README.md) — positioning, features, tech stack, quick start,
+  ports/discovery, data layout, environment variables, security model, backend
+  behavior
+- [INSTALLATION.md](./INSTALLATION.md) — the three run modes, install from
+  source or npm, Foundry/Hardhat verification, artifact auto-verification, data
+  management, uninstall, service setup
+- [CONFIG.md](./CONFIG.md) — configuration file map, chain registry, DB-backed
+  configuration (RPC overrides, address-history index sources, metadata packs),
+  browser-side state, cache TTLs
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — routing, chain model, search dispatch,
+  RPC settings, auto-discovery, backend jobs and storage
+- [API.md](./API.md) — HTTP API reference (route modules are the source of
+  truth)
+
+- [MCP.md](./MCP.md) — the MCP server: running it, client configs, read-only
+  tool surface, honesty contracts
+- [DEPLOYMENT.md](./DEPLOYMENT.md) — deployment shapes, Docker, security model,
+  reverse proxy, PWA behavior
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — setup, commands, testing discipline,
-  conventions for contributors
-- [improvement-plan-zh.md](./improvement-plan-zh.md)
-  — 改进计划（中文，是计划而非已发布行为）：竞品对比得出的待办项、优先级、验收标准
-- [i18n-design-zh.md](./i18n-design-zh.md) —
-  i18n 方案（中文，zh-CN）：架构选型、目录与 API、测试改造设计、迁移波次、术语表与诚实度词汇
-
-[adr/](./adr/) — architecture decision records (the durable _why_ behind the
-conventions CONTRIBUTING states as rules); [adr/README.md](./adr/README.md) is
-the index.
-
-[archive/](./archive/) — historical design records and work logs, kept for
-background only; they do not describe current behavior.
+  code and git conventions
+- [I18N.md](./I18N.md) — locale model, catalog architecture, conventions,
+  coverage vocabulary and honesty wording
+- [adr/](./adr/) — architecture decision records (the durable _why_ behind the
+  conventions); [adr/README.md](./adr/README.md) is the index

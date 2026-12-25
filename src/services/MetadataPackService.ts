@@ -1,6 +1,6 @@
-// Optional metadata packs (9.5): catalog listing, explicit user-triggered downloads,
+// Optional metadata packs: catalog listing, explicit user-triggered downloads,
 // atomic replace/removal of the pack-owned rows, phishing lookup and the on-demand
-// token logo file cache. Only the catalog ships with the package (decision 5,
+// token logo file cache. Only the catalog ships with the package (ADR-0010:
 // docs/adr/0010-catalog-only-distribution.md); a pack's data is fetched from its
 // upstream source only when installPack() runs.
 

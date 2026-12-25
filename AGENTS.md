@@ -81,6 +81,7 @@ server, wait for the previous process to exit.
   contract_sources, contract_creation_info, indexing_ranges,
   contract_events, storage_layouts, signature_cache, address_labels,
   watch_subscriptions, address_scan_jobs/findings/internal_txs,
+  address_index_sources, metadata_packs, token_logo_index, phishing_addresses,
   provider_limits_by_kind (one ceiling per chain + walk kind). No per-chain DB files; `data/chains/` is legacy.
 - **Verification sources:** DB → Sourcify → Blockscan; manual marks and
   local compile marks persist through the same service.
@@ -197,6 +198,5 @@ server, wait for the previous process to exit.
 
 ## History
 
-Feature/bugfix chronology: `docs/archive/wave-log.md`. Durable decisions:
-`docs/adr/`. `CHANGELOG.md` is hand-maintained; release tags are
-authoritative.
+Durable decisions: `docs/adr/`. Maintained documentation index:
+`docs/README.md`.

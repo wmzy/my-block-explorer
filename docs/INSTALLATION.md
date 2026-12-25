@@ -2,7 +2,7 @@
 
 The explorer is split into a static frontend and a local API server. The
 frontend works without any install (RPC-only features), but search, contract
-caches, and event indexing need the backend.
+caches and event indexing need the backend.
 
 ## Three ways to run it
 
@@ -42,25 +42,26 @@ signature cache, storage layouts.
 
 ### 3. Shared deployment — one backend, many browsers
 
-Run the API where others can reach it; the full model is in
-[DEPLOYMENT.md](./DEPLOYMENT.md). The knobs that matter:
+Run the API where others can reach it; the full model (Docker, reverse proxy,
+security warnings) is in [DEPLOYMENT.md](./DEPLOYMENT.md). The knobs that
+matter:
 
-- **`ADMIN_TOKEN` (two tiers)** — the SQL console
-  (`POST /api/sql/query`, `GET /api/sql/tables`) always requires it and
-  403s even when unset (fail-closed); the core-workflow writes (event ranges,
-  labels, RPC configs, contract/storage cache clears) enforce it only once it is
-  set, so a zero-config local session stays frictionless. Each browser stores
-  its token in localStorage and sends it as `x-admin-token` (fill it in the ⚙️
-  RPC modal).
+- **`ADMIN_TOKEN` (two tiers)** — the SQL console and the ops uninstall pair
+  always require it and 403 even when unset (fail-closed); the core-workflow
+  writes (event ranges, RPC configs, index sources, labels, watch, verification,
+  metadata packs, scans, cache clears, …) enforce it only once it is set, so a
+  zero-config local session stays frictionless. Each browser stores its token in
+  localStorage and sends it as `x-admin-token` (fill it in the ⚙️ RPC modal).
+  See [README → Security & admin](../README.md#security--admin).
 - **`CORS_ALLOWED_ORIGINS` / `FRONTEND_URL`** — the cross-origin allowlist for
   hosting the frontend elsewhere; loopback origins are always allowed.
 - **`HOST`** — binding a non-loopback interface without `ADMIN_TOKEN` logs a
   loud startup warning; `ENABLE_DEBUG_API=1` on a non-loopback host refuses to
   start (the debug API stays unmounted unless explicitly opted in;
   `ALLOW_INSECURE_START=1` accepts the risk with the warning still firing).
-- **Docker** — `docker build --target api .` (Node 26 API on :8201) or
-  `--target web` (nginx serving the SPA); `compose.yaml` wires both with the
-  `./data` volume (`:Z` relabels it for SELinux hosts).
+- **Docker** — `docker build --target api .` (Node 26 API + SPA on :8201) or
+  `--target web` (nginx serving the SPA); `compose.yaml` wires the `api` image
+  with the `./data` volume (`:Z` relabels it for SELinux hosts).
 
 ## Run without cloning: the npm package
 
@@ -74,7 +75,7 @@ npx my-block-explorer --port 8201     # or: pnpm dlx my-block-explorer --port 82
 
 This is also what the frontend's setup screen suggests when it can't find a
 backend. The package ships the prebuilt server CLI (`dist/server/cli.js`), the
-built SPA (`dist/client`), this README and the license.
+built SPA (`dist/client`), the migrations, this README and the license.
 
 > **Version alignment warning.** The hosted demo frontend (GitHub Pages) is
 > built from this repository's latest code, while `npx` pulls the last published
@@ -86,7 +87,8 @@ built SPA (`dist/client`), this README and the license.
 
 ## Requirements
 
-- Node.js **26+** (`engines` field in `package.json`; the server build targets `node26`)
+- Node.js **26+** (`engines` field in `package.json`; the server build targets
+  `node26`)
 - **pnpm** — the repo's node_modules layout breaks npm's arborist; use pnpm for
   every command below
 - Free disk for DuckDB files if you index events
@@ -116,23 +118,11 @@ The build also produces a `my-block-explorer` CLI (`bin` in `package.json`) from
 
 ## Configuration
 
-No configuration is required to start. The environment variables actually read
-by the code:
-
-| Variable                     | Default                             | Effect                                                                                                                                                                                                                                                                                                                  |
-| ---------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                       | `8201` (server) / `3000` (vite dev) | Listen port                                                                                                                                                                                                                                                                                                             |
-| `DATABASE_URL`               | `duckdb://data/blockchain.db`       | Main DuckDB file                                                                                                                                                                                                                                                                                                        |
-| `ADMIN_TOKEN`                | unset                               | When set, enforces the `x-admin-token` header on the core-workflow writes (event ranges, RPC configs, contract/storage-layout cache clears). Unset: those writes pass through, while the SQL console (`/api/sql/*`) still 403s (fail-closed). Two-tier details in [DEPLOYMENT.md](./DEPLOYMENT.md). |
-| `ENABLE_DEBUG_API`           | unset                               | `1` mounts `POST /debug/db/query` (raw SQL) — never enable on a reachable host                                                                                                                                                                                                                                          |
-| `LOG_LEVEL`                  | `info`                              | pino log level                                                                                                                                                                                                                                                                                                          |
-| `HTTP_PROXY` / `HTTPS_PROXY` | unset                               | Proxy for outbound RPC calls                                                                                                                                                                                                                                                                                            |
-| `FRONTEND_URL`               | Pages demo URL                      | URL the CLI opens with `--open`                                                                                                                                                                                                                                                                                         |
-
-Things that are **not** env-configured: RPC endpoints (viem chain defaults, plus
-per-chain overrides stored via the admin-gated `/api/rpc-configs`), chain list
-(all of `viem/chains`), and ports for discovery (fixed `localhost:8201-8205`
-scan).
+No configuration is required to start. The complete environment-variable table
+is in [README → Configuration](../README.md#configuration); the configuration
+files, chain registry, database-backed settings (RPC overrides, index sources,
+metadata packs), browser storage keys and cache TTLs are in
+[CONFIG.md](./CONFIG.md).
 
 ## Verify it works
 
@@ -151,11 +141,11 @@ exception: it auto-discovers a local backend or asks for the URL once.
 Contracts verified through the Etherscan-compatible API
 (`http://localhost:8201/api/chains/<chainId>/etherscan`) land in the same cache
 as the in-page compile verification: the contract page shows the source, ABI and
-"Local compile — bytecode matched". Replace `31337` / `localhost` with your chain
-id and host.
+"Local compile — bytecode matched". Replace `31337` / `localhost` with your
+chain id and host.
 
-Foundry (`forge` 1.7 verified). With `ADMIN_TOKEN` unset, `--verifier blockscout`
-works without a key — note the trailing `?`:
+Foundry (`forge` 1.7 verified). With `ADMIN_TOKEN` unset,
+`--verifier blockscout` works without a key — note the trailing `?`:
 
 ```bash
 forge verify-contract --verifier blockscout \
@@ -171,9 +161,9 @@ forge verify-contract --verifier blockscout \
 31337 = { key = "any", url = "http://localhost:8201/api/chains/31337/etherscan?" }
 ```
 
-When `ADMIN_TOKEN` is set, put it in `key` and pass `--verifier etherscan
---verifier-url 'http://localhost:8201/api/chains/31337/etherscan?'` to
-`forge verify-contract` (the `blockscout` and `custom` verifiers do not send
+When `ADMIN_TOKEN` is set, put it in `key` and pass
+`--verifier etherscan --verifier-url 'http://localhost:8201/api/chains/31337/etherscan?'`
+to `forge verify-contract` (the `blockscout` and `custom` verifiers do not send
 `apikey` in forge 1.7, so a configured token rejects them with
 `Invalid API Key`).
 
@@ -195,11 +185,12 @@ etherscan: {
 
 Then `npx hardhat verify --network localhost <address> [constructor args…]`.
 
-Every outcome is HTTP 200 with the Etherscan envelope `{ status, message, result }`;
-an invalid or unsupported compiler version answers `status: "0"` with the reason
-instead of a 500. Vyper (`codeformat=vyper-json`) is honestly unsupported. The
-`apikey` field is still required by hardhat's config for a custom chain — any
-value works while `ADMIN_TOKEN` is unset.
+Every outcome is HTTP 200 with the Etherscan envelope
+`{ status, message, result }`; an invalid or unsupported compiler version
+answers `status: "0"` with the reason instead of a 500. Vyper
+(`codeformat=vyper-json`) is honestly unsupported. The `apikey` field is still
+required by hardhat's config for a custom chain — any value works while
+`ADMIN_TOKEN` is unset.
 
 ## Auto-verifying local build artifacts
 
@@ -227,10 +218,13 @@ directory directly (no hand-built Standard JSON).
 
 ## Data management
 
-- `data/blockchain.db` — the single main DB (contract sources, labels,
-  indexed events, RPC configs; per-chain rows keyed by composite chain ids)
-- `data/chains/` — legacy directory from the removed per-chain DB subsystem;
-  nothing writes here anymore, old files are safe to delete
+- `data/blockchain.db` — the single main DuckDB file (contract sources, labels,
+  indexed events, RPC configs, metadata packs, deep-scan state, browse cache, …;
+  per-chain rows keyed by composite chain ids)
+- `data/solc-cache/` — downloaded solc wasm builds
+- `data/metadata/token-logo-cache/` — cached token logo images (disposable)
+- `data/chains/` — legacy directory from older versions; nothing writes there
+  anymore, and `uninstall` removes it if present
 
 Backup = stop the server and copy the files (DuckDB is single-writer; a hot copy
 of a database being written to is not safe). Inspect data with the in-app SQL
@@ -244,33 +238,35 @@ npx my-block-explorer uninstall
 
 The command enumerates everything the backend wrote under the **current working
 directory** (data is cwd-relative — the summary prints the absolute path it
-scanned): the main DuckDB file, the legacy `data/chains/` directory, the solc
-compiler cache, plus the open-in-IDE scratch dir in the OS temp dir. It shows sizes and
-asks before deleting anything — only `y`/`yes` deletes; any other answer (or a
-piped/non-interactive stdin) keeps the data. Flags: `--yes`/`-y` skips the
-question for scripts, `--force` deletes even when a server is running.
+scanned). With the default `data/` location it removes that whole directory
+(main DuckDB file, solc cache, metadata cache, legacy files); with a custom
+`DATABASE_URL` it enumerates the main DuckDB file + WAL, `data/chains`,
+`data/solc-cache`, and the open-in-IDE scratch dir in the OS temp dir. It shows
+sizes and asks before deleting anything — only `y`/`yes` deletes; any other
+answer (or a piped/non-interactive stdin) keeps the data. Flags: `--yes`/`-y`
+skips the question for scripts, `--force` deletes even when a server is running.
 
 The running-server guard matters: DuckDB keeps the database files open, and a
 probe of `localhost:8201-8205` (the same range the frontend's auto-discovery
 scans, plus `PORT` if set) makes the command refuse rather than delete under a
 live writer — stop the server first, or pass `--force` knowingly.
 
-The same erase is available from the running app: the **Ops dashboard**
-(`/ops`, "Uninstall — erase server data") previews exactly what would be
-deleted, requires typing `uninstall`, and then the backend tears itself down
-in the honest order — close listener, close every DuckDB handle, delete the
-enumerated files, exit the process (the page goes offline; that is the
-feature, not a failure). Same enumeration as the CLI; the erase pair sits
-behind the STRICT admin gate (it fails closed with `ADMIN_TOKEN` unset —
-unlike the read-only dashboard around it), so set a token to use it in-page
-or run the CLI command above.
+The same erase is available from the running app: the **Ops dashboard** (`/ops`,
+"Uninstall — erase server data") previews exactly what would be deleted,
+requires typing `uninstall`, and then the backend tears itself down in the
+honest order — close listener, close every DuckDB handle, delete the enumerated
+files, exit the process (the page goes offline; that is the feature, not a
+failure). Same enumeration as the CLI; the erase pair sits behind the STRICT
+admin gate (it fails closed with `ADMIN_TOKEN` unset — unlike the read-only
+dashboard around it), so set a token to use it in-page or run the CLI command
+above.
 
-Removing the package itself is your package manager's job (`npm rm -g
-my-block-explorer` for global installs; npx keeps nothing beyond npm's download
-cache; a source clone is just a directory to delete). Browser-side settings
-(theme, IPFS gateway, custom ABIs, search history) live in the browser's
-localStorage, not on this machine's disk — export them from the app's
-Settings → Backup & restore panel first if you want to keep them. The
+Removing the package itself is your package manager's job
+(`npm rm -g my-block-explorer` for global installs; npx keeps nothing beyond
+npm's download cache; a source clone is just a directory to delete).
+Browser-side settings (theme, IPFS gateway, custom ABIs, search history) live in
+the browser's localStorage, not on this machine's disk — export them from the
+app's Settings → Backup & restore panel first if you want to keep them. The
 watchlist and address annotations are server data in DuckDB, included in the
 data/ directory copy.
 
@@ -297,23 +293,3 @@ PM2 works the same way (`pm2 start dist/server/cli.js --name explorer-api`). If
 the API is reachable from other machines, put an authenticating reverse proxy in
 front of it first — see [DEPLOYMENT.md](./DEPLOYMENT.md) for the security model
 and an nginx sketch.
-
-## Troubleshooting
-
-Operator-side symptoms are also documented in the app itself, at
-`/help/troubleshooting` (the Help link in the top bar, or Ctrl/Cmd+K →
-"faq") — it covers the backend-offline banner, RPC provider quirks, dev-chain
-resets and what `/api/health` answers with.
-
-- **Port already in use** — `lsof -i :8201`; start on another port
-  (`--port 8202` — it stays within the discovery scan range).
-- **DuckDB lock / "Could not set lock on file"** — another process still holds
-  the database: a still-running server, a leftover dev process, or Drizzle
-  Studio. DuckDB allows a single writer per file; kill the other process.
-- **Frontend shows the setup screen** — no backend answered on
-  `localhost:8201-8205`; start one or enter its URL manually.
-- **403 on RPC settings / cache clear** — the server has `ADMIN_TOKEN` set and
-  the browser token doesn't match; fill it in the ⚙️ RPC modal. (With
-  `ADMIN_TOKEN` unset these writes pass through — only the SQL console
-  (`/api/sql/*`) 403s.)
-- **RPC calls fail behind a firewall** — set `HTTP_PROXY`/`HTTPS_PROXY`.

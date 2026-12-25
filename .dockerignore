@@ -26,7 +26,6 @@ tests
 .cursor
 .sisyphus
 .specify
-specs
 examples
 
 # Container/compose metadata

@@ -10,10 +10,8 @@ Call traces (`debug_traceTransaction`), internal txns (`callTracer`), mempool
 node capabilities or external services that vary wildly between RPC providers —
 public nodes accept a POST and then never answer it. Backend indexing them would
 violate both the lightweight-local positioning (ADR-0003) and the
-data-separation split (ADR-0001: ephemeral data belongs in the browser).
-AGENTS.md's feature-wave notes (2026-09-23 mempool page, 2026-09-22
-internal-txns tab, gas tracker, DefiLlama price layer) document each surface's
-honest-degradation behavior.
+data-separation split (ADR-0001: ephemeral data belongs in the browser). Each
+surface in README's feature list documents its honest-degradation behavior.
 
 ## Decision
 

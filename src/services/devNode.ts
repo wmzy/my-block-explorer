@@ -1,4 +1,4 @@
-// Local dev-node console service layer (plan 8.3). The Dev page and the contract Write
+// Local dev-node console service layer. The Dev page and the contract Write
 // panel code against these exports. Every function talks straight to the user's selected
 // chain RPC (ADR-0001 / ADR-0007) — no backend routes, nothing persisted server-side.
 //

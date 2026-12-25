@@ -2,17 +2,19 @@
 
 My Block Explorer is a **self-hosted, single-user** developer tool, not a
 multi-tenant web service. This document describes the deployment shapes that
-actually exist in the code.
+exist in the code.
 
 ## The model in one paragraph
 
 The frontend is a static SPA (Vite build). The backend is a Hono API server
-backed by local DuckDB files. The frontend finds the API either implicitly (dev
-bridge, same origin) or via **localhost service discovery**
+backed by local DuckDB files. The frontend finds the API either implicitly (same
+origin / dev proxy) or via **localhost service discovery**
 (`src/hooks/useAutoDiscovery.ts` scans ports 8201-8205 probing `/api/health`) —
 and when discovery can't work (hosted frontend), the user types the backend URL
 into the setup screen once. Ephemeral data (balances, latest blocks) never goes
-through your backend at all: the browser talks to RPC providers directly.
+through your backend at all: the browser talks to RPC providers directly. See
+[ARCHITECTURE.md](./ARCHITECTURE.md) for the data planes and
+[README → Security & admin](../README.md#security--admin) for the auth tiers.
 
 ## Deployment shapes
 
@@ -23,14 +25,14 @@ pnpm dev            # API on :8201, then Vite on http://localhost:3000 proxying 
 ```
 
 `scripts/dev.mjs` starts the REAL API first (DuckDB, migrations, job lifecycle)
-and waits for `/api/health` before Vite starts; Vite only proxies `/api`, so
-dev and production share one HTTP stack and SSE streams correctly.
+and waits for `/api/health` before Vite starts; Vite only proxies `/api`, so dev
+and production share one HTTP stack and SSE streams correctly.
 
 Alternative: `pnpm dev:server` runs the API standalone on 8201
-(`tsx watch src/cli.ts --port 8201 --no-open`); the frontend at `localhost:3000`
-will auto-discover it. Do **not** run the bridged instance and a standalone
-instance against the same database files at the same time — see the
-single-writer warning below.
+(`tsx watch src/cli.ts --port 8201 --no-open`); `pnpm dev:web` runs Vite alone
+on 3000 with `/api` proxied to the same target. Do **not** run two servers
+against the same database files at the same time — see the single-writer warning
+below.
 
 ### 2. Local production (recommended for real use)
 
@@ -63,23 +65,22 @@ it.
 A hosted frontend **cannot auto-discover a remote backend**: discovery is a
 localhost port scan. Manual URL entry is the supported path, by design.
 
-### 4. Docker (api image serves the SPA; optional static web image)
+### 4. Docker
 
 The repo ships a multi-target `Dockerfile` (plus `.dockerignore` and
-`compose.yaml`). `compose.yaml` runs ONE container — the api image — on **8201**.
-Base images are pinned by digest (`image:tag@sha256:…`); bump tag and digest
-together (`docker buildx imagetools inspect node:<tag>`).
+`compose.yaml`). `compose.yaml` runs ONE container — the api image — on
+**8201**. Base images are pinned by digest (`image:tag@sha256:…`); bump tag and
+digest together (`docker buildx imagetools inspect node:<tag>`).
 
 - **`api`** — Node 26 (slim) with production dependencies, `dist/server` and
   `dist/client` (`SERVE_STATIC_DIR=/app/dist/client`), listening on **8201**,
   running as the unprivileged `node` user (uid 1000). DuckDB files under
-  `/app/data` (declared as a `VOLUME`). One origin means no
-  CORS pairing and no manual API URL. The entrypoint is
-  `node dist/server/cli.js` with `--no-open` (there
-  is no browser in a container); pass extra CLI flags (e.g. `--port 8202`) as
-  the container command. A `HEALTHCHECK` polls `GET /api/health` with a Node
-  `fetch` one-liner (slim images ship no curl). Boot-time auto-migration runs
-  from `/app/drizzle/*.sql` baked into the image.
+  `/app/data` (declared as a `VOLUME`). One origin means no CORS pairing and no
+  manual API URL. The entrypoint is `node dist/server/cli.js` with `--no-open`
+  (there is no browser in a container); pass extra CLI flags (e.g.
+  `--port 8202`) as the container command. A `HEALTHCHECK` polls
+  `GET /api/health` with a Node `fetch` one-liner (slim images ship no curl).
+  Boot-time auto-migration runs from `/app/drizzle/*.sql` baked into the image.
 - **`web`** — `nginx:alpine` serving `dist/client` with an SPA fallback
   (`try_files … /index.html`) on port 80. The image is **chain- and API-agnostic
   static hosting**: the frontend discovers the API at runtime in the browser, so
@@ -122,9 +123,10 @@ Without the allowlist the browser blocks every cross-origin API read, and the
 cross-site write guard rejects every mutation.
 
 **Data persistence:** everything durable lives in `/app/data` (the single
-`blockchain.db`; `data/chains/` may hold legacy files). Mount a host directory
-(`-v ./data:/app/data`, or the compose volume) or you get an anonymous volume
-that Docker may prune. Back up that directory; it is the whole database.
+`blockchain.db`, the solc cache, the metadata/logo cache, any legacy files).
+Mount a host directory (`-v ./data:/app/data`, or the compose volume) or you get
+an anonymous volume that Docker may prune. Back up that directory; it is the
+whole database.
 
 **Security notes (same two-tier model as everywhere else):**
 
@@ -132,13 +134,13 @@ that Docker may prune. Back up that directory; it is the whole database.
   — fine when only your own browser can reach port 8201. The moment the API is
   reachable from anything else (published port on a shared host, LAN exposure),
   set `ADMIN_TOKEN` (gates core-workflow writes and the fail-closed SQL
-  console) and restrict `CORS_ALLOWED_ORIGINS`,
-  or keep the API unpublished and front it with the authenticated reverse proxy
-  above.
+  console/uninstall) and restrict `CORS_ALLOWED_ORIGINS`, or keep the API
+  unpublished and front it with an authenticated reverse proxy.
 - **Keep `ENABLE_DEBUG_API=1` off in a container others can reach** — it mounts
   an arbitrary-SQL endpoint (`POST /debug/db/query`). It is fail-closed on
-  `ADMIN_TOKEN` (403 without the token), but arbitrary SQL behind one shared
-  token is still more exposure than a reachable host needs.
+  `ADMIN_TOKEN` (403 without the token) and refuses to start on a non-loopback
+  bind unless `ALLOW_INSECURE_START=1`; still, arbitrary SQL behind one shared
+  token is more exposure than a reachable host needs.
 - Still one writer per DuckDB file: don't point two `api` containers (or a
   container and a host process) at the same `data/` directory.
 
@@ -151,37 +153,35 @@ toolchain. The runtime image is plain `node:26-slim` with the installed
 
 1. **DuckDB is single-writer per file.** `data/blockchain.db` accepts exactly
    one writing process. Never point two server instances at the same data
-   directory, and don't run the Vite-bridged API and a standalone server
-   simultaneously against the same file.
+   directory, and don't run two dev servers simultaneously against the same
+   file.
 2. **Write endpoints are gated in two tiers** (middleware in
    `src/middleware/admin-token.ts`; both check the `x-admin-token` header
    against `ADMIN_TOKEN` with `timingSafeEqual`):
    - **Opt-in workflow writes** (`requireAdminTokenIfConfigured`): enforced
      **only when `ADMIN_TOKEN` is set** — with the variable unset the request
      passes straight through, so a zero-config local session works out of the
-     box. This tier covers, verbatim from `src/routes/*.ts`:
-     - the seven event-range mutations:
-       `POST /api/chains/:chainId/contracts/:address/events/ranges`,
-       `POST …/events/ranges/quick`, `PATCH …/events/ranges/:rangeId`,
-       `DELETE …/events/ranges/:rangeId`, and
-       `POST …/events/ranges/:rangeId/start`, `/pause`, `/resume`
-       (`src/routes/events.ts`)
-     - `POST /api/rpc-configs` and `DELETE /api/rpc-configs/:chainId`
-       (`src/routes/rpc-config.ts`)
-     - `POST /api/chains/:chainId/contracts/:address/clear-cache`
-       (`src/routes/contracts.ts`)
-     - `DELETE /api/chains/:chainId/contracts/:address/storage-layout/cache`
-       (`src/routes/storage.ts`)
+     box. Covers event-range mutations, RPC configs, address-history index
+     sources, custom chains / cached-data reset, labels, watch subscriptions,
+     metadata packs, verification writes, address deep scans, artifact rescan,
+     and contract/storage cache clears (see
+     [README Security](../README.md#security--admin) and [API.md](./API.md) for
+     the route list). `GET /api/ops/summary` is also in this tier.
    - **Fail-closed admin surface** (`requireAdminToken`): rejected with 403
      whenever `ADMIN_TOKEN` is unset **or** the header doesn't match — there is
-     no default token. Covers the SQL console subtree
-     (`app.use('/sql/*', …)` in `src/routes/sql.ts`).
-   - **Dev-only debug surface**: `ENABLE_DEBUG_API=1` mounts
+     no default token. Covers the SQL console subtree (`/api/sql/*`), the ops
+     uninstall pair (`/api/ops/uninstall/preview`, `/api/ops/uninstall`), and
+     `POST /debug/db/query` when mounted.
+   - **Cross-site write rejection:** browsers send `Origin` on non-GET requests;
+     a foreign origin (or `Sec-Fetch-Site: cross-site`) is refused with
+     `403 cross_site_write_rejected` before any handler runs. CORS alone only
+     blocks the response, not the write.
+   - **Dev-only debug surface:** `ENABLE_DEBUG_API=1` mounts
      `POST /debug/db/query` — arbitrary SQL against your databases
-     (`src/routes/debug.ts`). It is not mounted at all by default and, once
-     mounted, is fail-closed on `ADMIN_TOKEN` (403 without the token); the only
-     safe setting for a reachable host is still _unset_.
-     Never enable it there.
+     (`src/routes/debug.ts`). It is not mounted by default; once mounted it is
+     fail-closed on `ADMIN_TOKEN`, and the server refuses to start on a
+     non-loopback `HOST` unless `ALLOW_INSECURE_START=1`. Never enable it on a
+     reachable host.
 
    With `ADMIN_TOKEN` unset, the opt-in writes above are open to anyone who can
    reach the API. On the single-user local trust model this is fine; if anything
@@ -216,36 +216,27 @@ entry) and set `ADMIN_TOKEN` on the backend.
 ## PWA behavior (service worker)
 
 The built frontend ships as an installable PWA (`public/manifest.webmanifest`
-+ `public/sw.js`, registered only in production builds — the dev server is
-never controlled).
 
-- **What is cached:** the app shell only — the SPA document (network-first,
+- `public/sw.js`, registered only in production builds — the dev server is never
+  controlled).
+
+* **What is cached:** the app shell only — the SPA document (network-first,
   cached under one key so any route boots offline) and content-hashed
   `/assets/*` (cache-first, immutable). Favicon/manifest/icons use
   stale-while-revalidate. Cache names are version-bumped in `sw.js`; old
   versions are deleted on activation.
-- **What is never cached:** the backend API (`/api/*` incl. SSE streams),
-  cross-origin traffic (RPC providers, DefiLlama, …) and every non-GET
-  request. Offline, the cached shell boots and the app's own failure states
-  (backend-offline banners, RPC error cards) tell the truth about the
-  network. A first visit that never completed gets an inline "You are
-  offline" page instead of the shell.
-- **Updates:** when a new build's worker finishes installing behind the old
-  one, a persistent toast offers Reload (`src/util/pwa.ts` →
-  `SKIP_WAITING` → single reload on `controllerchange`).
-- **Subpath deploys:** the manifest uses relative `start_url`/`scope` and the
-  worker derives its prefix from `self.registration.scope`, so the same
-  files serve both `/` and `/my-block-explorer/` (`VITE_BASE`) deployments.
-- **HTTPS or localhost:** browsers only register service workers on secure
+* **What is never cached:** the backend API (`/api/*` incl. SSE streams),
+  cross-origin traffic (RPC providers, DefiLlama, …) and every non-GET request.
+  Offline, the cached shell boots and the app's own failure states
+  (backend-offline banners, RPC error cards) tell the truth about the network. A
+  first visit that never completed gets an inline "You are offline" page instead
+  of the shell.
+* **Updates:** when a new build's worker finishes installing behind the old one,
+  a persistent toast offers Reload (`src/util/pwa.ts` → `SKIP_WAITING` → single
+  reload on `controllerchange`).
+* **Subpath deploys:** the manifest uses relative `start_url`/`scope` and the
+  worker derives its prefix from `self.registration.scope`, so the same files
+  serve both `/` and `/my-block-explorer/` (`VITE_BASE`) deployments.
+* **HTTPS or localhost:** browsers only register service workers on secure
   origins; plain-HTTP LAN hosts install nothing (the app still works — the
   worker is an enhancement).
-
-## What does NOT exist (removed stale guidance)
-
-Earlier versions of this document described Cloudflare Workers proxies,
-`VITE_API_URL` environment wiring, a `/api` proxy through Pages Functions, and
-PM2 multi-instance deployments. None of that exists in the code: there is no
-`VITE_API_URL` mechanism, no API proxying from the static host, and no cluster
-story (see single-writer warning above). Don't re-add them to docs without
-implementing them. Docker images _do_ exist now (shape 4) — as packaging for the
-single-instance shapes above, not as a scaling story.

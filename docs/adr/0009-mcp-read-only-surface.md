@@ -7,12 +7,10 @@
 
 `my-block-explorer-mcp` is a separate process (no DuckDB handle) that exposes
 the explorer to AI assistants over stdio: REST for persistent data, its own viem
-clients for live chain reads (`src/mcp/rpc.ts`, `src/mcp/rest.ts`). The
-2026-12-23 improvement-plan decision record (decision 4) fixed the tool surface
-policy when planning the MCP expansion: read-only is a long-term rule, not a
-first-version limitation. The write path already has a separate gate for
-browsers (admin token tiers, CSRF rejection — AGENTS.md invariant 7) that an MCP
-stdio client is not part of.
+clients for live chain reads (`src/mcp/rpc.ts`, `src/mcp/rest.ts`). Read-only is
+a long-term rule, not a first-version limitation. The write path already has a
+separate gate for browsers (admin token tiers, CSRF rejection — AGENTS.md
+invariant 7) that an MCP stdio client is not part of.
 
 ## Decision
 

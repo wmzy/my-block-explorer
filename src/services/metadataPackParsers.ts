@@ -1,4 +1,4 @@
-// Pure parsers for the optional metadata pack datasets (9.5): eth-labels accounts.csv,
+// Pure parsers for the optional metadata pack datasets: eth-labels accounts.csv,
 // TrustWallet per-chain tokenlist.json and Forta phishing_scams.csv. No I/O, no DB —
 // callers download the bytes and hand them here. Every malformed row is skipped and
 // counted rather than trusted blindly (upstream repositories move and drift).

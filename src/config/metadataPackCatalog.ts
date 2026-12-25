@@ -1,6 +1,6 @@
-// Built-in catalog of optional metadata packs (9.5). Only this catalog — descriptions,
+// Built-in catalog of optional metadata packs. Only this catalog — descriptions,
 // licenses and dataset URLs — ships with the package; no third-party data is bundled
-// (decision 5, docs/adr/0010-catalog-only-distribution.md). A pack's data is downloaded
+// (ADR-0010: docs/adr/0010-catalog-only-distribution.md). A pack's data is downloaded
 // from its source only when the user explicitly installs it.
 //
 // URLs were checked on 2026-12-24. Upstream repositories can move or change format;

@@ -13,13 +13,13 @@ import { classifyTxListResponse } from './IndexedTxService';
 
 // Per-chain address-history index source configuration.
 //
-// Storage: DuckDB table `address_index_sources` (chain_id PK, base_url, host, timestamps)
-// added in migration 0023. The env var INDEXER_TX_APIS stays supported as a fallback for
-// chains without a DB row; a DB row always wins for its chain.
+// Storage: DuckDB table `address_index_sources` (chain_id PK, base_url, host, timestamps).
+// The env var INDEXER_TX_APIS stays supported as a fallback for chains without a DB row;
+// a DB row always wins for its chain.
 //
-// External indexed history is never stored (decision 2): only the source configuration
-// lives in DuckDB. Every address-history read asks the configured source live and falls
-// back to the RPC heuristic when the source fails or answers outside the contract.
+// External indexed history is never stored: only the source configuration lives in
+// DuckDB. Every address-history read asks the configured source live and falls back to
+// the RPC heuristic when the source fails or answers outside the contract.
 
 const logger = createLogger('address-index-source-service');
 

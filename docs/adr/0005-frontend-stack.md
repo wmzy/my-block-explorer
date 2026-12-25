@@ -5,12 +5,11 @@
 
 ## Context
 
-The frontend was migrated off React Router + TanStack Query onto the
-painless-template stack (AGENTS.md → CONVENTIONS → React; docs/ARCHITECTURE.md
-Part 1 documents routing, chain switching and auto-discovery as shipped). The
-stack choices are load-bearing: the route table is also the type contract for
-links, and the query layer's semantics (error caching, control-value dialogs)
-have pinned conventions.
+The frontend runs on the native-router / react-toolroom / fetch-fun / Linaria +
+haze-ui stack (see AGENTS.md conventions and docs/ARCHITECTURE.md for routing,
+chain switching and auto-discovery). The stack choices are load-bearing: the
+route table is also the type contract for links, and the query layer's semantics
+(error caching, control-value dialogs) have pinned conventions.
 
 ## Decision
 
