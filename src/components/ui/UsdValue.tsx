@@ -1,6 +1,7 @@
 import { css } from '@linaria/core';
 
 import type { UsdPriceSnapshot } from '@/services/prices';
+import { t, useLocale } from '@/i18n';
 
 const MAX_PRICE_AGE_MS = 10 * 60 * 1000;
 
@@ -38,9 +39,13 @@ export function formatUsd(usd: number): string {
 }
 
 const ageText = (ageMs: number): string => {
-  if (ageMs < 60_000) return `${Math.floor(ageMs / 1000)}s ago`;
-  if (ageMs < 60 * 60_000) return `${Math.floor(ageMs / 60_000)}min ago`;
-  return `${Math.floor(ageMs / 3_600_000)}h ago`;
+  if (ageMs < 60_000) {
+    return t('time.usd.secondsAgo', { seconds: Math.floor(ageMs / 1000) });
+  }
+  if (ageMs < 60 * 60_000) {
+    return t('time.usd.minutesAgo', { minutes: Math.floor(ageMs / 60_000) });
+  }
+  return t('time.usd.hoursAgo', { hours: Math.floor(ageMs / 3_600_000) });
 };
 
 export function UsdValue({
@@ -50,6 +55,7 @@ export function UsdValue({
   usd: number;
   price: UsdPriceSnapshot | null | undefined;
 }) {
+  useLocale();
   if (price === null || price === undefined) return null;
 
   const age = Date.now() - price.fetchedAt;
@@ -57,7 +63,10 @@ export function UsdValue({
   if (!Number.isFinite(usd)) return null;
 
   return (
-    <span className={usdValueStyle} title={`Price via DefiLlama · updated ${ageText(age)}`}>
+    <span
+      className={usdValueStyle}
+      title={t('time.usd.tooltip', { age: ageText(age) })}
+    >
       {formatUsd(usd)}
     </span>
   );

@@ -6,55 +6,45 @@ import {
   coverageWord,
   type CoverageLevel,
 } from '@/components/ui/CoverageBadge';
-import { useLocale } from '@/i18n';
+import { t, useLocale } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
 
 type LevelLegend = {
   readonly level: CoverageLevel;
-  readonly definition: string;
-  readonly example: string;
+  readonly definitionKey: MessageKey;
+  readonly exampleKey: MessageKey;
 };
 
 const LEVELS: readonly LevelLegend[] = [
   {
     level: 'live',
-    definition: 'Read from the node at the moment the page was opened.',
-    example:
-      'The balance and nonce on an address page come from a live RPC call, so they match the chain head, not an index.',
+    definitionKey: 'coverage.legend.definition.live',
+    exampleKey: 'coverage.legend.example.live',
   },
   {
     level: 'cached-immutable',
-    definition:
-      'Stored in this explorer’s database because it cannot change after it is written.',
-    example:
-      'Verified contract source and ABI: once verified, the bytes are permanent, so the stored copy is authoritative.',
+    definitionKey: 'coverage.legend.definition.cachedImmutable',
+    exampleKey: 'coverage.legend.example.cachedImmutable',
   },
   {
     level: 'discovered',
-    definition:
-      'Found by scanning, so the list is complete only within the range actually walked.',
-    example:
-      'Token holdings on an address page come from a windowed scan of transfer events; transfers outside the window are not counted.',
+    definitionKey: 'coverage.legend.definition.discovered',
+    exampleKey: 'coverage.legend.example.discovered',
   },
   {
     level: 'sampled',
-    definition:
-      'Measured at intervals instead of at every point, so values between samples are approximations.',
-    example:
-      'The daily charts sample block headers over time; a day on a chart is computed from samples, not from every block.',
+    definitionKey: 'coverage.legend.definition.sampled',
+    exampleKey: 'coverage.legend.example.sampled',
   },
   {
     level: 'partial',
-    definition:
-      'Some of the expected data is present and some is not, usually because a scan was capped or is still running.',
-    example:
-      'Transaction history for an address is partial while the explorer is still walking blocks toward the chain head.',
+    definitionKey: 'coverage.legend.definition.partial',
+    exampleKey: 'coverage.legend.example.partial',
   },
   {
     level: 'unavailable',
-    definition:
-      'The source could not be read at all — the endpoint does not expose it, or the request failed.',
-    example:
-      'The pending-pool page reads unavailable when a public RPC keeps its txpool endpoint private.',
+    definitionKey: 'coverage.legend.definition.unavailable',
+    exampleKey: 'coverage.legend.example.unavailable',
   },
 ];
 
@@ -134,20 +124,16 @@ export default function CoverageLegend() {
   return (
     <PageContainer narrow>
       <PageHeader
-        title="Data Coverage"
-        chainInfo="What the coverage badges on this explorer mean"
+        title={t('coverage.legend.title')}
+        chainInfo={t('coverage.legend.subtitle')}
       />
 
       <Card className={sectionCardStyle}>
         <CardContent>
-          <CardTitle as="h2">The six levels</CardTitle>
-          <p className={introStyle}>
-            Every data page carries a small badge summarizing how its numbers were
-            obtained. The badge takes the worst level across that page&rsquo;s data
-            sources, so a page never looks better than its weakest source.
-          </p>
+          <CardTitle as="h2">{t('coverage.legend.sixLevels')}</CardTitle>
+          <p className={introStyle}>{t('coverage.legend.intro')}</p>
           <ul className={levelListStyle}>
-            {LEVELS.map(({ level, definition, example }) => (
+            {LEVELS.map(({ level, definitionKey, exampleKey }) => (
               <li key={level} className={levelItemStyle} data-level={level}>
                 <div className={levelTermStyle}>
                   <span className={glyphStyle} aria-hidden="true">
@@ -156,8 +142,10 @@ export default function CoverageLegend() {
                   {capitalized(coverageWord(level))}
                 </div>
                 <div>
-                  <p className={definitionStyle}>{definition}</p>
-                  <p className={exampleStyle}>Example: {example}</p>
+                  <p className={definitionStyle}>{t(definitionKey)}</p>
+                  <p className={exampleStyle}>
+                    {t('coverage.legend.examplePrefix', { example: t(exampleKey) })}
+                  </p>
                 </div>
               </li>
             ))}
@@ -167,23 +155,10 @@ export default function CoverageLegend() {
 
       <Card className={sectionCardStyle}>
         <CardContent>
-          <CardTitle as="h2">Why numbers may differ from Etherscan/Blockscout</CardTitle>
-          <p className={paragraphStyle}>
-            Full-indexer explorers such as Etherscan and Blockscout run an indexer
-            that walks every block from genesis and stores every transaction and
-            event. Their counts are exhaustive by construction.
-          </p>
-          <p className={paragraphStyle}>
-            This explorer reads a node directly instead: balances and nonce are
-            live, immutable data such as verified sources is cached, and histories
-            come from windowed scans or samples. Every page labels what it
-            actually walked rather than implying completeness.
-          </p>
-          <p className={paragraphStyle}>
-            So a smaller number here usually means a smaller scan window or a
-            coarser sample — not data missing from the chain. Check the page&rsquo;s
-            coverage badge to see which case you are in.
-          </p>
+          <CardTitle as="h2">{t('coverage.legend.whyTitle')}</CardTitle>
+          <p className={paragraphStyle}>{t('coverage.legend.why1')}</p>
+          <p className={paragraphStyle}>{t('coverage.legend.why2')}</p>
+          <p className={paragraphStyle}>{t('coverage.legend.why3')}</p>
         </CardContent>
       </Card>
     </PageContainer>

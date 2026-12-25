@@ -121,6 +121,60 @@ commit subjects rather than a curated release notes process.
   switch and 390px layout. A pre-existing malformed SVG path in
   `IndexingRangeManager` logs a console error on the Events tab and is
   recorded in the plan, not fixed here.
+- **2026-12-25 i18n W5: remaining views + lazy zh-CN catalog** — sixth wave
+  of the zh-CN plan. New typed domains `tokens` (80), `contractsList` (16),
+  `charts` (46), `broadcast` (57), `dev` (172), `tools` (40), `sql` (26),
+  `signatures` (23), `ops` (191), `adminConsole` (2) and `help` (20), plus
+  legend keys in `coverage` (+21), `common.unknownError` and
+  `settings.language.loadFailed`; catalog now 2,645 keys. Covers Tokens/Token
+  + NFT grid, the cached-contracts directory, Charts (including chartStats
+  labels), Broadcast, the Dev node console (all cards + form validation),
+  Tools, SQL console, Signatures, Ops dashboard + metadata packs card +
+  labels CSV + uninstall dialog, Coverage legend, and the Help index/topic
+  shells. **Catalogs crossed the 50/80 KB gzip threshold** (en 51.4 KB +
+  zh 56.3 KB = 107.7 KB combined), so `zh-CN` is now a lazy `import()` chunk
+  (~195 KB / 58.1 KB gzip): startup preloads the initial locale before
+  rendering, Settings switches await `requestLocale` and toast + stay in
+  English on chunk failure, and lookups fall back to English until loaded;
+  `setLocale` keeps its sync signature. Existing English assertions stay
+  pinned; new tests `i18nW5Static` (5), `i18nW5MetadataPacks` (1),
+  `i18nLocaleLazy` (2), full Vitest 460 files / 6,191 passed, typecheck/lint/
+  build green; browser smoke verified the lazy en→zh switch, 13 zh pages
+  (Dev, Broadcast, Tokens, Contracts, Charts, non-token page, Signatures,
+  locked SQL console, Ops, Tools, Help, coverage legend), en↔zh switching and
+  390px layouts. Help topic bodies/shortcuts/glossary/FAQ stay English until
+  W6's `helpContent.ts` extraction.
+- **2026-12-25 i18n W6: dynamic copy, titles and long-form Help (final wave)**
+  — completes the zh-CN plan. New typed domains `time` (16), `meta` (34),
+  `abiRisk` (12) and `backup` (33), plus `errors` (+18), `contractInteract`
+  (+36) and a few scattered keys; catalog now 2,799 keys (W6 +154). Dynamic
+  time formatters (`formatDuration`/`formatRelativeTime`/`formatDateTime`,
+  `formatDayTick`, `formatEtaDuration` and the `UsdValue` price-age title)
+  follow the locale with English output unchanged (`just now`/`30 min ago`/
+  `9s`/`Dec 24, 2026` stay byte-identical; zh renders `刚刚`/`30 分钟前`/
+  `9 秒`/`2026年12月24日`); browser watch notifications reuse
+  `home.watch.match`. Error/validation copy is localized across
+  `formatContractCallError`, `describeCallError`/`describeRevertedCall`,
+  argument parsing/encoding reasons (`paramParsing`, cast/viem/guessed),
+  state-override details, read-all reasons, `describeApiError` 403 guidance,
+  ABI risk flags, wallet errors, panic descriptions, local-backup restore
+  errors and trace provenance labels. `metaDescribe` now resolves route
+  titles/descriptions from `meta.*` with an explicit locale (chain names,
+  hash prefixes and `My Block Explorer` preserved); `DocumentTitle` keeps
+  `document.title`/`og:title`/`og:description` in sync live on a language
+  switch, while the server `og-meta` static shell stays English per the
+  design decision. Long-form Help content moves to a structured
+  `src/i18n/help/` bundle (all 8 topics, shortcuts, glossary, FAQ) loaded
+  lazily with the zh-CN chunk; English constants/exports in
+  `views/Help/helpContent.ts` stay unchanged, and Help index/topic pages plus
+  Help meta derive from `getHelpContent(locale)`. Opcode descriptions for the
+  frame inspector get a lazy `src/i18n/opcodes/` zh table. New tests
+  `i18nW6Dynamic` (6), `i18nW6Help` (4) and an extended `i18nCatalog`;
+  full Vitest 462 files / 6,202 passed (2 skipped), typecheck/lint/build
+  green; browser smoke verified the lazy en→zh switch, zh Help index/topic
+  pages, `document.title`/`og:*` in Chinese, persisted deep links, zh
+  relative times and tx title/date, 390px Help layout, and zero console
+  errors.
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

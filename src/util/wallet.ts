@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Chain } from 'viem';
 
 import { parseHexQuantity } from '@/util/strictInteger';
+import { t } from '@/i18n';
 
 export type EIP1193Provider = {
   request(args: { method: string; params?: unknown[] | Record<string, unknown> }): Promise<unknown>;
@@ -76,7 +77,9 @@ export async function sendWalletTransaction(
 ): Promise<string> {
   const result = await provider.request({ method: 'eth_sendTransaction', params: [tx] });
   if (typeof result !== 'string' || !/^0x[0-9a-fA-F]+$/.test(result)) {
-    throw new Error(`wallet returned an unexpected transaction hash: ${safeStringify(result)}`);
+    throw new Error(
+      t('errors.walletUnexpectedHash', { value: safeStringify(result) }),
+    );
   }
   return result;
 }
@@ -129,7 +132,7 @@ export function isUserRejected(error: unknown): boolean {
 export function providerErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message !== '') return error.message;
   const stringified = safeStringify(error);
-  return stringified === '' ? 'Unknown wallet error' : stringified;
+  return stringified === '' ? t('errors.unknownWalletError') : stringified;
 }
 
 function providerErrorCode(error: unknown): number | null {

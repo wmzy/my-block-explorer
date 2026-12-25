@@ -8,6 +8,7 @@ import { parseRpcUrlInput } from './devForm';
 import { ActionFeedback, DevCard, DevField, FormError } from './parts';
 import { feedback, formRow } from './styles';
 import { useDevAction } from './useDevAction';
+import { t, useLocale } from '@/i18n';
 
 type ResetCardProps = {
   chainId: number;
@@ -17,6 +18,7 @@ type ResetCardProps = {
 };
 
 export function ResetCard({ chainId, kind, askConfirm, onResetDone }: ResetCardProps) {
+  useLocale();
   const action = useDevAction();
   const [formError, setFormError] = useState<string | null>(null);
   const [forkUrl, setForkUrl] = useState('');
@@ -31,19 +33,19 @@ export function ResetCard({ chainId, kind, askConfirm, onResetDone }: ResetCardP
     setFormError(null);
     const fork = parsed.value === '' ? undefined : parsed.value;
     askConfirm({
-      title: 'Reset the dev node',
+      title: t('dev.reset.confirmTitle'),
       body:
         fork === undefined
-          ? 'This resets the node to genesis: every block, transaction and account change on it is discarded. This explorer also drops its cached contract sources, storage layouts and browse cache for this chain.'
-          : `This resets the node to a fresh fork of ${fork}: every block, transaction and account change on the current node is discarded. This explorer also drops its cached contract sources, storage layouts and browse cache for this chain.`,
-      confirmLabel: 'Reset node',
+          ? t('dev.reset.bodyGenesis')
+          : t('dev.reset.bodyFork', { fork }),
+      confirmLabel: t('dev.reset.confirm'),
       action: async () => {
         const accepted = await action.run(
           () => resetNode(chainId, kind, fork),
           outcome =>
             outcome.newHead === 0
-              ? 'Node reset to genesis (head #0)'
-              : `Node reset — new head #${outcome.newHead}`,
+              ? t('dev.reset.result.genesis')
+              : t('dev.reset.result.newHead', { head: outcome.newHead }),
           async outcome => {
             setResult(outcome);
             await onResetDone();
@@ -57,14 +59,14 @@ export function ResetCard({ chainId, kind, askConfirm, onResetDone }: ResetCardP
   return (
     <DevCard
       testId="dev-reset-card"
-      title="Reset node"
-      description="Wipes the node's state back to genesis, or to a fresh fork when a URL is given."
+      title={t('dev.reset.title')}
+      description={t('dev.reset.description')}
     >
       <FormError message={formError} />
 
       <div className={formRow}>
         <DevField
-          label="Fork URL (optional)"
+          label={t('dev.reset.forkUrlLabel')}
           placeholder="https://mainnet.example/rpc"
           value={forkUrl}
           onChange={e => setForkUrl(e.target.value)}
@@ -76,7 +78,7 @@ export function ResetCard({ chainId, kind, askConfirm, onResetDone }: ResetCardP
           disabled={action.busy}
           onClick={requestReset}
         >
-          Reset node
+          {t('dev.reset.confirm')}
         </Button>
       </div>
 
@@ -84,22 +86,24 @@ export function ResetCard({ chainId, kind, askConfirm, onResetDone }: ResetCardP
         <div className={cx(noticeBoxOk, feedback)} data-testid="dev-reset-result">
           <div>
             {result.newHead === 0
-              ? 'Node reset to genesis — head is now #0.'
-              : `Node reset — head is now #${result.newHead}.`}
+              ? t('dev.reset.done.genesis')
+              : t('dev.reset.done.newHead', { head: result.newHead })}
           </div>
           {result.cleared === null ? (
-            <div>This explorer did not report cleared cache counts for the chain.</div>
+            <div>{t('dev.reset.clearedUnknown')}</div>
           ) : (
             <div>
-              Cleared from this explorer: {result.cleared.contractSources} contract source(s),{' '}
-              {result.cleared.storageLayouts} storage layout(s), {result.cleared.blocks} cached
-              block(s), {result.cleared.transactions} cached transaction(s).
+              {t('dev.reset.cleared', {
+                contractSources: result.cleared.contractSources,
+                storageLayouts: result.cleared.storageLayouts,
+                blocks: result.cleared.blocks,
+                transactions: result.cleared.transactions,
+              })}
             </div>
           )}
           {result.clearError !== null && (
             <div role="alert" data-testid="dev-reset-warning">
-              The node was reset, but clearing this explorer&apos;s cached data for the chain
-              failed: {result.clearError}
+              {t('dev.reset.clearWarning', { error: result.clearError })}
             </div>
           )}
         </div>

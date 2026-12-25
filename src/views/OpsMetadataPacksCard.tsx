@@ -16,6 +16,7 @@ import { ApiError } from '@/util/apiError';
 import { errorMessage } from '@/util/errorHandler';
 import { formatDateTime, formatNumber } from '@/util/format';
 import { isBackendUnreachable } from '@/util/http';
+import { t, tPlural, useLocale } from '@/i18n';
 
 const fullRow = css`
   grid-column: 1 / -1;
@@ -195,14 +196,16 @@ type LabelsOutcome = {
  * token setting, 429 explains the wait, unreachable explains the backend, else the
  * error's own message.
  */
-function metadataPackErrorText(error: unknown, action = 'install packs'): string {
+function metadataPackErrorText(error: unknown, action?: string): string {
   if (error instanceof ApiError && error.status === 403) {
-    return `Set the admin token in ⚙ RPC settings to ${action}`;
+    return t('ops.packs.error.adminToken', {
+      action: action ?? t('ops.packs.action.install'),
+    });
   }
   const wait = rateLimitWaitSeconds(error);
-  if (wait !== null) return `Too many requests — retry after ${wait}s.`;
+  if (wait !== null) return t('ops.error.tooManyRequests', { seconds: wait });
   if (isBackendUnreachable(error)) {
-    return 'The backend is unreachable — check that it is running and connected.';
+    return t('ops.packs.error.unreachable');
   }
   return errorMessage(error);
 }
@@ -222,21 +225,28 @@ function datasetSummary(pack: MetadataPackStatus): string {
         .filter((chainId): chainId is number => chainId !== undefined),
     ),
   ).sort((a, b) => a - b);
-  const chains = chainIds.length > 0 ? ` · chain ${chainIds.join(', ')}` : '';
-  return `${formatNumber(count)} dataset${count === 1 ? '' : 's'}${chains}`;
+  const chains =
+    chainIds.length > 0 ? ` · ${t('ops.packs.chainList', { chains: chainIds.join(', ') })}` : '';
+  return `${tPlural('ops.packs.datasets', count, { num: formatNumber(count) })}${chains}`;
 }
 
 function packStatusText(pack: MetadataPackStatus): string {
   if (!pack.installed) {
-    return pack.inCatalog ? 'Not installed' : 'Not installed — no longer in the catalog';
+    return pack.inCatalog
+      ? t('ops.packs.status.notInstalled')
+      : t('ops.packs.status.notInstalledLeft');
   }
-  const parts = ['Installed'];
+  const parts = [t('ops.packs.status.installed')];
   if (pack.itemCount !== null) {
-    parts.push(`${formatNumber(pack.itemCount)} item${pack.itemCount === 1 ? '' : 's'}`);
+    parts.push(
+      tPlural('ops.packs.status.items', pack.itemCount, {
+        num: formatNumber(pack.itemCount),
+      }),
+    );
   }
   const updated = formatIso(pack.updatedAt ?? pack.installedAt);
-  if (updated !== null) parts.push(`updated ${updated}`);
-  if (!pack.inCatalog) parts.push('no longer in the catalog');
+  if (updated !== null) parts.push(t('ops.packs.status.updated', { date: updated }));
+  if (!pack.inCatalog) parts.push(t('ops.packs.status.leftCatalog'));
   return parts.join(' · ');
 }
 
@@ -255,6 +265,7 @@ function PackRow({
   onInstall: () => void;
   onRemove: () => void;
 }) {
+  useLocale();
   return (
     <li className={packRow} data-testid="ops-pack-row" data-pack-id={pack.id}>
       <div className={packHead}>
@@ -266,7 +277,7 @@ function PackRow({
       <p className={packDescription}>{pack.description}</p>
       <dl className={metaGrid}>
         <div className={metaItem}>
-          <dt className={metaLabel}>Source</dt>
+          <dt className={metaLabel}>{t('ops.packs.field.source')}</dt>
           <dd className={metaValue}>
             <a href={pack.sourceUrl} target="_blank" rel="noreferrer">
               {pack.source}
@@ -274,7 +285,7 @@ function PackRow({
           </dd>
         </div>
         <div className={metaItem}>
-          <dt className={metaLabel}>License</dt>
+          <dt className={metaLabel}>{t('ops.packs.field.license')}</dt>
           <dd className={metaValue}>
             {pack.licenseUrl === undefined ? (
               pack.license
@@ -286,14 +297,14 @@ function PackRow({
           </dd>
         </div>
         <div className={metaItem}>
-          <dt className={metaLabel}>Datasets</dt>
+          <dt className={metaLabel}>{t('ops.packs.field.datasets')}</dt>
           <dd className={metaValue} title={pack.datasets.map(dataset => dataset.label).join(', ')}>
             {datasetSummary(pack)}
           </dd>
         </div>
         {pack.installed && pack.itemCount !== null && (
           <div className={metaItem}>
-            <dt className={metaLabel}>Items</dt>
+            <dt className={metaLabel}>{t('ops.packs.field.items')}</dt>
             <dd className={metaValue}>{formatNumber(pack.itemCount)}</dd>
           </div>
         )}
@@ -309,7 +320,7 @@ function PackRow({
             disabled={disabled}
             data-testid="ops-pack-install"
           >
-            {pack.installed ? 'Reinstall' : 'Install'}
+            {pack.installed ? t('ops.packs.reinstall') : t('ops.packs.install')}
           </Button>
         )}
         {pack.installed && (
@@ -321,7 +332,7 @@ function PackRow({
             disabled={disabled}
             data-testid="ops-pack-remove"
           >
-            Remove
+            {t('ops.packs.remove')}
           </Button>
         )}
       </div>
@@ -345,6 +356,7 @@ function PackRow({
 }
 
 export function MetadataPacksCard({ className }: { className?: string }) {
+  useLocale();
   const packsQuery = useMetadataPacks();
   const [busy, setBusy] = useState<{ packId: string; action: 'install' | 'remove' } | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, PackOutcome>>({});
@@ -363,15 +375,25 @@ export function MetadataPacksCard({ className }: { className?: string }) {
     try {
       const result = await installMetadataPack(pack.id);
       setOutcome(pack.id, {
-        note: `Installed ${result.pack.name} — ${formatNumber(result.accepted)} items accepted, ${formatNumber(result.skipped)} skipped (${formatNumber(result.durationMs)} ms).`,
-        datasets: result.datasets.map(
-          dataset =>
-            `${dataset.label}: ${formatNumber(dataset.accepted)} accepted, ${formatNumber(dataset.skipped)} skipped`,
+        note: t('ops.packs.installed', {
+          name: result.pack.name,
+          accepted: formatNumber(result.accepted),
+          skipped: formatNumber(result.skipped),
+          duration: formatNumber(result.durationMs),
+        }),
+        datasets: result.datasets.map(dataset =>
+          t('ops.packs.datasetLine', {
+            label: dataset.label,
+            accepted: formatNumber(dataset.accepted),
+            skipped: formatNumber(dataset.skipped),
+          }),
         ),
       });
       await packsQuery.refetch();
     } catch (error) {
-      setOutcome(pack.id, { error: metadataPackErrorText(error, 'install packs') });
+      setOutcome(pack.id, {
+        error: metadataPackErrorText(error, t('ops.packs.action.install')),
+      });
     } finally {
       setBusy(null);
     }
@@ -382,10 +404,12 @@ export function MetadataPacksCard({ className }: { className?: string }) {
     setOutcome(pack.id, {});
     try {
       await removeMetadataPack(pack.id);
-      setOutcome(pack.id, { note: `Removed ${pack.name} — its data is gone from this backend.` });
+      setOutcome(pack.id, { note: t('ops.packs.removed', { name: pack.name }) });
       await packsQuery.refetch();
     } catch (error) {
-      setOutcome(pack.id, { error: metadataPackErrorText(error, 'remove packs') });
+      setOutcome(pack.id, {
+        error: metadataPackErrorText(error, t('ops.packs.action.remove')),
+      });
     } finally {
       setBusy(null);
     }
@@ -397,9 +421,9 @@ export function MetadataPacksCard({ className }: { className?: string }) {
     setLabelsError(null);
     try {
       await downloadLabelsCsv();
-      setLabelsOutcome({ note: 'Labels CSV downloaded.', invalid: [] });
+      setLabelsOutcome({ note: t('ops.labels.downloaded'), invalid: [] });
     } catch (error) {
-      setLabelsError(metadataPackErrorText(error, 'export labels'));
+      setLabelsError(metadataPackErrorText(error, t('ops.packs.action.exportLabels')));
     } finally {
       setLabelsBusy(null);
     }
@@ -420,16 +444,23 @@ export function MetadataPacksCard({ className }: { className?: string }) {
     try {
       const text = await file.text();
       const result = await importLabelsCsv(text);
-      const invalid = result.invalidRows.slice(0, 3).map(row => `line ${row.line}: ${row.reason}`);
+      const invalid = result.invalidRows
+        .slice(0, 3)
+        .map(row => t('ops.labels.invalidLine', { line: row.line, reason: row.reason }));
       const extra = result.invalid - invalid.length;
       if (extra > 0)
-        invalid.push(`…and ${formatNumber(extra)} more invalid row${extra === 1 ? '' : 's'}`);
+        invalid.push(
+          tPlural('ops.labels.moreInvalid', extra, { num: formatNumber(extra) }),
+        );
       setLabelsOutcome({
-        note: `Imported ${formatNumber(result.imported)} label(s) — ${formatNumber(result.invalid)} invalid row(s) skipped`,
+        note: t('ops.labels.imported', {
+          imported: formatNumber(result.imported),
+          invalid: formatNumber(result.invalid),
+        }),
         invalid,
       });
     } catch (error) {
-      setLabelsError(metadataPackErrorText(error, 'import labels'));
+      setLabelsError(metadataPackErrorText(error, t('ops.packs.action.importLabels')));
     } finally {
       setLabelsBusy(null);
     }
@@ -442,20 +473,20 @@ export function MetadataPacksCard({ className }: { className?: string }) {
     <div className={cx(fullRow, className)} data-testid="ops-metadata-packs-card">
       <Card>
         <CardHeader>
-          <CardTitle>Metadata packs</CardTitle>
-          <CardDescription>
-            Catalog-only distribution: the app ships only the catalog below. No pack data is
-            downloaded automatically — a pack's datasets are fetched from its source and imported on
-            the server only when you click Install.
-          </CardDescription>
+          <CardTitle>{t('ops.packs.title')}</CardTitle>
+          <CardDescription>{t('ops.packs.description')}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className={stack}>
             {packsQuery.error !== undefined && (
               <div className={unavailableBox} role="alert" data-testid="ops-packs-unavailable">
                 <p className={unavailableText}>
-                  Metadata packs unavailable —{' '}
-                  {metadataPackErrorText(packsQuery.error, 'load packs')}
+                  {t('ops.packs.unavailable', {
+                    error: metadataPackErrorText(
+                      packsQuery.error,
+                      t('ops.packs.action.load'),
+                    ),
+                  })}
                 </p>
                 <Button
                   variant="outline"
@@ -463,16 +494,16 @@ export function MetadataPacksCard({ className }: { className?: string }) {
                   onClick={() => void packsQuery.refetch()}
                   loading={packsQuery.fetching}
                 >
-                  Retry packs
+                  {t('ops.packs.retry')}
                 </Button>
               </div>
             )}
             {packs === undefined ? (
               packsQuery.error === undefined ? (
-                <p className={emptyNote}>Loading metadata packs…</p>
+                <p className={emptyNote}>{t('ops.packs.loading')}</p>
               ) : null
             ) : packs.length === 0 ? (
-              <p className={emptyNote}>No metadata packs are known to this backend.</p>
+              <p className={emptyNote}>{t('ops.packs.empty')}</p>
             ) : (
               <ul className={packList}>
                 {packs.map(pack => (
@@ -490,13 +521,8 @@ export function MetadataPacksCard({ className }: { className?: string }) {
             )}
 
             <section className={sectionBlock}>
-              <h4 className={sectionTitle}>Labels CSV</h4>
-              <p className={sectionHint}>
-                Export every address label on this backend as CSV, or import a CSV whose header
-                includes chainId and address (optional label, note). Imported rows become your own
-                user labels. Both directions require the admin token when the server has ADMIN_TOKEN
-                set.
-              </p>
+              <h4 className={sectionTitle}>{t('ops.labels.title')}</h4>
+              <p className={sectionHint}>{t('ops.labels.hint')}</p>
               <div className={packActions}>
                 <Button
                   variant="outline"
@@ -506,7 +532,7 @@ export function MetadataPacksCard({ className }: { className?: string }) {
                   disabled={labelsBusy !== null || actionBusy}
                   data-testid="labels-csv-export"
                 >
-                  Export labels CSV
+                  {t('ops.labels.exportButton')}
                 </Button>
                 <Button
                   variant="outline"
@@ -516,7 +542,7 @@ export function MetadataPacksCard({ className }: { className?: string }) {
                   disabled={labelsBusy !== null || actionBusy}
                   data-testid="labels-csv-import-button"
                 >
-                  Import labels CSV…
+                  {t('ops.labels.importButton')}
                 </Button>
                 <input
                   ref={fileInputRef}

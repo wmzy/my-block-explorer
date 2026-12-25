@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { enMessages, type MessageKey } from '@/i18n/catalog/en';
 import { zhCNMessages } from '@/i18n/catalog/zh-CN';
 import { formatMessage, pluralKey } from '@/i18n/locale';
+import { getHelpContent } from '@/views/Help/helpContent';
 
 const placeholderNames = (text: string): string[] =>
   [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
@@ -45,6 +46,27 @@ describe('i18n catalogs', () => {
       expect(enKeys, `en ${base}.other`).toContain(`${base}.other`);
       expect(zhKeys, `zh-CN ${base}.one`).toContain(`${base}.one`);
       expect(zhKeys, `zh-CN ${base}.other`).toContain(`${base}.other`);
+    }
+  });
+});
+
+describe('long-form help content', () => {
+  it('keeps every help topic non-empty in both locales', () => {
+    const en = getHelpContent('en');
+    const zh = getHelpContent('zh-CN');
+    expect(zh.topics.map(topic => topic.slug)).toEqual(en.topics.map(topic => topic.slug));
+    for (const content of [en, zh]) {
+      expect(content.indexTitle.trim()).not.toBe('');
+      expect(content.sectionDescription.trim()).not.toBe('');
+      for (const topic of content.topics) {
+        expect(topic.title.trim(), topic.slug).not.toBe('');
+        expect(topic.summary.trim(), topic.slug).not.toBe('');
+        expect(topic.where.trim(), topic.slug).not.toBe('');
+        expect(topic.body.length, topic.slug).toBeGreaterThan(0);
+        for (const paragraph of topic.body) {
+          expect(paragraph.trim(), topic.slug).not.toBe('');
+        }
+      }
     }
   });
 });

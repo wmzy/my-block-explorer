@@ -1,6 +1,6 @@
 # i18n 方案（zh-CN）
 
-> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0–W4 已完成**（2026-12-24/25，偏差记于 §12），ADR 为
+> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0–W6 已完成**（2026-12-24/25，偏差记于 §12），ADR 为
 > [ADR-0011](./adr/0011-i18n-messages-zh-cn.md)。
 
 ## 1. 现状（事实）
@@ -612,3 +612,121 @@ truth；诚实度 caveat「改文案是刻意行为」的性质保留），预�
   Custom ABI 面板/三类验证面板；代理页代理检测卡与存储；EOA 的 not-a-contract 文案；
   Settings 弹窗 en↔zh 即时切换（主页面同步重译）；390px 7 个页面/标签无横向溢出；
   无 W4 新增 console 错误。
+
+### W5 其余视图（2026-12-25）
+
+- **目录域**（en / zh-CN 同构，均已接入 `index`）：新增 `tokens`（80，含 `tokens.*` 与 `token.*`）、
+  `contractsList`（16）、`charts`（46）、`broadcast`（57）、`dev`（172）、`tools`（40）、`sql`（26）、
+  `signatures`（23）、`ops`（191，含 Metadata packs 卡与 Labels CSV）、`adminConsole`（2）、`help`（20）；
+  另扩展 `coverage`（+21 图例键）、`common`（+`unknownError`）、`settings`（+`language.loadFailed`）。
+  全目录 **2,645 key**（W5 新增 696）。
+- **体积与 zh-CN 动态加载（§4.1 阈值）**：W5 后实测 JSON gzip en 51.4 KB / zh 56.3 KB / 合并
+  107.7 KB，超过「合并 > 80 KB」阈值（en 也略超 50 KB）。按 §4.1 将 zh-CN 目录改为按需
+  `import('./catalog/zh-CN')`：`locale.ts` 不再静态 import zh-CN；`preloadLocale(locale)` 供启动
+  前预载，`requestLocale(locale)` 返回可失败的 Promise（Settings 切换失败时 toast 并保持当前语言），
+  `setLocale(locale): void` 保持同步签名（zh 未加载时先加载后应用，失败静默保持原语言），
+  `syncLocaleFromStorage()` 在恢复 zh 时触发加载；未加载期间查询回退 en，不会渲染裸 key。
+  `src/index.tsx` 在首次渲染前 `await preloadLocale(initialLocale)`，失败则 `resetLocaleToEnglish()`
+  并 toast。`tests/setup.ts` 的 `beforeAll` 预载 zh-CN 以保持既有同步 `setLocale` 测试；新增
+  `tests/unit/i18nLocaleLazy.test.ts`（2：按需加载后才切换、chunk 失败保持 en 并拒绝）。
+  构建产物出现独立 `zh-CN-*.js`（195 KB / gzip 58.1 KB）。en 单目录 gzip 51.4 KB 略超 50 KB；
+  W6 Help 长文会继续增长，若需进一步压缩 initial bundle 可将低访问域（Help/Ops/Dev）在 en 侧也拆分为
+  异步域目录（本轮未做）。
+- **范围与调用期解析**：
+  - Tokens/Token：`Tokens/List.tsx`（`DIRECTORY_CAVEAT` 常量删除，改调用期 `t()`）、`Token/index.tsx`
+    （NotATokenContractState/PriceHistoryChart/Card/AbiRiskScanCard/TokenPage 各自 `useLocale()`）、
+    `Token/NftGrid.tsx`（tile/retry/burned 文案全部 key 化）。
+  - Contracts 目录（`Contracts/List.tsx`，计划外补漏；`contractsList` 新域）：标题/筛选/来源说明/
+    覆盖度 detail/空态/表头/徽章/分页全部 key 化。
+  - Charts：`Charts/index.tsx` 的 PAGE/GAS/TX 不可用原因表与 LABEL_*/采样说明改调用期函数/`t()`；
+    `services/chartStats.ts` 的 `gasCoverageLabel` / `txSamplingLabel` 改 `t()`（无百分比分支用独立 key，
+    避免目录值首尾空白）；页面标题 `${chain} Charts`、`Chain ID: {id}` 与天数说明 `tPlural`。
+  - Broadcast：`classifyBroadcastRejection` 调用期 `t()`；三段 `<strong>` 警示改 `richMessage`；
+    access list / blob 计数用 `tPlural`（`{num}` 参数保留 `formatNumber`）。
+  - Dev 控制台全套（Dev/*）：`devForm` 全部校验错误 key 化（调用方传本地化 label）；`NodeCard` 删除
+    模块级 `UNKNOWN` 常量改调用期；`DevConsole` 分片失败用 `dev.load.failure` + `dev.section.*`；
+    结果/确认/提示全部整句 key；`useDevAction` 用 `common.unknownError`。
+  - Tools：`NO_CHAIN_REMEMBERED_NOTE` 改内部 `noChainRememberedNote()`（`buildToolCards` 调用期解析，
+    测试改用本地英文常量以保留断言且不新增 react-refresh 警告）；卡片标题/描述/scopeNote 全部 key 化。
+  - SQL：`SqlGateCard`/`SqlResults`/`SqlConsole` 自订阅；`rateLimitWaitSeconds` 的
+    `Rate limited — {rateCopy} {retry}` 与 `Retry in {n}s.` 抽到共享 `adminConsole` 域
+    （`AdminErrorNotice` 调用期解析），SQL/Ops 的 rateCopy/fallbackCopy 由调用方传入本地化值。
+  - Signatures：`classifySignatureQuery` 五类引导语调用期 `t()`；`LookupSection` 与页面壳 key 化。
+  - Ops：`formatStatusCounts` 对已知状态取本地化标签、未知状态保留原值，`none` 用 key；
+    `ARTIFACT_COUNT_FIELDS`/`ARTIFACT_STATUS_KEYS` 改 key 表；`uninstallErrorText`、rescan 摘要
+    （两个 `tPlural` 子短语作参数，避免 4 个组合句）、ArtifactCard/BackupCard/UninstallCard 的
+    `<code>`/`<strong>` 片段用 `richMessage`；`ops.storage.idUnknownTitle` 以 `{pattern}` 参数保留
+    字面 `{name}-{id}.db`；Ops 页面与各卡片/行组件各自 `useLocale()`。
+  - Coverage/Legend：LEVELS 改 key 表（definitionKey/exampleKey），正文/标题 key 化。
+  - Help 索引/主题页壳：`Help/index.tsx` 与 `HelpPage.tsx` 的标题、章节名、提示语、richMessage 指针
+    全部 key 化（`help.*`）。**helpContent.ts 的数组内容（topic 标题/摘要/正文、KEYBOARD_SHORTCUTS、
+    GLOSSARY、FAQ、HELP_INDEX_TITLE 常量等）按设计留待 W6 全文波次**——当前 zh 的 Help 索引页壳为中文，
+    主题卡片/快捷键/术语/FAQ 仍英文；`metaDescribe` 仍引用 `HELP_SECTION_DESCRIPTION`。
+- **英文逐字保持**：既有英文断言零删除；仅 `toolsPage.test.tsx` 的常量引用改为本地英文常量（文本不变）。
+  `richMessage` 保留原 `<code>/<strong>` 结构与空格；`formatStatusCounts`/`classifySignatureQuery`/
+  `uninstallErrorText` 等纯函数在默认 en 下输出与迁移前逐字一致；`coverageWord` 仍由 W1 词汇表提供。
+- **测试与验证**：新增 `tests/unit/i18nW5Static.test.tsx`（5：纯函数 Ops/Signatures/Tools、CoverageLegend、
+  Help、Tools、AdminErrorNotice live 切换）、`i18nW5MetadataPacks.test.tsx`（1）、
+  `i18nLocaleLazy.test.ts`（2）；全量 `vitest --maxWorkers=4` 460 文件 / 6,191 通过 / 2 跳过；
+  `pnpm typecheck`、`pnpm lint`（0 errors / 95 warnings）、`pnpm build` 通过。
+  真实浏览器（Anvil 1.7.1 + 一次性 DuckDB，`ADMIN_TOKEN=` 空）冒烟：从 en 加载页经 Settings 首次切 zh-CN
+  时观测到 zh-CN 模块请求且立即重译；zh 下 `/tools`、`/chain/31337/dev`、`/broadcast`、`/tokens`、
+  `/contracts`、`/charts`、`/token/<EOA>`、`/signatures`、`/sql`（锁定卡）、`/ops`（仪表盘，含元数据包卡）、
+  `/help`、`/about/coverage` 页头/正文为中文，en↔zh 即时切换并持久化；13 个页面 390px 无横向溢出；
+  除 SQL 锁定探测预期的 403 网络日志外无 console/page 错误。
+- **已知/留待**：`formatDayTick` 的 en-US 日期、`formatDateTime`/`formatRelativeTime`、`metaDescribe`、
+  `helpContent.ts` 全文、`UsdValue` title 等仍为 W6；`en` 目录 gzip 单条已略超 §4.1 的 50 KB 阈值，
+  记录在此待 W6 后统一评估。
+
+### W6 动态文案与长文（2026-12-25）
+
+- **目录**：新增 `time`（16）、`meta`（34）、`abiRisk`（12）、`backup`（33）；扩展 `errors`（+18：API/网络/
+  回滚/钱包/panic/403 短指引）、`contractInteract`（+36：参数解析/编码错误、stateOverride 细节、read-all
+  原因）、`home.watch.activityTitle`、`blocks.internalTxns.blockTxListUnusable`、
+  `transactions.trace.abi.{custom,implementation}`、`txCards.opcode.frame.undefinedOpcode`。
+  全目录 **2,799 key**（W6 新增 154）。
+- **时间与数字**：`util/format.ts` 的 `formatDuration`/`formatRelativeTime`/`formatDateTime` 改
+  `time.*` 与 locale 感知的日期/时长输出（en 输出逐字不变；zh 如 `刚刚`/`3 小时前`/`1 分 30 秒`/
+  `2026年11月9日 14:03:05`）；`Charts/chartSvg.ts` 的 `formatDayTick`、`indexingRangeManager/eta.ts` 的
+  `formatEtaDuration`（en 仍 `9s`/`2h 5m`）、`UsdValue` 的价格时间 title 同步；`src/index.tsx` 的
+  watch 浏览器通知标题/正文改 `t()`（复用 `home.watch.match`）。
+- **错误与校验**：`contractResult.ts`（`Unknown error occurred`）、`paramParsing.ts`（参数标签/必填/
+  list/tuple/scalar/组合与 `describeCallError`/`describeRevertedCall`）、`castCommand.ts`/`viemScript.ts`/
+  `guessedCalls.ts` 的 reason、`contractInteraction.ts` 的 ABI 缺失、`stateOverride.ts` 全部 details、
+  `readAllGetters.ts` 失败原因、`adminGate.ts` 默认 403 短指引（Watchlist 改用整句 key）、`abiRiskScan.ts`
+  flag label/detail（调用方改为渲染期解析，随 locale 重算）、`wallet.ts` 钱包错误、`txDecode.ts` 的
+  Panic 描述（`RevertReasonCard` 改存 rawData、渲染期格式化以随 locale 重译）、`localBackup.ts` 全部
+  restore 校验消息、`InternalTxnsSection.tsx` 的区块载荷错误、`traceAbi` 来源标签在 `CallTrace` 展示期
+  翻译。所有纯函数在默认 en 下输出与迁移前逐字一致。
+- **标题与分享 meta**：`util/metaDescribe.ts` 的标题/描述全部走 `meta.*`（`translateIn(locale, …)`，链名、
+  哈希前缀与产品名 `My Block Explorer` 原样保留），`DocumentTitle` 继续在 `useLocale()` 变化时重算
+  `document.title`/`og:title`/`og:description`；服务端 `og-meta.ts` 仍按决策 6 输出英文静态壳（默认
+  `en`），`/help*` 的标题/摘要从本地化 Help 内容取。
+- **Help 长文**：English 源保持 `views/Help/helpContent.ts` 的原样常量/数组（`HELP_TOPICS` 等导出不变）；
+  类型抽取到 `src/i18n/help/types.ts`，zh-CN 长文放在 `src/i18n/help/zh-CN/{index,topicsA,topicsB,reference}.ts`
+  （8 个 topic 的标题/摘要/正文/where/quotes/table、6 条快捷键、12 条术语、6 条 FAQ 与索引常量），由
+  `locale.ts` 的 zh-CN 懒加载 chunk 一并载入（`help/store.ts` 缓存）；`getHelpContent(locale)`、
+  `findHelpTopic(slug, locale)`、`relatedHelpTopics(slug, locale)` 供 Help 索引/主题页/标题使用，
+  未加载时回退英文。helpContent 英文数据整体逐字保持，既有测试零改。
+- **操作码描述**：`evmOpcodes.ts` 的英文描述表保持为源，新增 `src/i18n/opcodes/zh-CN.ts`
+  （固定表 + PUSH/DUP/SWAP/LOG 参数化）经 zh-CN chunk 载入；`OpcodeFrameInspector.instructionTitle`
+  用 `localizedOpcodeDescription` 展示中文提示与「未定义的操作码。」（en 仍为原表文本）。
+- **体积与构建**：目录 JSON gzip en 54.2 KB / zh 59.4 KB / 合并 113.6 KB；zh-CN 仍只在切换时加载
+  （`zh-CN-*.js` 206 KB / gzip 61.4 KB + 独立 help 25 KB / 11.3 KB + opcodes 3.6 KB / 1.8 KB）。
+  en 目录随 W6 增至 54.2 KB（主要为 UI 域；Help 长文只在 zh chunk 中），后续如需继续压缩
+  initial bundle 可按域拆分 en 异步目录。
+- **测试与验证**：新增 `tests/unit/i18nW6Dynamic.test.tsx`（6：时间/ETA/日期与 UsdValue live 切换、
+  错误/校验/stateOverride/API 指引/风险旗标/backup/opcode、标题与 og 元数据 live 切换）、
+  `tests/unit/i18nW6Help.test.tsx`（4：zh 结构与英文对齐、Help 索引/主题页 live 切换、Help meta），
+  `i18nCatalog.test.ts` 增加 Help 双语非空检查；`i18nW3Scan` 的 zh ETA 断言按新的本地化时长改为
+  `~9 秒`（预期行为变化，其余英文断言零改）。全量 `vitest run --maxWorkers=4` **462 文件 / 6,202
+  通过 / 2 跳过**；`pnpm typecheck`、`pnpm lint`（0 errors / 95 warnings）、`pnpm build` 通过。
+  真实浏览器（Anvil 1.7.1 + 一次性 DuckDB 开发栈）冒烟：无 `be:locale` 时 `/help` 为英文；经 Settings
+  切 zh-CN 后观测到 zh-CN catalog/help/opcodes 模块加载并立即重译（Help 索引/主题页中文、标题与
+  `og:title`/`og:description` 中文、`<html lang="zh-CN">`）；深链 `/help/troubleshooting` 刷新保持中文、
+  `/help/contracts` 中英即时切换；390px Help 主题页无横向溢出；zh 下 `/chain/31337/blocks` 显示
+  `3 分钟前` 等中文相对时间、交易详情页标题为 `交易 0x… · Anvil` 且时间戳为中文日期格式；全程无
+  console/page 错误。
+- **已知/留待**：后端 SearchService 返回的建议行（`Latest block number:`/`Recent transactions:` 等）
+  仍作为服务端数据原样显示；`formatUsd` 的 `$` 与 `formatFileSize` 的 SI 单位保持原格式；
+  `en` 单目录 gzip 54.2 KB 仍略超 §4.1 的 50 KB 阈值（Help 长文不在 en 目录内）。

@@ -41,4 +41,41 @@ export const coverage: { [K in keyof CoverageMessages]: string } = {
   'coverage.route.ops': '存储大小与任务计数在请求时从当前进程及其 DuckDB 读取。',
   'coverage.route.signatures':
     '选择器查询由本地缓存与 openchain 提供；未命中结果会在有限 TTL 内做负缓存。',
+
+  'coverage.legend.title': '数据覆盖度',
+  'coverage.legend.subtitle': '本浏览器上的覆盖度徽章含义',
+  'coverage.legend.sixLevels': '六个等级',
+  'coverage.legend.intro':
+    '每个数据页面都带有一个小徽章，概括其数字是如何得到的。徽章取该页面所有数据来源中最差的等级，因此页面看起来永远不会好于其最弱的数据来源。',
+  'coverage.legend.examplePrefix': '示例：{example}',
+  'coverage.legend.definition.live': '在打开页面时从节点读取。',
+  'coverage.legend.example.live':
+    '地址页面上的余额和 nonce 来自实时 RPC 调用，因此它们与链头一致，而非来自索引。',
+  'coverage.legend.definition.cachedImmutable':
+    '存入本浏览器的数据库，因为它在写入后不会改变。',
+  'coverage.legend.example.cachedImmutable':
+    '已验证的合约源代码与 ABI：一旦验证通过，字节就是永久的，因此存储的副本具有权威性。',
+  'coverage.legend.definition.discovered':
+    '通过扫描发现，因此列表仅在实际遍历的范围内完整。',
+  'coverage.legend.example.discovered':
+    '地址页面上的代币持仓来自对转账事件的窗口化扫描；窗口之外的转账不计入。',
+  'coverage.legend.definition.sampled':
+    '按间隔采样而非逐点测量，因此样本之间的数值是近似值。',
+  'coverage.legend.example.sampled':
+    '日线图按时间抽样区块头；图上的一天是根据样本计算的，而非来自每个区块。',
+  'coverage.legend.definition.partial':
+    '预期数据部分存在、部分缺失，通常是因为扫描被上限截断或仍在运行。',
+  'coverage.legend.example.partial':
+    '当本浏览器仍在向链头遍历区块时，地址的交易历史是部分的。',
+  'coverage.legend.definition.unavailable':
+    '完全无法读取该来源——端点未暴露它，或请求失败。',
+  'coverage.legend.example.unavailable':
+    '当公共 RPC 将 txpool 端点保持私有时，待处理池页面显示为不可用。',
+  'coverage.legend.whyTitle': '为什么数字可能与 Etherscan/Blockscout 不同',
+  'coverage.legend.why1':
+    'Etherscan 与 Blockscout 这类完整索引器运行一个从创世区块遍历每个区块、存储每笔交易与事件的索引器。它们的计数在构造上就是穷尽的。',
+  'coverage.legend.why2':
+    '本浏览器则直接读取节点：余额和 nonce 是实时的，已验证源代码等不可变数据会被缓存，历史来自窗口化扫描或抽样。每个页面都标注它实际遍历了什么，而不是暗示完整性。',
+  'coverage.legend.why3':
+    '因此这里的数字更小通常意味着扫描窗口更小或抽样更粗——而非链上缺少数据。请查看页面的覆盖度徽章来确认属于哪种情况。',
 };

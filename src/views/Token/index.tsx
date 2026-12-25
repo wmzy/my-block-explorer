@@ -59,6 +59,7 @@ import { aggregateMintBurn, formatSharePct, rankHolderShares } from './tokenMath
 import { deriveNftItems } from './nftItems';
 import NftGrid from './NftGrid';
 import { toggledInSet } from '@/util/setMembership';
+import { t, useLocale } from '@/i18n';
 
 const TOP_HOLDER_COUNT = 10;
 
@@ -361,29 +362,30 @@ export function NotATokenContractState({
   address: string;
   reason: 'no-code' | 'delegated-eoa' | 'no-token-interface';
 }) {
+  useLocale();
   const explanation =
     reason === 'no-code'
       ? noOnChainCodeCaveat()
       : reason === 'delegated-eoa'
-        ? 'This address is an EIP-7702 delegated account — it borrows code from another contract but is not a token contract itself.'
-        : 'A contract is deployed here, but none of the standard token probes (name, symbol, decimals, totalSupply) responded — it is not an ERC-20-style token.';
+        ? t('token.notToken.delegatedEoa')
+        : t('token.notToken.noInterface');
   const showsContractLink = reason === 'no-token-interface';
   return (
     <Card>
       <CardHeader>
-        <CardTitle>This address is not a token contract</CardTitle>
+        <CardTitle>{t('token.notToken.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <InfoGrid>
-          <InfoItem label="Address">{address}</InfoItem>
-          <InfoItem label="Next step">
+          <InfoItem label={t('token.notToken.address')}>{address}</InfoItem>
+          <InfoItem label={t('token.notToken.nextStep')}>
             <span className={nextStepLinks}>
               <TypedLink to={`/chain/${chainId}/address/${address}`} className={linkStyle}>
-                View as address →
+                {t('token.viewAsAddress')}
               </TypedLink>
               {showsContractLink && (
                 <TypedLink to={`/chain/${chainId}/contract/${address}`} className={linkStyle}>
-                  View contract page →
+                  {t('token.viewContract')}
                 </TypedLink>
               )}
             </span>
@@ -404,11 +406,12 @@ function TokenPageShell({
   onChainChange: (chainId: number) => void;
   children: ReactNode;
 }) {
+  useLocale();
   return (
     <>
       <TopNavigation currentChainId={chainId} onChainChange={onChainChange} />
       <PageContainer>
-        <PageHeader title="Token" chainInfo={chainPageInfo(chainId)} />
+        <PageHeader title={t('token.title')} chainInfo={chainPageInfo(chainId)} />
         {children}
       </PageContainer>
     </>
@@ -426,6 +429,7 @@ function PriceHistoryChart({
   outcome: PriceHistoryOk;
   spotPrice: UsdPriceSnapshot | null;
 }) {
+  useLocale();
   const { points, extent, start, windowDays } = outcome;
   const series = useMemo(
     () => toDailyGappedSeries(points, start, windowDays),
@@ -459,7 +463,12 @@ function PriceHistoryChart({
         className={priceChartBox}
         viewBox={`0 0 ${PRICE_CHART_WIDTH} ${PRICE_CHART_HEIGHT}`}
         role="img"
-        aria-label={`USD price over the last ${windowDays} days via DefiLlama — low ${formatUsd(extent.min)}, high ${formatUsd(extent.max)}, latest ${formatUsd(lastPoint.price)}`}
+        aria-label={t('token.priceHistory.chartAria', {
+          days: windowDays,
+          low: formatUsd(extent.min),
+          high: formatUsd(extent.max),
+          latest: formatUsd(lastPoint.price),
+        })}
       >
         {segments.map((segment, index) => (
           <path key={index} className={priceLine} d={segment} />
@@ -473,7 +482,10 @@ function PriceHistoryChart({
             data-testid="price-history-latest"
           >
             <title>
-              {`Latest ${formatUsd(lastPoint.price)} · ${formatDayTick(lastPoint.timestamp * 1000)}`}
+              {t('token.priceHistory.latestTitle', {
+                price: formatUsd(lastPoint.price),
+                date: formatDayTick(lastPoint.timestamp * 1000),
+              })}
             </title>
           </circle>
         )}
@@ -485,7 +497,7 @@ function PriceHistoryChart({
             r={3.5}
             data-testid="price-history-spot"
           >
-            <title>{`Live spot ${formatUsd(spotPrice.usd)}`}</title>
+            <title>{t('token.priceHistory.spotTitle', { price: formatUsd(spotPrice.usd) })}</title>
           </circle>
         )}
       </svg>
@@ -495,20 +507,20 @@ function PriceHistoryChart({
       </div>
       <div className={priceFactsRow}>
         <span className={priceFact}>
-          <span className={priceFactLabel}>Low</span>
+          <span className={priceFactLabel}>{t('token.priceHistory.low')}</span>
           <span className={priceFactValue}>{formatUsd(extent.min)}</span>
         </span>
         <span className={priceFact}>
-          <span className={priceFactLabel}>High</span>
+          <span className={priceFactLabel}>{t('token.priceHistory.high')}</span>
           <span className={priceFactValue}>{formatUsd(extent.max)}</span>
         </span>
         <span className={priceFact}>
-          <span className={priceFactLabel}>Latest</span>
+          <span className={priceFactLabel}>{t('token.priceHistory.latest')}</span>
           <span className={priceFactValue}>{formatUsd(lastPoint.price)}</span>
         </span>
         {spotPrice !== null && (
           <span className={priceFact}>
-            <span className={priceFactLabel}>Live</span>
+            <span className={priceFactLabel}>{t('token.priceHistory.live')}</span>
             <span className={priceFactValue}>{formatUsd(spotPrice.usd)}</span>
           </span>
         )}
@@ -526,22 +538,29 @@ function PriceHistoryCard({
   address: string;
   spotPrice: UsdPriceSnapshot | null | undefined;
 }) {
+  useLocale();
   const [windowDays, setWindowDays] = useState<PriceHistoryWindow>(30);
   const history = usePriceHistory(chainId, address, windowDays);
 
   const sourceTitle =
     history?.status === 'ok' && history.confidence !== null
-      ? `via DefiLlama · confidence ${(history.confidence * 100).toFixed(0)}%`
-      : 'via DefiLlama';
+      ? t('token.priceHistory.viaConfidence', {
+          pct: (history.confidence * 100).toFixed(0),
+        })
+      : t('token.priceHistory.via');
 
   return (
     <Card className={cardMargin}>
       <CardHeader>
         <div className={headerRow}>
-          <CardTitle>Price History</CardTitle>
+          <CardTitle>{t('token.priceHistory.title')}</CardTitle>
           <span className={priceHeaderSide}>
-            <span title={sourceTitle}>via DefiLlama</span>
-            <span className={windowToggleGroup} role="group" aria-label="Price history window">
+            <span title={sourceTitle}>{t('token.priceHistory.via')}</span>
+            <span
+              className={windowToggleGroup}
+              role="group"
+              aria-label={t('token.priceHistory.windowAria')}
+            >
               {([30, 7] as const).map(option => (
                 <button
                   key={option}
@@ -550,7 +569,7 @@ function PriceHistoryCard({
                   aria-pressed={option === windowDays}
                   onClick={() => setWindowDays(option)}
                 >
-                  {option}d
+                  {t('token.priceHistory.windowOption', { days: option })}
                 </button>
               ))}
             </span>
@@ -562,11 +581,11 @@ function PriceHistoryCard({
           <span
             className={priceChartSkeleton}
             data-testid="price-history-skeleton"
-            aria-label="Loading price history"
+            aria-label={t('token.priceHistory.loading')}
           />
         ) : history.status === 'unavailable' ? (
           <p className={caveat} data-testid="price-history-unavailable">
-            Price history unavailable — {history.reason}.
+            {t('token.priceHistory.unavailable', { reason: history.reason })}
           </p>
         ) : (
           <PriceHistoryChart outcome={history} spotPrice={spotPrice ?? null} />
@@ -577,6 +596,7 @@ function PriceHistoryCard({
 }
 
 function AbiRiskScanCard({ flags }: { flags: readonly AbiRiskFlag[] }) {
+  useLocale();
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) => {
     setOpenIds(prev => toggledInSet(prev, id));
@@ -585,14 +605,11 @@ function AbiRiskScanCard({ flags }: { flags: readonly AbiRiskFlag[] }) {
   return (
     <Card className={cardMargin}>
       <CardHeader>
-        <CardTitle>Contract functions (risk scan)</CardTitle>
+        <CardTitle>{t('token.riskScan.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         {flags.length === 0 ? (
-          <p className={caveat}>
-            No mint, pause, blacklist, upgrade, ownership or fee-control functions found in the
-            verified ABI.
-          </p>
+          <p className={caveat}>{t('token.riskScan.empty')}</p>
         ) : (
           <div className={riskChipRow}>
             {flags.map(flag => (
@@ -633,15 +650,14 @@ function AbiRiskScanCard({ flags }: { flags: readonly AbiRiskFlag[] }) {
               </ul>
             </div>
           ))}
-        <p className={caveat}>
-          Static scan of the verified ABI — function presence, not an audit; presence ≠ reachable.
-        </p>
+        <p className={caveat}>{t('token.riskScan.footnote')}</p>
       </CardContent>
     </Card>
   );
 }
 
 export default function TokenPage() {
+  useLocale();
   const { params, router } = useMatched();
 
   const currentChainId = parseChainIdParam(params.chainId) ?? 0;
@@ -725,10 +741,7 @@ export default function TokenPage() {
       : null;
   }, [isToken, sourceQuery.data]);
 
-  const riskFlags = useMemo(
-    () => (verifiedAbi !== null ? scanAbiRisks(verifiedAbi) : null),
-    [verifiedAbi],
-  );
+  const riskFlags = verifiedAbi !== null ? scanAbiRisks(verifiedAbi) : null;
 
   const handleChainChange = (newChainId: number) =>
     chainRedirect(router, newChainId, `/token/${address}`, { replace: true });
@@ -758,11 +771,11 @@ export default function TokenPage() {
       >
         {codeQuery.error !== undefined ? (
           <ErrorState
-            message={`Could not read on-chain code for this address: ${codeQuery.error.message}`}
+            message={t('token.codeError', { error: codeQuery.error.message })}
             onRetry={() => void codeQuery.refetch()}
           />
         ) : (
-          <LoadingState message="Checking token contract..." />
+          <LoadingState message={t('token.checking')} />
         )}
       </TokenPageShell>
     );
@@ -789,7 +802,7 @@ export default function TokenPage() {
         chainId={currentChainId}
         onChainChange={handleChainChange}
       >
-        <LoadingState message="Reading token interface..." />
+        <LoadingState message={t('token.readingInterface')} />
       </TokenPageShell>
     );
   }
@@ -801,15 +814,15 @@ export default function TokenPage() {
         onChainChange={handleChainChange}
       >
         <ErrorState
-          message="Could not read the token interface from the RPC — this is not a verdict on the address. Try again, or use the address and contract views."
+          message={t('token.interfaceError')}
           onRetry={probe.retry}
         />
         <div className={headerLinks}>
           <TypedLink to={`/chain/${currentChainId}/address/${address}`} className={linkStyle}>
-            View as address →
+            {t('token.viewAsAddress')}
           </TypedLink>
           <TypedLink to={`/chain/${currentChainId}/contract/${address}`} className={linkStyle}>
-            View contract page →
+            {t('token.viewContract')}
           </TypedLink>
         </div>
       </TokenPageShell>
@@ -833,7 +846,9 @@ export default function TokenPage() {
 
   const { name, symbol, decimals, totalSupply } = classification;
   const title =
-    name !== null && symbol !== null ? `${name} (${symbol})` : (name ?? symbol ?? 'Token');
+    name !== null && symbol !== null
+      ? `${name} (${symbol})`
+      : (name ?? symbol ?? t('token.titleFallback'));
   const displayAddress = getAddress(address);
   const symbolSuffix = symbol !== null ? ` ${symbol}` : '';
   const formatNet = (net: bigint): string => formatRawUnits(net, decimals);
@@ -860,10 +875,10 @@ export default function TokenPage() {
 
         <div className={headerLinks}>
           <TypedLink to={`/chain/${currentChainId}/contract/${address}`} className={linkStyle}>
-            View contract page →
+            {t('token.viewContract')}
           </TypedLink>
           <TypedLink to={`/chain/${currentChainId}/address/${address}`} className={linkStyle}>
-            View as address →
+            {t('token.viewAsAddress')}
           </TypedLink>
         </div>
 
@@ -872,28 +887,30 @@ export default function TokenPage() {
         <Card>
           <CardHeader>
             <div className={headerRow}>
-              <CardTitle>Token Overview</CardTitle>
+              <CardTitle>{t('token.overview.title')}</CardTitle>
               <TokenStandardBadge isErc20={isErc20} />
             </div>
           </CardHeader>
           <CardContent>
             <TokenFactsRows
               classification={classification}
-              supplyNote={<span className={mutedValue}> (raw base units — decimals unknown)</span>}
+              supplyNote={
+                <span className={mutedValue}> {t('ui.token.rawUnitsNote')}</span>
+              }
             >
               {tokenPrice != null && (
-                <InfoItem label="Price">
+                <InfoItem label={t('token.overview.price')}>
                   <UsdValue usd={tokenPrice.usd} price={tokenPrice} />
-                  <span className={mutedValue}> via DefiLlama</span>
+                  <span className={mutedValue}> {t('token.overview.viaDefiLlama')}</span>
                 </InfoItem>
               )}
               {tokenPrice != null && totalSupply !== null && decimals !== null && (
-                <InfoItem label="Market Cap">
+                <InfoItem label={t('token.overview.marketCap')}>
                   <UsdValue
                     usd={tokenAmountToUsd(totalSupply, decimals, tokenPrice)}
                     price={tokenPrice}
                   />
-                  <span className={mutedValue}> via DefiLlama</span>
+                  <span className={mutedValue}> {t('token.overview.viaDefiLlama')}</span>
                 </InfoItem>
               )}
             </TokenFactsRows>
@@ -911,17 +928,17 @@ export default function TokenPage() {
         {isErc20 && holders !== null && (
           <Card className={cardMargin}>
             <CardHeader>
-              <CardTitle>Top Holders (discovered)</CardTitle>
+              <CardTitle>{t('token.holders.title')}</CardTitle>
             </CardHeader>
             <CardContent>
               {holdersQuery.loading && holdersData === undefined ? (
-                'Scanning token transfers...'
+                t('token.holders.scanning')
               ) : holdersQuery.error !== undefined ? (
                 <span title={holdersQuery.error.message}>
-                  Scan failed — see the Token Transfers section below.
+                  {t('token.holders.scanFailed')}
                 </span>
               ) : holders.shares.length === 0 ? (
-                'No holders discovered in the scanned transfers.'
+                t('token.holders.empty')
               ) : (
                 <>
                   {holders.shares.map((holder, index) => (
@@ -946,10 +963,11 @@ export default function TokenPage() {
                     </div>
                   ))}
                   <p className={caveat}>
-                    Discovered from scanned window — may be incomplete
                     {holders.excludedTransfers > 0
-                      ? ` (non-ERC-20 rows excluded: ${formatNumber(holders.excludedTransfers)})`
-                      : ''}
+                      ? t('token.holders.caveatExcluded', {
+                          count: formatNumber(holders.excludedTransfers),
+                        })
+                      : t('token.holders.caveat')}
                   </p>
                 </>
               )}
@@ -960,31 +978,35 @@ export default function TokenPage() {
         {mintBurn !== null && (
           <Card className={cardMargin}>
             <CardHeader>
-              <CardTitle>Mint / Burn (discovered)</CardTitle>
+              <CardTitle>{t('token.mintBurn.title')}</CardTitle>
             </CardHeader>
             <CardContent>
               <InfoGrid>
-                <InfoItem label="Mint events">{formatNumber(mintBurn.mintCount)}</InfoItem>
-                <InfoItem label="Minted">
+                <InfoItem label={t('token.mintBurn.mintEvents')}>
+                  {formatNumber(mintBurn.mintCount)}
+                </InfoItem>
+                <InfoItem label={t('token.mintBurn.minted')}>
                   {mintBurn.minted !== null ? (
                     `${formatNet(mintBurn.minted)}${symbolSuffix}`
                   ) : (
                     <span
                       className={mutedValue}
-                      title="Amounts are ERC-20 semantics — not summed for a token of unproven standard"
+                      title={t('token.mintBurn.amountsTitle')}
                     >
                       —
                     </span>
                   )}
                 </InfoItem>
-                <InfoItem label="Burn events">{formatNumber(mintBurn.burnCount)}</InfoItem>
-                <InfoItem label="Burned">
+                <InfoItem label={t('token.mintBurn.burnEvents')}>
+                  {formatNumber(mintBurn.burnCount)}
+                </InfoItem>
+                <InfoItem label={t('token.mintBurn.burned')}>
                   {mintBurn.burned !== null ? (
                     `${formatNet(mintBurn.burned)}${symbolSuffix}`
                   ) : (
                     <span
                       className={mutedValue}
-                      title="Amounts are ERC-20 semantics — not summed for a token of unproven standard"
+                      title={t('token.mintBurn.amountsTitle')}
                     >
                       —
                     </span>
@@ -992,10 +1014,9 @@ export default function TokenPage() {
                 </InfoItem>
               </InfoGrid>
               <p className={caveat}>
-                Discovered from scanned window — may be incomplete
                 {mintBurn.minted === null
-                  ? ' (token standard unproven — events counted, amounts not summed)'
-                  : ''}
+                  ? t('token.mintBurn.caveatUnproven')
+                  : t('token.mintBurn.caveat')}
               </p>
             </CardContent>
           </Card>
@@ -1003,7 +1024,7 @@ export default function TokenPage() {
 
         <Card className={cardMargin}>
           <CardHeader>
-            <CardTitle>Token Transfers</CardTitle>
+            <CardTitle>{t('token.transfers.title')}</CardTitle>
           </CardHeader>
           <CardContent>
             <TokenTransfers chainId={currentChainId} address={address} isContract />

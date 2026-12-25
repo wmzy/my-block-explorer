@@ -3,6 +3,7 @@ import type { Abi } from 'viem';
 import { ApiError } from '@/util/apiError';
 import { HEX_ADDRESS_RE } from '@/util/address';
 import { describeRevertData, extractRevertData } from '@/util/txDecode';
+import { t } from '@/i18n';
 
 export type ParamComponent = {
   name?: string;
@@ -30,7 +31,7 @@ export const INT_TYPE_PATTERN = /^(u?)int(\d+)?$/;
 export const ARRAY_SUFFIX_PATTERN = /^(.*)\[(\d*)\]$/;
 
 function paramLabel(input: ParamDescriptor, index: number): string {
-  return input.name !== '' ? input.name : `arg ${index}`;
+  return input.name !== '' ? input.name : t('contractInteract.arg.label', { index });
 }
 
 export function sameNameInputCounts(abi: Abi | undefined, name: string): number[] {
@@ -62,7 +63,7 @@ export function parseFunctionArgs(
     const label = paramLabel(inputs[i], i);
     if (trimmed[i] === '') {
       if (i <= lastFilled || (!omissionResolvable && i === lastFilled + 1)) {
-        fieldErrors[i] = `${label}: required`;
+        fieldErrors[i] = t('contractInteract.arg.required', { label });
       }
       continue;
     }
@@ -91,7 +92,7 @@ export function parseFormArgsForBuild(
   overloadInputCounts?: readonly number[],
 ): ParsedFormArgs {
   if (rawArgs.some(arg => arg == null)) {
-    return { ok: false, reason: 'missing argument value' };
+    return { ok: false, reason: t('contractInteract.arg.missingValue') };
   }
   const args = rawArgs as readonly string[];
 
@@ -99,7 +100,8 @@ export function parseFormArgsForBuild(
   if (!parsed.isValid) {
     return {
       ok: false,
-      reason: parsed.fieldErrors.find(err => err !== '') ?? 'invalid arguments',
+      reason:
+        parsed.fieldErrors.find(err => err !== '') ?? t('contractInteract.arg.invalidArguments'),
     };
   }
 
@@ -115,7 +117,9 @@ function parseValue(desc: ParamComponent, raw: string, label: string): ParseResu
   if (arrayMatch) {
     const elementType = arrayMatch[1];
     if (elementType === '') {
-      return { error: `${label}: unsupported type '${desc.type}'` };
+      return {
+        error: t('contractInteract.arg.unsupportedArrayType', { label, type: desc.type }),
+      };
     }
     const fixedLength = arrayMatch[2] === '' ? undefined : Number(arrayMatch[2]);
     return parseArray(desc, elementType, fixedLength, raw, label);
@@ -124,7 +128,9 @@ function parseValue(desc: ParamComponent, raw: string, label: string): ParseResu
     return parseTuple(desc, raw, label);
   }
   const scalar = parseScalar(desc.type, raw);
-  return scalar.error === undefined ? scalar : { error: `${label}: ${scalar.error}` };
+  return scalar.error === undefined
+    ? scalar
+    : { error: t('contractInteract.arg.withLabel', { label, error: scalar.error }) };
 }
 
 function parseArray(
@@ -136,10 +142,16 @@ function parseArray(
 ): ParseResult {
   const split = splitList(raw);
   if ('error' in split) {
-    return { error: `${label}: ${split.error}` };
+    return { error: t('contractInteract.arg.withLabel', { label, error: split.error }) };
   }
   if (fixedLength !== undefined && split.elements.length !== fixedLength) {
-    return { error: `${label}: expected ${fixedLength} items, got ${split.elements.length}` };
+    return {
+      error: t('contractInteract.arg.expectedItems', {
+        label,
+        count: fixedLength,
+        got: split.elements.length,
+      }),
+    };
   }
 
   const elementDesc: ParamDescriptor = {
@@ -163,11 +175,15 @@ function parseTuple(desc: ParamComponent, raw: string, label: string): ParseResu
   const components = desc.components ?? [];
   const split = splitList(raw);
   if ('error' in split) {
-    return { error: `${label}: ${split.error}` };
+    return { error: t('contractInteract.arg.withLabel', { label, error: split.error }) };
   }
   if (split.elements.length !== components.length) {
     return {
-      error: `${label}: expected ${components.length} tuple values, got ${split.elements.length}`,
+      error: t('contractInteract.arg.expectedTupleValues', {
+        label,
+        count: components.length,
+        got: split.elements.length,
+      }),
     };
   }
 
@@ -186,12 +202,14 @@ function parseTuple(desc: ParamComponent, raw: string, label: string): ParseResu
 
 function parseScalar(type: string, raw: string): ParseResult {
   if (type === 'address') {
-    return ADDRESS_PATTERN.test(raw) ? { value: raw } : { error: 'invalid address' };
+    return ADDRESS_PATTERN.test(raw)
+      ? { value: raw }
+      : { error: t('contractInteract.form.invalidAddress') };
   }
 
   if (type === 'bool') {
     if (!BOOL_PATTERN.test(raw)) {
-      return { error: 'invalid bool — use true or false' };
+      return { error: t('contractInteract.arg.invalidBool') };
     }
     return { value: raw.toLowerCase() === 'true' };
   }
@@ -202,18 +220,20 @@ function parseScalar(type: string, raw: string): ParseResult {
 
   if (type === 'bytes' || /^bytes\d+$/.test(type)) {
     if (!HEX_PATTERN.test(raw)) {
-      return { error: `invalid ${type} — expected 0x-prefixed hex` };
+      return { error: t('contractInteract.arg.invalidHex', { type }) };
     }
     const hex = raw.slice(2);
     if (type === 'bytes') {
       if (hex.length % 2 !== 0) {
-        return { error: 'invalid bytes — odd hex length' };
+        return { error: t('contractInteract.arg.invalidBytesOdd') };
       }
       return { value: raw };
     }
     const expected = Number(type.slice(5)) * 2;
     if (hex.length !== expected) {
-      return { error: `invalid ${type} — expected ${expected} hex digits` };
+      return {
+        error: t('contractInteract.arg.invalidHexDigits', { type, expected }),
+      };
     }
     return { value: raw };
   }
@@ -226,11 +246,11 @@ function parseScalar(type: string, raw: string): ParseResult {
     try {
       parsed = BigInt(raw);
     } catch {
-      return { error: `invalid ${type} — expected an integer` };
+      return { error: t('contractInteract.arg.invalidInteger', { type }) };
     }
     const limit = 1n << BigInt(bits - (signed ? 1 : 0));
     if (parsed >= limit || (signed ? parsed < -limit : parsed < 0n)) {
-      return { error: `value out of range for ${type}` };
+      return { error: t('contractInteract.arg.outOfRange', { type }) };
     }
     return { value: raw };
   }
@@ -249,7 +269,7 @@ function splitList(raw: string): SplitResult {
   } else if (open === '(' && close === ')') {
     text = text.slice(1, -1);
   } else if (open === '[' || open === '(') {
-    return { error: 'malformed list — missing closing bracket' };
+    return { error: t('contractInteract.arg.malformedMissingClosing') };
   }
 
   if (text.trim() === '') {
@@ -291,7 +311,7 @@ function splitList(raw: string): SplitResult {
     current += ch;
   }
   if (quote !== null || depth !== 0) {
-    return { error: 'malformed list — unbalanced brackets or quotes' };
+    return { error: t('contractInteract.arg.malformedUnbalanced') };
   }
   elements.push(unquote(current));
   return { elements };
@@ -315,7 +335,10 @@ export function describeRevertedCall(error: unknown, abi?: Abi): string | null {
   if (data === null) return null;
   const description = describeRevertData(data, abi);
   if (description?.kind !== 'custom') return null;
-  return `ContractFunctionReverted: ${description.name}(${description.argsText})`;
+  return t('errors.contractFunctionReverted', {
+    name: description.name,
+    args: description.argsText,
+  });
 }
 
 export function describeCallError(error: unknown, abi?: Abi): string {
@@ -323,19 +346,19 @@ export function describeCallError(error: unknown, abi?: Abi): string {
   if (reverted !== null) return reverted;
 
   if (error instanceof ApiError) {
-    return `API error (${error.status}): ${error.message}`;
+    return t('errors.apiError', { status: error.status, message: error.message });
   }
   if (error instanceof TypeError) {
-    return `Network error: ${error.message}`;
+    return t('errors.networkError', { message: error.message });
   }
   if (error instanceof Error) {
     if (/^HTTP request failed/i.test(error.message)) {
-      return `Network error: ${error.message}`;
+      return t('errors.networkError', { message: error.message });
     }
     return error.message;
   }
   if (typeof error === 'string' && error !== '') {
     return error;
   }
-  return 'Unknown error';
+  return t('common.unknownError');
 }

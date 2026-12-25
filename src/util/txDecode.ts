@@ -9,6 +9,7 @@ import {
 } from 'viem';
 import { HEX_ADDRESS_RE } from './address';
 import { bigintJsonReplacer } from './jsonReplacer';
+import { t } from '@/i18n';
 
 type DecodedFunctionCall = {
   functionName: string;
@@ -18,17 +19,29 @@ type DecodedFunctionCall = {
 const ERROR_STRING_SELECTOR = '0x08c379a0';
 const PANIC_SELECTOR = '0x4e487b71';
 
-const PANIC_CODES: Record<string, string> = {
-  '0x00': 'generic panic (reserved)',
-  '0x01': 'assert failed',
-  '0x11': 'arithmetic overflow/underflow',
-  '0x12': 'division by zero',
-  '0x21': 'invalid enum value',
-  '0x22': 'corrupt storage byte array',
-  '0x31': 'pop on empty array',
-  '0x32': 'array index out of range',
-  '0x41': 'memory allocation overflow',
-  '0x51': 'uninitialized function pointer called',
+const PANIC_KEYS: Record<
+  string,
+  | 'errors.panic.generic'
+  | 'errors.panic.assertFailed'
+  | 'errors.panic.overflow'
+  | 'errors.panic.divideByZero'
+  | 'errors.panic.invalidEnum'
+  | 'errors.panic.corruptStorage'
+  | 'errors.panic.popEmpty'
+  | 'errors.panic.indexOutOfRange'
+  | 'errors.panic.memoryOverflow'
+  | 'errors.panic.uninitializedPointer'
+> = {
+  '0x00': 'errors.panic.generic',
+  '0x01': 'errors.panic.assertFailed',
+  '0x11': 'errors.panic.overflow',
+  '0x12': 'errors.panic.divideByZero',
+  '0x21': 'errors.panic.invalidEnum',
+  '0x22': 'errors.panic.corruptStorage',
+  '0x31': 'errors.panic.popEmpty',
+  '0x32': 'errors.panic.indexOutOfRange',
+  '0x41': 'errors.panic.memoryOverflow',
+  '0x51': 'errors.panic.uninitializedPointer',
 };
 
 export function selectorOf(inputData: string | undefined): Hex | null {
@@ -92,7 +105,8 @@ export function describeRevertData(data: string, abi?: Abi): RevertDescription |
 
 function panicDescription(code: bigint): string {
   const codeHex = `0x${code.toString(16).padStart(2, '0')}`;
-  return PANIC_CODES[codeHex] ?? 'unknown panic code';
+  const key = PANIC_KEYS[codeHex];
+  return key === undefined ? t('errors.panic.unknown') : t(key);
 }
 
 export function formatRevertDescription(description: RevertDescription): string {

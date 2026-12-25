@@ -3,7 +3,7 @@ import { cleanup } from '@testing-library/react';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { setApiBase } from '@/util/apiBase';
 import { LOCALE_STORAGE_KEY } from '@/util/storageKeys';
-import { syncLocaleFromStorage } from '@/i18n/locale';
+import { preloadLocale, syncLocaleFromStorage } from '@/i18n/locale';
 import { isControl } from 'react-use-control';
 import React from 'react';
 import { readdirSync, unlinkSync } from 'node:fs';
@@ -241,8 +241,11 @@ global.IntersectionObserver = vi.fn().mockImplementation(() => ({
 
 window.scrollTo = vi.fn();
 
-beforeAll(() => {
+beforeAll(async () => {
   setApiBase('http://localhost:8201');
+  // The zh-CN catalog is a lazy chunk in the app; preload it so synchronous setLocale()
+  // calls in tests resolve without awaiting the chunk.
+  await preloadLocale('zh-CN');
 });
 
 global.fetch = vi.fn();

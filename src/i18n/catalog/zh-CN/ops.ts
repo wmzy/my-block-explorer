@@ -1,0 +1,237 @@
+import type { OpsMessages } from '../en/ops';
+
+export const ops: { [K in keyof OpsMessages]: string } = {
+  'ops.title': '运维仪表盘',
+  'ops.chainInfo':
+    '此后端的运维概览——存储、索引、监听订阅、深度扫描、构建产物验证与速率限制。不限定于某条链：它像 SQL 控制台一样读取主 DuckDB 和 data/ 目录。',
+  'ops.loading': '正在加载运维摘要…',
+  'ops.rateCopy': '运维摘要每分钟允许 6 次请求。',
+  'ops.loadFailed': '加载运维摘要失败。',
+
+  'ops.gate.title': '运维仪表盘已锁定——需要管理员令牌。',
+  'ops.gate.unauthorized':
+    '此后端已配置 ADMIN_TOKEN，因此运维摘要需要它——而本浏览器未存储（或存储了错误的）令牌。请打开设置对话框（右上角 ⚙️ RPC），在“管理员令牌”部分输入服务器的 ADMIN_TOKEN 并保存。',
+  'ops.gate.stricter':
+    '运维摘要在零配置本地会话中是开放的，因此这个 403 并非来自它自己的门禁——而是此后端上有更严格的检查在应答。在本浏览器中存储运维者的 ADMIN_TOKEN（⚙️ RPC → 管理员令牌）后重试是最快的解决方式。',
+  'ops.gate.tokenNote':
+    '该令牌仅存储在本浏览器中，并会作为 x-admin-token 请求头随每个运维请求发送。',
+
+  'ops.error.adminRequired':
+    '此操作需要服务器端的管理员令牌。请在 RPC/设置弹窗（⚙）中设置后重试。',
+  'ops.error.tooManyRequests': '请求过多——请在 {seconds} 秒后重试。',
+  'ops.action.cancel': '取消',
+  'ops.chainLabel': '链 {id}',
+
+  'ops.status.none': '无',
+  'ops.status.entry': '{count} 项{status}',
+  'ops.status.indexing': '索引中',
+  'ops.status.paused': '已暂停',
+  'ops.status.pending': '待处理',
+  'ops.status.completed': '已完成',
+  'ops.status.error': '错误',
+  'ops.status.running': '运行中',
+  'ops.status.complete': '完成',
+
+  'ops.backend.title': '后端',
+  'ops.backend.description':
+    '此快照直接来自后端本身；当此标签页可见时每 30 秒自动刷新。',
+  'ops.backend.version': '版本',
+  'ops.backend.uptime': '运行时长',
+  'ops.backend.snapshotTaken': '快照时间',
+  'ops.backend.refresh': '刷新',
+  'ops.backend.copyDiagnostics': '复制诊断信息',
+  'ops.backend.refreshing': '正在刷新…',
+  'ops.backend.autoRefresh': '自动刷新：可见时每 30 秒',
+  'ops.diagnostics.copied': '诊断信息已复制到剪贴板',
+  'ops.diagnostics.copyFailed': '复制诊断信息失败',
+
+  'ops.storage.title': '存储',
+  'ops.storage.description':
+    'data/ 下的 DuckDB 文件——主数据库、按链分的事件数据库以及 solc 编译器缓存。',
+  'ops.storage.unavailable': '存储状态不可用——无法扫描 data/ 目录。',
+  'ops.storage.mainDatabase': '主数据库',
+  'ops.storage.sizeUnknown': '大小未知',
+  'ops.storage.perChainDbs': '按链事件数据库',
+  'ops.storage.solcCache': 'Solc 缓存',
+  'ops.storage.fileCount.one': '{num} 个文件',
+  'ops.storage.fileCount.other': '{num} 个文件',
+  'ops.storage.solcValue.one': '{num} 个文件，{size}',
+  'ops.storage.solcValue.other': '{num} 个文件，{size}',
+  'ops.storage.empty': '尚无按链事件数据库——在事件索引运行时创建。',
+  'ops.storage.col.chain': '链',
+  'ops.storage.col.type': '类型',
+  'ops.storage.col.size': '大小',
+  'ops.storage.col.modified': '修改时间',
+  'ops.storage.idUnknownTitle': '文件名与文档规定的 {pattern} 模式不匹配',
+  'ops.storage.idUnknown': '（id 未知）',
+
+  'ops.indexing.title': '事件索引',
+  'ops.indexing.description':
+    '按状态统计的各链索引范围，来自主数据库——范围指运维者配置的范围，而非合约生命周期。',
+  'ops.indexing.unavailable': '索引状态不可用——无法读取 indexing_ranges 表。',
+  'ops.indexing.empty': '尚未配置索引范围——请在合约的“事件”标签页中创建。',
+  'ops.indexing.rangeCount.one': '{num} 个范围：{counts}',
+  'ops.indexing.rangeCount.other': '{num} 个范围：{counts}',
+
+  'ops.watch.title': '监听订阅',
+  'ops.watch.description':
+    '服务器端地址监听（直接读取 watch_subscriptions 表），以及每个订阅的 webhook 推送标志。',
+  'ops.watch.unavailable':
+    '监听状态不可用——无法读取 watch_subscriptions 表（迁移在服务器启动时应用；请重启后端，若仍持续请查看服务器日志）。',
+  'ops.watch.empty': '此后端没有监听订阅。',
+  'ops.watch.row': '{chain} · {address}',
+  'ops.watch.webhookConfigured': '已配置 webhook',
+  'ops.watch.noWebhook': '无 webhook',
+
+  'ops.rateLimit.title': '速率限制',
+  'ops.rateLimit.description':
+    '后端启动以来的进程内令牌桶总计，按桶聚合——此快照中不存在按客户端的数据。',
+  'ops.rateLimit.unavailable': '速率限制状态不可用。',
+  'ops.rateLimit.empty': '未注册任何速率限制器。',
+  'ops.rateLimit.col.bucket': '桶',
+  'ops.rateLimit.col.capacity': '容量',
+  'ops.rateLimit.col.rate': '速率',
+  'ops.rateLimit.col.hits': '命中',
+  'ops.rateLimit.col.rejected': '已拒绝',
+  'ops.rateLimit.perMinute': '{rate}/分钟',
+
+  'ops.deepScan.title': '地址深度扫描',
+  'ops.deepScan.description':
+    '持久化、可恢复的交易发现遍历（address_scan_jobs 表），按状态统计。',
+  'ops.deepScan.unavailable': '深度扫描状态不可用——无法读取 address_scan_jobs 表。',
+  'ops.deepScan.empty': '未记录任何深度扫描任务。',
+  'ops.deepScan.jobCount.one': '{num} 个任务：{counts}',
+  'ops.deepScan.jobCount.other': '{num} 个任务：{counts}',
+
+  'ops.artifact.title': '构建产物验证',
+  'ops.artifact.description':
+    '服务器 ARTIFACT_DIRS 下的本地 Foundry {out} 与 Hardhat {buildInfo} 构建产物，经重新编译并与每条已配置链的运行时字节码比对。只有字节码匹配才会写入数据库——未匹配的产物会如实报告且绝不存储。',
+  'ops.artifact.unavailable':
+    '构建产物验证状态不可用——无法读取运维摘要中的构建产物部分。',
+  'ops.artifact.rescanButton': '重新扫描产物目录',
+  'ops.artifact.hint.scanning': '正在扫描…',
+  'ops.artifact.hint.done': '重新扫描完成——摘要即将刷新。',
+  'ops.artifact.hint.ready': '立即扫描服务器上的 ARTIFACT_DIRS。',
+  'ops.artifact.hint.disabled': '已禁用——请先在服务器上设置 ARTIFACT_DIRS。',
+  'ops.artifact.lastScan': '上次扫描',
+  'ops.artifact.noScanYet': '尚未扫描',
+  'ops.artifact.scanDuration': '扫描耗时',
+  'ops.artifact.ms': '{ms} ms',
+  'ops.artifact.scanState': '扫描状态',
+  'ops.artifact.state.running': '运行中',
+  'ops.artifact.state.idle': '空闲',
+  'ops.artifact.counts': '计数',
+  'ops.artifact.counts.artifacts': '构建产物',
+  'ops.artifact.counts.verified': '已验证',
+  'ops.artifact.counts.alreadyVerified': '已验证过',
+  'ops.artifact.counts.unmatched': '未匹配',
+  'ops.artifact.counts.skipped': '已跳过',
+  'ops.artifact.counts.errors': '错误',
+  'ops.artifact.directories': '目录',
+  'ops.artifact.watched': '已监听',
+  'ops.artifact.missing': '缺失——磁盘上未找到',
+  'ops.artifact.scanFailed': '上次扫描失败：{error}',
+  'ops.artifact.chainErrors': '链错误',
+  'ops.artifact.empty': '在配置的目录中未找到任何构建产物。',
+  'ops.artifact.truncated': '显示 {total} 个构建产物中的前 {shown} 个。',
+  'ops.artifact.unconfigured':
+    '构建产物自动验证已关闭——服务器未设置 {dirs}。请将其设为一个以逗号分隔的 Foundry {out} 或 Hardhat {buildInfo} 目录列表并重启，以便将本地构建与链上字节码比对。',
+  'ops.artifact.tier': '层级：{tier}',
+  'ops.artifact.chainLink': '{chain} · {address}',
+  'ops.artifact.status.verified': '已验证',
+  'ops.artifact.status.alreadyVerified': '已验证过',
+  'ops.artifact.status.unmatched': '未匹配',
+  'ops.artifact.status.skipped': '已跳过',
+  'ops.artifact.status.error': '错误',
+  'ops.artifact.error.adminUnset':
+    '服务器未设置 ADMIN_TOKEN，此后端会拒绝管理操作。请设置 ADMIN_TOKEN 后启动服务器，在本浏览器中存储该令牌（⚙ RPC → 管理员令牌）并重试。',
+  'ops.artifact.error.unreachable': '后端不可达——未重新扫描任何内容。',
+  'ops.artifact.rescan.summary':
+    '重新扫描完成——已检查 {checked}：{verified} 已验证，{already} 已提前验证，{unmatched} 未匹配，{skipped} 已跳过，{errors}。',
+  'ops.artifact.rescan.checked.one': '{num} 个构建产物',
+  'ops.artifact.rescan.checked.other': '{num} 个构建产物',
+  'ops.artifact.rescan.errors.one': '{num} 个错误',
+  'ops.artifact.rescan.errors.other': '{num} 个错误',
+
+  'ops.backup.title': '备份与持久性',
+  'ops.backup.description': '服务器数据与浏览器本地数据是两类不同的东西，备份方式也不同。',
+  'ops.backup.serverDataLead': '服务器数据',
+  'ops.backup.serverData':
+    '{strong} 位于 data/ 下的单个 DuckDB 中：合约源代码、存储布局、已索引事件与范围、地址标签、监听订阅、自定义链、RPC 配置、签名缓存以及有数量上限的浏览缓存。事件索引需要数小时计算：停止服务器并复制 data/ 目录即可完成冷备份。',
+  'ops.backup.browserDataLead': '浏览器本地数据',
+  'ops.backup.browserData':
+    '{strong} 仅存于本浏览器中：主题、数值单位、IPFS 网关、自定义 ABI、搜索历史以及链相关记录。它会与服务器标签、自定义链和 RPC 端点覆盖一起，从“设置 → 备份与恢复”导出。开发链重置流程会清除该链的缓存行（源代码、布局、浏览缓存）以及其索引（事件、范围、深度扫描行）；缓存会重新获取，索引通过重新索引重建。',
+
+  'ops.uninstall.title': '卸载——清除服务器数据',
+  'ops.uninstall.description':
+    '服务器内的 {cmd} 等价操作：删除本浏览器写入的每个文件并退出后端进程。需要服务器的管理员令牌（未配置时失败即关闭）以及手动输入的确认。',
+  'ops.uninstall.body':
+    '移除主 DuckDB（已验证源代码、标签、自定义链、RPC 配置、已索引事件）、按链事件数据库、solc 缓存以及 IDE 临时目录。浏览器本地数据（主题、IPFS 网关、自定义 ABI、搜索历史）不受影响——如需移除请清除站点数据。自选列表和地址注释属于服务器数据，因此清除数据库也会移除它们。在你确认之前不会发生任何事。',
+  'ops.uninstall.button': '清除服务器数据…',
+  'ops.uninstall.dialogTitle': '清除服务器数据',
+  'ops.uninstall.accepted':
+    '已安排清除——后端正在关闭：它会关闭数据库、删除上方列出的文件并退出。此页面会在数秒内离线；稍后用 {cmd} 重新启动。',
+  'ops.uninstall.close': '关闭',
+  'ops.uninstall.loading': '正在枚举将被删除的内容…',
+  'ops.uninstall.previewRow.one': '{size} · {num} 个文件',
+  'ops.uninstall.previewRow.other': '{size} · {num} 个文件',
+  'ops.uninstall.notPresent': '不存在',
+  'ops.uninstall.nothing': '没有可删除的内容——磁盘上不存在本浏览器的数据。',
+  'ops.uninstall.total': '总计：{count} 个文件，共 {size}。',
+  'ops.uninstall.note':
+    '后端进程在清除后立即退出——此页面上的所有面板都会离线。此操作无法撤销。',
+  'ops.uninstall.confirmLabel': '输入 {phrase} 以确认',
+  'ops.uninstall.execute': '全部清除',
+  'ops.uninstall.error.adminUnset':
+    '此后端未配置 ADMIN_TOKEN，因此它会按设计拒绝所有卸载请求——清除全部服务器数据采用失败即关闭策略，服务器无法授权任何人。请设置 ADMIN_TOKEN 后启动服务器并重新加载此页面，或在终端中运行 my-block-explorer uninstall（它会删除相同的文件）。',
+  'ops.uninstall.error.unreachable':
+    '后端不可达——它可能已经在关闭中。未确认任何操作。',
+  'ops.uninstall.toast.scheduled': '已安排清除——后端正在关闭，删除完成后退出。',
+
+  'ops.packs.title': '元数据包',
+  'ops.packs.description':
+    '仅目录分发：应用只内置下方的目录。不会自动下载任何包数据——只有当你点击“安装”时，才会从包的来源获取其数据集并在服务器上导入。',
+  'ops.packs.unavailable': '元数据包不可用——{error}',
+  'ops.packs.retry': '重试元数据包',
+  'ops.packs.loading': '正在加载元数据包…',
+  'ops.packs.empty': '此后端没有任何已知的元数据包。',
+  'ops.packs.field.source': '来源',
+  'ops.packs.field.license': '许可证',
+  'ops.packs.field.datasets': '数据集',
+  'ops.packs.field.items': '条目',
+  'ops.packs.install': '安装',
+  'ops.packs.reinstall': '重新安装',
+  'ops.packs.remove': '移除',
+  'ops.packs.status.notInstalled': '未安装',
+  'ops.packs.status.notInstalledLeft': '未安装——已不在目录中',
+  'ops.packs.status.installed': '已安装',
+  'ops.packs.status.items.one': '{num} 个条目',
+  'ops.packs.status.items.other': '{num} 个条目',
+  'ops.packs.status.updated': '更新于 {date}',
+  'ops.packs.status.leftCatalog': '已不在目录中',
+  'ops.packs.datasets.one': '{num} 个数据集',
+  'ops.packs.datasets.other': '{num} 个数据集',
+  'ops.packs.chainList': '链 {chains}',
+  'ops.packs.installed':
+    '已安装 {name}——接受 {accepted} 个条目，跳过 {skipped} 个（{duration} ms）。',
+  'ops.packs.datasetLine': '{label}：接受 {accepted} 个，跳过 {skipped} 个',
+  'ops.packs.removed': '已移除 {name}——其数据已从此后端消失。',
+  'ops.packs.error.adminToken': '请在 ⚙ RPC 设置中设置管理员令牌以{action}',
+  'ops.packs.error.unreachable': '后端不可达——请检查其是否正在运行并已连接。',
+  'ops.packs.action.install': '安装元数据包',
+  'ops.packs.action.remove': '移除元数据包',
+  'ops.packs.action.load': '加载元数据包',
+  'ops.packs.action.exportLabels': '导出标签',
+  'ops.packs.action.importLabels': '导入标签',
+
+  'ops.labels.title': '标签 CSV',
+  'ops.labels.hint':
+    '将此后端上的每个地址标签导出为 CSV，或导入表头包含 chainId 与 address（可选 label、note）的 CSV。导入的行会成为你自己的用户标签。当服务器设置了 ADMIN_TOKEN 时，两个方向都需要管理员令牌。',
+  'ops.labels.exportButton': '导出标签 CSV',
+  'ops.labels.importButton': '导入标签 CSV…',
+  'ops.labels.downloaded': '标签 CSV 已下载。',
+  'ops.labels.invalidLine': '第 {line} 行：{reason}',
+  'ops.labels.moreInvalid.one': '…以及另外 {num} 行无效记录',
+  'ops.labels.moreInvalid.other': '…以及另外 {num} 行无效记录',
+  'ops.labels.imported': '已导入 {imported} 个标签——跳过 {invalid} 行无效记录',
+};

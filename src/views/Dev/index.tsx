@@ -3,8 +3,10 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { chainPageInfo, useChainPage } from '@/views/chainNav';
 import { DevConsole } from './DevConsole';
+import { t, useLocale } from '@/i18n';
 
 export default function DevPage() {
+  useLocale();
   const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/dev');
 
   if (!chainInfo) {
@@ -21,7 +23,7 @@ export default function DevPage() {
     <>
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
-        <PageHeader title="Dev node console" chainInfo={chainPageInfo(currentChainId)} />
+        <PageHeader title={t('dev.pageTitle')} chainInfo={chainPageInfo(currentChainId)} />
         <div data-testid="dev-page">
           <DevConsole key={currentChainId} chainId={currentChainId} />
         </div>

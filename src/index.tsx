@@ -3,9 +3,9 @@ import { cx } from '@linaria/core';
 import { lightTheme, motion, spacing, typography } from 'haze-ui';
 import 'haze-ui/css/tokens.css';
 import '@/theme.css';
-import { LocaleProvider, ToastContainer } from 'haze-ui';
+import { LocaleProvider, ToastContainer, toast } from 'haze-ui';
 import App from '@/views';
-import { initLocale, useLocale } from '@/i18n';
+import { initLocale, preloadLocale, resetLocaleToEnglish, t, useLocale } from '@/i18n';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { DiscoveryGate } from '@/components/ServiceSetup';
 import { ServiceDiscoveryProvider } from '@/hooks/ServiceDiscoveryContext';
@@ -35,7 +35,7 @@ import { ensureBuiltInChainsLoaded } from '@/config/chains';
 
 setDocumentThemeAttribute(readThemePreference());
 // Resolve the interface language before the first render (sets <html lang>), like the theme.
-initLocale();
+const initialLocale = initLocale();
 
 void ensureBuiltInChainsLoaded();
 
@@ -78,11 +78,22 @@ if (!container) {
 
 const root = createRoot(container);
 
-root.render(
-  <ServiceDiscoveryProvider>
-    <Root />
-  </ServiceDiscoveryProvider>,
-);
+void (async () => {
+  let localeLoadFailed = false;
+  try {
+    await preloadLocale(initialLocale);
+  } catch {
+    // zh-CN is a lazy chunk; if it cannot be downloaded the app stays in English.
+    resetLocaleToEnglish();
+    localeLoadFailed = true;
+  }
+  root.render(
+    <ServiceDiscoveryProvider>
+      <Root />
+    </ServiceDiscoveryProvider>,
+  );
+  if (localeLoadFailed) toast.danger(t('settings.language.loadFailed'));
+})();
 
 (function wireWatchNotifications() {
   if (typeof Notification === 'undefined') return;
@@ -98,8 +109,12 @@ root.render(
     if (seen.size > NOTIFICATION_MEMORY) seen.clear();
     if (Notification.permission !== 'granted') return;
     try {
-      new Notification('Watch activity', {
-        body: `${formatAddress(event.address)} in block ${formatNumber(event.blockNumber)} · tx ${event.txHash ?? ''}`,
+      new Notification(t('home.watch.activityTitle'), {
+        body: t('home.watch.match', {
+          address: formatAddress(event.address),
+          block: formatNumber(event.blockNumber),
+          tx: event.txHash ?? '',
+        }),
         tag: key,
       });
     } catch {

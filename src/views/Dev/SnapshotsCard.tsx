@@ -18,6 +18,7 @@ import {
   sectionTitle,
 } from './styles';
 import { useDevAction } from './useDevAction';
+import { t, useLocale } from '@/i18n';
 
 type SnapshotsCardProps = {
   chainId: number;
@@ -36,6 +37,7 @@ export function SnapshotsCard({
   onReverted,
   askConfirm,
 }: SnapshotsCardProps) {
+  useLocale();
   const action = useDevAction();
   const [formError, setFormError] = useState<string | null>(null);
   const [label, setLabel] = useState('');
@@ -45,7 +47,8 @@ export function SnapshotsCard({
     const trimmed = label.trim();
     const accepted = await action.run(
       () => takeSnapshot(chainId, trimmed === '' ? undefined : trimmed),
-      snapshot => `Snapshot “${snapshot.label}” taken (id ${snapshot.id})`,
+      snapshot =>
+        t('dev.snapshots.result.taken', { label: snapshot.label, id: snapshot.id }),
       onListChanged,
     );
     if (accepted) setLabel('');
@@ -54,13 +57,13 @@ export function SnapshotsCard({
   const revert = (snapshot: DevSnapshot) => {
     const name = snapshot.label === '' ? snapshot.id : snapshot.label;
     askConfirm({
-      title: 'Revert snapshot',
-      body: `Revert the node to snapshot “${name}”? Blocks mined and state changed after it was taken are discarded on the node. The snapshot records kept in this browser are not rolled back.`,
-      confirmLabel: 'Revert snapshot',
+      title: t('dev.snapshots.revert.title'),
+      body: t('dev.snapshots.revert.body', { name }),
+      confirmLabel: t('dev.snapshots.revert.confirm'),
       action: async () => {
         await action.run(
           () => revertSnapshot(chainId, snapshot.id),
-          () => `Reverted the node to snapshot “${name}”`,
+          () => t('dev.snapshots.result.reverted', { name }),
           () => {
             onListChanged();
             onReverted();
@@ -73,38 +76,38 @@ export function SnapshotsCard({
   return (
     <DevCard
       testId="dev-snapshots-card"
-      title="Snapshots"
-      description="Snapshot ids are kept in THIS BROWSER only — the node does not return a snapshot list, so another browser cannot see or revert them."
+      title={t('dev.snapshots.title')}
+      description={t('dev.snapshots.description')}
     >
       <FormError message={formError} />
 
       <div className={formRow}>
         <DevField
-          label="Snapshot label (optional)"
+          label={t('dev.snapshots.label')}
           placeholder="before-upgrade"
           value={label}
           onChange={e => setLabel(e.target.value)}
           data-testid="dev-snapshot-label"
         />
         <Button data-testid="dev-take-snapshot" disabled={action.busy} onClick={() => void take()}>
-          Take snapshot
+          {t('dev.snapshots.take')}
         </Button>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Recorded in this browser</h3>
+        <h3 className={sectionTitle}>{t('dev.snapshots.recorded')}</h3>
         {readError !== null && (
           <div
             role="alert"
             data-testid="dev-snapshot-error"
             className={cx(noticeBoxError, feedback)}
           >
-            Snapshot records could not be read from this browser&apos;s storage — {readError}
+            {t('dev.snapshots.readError', { error: readError })}
           </div>
         )}
         <ul className={rowList}>
           {snapshots.length === 0 && (
-            <li className={muted}>No snapshots recorded in this browser for this chain yet.</li>
+            <li className={muted}>{t('dev.snapshots.empty')}</li>
           )}
           {snapshots.map(snapshot => (
             <li
@@ -113,7 +116,7 @@ export function SnapshotsCard({
               data-testid="dev-snapshot-row"
             >
               <span className={grow}>
-                {snapshot.label === '' ? '(unlabelled)' : snapshot.label}
+                {snapshot.label === '' ? t('dev.snapshots.unlabelled') : snapshot.label}
               </span>
               <span className={cx(mono, grow)} title={snapshot.id}>
                 {formatHash(snapshot.id, 10)}
@@ -126,7 +129,7 @@ export function SnapshotsCard({
                 disabled={action.busy}
                 onClick={() => revert(snapshot)}
               >
-                Revert
+                {t('dev.snapshots.revertButton')}
               </Button>
             </li>
           ))}

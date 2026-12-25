@@ -2,6 +2,7 @@ import { createRpcClient } from '@/util/realTimeData';
 import { formatNumber } from '@/util/format';
 import { flattenErrorMessage, isMethodUnsupportedMessage, isMethodUnsupportedText } from '@/util/errorHandler';
 import { MS_PER_DAY } from '@/util/time';
+import { t } from '@/i18n';
 
 import { bindQueryFn, createQueryCache } from '@/util/useQuery';
 import { GWEI } from '@/util/units';
@@ -230,15 +231,19 @@ export function gasCoverageLabel(
   if (points.length === 0) return null;
   const first = points[0];
   const last = points[points.length - 1];
-  const pct =
-    snapshot.gasExpectedBlocks > 0
-      ? ` (${((snapshot.gasCoveredBlocks / snapshot.gasExpectedBlocks) * 100).toFixed(1)}%)`
-      : '';
-  return `fee windows cover ${formatNumber(snapshot.gasCoveredBlocks)} of ${formatNumber(
-    snapshot.gasExpectedBlocks,
-  )} charted blocks${pct} · #${formatNumber(first.firstCoveredBlock)}–#${formatNumber(
-    last.lastCoveredBlock,
-  )}`;
+  const params = {
+    covered: formatNumber(snapshot.gasCoveredBlocks),
+    expected: formatNumber(snapshot.gasExpectedBlocks),
+    first: formatNumber(first.firstCoveredBlock),
+    last: formatNumber(last.lastCoveredBlock),
+  };
+  if (snapshot.gasExpectedBlocks > 0) {
+    return t('charts.gas.coverageLabelPct', {
+      ...params,
+      pct: ((snapshot.gasCoveredBlocks / snapshot.gasExpectedBlocks) * 100).toFixed(1),
+    });
+  }
+  return t('charts.gas.coverageLabel', params);
 }
 
 export function txSamplesForDays(dayCount: number): number {
@@ -281,7 +286,7 @@ export function txSamplingLabel(
   snapshot: Pick<ChartsSnapshot, 'txPerDay' | 'txSamplesPerDay'>,
 ): string | null {
   if (snapshot.txPerDay.length === 0) return null;
-  return `extrapolated from ${snapshot.txSamplesPerDay} sampled blocks per day — counts, not indexer truth`;
+  return t('charts.tx.samplingLabel', { samples: snapshot.txSamplesPerDay });
 }
 
 const RPC_WINDOW_CAP_PATTERN =

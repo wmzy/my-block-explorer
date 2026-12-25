@@ -174,6 +174,18 @@ function DecodedArgValue({ value }: { value: string }) {
   return <span title={value}>{display}</span>;
 }
 
+const IMPLEMENTATION_PREFIX = 'implementation ';
+
+const traceAbiLabel = (call: DecodedFrameCall): string => {
+  if (call.abiKind === 'custom') return t('transactions.trace.abi.custom');
+  if (call.abiKind === 'implementation' && call.abiLabel.startsWith(IMPLEMENTATION_PREFIX)) {
+    return t('transactions.trace.abi.implementation', {
+      address: call.abiLabel.slice(IMPLEMENTATION_PREFIX.length),
+    });
+  }
+  return call.abiLabel;
+};
+
 function DecodedCallLine({ call, ambiguous }: { call: DecodedFrameCall; ambiguous: boolean }) {
   const showChip = ambiguous || call.abiKind !== 'verified';
   return (
@@ -195,7 +207,7 @@ function DecodedCallLine({ call, ambiguous }: { call: DecodedFrameCall; ambiguou
       <span>)</span>
       {showChip && (
         <span data-testid="trace-abi-chip" className={traceAbiChipStyle}>
-          {call.abiLabel}
+          {traceAbiLabel(call)}
         </span>
       )}
       {call.outputs !== null && call.outputs.length > 0 && (

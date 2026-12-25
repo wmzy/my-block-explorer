@@ -491,10 +491,8 @@ export function ContractInteract({
     }
   }, [effectiveAbiJson]);
 
-  const guessedRiskFlags = useMemo<AbiRiskFlag[] | null>(
-    () => (inferredMode && inferredBundle ? scanAbiRisks(inferredBundle.abiJson) : null),
-    [inferredMode, inferredBundle],
-  );
+  const guessedRiskFlags: AbiRiskFlag[] | null =
+    inferredMode && inferredBundle ? scanAbiRisks(inferredBundle.abiJson) : null;
 
   const revokeSelection = revoke !== null ? resolveRevokeTarget(revoke, allFunctions) : null;
 

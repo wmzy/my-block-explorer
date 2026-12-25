@@ -79,6 +79,7 @@ export const home = {
     'Live matching could not read the newest block — no match claim for it. The next block retries automatically.',
   'home.watch.match': '{address} in block {block} · tx {tx}',
   'home.watch.notificationTitle': 'Watchlist activity',
+  'home.watch.activityTitle': 'Watch activity',
   'home.watch.sourceNote':
     'Addresses come from the backend subscriptions below — one source of truth for both halves. Matching runs only while this page is open, against live blocks pushed by the SSE stream, looking at the from/to of each transaction in the newest blocks (first {limit} per block). The backend keeps watching while it runs, whether or not a tab is open.',
   'home.watch.streamDown':

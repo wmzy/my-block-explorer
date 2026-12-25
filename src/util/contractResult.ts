@@ -1,6 +1,8 @@
 // Wire-safe shaping of a contract call's outcome, shared by the browser RPC path
 // (util/contractInteraction) and the backend service.
 
+import { t } from '@/i18n';
+
 export function formatContractResult(result: unknown): unknown {
   if (typeof result === 'bigint') {
     return result.toString();
@@ -36,5 +38,5 @@ export function formatContractCallError(error: unknown): string {
     return error;
   }
 
-  return 'Unknown error occurred';
+  return t('errors.unknownErrorOccurred');
 }

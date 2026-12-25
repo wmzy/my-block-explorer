@@ -34,6 +34,7 @@ import {
   sectionTitle,
 } from './styles';
 import { useDevAction } from './useDevAction';
+import { t, useLocale } from '@/i18n';
 
 type AccountsCardProps = {
   chainId: number;
@@ -52,6 +53,7 @@ export function AccountsCard({
   onRefresh,
   onAccountsChanged,
 }: AccountsCardProps) {
+  useLocale();
   const action = useDevAction();
   const { run } = action;
   const [formError, setFormError] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function AccountsCard({
     setFormError(null);
     await run(
       () => stopImpersonatingAccount(chainId, kind, address),
-      () => `Stopped impersonating ${address}`,
+      () => t('dev.accounts.result.stoppedImpersonating', { address }),
       onAccountsChanged,
     );
   };
@@ -86,7 +88,7 @@ export function AccountsCard({
     setFormError(null);
     const accepted = await run(
       () => impersonateAccount(chainId, kind, parsed.value),
-      () => `Now impersonating ${parsed.value}`,
+      () => t('dev.accounts.result.nowImpersonating', { address: parsed.value }),
       onAccountsChanged,
     );
     if (accepted) setImpersonateText('');
@@ -107,10 +109,11 @@ export function AccountsCard({
     await run(
       () => setAccountBalance(chainId, kind, address.value, amount.value),
       () =>
-        `Balance of ${address.value} set to ${amount.value.toString()} wei (${formatNativeBalance(
-          amount.value,
-          chainId,
-        )})`,
+        t('dev.accounts.result.balanceSet', {
+          address: address.value,
+          wei: amount.value.toString(),
+          native: formatNativeBalance(amount.value, chainId),
+        }),
       onAccountsChanged,
     );
   };
@@ -121,7 +124,7 @@ export function AccountsCard({
       setFormError(address.reason);
       return;
     }
-    const nonce = parseIntegerInput(nonceText, 'Nonce', 0);
+    const nonce = parseIntegerInput(nonceText, t('dev.label.nonce'), 0);
     if (!nonce.ok) {
       setFormError(nonce.reason);
       return;
@@ -129,7 +132,11 @@ export function AccountsCard({
     setFormError(null);
     await run(
       () => setAccountNonce(chainId, kind, address.value, nonce.value),
-      () => `Nonce of ${address.value} set to ${nonce.value}`,
+      () =>
+        t('dev.accounts.result.nonceSet', {
+          address: address.value,
+          nonce: nonce.value,
+        }),
       onAccountsChanged,
     );
   };
@@ -140,7 +147,7 @@ export function AccountsCard({
       setFormError(address.reason);
       return;
     }
-    const code = parseHexInput(codeText, 'Code', null);
+    const code = parseHexInput(codeText, t('dev.label.code'), null);
     if (!code.ok) {
       setFormError(code.reason);
       return;
@@ -150,8 +157,11 @@ export function AccountsCard({
       () => setAccountCode(chainId, kind, address.value, code.value),
       () =>
         code.value === '0x'
-          ? `Code at ${address.value} cleared`
-          : `Code at ${address.value} set to ${code.value}`,
+          ? t('dev.accounts.result.codeCleared', { address: address.value })
+          : t('dev.accounts.result.codeSet', {
+              address: address.value,
+              code: code.value,
+            }),
       onAccountsChanged,
     );
   };
@@ -162,12 +172,12 @@ export function AccountsCard({
       setFormError(address.reason);
       return;
     }
-    const slot = parseStorageWord(storageSlot, 'Slot');
+    const slot = parseStorageWord(storageSlot, t('dev.label.slot'));
     if (!slot.ok) {
       setFormError(slot.reason);
       return;
     }
-    const value = parseStorageWord(storageValue, 'Value');
+    const value = parseStorageWord(storageValue, t('dev.label.value'));
     if (!value.ok) {
       setFormError(value.reason);
       return;
@@ -175,7 +185,12 @@ export function AccountsCard({
     setFormError(null);
     await run(
       () => setAccountStorage(chainId, kind, address.value, slot.value, value.value),
-      () => `Storage slot ${slot.value} at ${address.value} set to ${value.value}`,
+      () =>
+        t('dev.accounts.result.storageSet', {
+          slot: slot.value,
+          address: address.value,
+          value: value.value,
+        }),
       onAccountsChanged,
     );
   };
@@ -188,23 +203,23 @@ export function AccountsCard({
       loading={refreshing}
       onClick={onRefresh}
     >
-      Refresh
+      {t('dev.action.refresh')}
     </Button>
   );
 
   return (
     <DevCard
       testId="dev-accounts-card"
-      title="Accounts"
-      description="Unlocked node accounts plus the addresses impersonated in this browser."
+      title={t('dev.accounts.title')}
+      description={t('dev.accounts.description')}
       actions={refreshButton}
     >
       <FormError message={formError} />
 
       <ul className={rowList}>
-        {accounts === null && <li className={muted}>Loading accounts…</li>}
+        {accounts === null && <li className={muted}>{t('dev.accounts.loading')}</li>}
         {accounts !== null && accounts.length === 0 && (
-          <li className={muted}>The node reports no unlocked accounts.</li>
+          <li className={muted}>{t('dev.accounts.empty')}</li>
         )}
         {accounts?.map(account => (
           <li key={account.address} className={rowItem} data-testid="dev-account-row">
@@ -214,11 +229,17 @@ export function AccountsCard({
             <span className={mono} title={`${account.balanceWei.toString()} wei`}>
               {formatNativeBalance(account.balanceWei, chainId)}
             </span>
-            <span className={muted}>nonce {account.nonce}</span>
             <span className={muted}>
-              {account.codeSize === 0 ? 'no code' : `code ${account.codeSize} bytes`}
+              {t('dev.row.nonce', { nonce: account.nonce })}
             </span>
-            {account.impersonated && <span className={cx(badgeWarn, badge)}>impersonated</span>}
+            <span className={muted}>
+              {account.codeSize === 0
+                ? t('dev.accounts.noCode')
+                : t('dev.accounts.codeSize', { bytes: account.codeSize })}
+            </span>
+            {account.impersonated && (
+              <span className={cx(badgeWarn, badge)}>{t('dev.accounts.impersonated')}</span>
+            )}
             {account.impersonated && (
               <Button
                 data-testid="dev-stop-impersonate"
@@ -227,7 +248,7 @@ export function AccountsCard({
                 disabled={action.busy}
                 onClick={() => void stopImpersonating(account.address)}
               >
-                Stop
+                {t('dev.accounts.stop')}
               </Button>
             )}
           </li>
@@ -235,10 +256,10 @@ export function AccountsCard({
       </ul>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Impersonate</h3>
+        <h3 className={sectionTitle}>{t('dev.accounts.section.impersonate')}</h3>
         <div className={formRow}>
           <DevField
-            label="Address"
+            label={t('dev.field.address')}
             placeholder="0x…"
             value={impersonateText}
             onChange={e => setImpersonateText(e.target.value)}
@@ -249,24 +270,24 @@ export function AccountsCard({
             disabled={action.busy}
             onClick={() => void impersonate()}
           >
-            Impersonate
+            {t('dev.accounts.impersonateButton')}
           </Button>
         </div>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Set balance</h3>
+        <h3 className={sectionTitle}>{t('dev.accounts.section.setBalance')}</h3>
         <div className={formRow}>
           <DevField
-            label="Address"
+            label={t('dev.field.address')}
             placeholder="0x…"
             value={balanceAddress}
             onChange={e => setBalanceAddress(e.target.value)}
             data-testid="dev-balance-address"
           />
           <DevField
-            label={`Amount (${symbol})`}
-            hint="Native units, e.g. 1.5"
+            label={t('dev.accounts.amountLabel', { symbol })}
+            hint={t('dev.accounts.amountHint')}
             value={balanceAmount}
             onChange={e => setBalanceAmount(e.target.value)}
             data-testid="dev-balance-amount"
@@ -276,23 +297,23 @@ export function AccountsCard({
             disabled={action.busy}
             onClick={() => void applyBalance()}
           >
-            Set balance
+            {t('dev.accounts.setBalanceButton')}
           </Button>
         </div>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Set nonce</h3>
+        <h3 className={sectionTitle}>{t('dev.accounts.section.setNonce')}</h3>
         <div className={formRow}>
           <DevField
-            label="Address"
+            label={t('dev.field.address')}
             placeholder="0x…"
             value={nonceAddress}
             onChange={e => setNonceAddress(e.target.value)}
             data-testid="dev-nonce-address"
           />
           <DevField
-            label="Nonce"
+            label={t('dev.label.nonce')}
             inputMode="numeric"
             value={nonceText}
             onChange={e => setNonceText(e.target.value)}
@@ -303,23 +324,23 @@ export function AccountsCard({
             disabled={action.busy}
             onClick={() => void applyNonce()}
           >
-            Set nonce
+            {t('dev.accounts.setNonceButton')}
           </Button>
         </div>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Set code</h3>
+        <h3 className={sectionTitle}>{t('dev.accounts.section.setCode')}</h3>
         <div className={formRow}>
           <DevField
-            label="Address"
+            label={t('dev.field.address')}
             placeholder="0x…"
             value={codeAddress}
             onChange={e => setCodeAddress(e.target.value)}
             data-testid="dev-code-address"
           />
           <DevTextArea
-            label="Code (hex, 0x to clear)"
+            label={t('dev.accounts.codeLabel')}
             spellCheck={false}
             value={codeText}
             onChange={e => setCodeText(e.target.value)}
@@ -330,30 +351,30 @@ export function AccountsCard({
             disabled={action.busy}
             onClick={() => void applyCode()}
           >
-            Set code
+            {t('dev.accounts.setCodeButton')}
           </Button>
         </div>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Set storage</h3>
+        <h3 className={sectionTitle}>{t('dev.accounts.section.setStorage')}</h3>
         <div className={formRow}>
           <DevField
-            label="Address"
+            label={t('dev.field.address')}
             placeholder="0x…"
             value={storageAddress}
             onChange={e => setStorageAddress(e.target.value)}
             data-testid="dev-storage-address"
           />
           <DevField
-            label="Slot (hex word, padded to 32 bytes)"
+            label={t('dev.accounts.slotLabel')}
             placeholder="0x…"
             value={storageSlot}
             onChange={e => setStorageSlot(e.target.value)}
             data-testid="dev-storage-slot"
           />
           <DevField
-            label="Value (hex word, padded to 32 bytes)"
+            label={t('dev.accounts.valueFieldLabel')}
             placeholder="0x…"
             value={storageValue}
             onChange={e => setStorageValue(e.target.value)}
@@ -364,7 +385,7 @@ export function AccountsCard({
             disabled={action.busy}
             onClick={() => void applyStorage()}
           >
-            Set storage
+            {t('dev.accounts.setStorageButton')}
           </Button>
         </div>
       </div>

@@ -212,6 +212,62 @@ export const contractInteract = {
     '{address}.state: cannot combine state and stateDiff on one address',
   'contractInteract.stateOverride.empty':
     'stateOverride: empty object — no override will be sent',
+
+  // Argument parsing / encoding errors (paramParsing, cast/viem/guessed builders).
+  'contractInteract.arg.label': 'arg {index}',
+  'contractInteract.arg.required': '{label}: required',
+  'contractInteract.arg.withLabel': '{label}: {error}',
+  'contractInteract.arg.missingValue': 'missing argument value',
+  'contractInteract.arg.invalidArguments': 'invalid arguments',
+  'contractInteract.arg.unsupportedArrayType': '{label}: unsupported type \'{type}\'',
+  'contractInteract.arg.expectedItems': '{label}: expected {count} items, got {got}',
+  'contractInteract.arg.expectedTupleValues':
+    '{label}: expected {count} tuple values, got {got}',
+  'contractInteract.arg.invalidBool': 'invalid bool — use true or false',
+  'contractInteract.arg.invalidHex': 'invalid {type} — expected 0x-prefixed hex',
+  'contractInteract.arg.invalidBytesOdd': 'invalid bytes — odd hex length',
+  'contractInteract.arg.invalidHexDigits': 'invalid {type} — expected {expected} hex digits',
+  'contractInteract.arg.invalidInteger': 'invalid {type} — expected an integer',
+  'contractInteract.arg.outOfRange': 'value out of range for {type}',
+  'contractInteract.arg.malformedMissingClosing': 'malformed list — missing closing bracket',
+  'contractInteract.arg.malformedUnbalanced': 'malformed list — unbalanced brackets or quotes',
+  'contractInteract.arg.cannotEncodeCalldata': 'cannot encode calldata: {message}',
+  'contractInteract.arg.invalidSelector': 'invalid function selector',
+
+  // State-override structure validation (util/stateOverride).
+  'contractInteract.stateOverride.detail.mapShape':
+    '{address}.{field}: must be an object mapping 32-byte slot hex to 32-byte value hex',
+  'contractInteract.stateOverride.detail.tooManySlots':
+    '{address}.{field}: too many slots (max {max})',
+  'contractInteract.stateOverride.detail.badSlotKey':
+    '{address}.{field}: slot key {preview} is not a 32-byte hex value',
+  'contractInteract.stateOverride.detail.badSlotValue':
+    '{address}.{field}[{slot}]: value must be a 32-byte hex value',
+  'contractInteract.stateOverride.detail.rootShape':
+    'stateOverride: must be an object keyed by address',
+  'contractInteract.stateOverride.detail.tooManyAddresses':
+    'stateOverride: too many addresses (max {max})',
+  'contractInteract.stateOverride.detail.badAddress':
+    'stateOverride: address key {preview} is not a valid hex address',
+  'contractInteract.stateOverride.detail.entryShape': '{address}: must be an object',
+  'contractInteract.stateOverride.detail.badQuantity':
+    '{address}.{field}: must be a hex quantity like 0x1 (no leading zeros)',
+  'contractInteract.stateOverride.detail.badCode':
+    '{address}.code: must be even-length hex bytecode of at least one byte',
+  'contractInteract.stateOverride.detail.unknownField':
+    '{address}.{field}: unknown field (expected balance, nonce, code, state, or stateDiff)',
+  'contractInteract.stateOverride.detail.emptyEntry':
+    '{address}: at least one override field is required',
+
+  // Read-all getters failure reasons.
+  'contractInteract.readAll.reason.errorNoReason': 'Error (no reason)',
+  'contractInteract.readAll.reason.revertedNoReason': 'reverted (no reason)',
+  'contractInteract.readAll.reason.revertedHex': 'reverted: {hex}',
+  'contractInteract.readAll.reason.cannotDecode':
+    'cannot decode return data: {message}',
+  'contractInteract.readAll.reason.invalidSelector':
+    'cannot encode call: invalid selector {selector}',
+  'contractInteract.readAll.reason.cannotEncode': 'cannot encode call: {message}',
 } as const;
 
 export type ContractInteractMessages = typeof contractInteract;

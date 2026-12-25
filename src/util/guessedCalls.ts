@@ -9,6 +9,7 @@ import { formatContractCallError } from './contractResult';
 import { errorMessage, withRetry } from './errorHandler';
 import { normalizeFunctionSelector } from './functionSelector';
 import { createRpcClient } from './realTimeData';
+import { t } from '@/i18n';
 
 export type RawCallResult = {
   success: boolean;
@@ -27,12 +28,15 @@ export function encodeGuessedCalldata(
 ): { ok: true; data: `0x${string}` } | { ok: false; reason: string } {
   const normalized = selector === undefined ? null : normalizeFunctionSelector(selector);
   if (normalized === null) {
-    return { ok: false, reason: 'invalid function selector' };
+    return { ok: false, reason: t('contractInteract.arg.invalidSelector') };
   }
   try {
     return { ok: true, data: encodeSelectorCalldata(normalized, inputs, args) };
   } catch (error) {
-    return { ok: false, reason: `cannot encode calldata: ${errorMessage(error)}` };
+    return {
+      ok: false,
+      reason: t('contractInteract.arg.cannotEncodeCalldata', { message: errorMessage(error) }),
+    };
   }
 }
 

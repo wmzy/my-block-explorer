@@ -74,6 +74,7 @@ export const home: { [K in keyof HomeMessages]: string } = {
     '实时匹配无法读取最新区块——不对其作出任何匹配结论。下一个区块会自动重试。',
   'home.watch.match': '{address} 在区块 {block} 中 · 交易 {tx}',
   'home.watch.notificationTitle': '监听列表动态',
+  'home.watch.activityTitle': '监听动态',
   'home.watch.sourceNote':
     '地址来自下方的后端订阅——两处共用同一数据源。匹配仅在此页面打开期间运行，针对 SSE 流推送的实时区块，检查最新区块中每笔交易的 from/to（每个区块取前 {limit} 笔）。只要后端在运行，它就会持续监听，与是否打开标签页无关。',
   'home.watch.streamDown': '实时流未连接——列表改为轮询更新期间，匹配处于停用状态。',

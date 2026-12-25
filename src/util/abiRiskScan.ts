@@ -1,4 +1,6 @@
 import { isRecord } from './isRecord';
+import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
 
 export type AbiRiskFlagId =
   'mint' | 'pausable' | 'blacklist' | 'upgradeable' | 'ownership' | 'fee-controls';
@@ -41,45 +43,45 @@ const FEE_NAMES = new Set(['setFee', 'setFees', 'setFeeRate']);
 
 const FLAG_COPY: ReadonlyArray<{
   id: AbiRiskFlagId;
-  label: string;
+  labelKey: MessageKey;
+  detailKey: MessageKey;
   severity: 'warning' | 'info';
-  detail: string;
 }> = [
   {
     id: 'mint',
-    label: 'Mint',
+    labelKey: 'abiRisk.mint.label',
     severity: 'warning',
-    detail: 'Mint function present — supply can change',
+    detailKey: 'abiRisk.mint.detail',
   },
   {
     id: 'pausable',
-    label: 'Pausable',
+    labelKey: 'abiRisk.pausable.label',
     severity: 'warning',
-    detail: 'Pausable — transfers can be halted',
+    detailKey: 'abiRisk.pausable.detail',
   },
   {
     id: 'blacklist',
-    label: 'Blacklist',
+    labelKey: 'abiRisk.blacklist.label',
     severity: 'warning',
-    detail: 'Blacklist function present — addresses can be blocked',
+    detailKey: 'abiRisk.blacklist.detail',
   },
   {
     id: 'upgradeable',
-    label: 'Upgradeable',
+    labelKey: 'abiRisk.upgradeable.label',
     severity: 'info',
-    detail: 'Upgrade function present — logic can be replaced',
+    detailKey: 'abiRisk.upgradeable.detail',
   },
   {
     id: 'ownership',
-    label: 'Ownership controls',
+    labelKey: 'abiRisk.ownership.label',
     severity: 'info',
-    detail: 'Ownership functions present — privileged roles exist',
+    detailKey: 'abiRisk.ownership.detail',
   },
   {
     id: 'fee-controls',
-    label: 'Fee controls',
+    labelKey: 'abiRisk.feeControls.label',
     severity: 'info',
-    detail: 'Fee-setting function present — fees can change',
+    detailKey: 'abiRisk.feeControls.detail',
   },
 ];
 
@@ -170,7 +172,13 @@ export function scanAbiRisks(abi: string | unknown[]): AbiRiskFlag[] | null {
   FLAG_COPY.forEach((copy, index) => {
     const evidence = evidenceByRule[index]();
     if (evidence.length > 0) {
-      flags.push({ ...copy, evidence });
+      flags.push({
+        id: copy.id,
+        severity: copy.severity,
+        label: t(copy.labelKey),
+        detail: t(copy.detailKey),
+        evidence,
+      });
     }
   });
   return flags;

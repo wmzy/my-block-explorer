@@ -8,6 +8,7 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { useChainlessNav } from '@/views/chainNav';
 import { findHelpTopic, relatedHelpTopics } from './helpContent';
 import { sectionCardStyle, proseParagraph, proseLink } from './helpStyles';
+import { t, useLocale } from '@/i18n';
 
 const whereStyle = css`
   margin: var(--haze-space-3) 0 0;
@@ -78,9 +79,10 @@ const topicSummaryStyle = css`
 `;
 
 export default function HelpPage() {
+  const locale = useLocale();
   const router = useRouter();
   const match = useMatched();
-  const topic = findHelpTopic(match.params.topic);
+  const topic = findHelpTopic(match.params.topic, locale);
 
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
@@ -102,7 +104,7 @@ export default function HelpPage() {
               </p>
             ))}
             <p className={whereStyle}>
-              <strong>Where to find it:</strong> {topic.where}
+              <strong>{t('help.page.where')}</strong> {topic.where}
             </p>
           </CardContent>
         </Card>
@@ -110,7 +112,7 @@ export default function HelpPage() {
         {topic.quotes !== undefined && (
           <Card className={sectionCardStyle}>
             <CardContent>
-              <CardTitle as="h2">Symptoms, verbatim</CardTitle>
+              <CardTitle as="h2">{t('help.page.symptoms')}</CardTitle>
               <dl className={factList}>
                 {topic.quotes.map(({ text, detail }) => (
                   <div key={text} className={factItem}>
@@ -144,9 +146,9 @@ export default function HelpPage() {
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Other topics</CardTitle>
+            <CardTitle as="h2">{t('help.page.otherTopics')}</CardTitle>
             <ul className={topicList}>
-              {relatedHelpTopics(topic.slug).map(other => (
+              {relatedHelpTopics(topic.slug, locale).map(other => (
                 <li key={other.slug} className={topicItem}>
                   <TypedLink to={`/help/${other.slug}`} className={proseLink}>
                     <span className={topicTitleStyle}>{other.title}</span>
@@ -157,7 +159,7 @@ export default function HelpPage() {
             </ul>
             <p className={whereStyle}>
               <TypedLink to="/help" className={proseLink}>
-                ← All help topics
+                {t('help.page.allTopics')}
               </TypedLink>
             </p>
           </CardContent>

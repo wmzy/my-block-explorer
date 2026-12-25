@@ -3,6 +3,7 @@ import { Dialog } from 'haze-ui';
 import { useControl } from 'react-use-control';
 import { Button } from '@/components/ui/Button';
 import { confirmActions, confirmBody } from './styles';
+import { t, useLocale } from '@/i18n';
 
 // A destructive console step (revert a snapshot, drop a transaction, reset the node) is
 // confirmed here first. `action` runs only after the user confirms and never throws — the
@@ -25,6 +26,7 @@ export function ConfirmDialog({
   request: ConfirmRequest;
   onClose: () => void;
 }) {
+  useLocale();
   const [, , openControl] = useControl(true);
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +57,7 @@ export function ConfirmDialog({
           disabled={busy}
           onClick={onClose}
         >
-          Cancel
+          {t('dev.action.cancel')}
         </Button>
       </div>
     </Dialog>

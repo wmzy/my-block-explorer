@@ -4,6 +4,7 @@ import { cx } from '@linaria/core';
 import { Button } from '@/components/ui/Button';
 import { shortAddress } from '@/components/ui/EnsInline';
 import { t, useLocale } from '@/i18n';
+import { localizedOpcodeDescription } from '@/i18n/opcodes/describe';
 import { disassembleBytecode, type DisassemblyInstruction } from '@/util/evmDisassemble';
 import { formatNumber } from '@/util/format';
 import {
@@ -121,15 +122,16 @@ const analyzedFrameSteps = (
 };
 
 const instructionTitle = (instruction: DisassemblyInstruction): string | undefined => {
-  if (instruction.description === null) {
+  const description = localizedOpcodeDescription(instruction.description, instruction.op);
+  if (description === null) {
     return instruction.truncated ? t('txCards.opcode.frame.truncatedTitle') : undefined;
   }
   return instruction.truncated
     ? t('txCards.opcode.frame.instructionTitleTruncated', {
-        description: instruction.description,
+        description,
         note: t('txCards.opcode.frame.truncatedTitle'),
       })
-    : instruction.description;
+    : description;
 };
 
 /** Top-first stack preview: the top few entries, then how many more sit below them. */

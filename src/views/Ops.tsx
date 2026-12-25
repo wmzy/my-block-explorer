@@ -34,6 +34,9 @@ import {
   formatFileSize,
   formatNumber,
 } from '@/util/format';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
+import type { MessageKey } from '@/i18n/catalog/en';
 
 export type OpsAdminGate = 'unconfigured' | 'unauthorized';
 
@@ -47,6 +50,23 @@ const KNOWN_STATUSES = [
   'complete',
 ] as const;
 
+const STATUS_LABEL_KEYS: Record<(typeof KNOWN_STATUSES)[number], MessageKey> = {
+  indexing: 'ops.status.indexing',
+  paused: 'ops.status.paused',
+  pending: 'ops.status.pending',
+  completed: 'ops.status.completed',
+  error: 'ops.status.error',
+  running: 'ops.status.running',
+  complete: 'ops.status.complete',
+};
+
+function statusLabel(status: string): string {
+  if ((KNOWN_STATUSES as readonly string[]).includes(status)) {
+    return t(STATUS_LABEL_KEYS[status as (typeof KNOWN_STATUSES)[number]]);
+  }
+  return status;
+}
+
 export function formatStatusCounts(statuses: Record<string, number>): string {
   const known = KNOWN_STATUSES.filter(status => (statuses[status] ?? 0) > 0);
   const extras = Object.keys(statuses)
@@ -57,8 +77,15 @@ export function formatStatusCounts(statuses: Record<string, number>): string {
     )
     .sort();
   const entries = [...known, ...extras];
-  if (entries.length === 0) return 'none';
-  return entries.map(status => `${formatNumber(statuses[status])} ${status}`).join(', ');
+  if (entries.length === 0) return t('ops.status.none');
+  return entries
+    .map(status =>
+      t('ops.status.entry', {
+        count: formatNumber(statuses[status]),
+        status: statusLabel(status),
+      }),
+    )
+    .join(', ');
 }
 
 export function formatChainLabel(name: string, chainId: number | null): string {
@@ -203,89 +230,83 @@ const pageError = css`
 `;
 
 function UnavailableSection({ hint, onRetry }: { hint: string; onRetry: () => void }) {
+  useLocale();
   return (
     <div className={unavailableBox}>
       <p className={unavailableText}>{hint}</p>
       <Button variant="outline" size="sm" onClick={onRetry}>
-        Retry
+        {t('common.retry')}
       </Button>
     </div>
   );
 }
 
 function OpsGateCard({ gate }: { gate: OpsAdminGate }) {
+  useLocale();
   return (
-    <AdminGateCard title="Ops dashboard is locked — admin token required.">
+    <AdminGateCard title={t('ops.gate.title')}>
       <p className={gateText}>
-        {gate === 'unauthorized'
-          ? 'This backend has an ADMIN_TOKEN configured, so the ops summary requires it — and this browser has none (or a wrong one) stored. Open the settings dialog (⚙️ RPC, top right), enter the server\u2019s ADMIN_TOKEN in the Admin token section, and save.'
-          : 'The ops summary is open in zero-config local sessions, so this 403 did not come from its own gate — something stricter is answering for this backend. Storing the operator\u2019s ADMIN_TOKEN in this browser (⚙️ RPC → Admin token) and retrying is the fastest way forward.'}
+        {gate === 'unauthorized' ? t('ops.gate.unauthorized') : t('ops.gate.stricter')}
       </p>
-      <p className={gateText}>
-        The token is stored in this browser only and is sent as the x-admin-token header on
-        every ops request.
-      </p>
+      <p className={gateText}>{t('ops.gate.tokenNote')}</p>
     </AdminGateCard>
   );
 }
 
 function StorageCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const storage = summary.storage;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Storage</CardTitle>
-        <CardDescription>
-          DuckDB files under data/ — the main database, per-chain event databases and the solc
-          compiler cache.
-        </CardDescription>
+        <CardTitle>{t('ops.storage.title')}</CardTitle>
+        <CardDescription>{t('ops.storage.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {'error' in storage ? (
           <UnavailableSection
-            hint="Storage status unavailable — the data/ directory could not be scanned."
+            hint={t('ops.storage.unavailable')}
             onRetry={onRetry}
           />
         ) : (
           <>
             <dl className={metaGrid}>
               <div className={metaItem}>
-                <dt className={metaLabel}>Main database</dt>
+                <dt className={metaLabel}>{t('ops.storage.mainDatabase')}</dt>
                 <dd className={metaValue}>
                   {storage.mainDbBytes === null
-                    ? 'size unknown'
+                    ? t('ops.storage.sizeUnknown')
                     : formatFileSize(storage.mainDbBytes)}
                 </dd>
               </div>
               <div className={metaItem}>
-                <dt className={metaLabel}>Per-chain event DBs</dt>
+                <dt className={metaLabel}>{t('ops.storage.perChainDbs')}</dt>
                 <dd className={metaValue}>
-                  {formatNumber(storage.perChainDbFiles.length)} file
-                  {storage.perChainDbFiles.length === 1 ? '' : 's'}
+                  {tPlural('ops.storage.fileCount', storage.perChainDbFiles.length, {
+                    num: formatNumber(storage.perChainDbFiles.length),
+                  })}
                 </dd>
               </div>
               <div className={metaItem}>
-                <dt className={metaLabel}>Solc cache</dt>
+                <dt className={metaLabel}>{t('ops.storage.solcCache')}</dt>
                 <dd className={metaValue}>
-                  {formatNumber(storage.solcCache.files)} file
-                  {storage.solcCache.files === 1 ? '' : 's'}
-                  {', '}
-                  {formatFileSize(storage.solcCache.bytes)}
+                  {tPlural('ops.storage.solcValue', storage.solcCache.files, {
+                    num: formatNumber(storage.solcCache.files),
+                    size: formatFileSize(storage.solcCache.bytes),
+                  })}
                 </dd>
               </div>
             </dl>
             {storage.perChainDbFiles.length === 0 ? (
-              <p className={emptyNote}>
-                No per-chain event databases yet — created when event indexing runs.
-              </p>
+              <p className={emptyNote}>{t('ops.storage.empty')}</p>
             ) : (
               <DataTable>
                 <thead>
                   <tr>
-                    <th scope="col">Chain</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Size</th>
-                    <th scope="col">Modified</th>
+                    <th scope="col">{t('ops.storage.col.chain')}</th>
+                    <th scope="col">{t('ops.storage.col.type')}</th>
+                    <th scope="col">{t('ops.storage.col.size')}</th>
+                    <th scope="col">{t('ops.storage.col.modified')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -294,9 +315,11 @@ function StorageCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =>
                       <td className={mono}>
                         {formatChainLabel(file.name, file.chainId)}
                         {file.chainId === null && (
-                          <span title="File name does not match the documented {name}-{id}.db pattern">
+                          <span
+                            title={t('ops.storage.idUnknownTitle', { pattern: '{name}-{id}.db' })}
+                          >
                             {' '}
-                            (id unknown)
+                            {t('ops.storage.idUnknown')}
                           </span>
                         )}
                       </td>
@@ -318,35 +341,34 @@ function StorageCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =>
 }
 
 function IndexingCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const indexing = summary.indexing;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Event indexing</CardTitle>
-        <CardDescription>
-          Indexing ranges per chain by status, from the main database — the scope is the ranges this
-          operator configured, not contract lifetimes.
-        </CardDescription>
+        <CardTitle>{t('ops.indexing.title')}</CardTitle>
+        <CardDescription>{t('ops.indexing.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {'error' in indexing ? (
           <UnavailableSection
-            hint="Indexing status unavailable — the indexing_ranges table could not be read."
+            hint={t('ops.indexing.unavailable')}
             onRetry={onRetry}
           />
         ) : indexing.chains.length === 0 ? (
-          <p className={emptyNote}>
-            No indexing ranges configured yet — create them from a contract&apos;s Events tab.
-          </p>
+          <p className={emptyNote}>{t('ops.indexing.empty')}</p>
         ) : (
           <ul className={sectionList}>
             {indexing.chains.map(chain => (
               <li key={chain.chainId} className={sectionRow}>
-                <span className={mono}>chain {formatNumber(chain.chainId)}</span>
+                <span className={mono}>
+                  {t('ops.chainLabel', { id: formatNumber(chain.chainId) })}
+                </span>
                 <span>
-                  {formatNumber(chain.total)} range{chain.total === 1 ? '' : 's'}
-                  {': '}
-                  {formatStatusCounts(chain.statuses)}
+                  {tPlural('ops.indexing.rangeCount', chain.total, {
+                    num: formatNumber(chain.total),
+                    counts: formatStatusCounts(chain.statuses),
+                  })}
                 </span>
               </li>
             ))}
@@ -358,34 +380,37 @@ function IndexingCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =
 }
 
 function WatchCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const watch = summary.watch;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Watch subscriptions</CardTitle>
-        <CardDescription>
-          Server-side address watching (watch_subscriptions table, read directly), with each
-          subscription&apos;s webhook delivery flag.
-        </CardDescription>
+        <CardTitle>{t('ops.watch.title')}</CardTitle>
+        <CardDescription>{t('ops.watch.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {'error' in watch ? (
           <UnavailableSection
-            hint="Watch status unavailable — the watch_subscriptions table could not be read (migrations apply at server boot; restart the backend, and check the server logs if this persists)."
+            hint={t('ops.watch.unavailable')}
             onRetry={onRetry}
           />
         ) : watch.subscriptions.length === 0 ? (
-          <p className={emptyNote}>No watch subscriptions on this backend.</p>
+          <p className={emptyNote}>{t('ops.watch.empty')}</p>
         ) : (
           <ul className={sectionList}>
             {watch.subscriptions.map(sub => (
               <li key={`${sub.chainId}:${sub.address}`} className={sectionRow}>
                 <span className={mono}>
-                  chain {formatNumber(sub.chainId)}
-                  {' · '}
-                  {sub.address}
+                  {t('ops.watch.row', {
+                    chain: t('ops.chainLabel', { id: formatNumber(sub.chainId) }),
+                    address: sub.address,
+                  })}
                 </span>
-                <span>{sub.webhookConfigured ? 'webhook configured' : 'no webhook'}</span>
+                <span>
+                  {sub.webhookConfigured
+                    ? t('ops.watch.webhookConfigured')
+                    : t('ops.watch.noWebhook')}
+                </span>
               </li>
             ))}
           </ul>
@@ -396,30 +421,28 @@ function WatchCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => v
 }
 
 function RateLimitCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const rateLimit = summary.rateLimit;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Rate limiting</CardTitle>
-        <CardDescription>
-          In-process token-bucket totals since the backend started, aggregated per bucket — no
-          per-client data exists in this snapshot.
-        </CardDescription>
+        <CardTitle>{t('ops.rateLimit.title')}</CardTitle>
+        <CardDescription>{t('ops.rateLimit.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {'error' in rateLimit ? (
-          <UnavailableSection hint="Rate-limit status unavailable." onRetry={onRetry} />
+          <UnavailableSection hint={t('ops.rateLimit.unavailable')} onRetry={onRetry} />
         ) : rateLimit.buckets.length === 0 ? (
-          <p className={emptyNote}>No rate limiters registered.</p>
+          <p className={emptyNote}>{t('ops.rateLimit.empty')}</p>
         ) : (
           <DataTable>
             <thead>
               <tr>
-                <th scope="col">Bucket</th>
-                <th scope="col">Capacity</th>
-                <th scope="col">Rate</th>
-                <th scope="col">Hits</th>
-                <th scope="col">Rejected</th>
+                <th scope="col">{t('ops.rateLimit.col.bucket')}</th>
+                <th scope="col">{t('ops.rateLimit.col.capacity')}</th>
+                <th scope="col">{t('ops.rateLimit.col.rate')}</th>
+                <th scope="col">{t('ops.rateLimit.col.hits')}</th>
+                <th scope="col">{t('ops.rateLimit.col.rejected')}</th>
               </tr>
             </thead>
             <tbody>
@@ -427,7 +450,11 @@ function RateLimitCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () 
                 <tr key={bucket.name}>
                   <td className={mono}>{bucket.name}</td>
                   <td className={mono}>{formatNumber(bucket.capacity)}</td>
-                  <td className={mono}>{formatNumber(bucket.requestsPerMinute)}/min</td>
+                  <td className={mono}>
+                    {t('ops.rateLimit.perMinute', {
+                      rate: formatNumber(bucket.requestsPerMinute),
+                    })}
+                  </td>
                   <td className={mono}>{formatNumber(bucket.hits)}</td>
                   <td className={mono}>{formatNumber(bucket.rejected)}</td>
                 </tr>
@@ -441,31 +468,30 @@ function RateLimitCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () 
 }
 
 function DeepScanCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const deepScan = summary.deepScan;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Address deep scans</CardTitle>
-        <CardDescription>
-          Persistent, resumable transaction-discovery walks (address_scan_jobs table), counted by
-          status.
-        </CardDescription>
+        <CardTitle>{t('ops.deepScan.title')}</CardTitle>
+        <CardDescription>{t('ops.deepScan.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {'error' in deepScan ? (
           <UnavailableSection
-            hint="Deep-scan status unavailable — the address_scan_jobs table could not be read."
+            hint={t('ops.deepScan.unavailable')}
             onRetry={onRetry}
           />
         ) : deepScan.total === 0 ? (
-          <p className={emptyNote}>No deep-scan jobs recorded.</p>
+          <p className={emptyNote}>{t('ops.deepScan.empty')}</p>
         ) : (
           <p className={sectionRow}>
             <span>
-              {formatNumber(deepScan.total)} job{deepScan.total === 1 ? '' : 's'}
-              {': '}
+              {tPlural('ops.deepScan.jobCount', deepScan.total, {
+                num: formatNumber(deepScan.total),
+                counts: formatStatusCounts(deepScan.byStatus),
+              })}
             </span>
-            <span>{formatStatusCounts(deepScan.byStatus)}</span>
           </p>
         )}
       </CardContent>
@@ -534,22 +560,33 @@ const sectionSpacer = css`
 function artifactRescanErrorText(error: unknown): string {
   const gate = adminGateFromError(error);
   if (gate === 'unauthorized') {
-    return 'The server requires an admin token for this action. Set it in the RPC/settings modal (⚙) and retry.';
+    return t('ops.error.adminRequired');
   }
   if (gate !== null) {
-    return 'This backend rejects admin operations while ADMIN_TOKEN is unset. Start the server with ADMIN_TOKEN set, store that token in this browser (⚙ RPC → Admin token) and retry.';
+    return t('ops.artifact.error.adminUnset');
   }
   const wait = rateLimitWaitSeconds(error);
-  if (wait !== null) return `Too many requests — retry after ${wait}s.`;
+  if (wait !== null) return t('ops.error.tooManyRequests', { seconds: wait });
   if (isBackendUnreachable(error)) {
-    return 'The backend is unreachable — nothing was rescanned.';
+    return t('ops.artifact.error.unreachable');
   }
   return errorMessage(error);
 }
 
 function artifactRescanSummary(result: OpsArtifacts): string {
   const { counts } = result;
-  return `Rescan finished — ${formatNumber(counts.artifacts)} artifact${counts.artifacts === 1 ? '' : 's'} checked: ${formatNumber(counts.verified)} verified, ${formatNumber(counts.alreadyVerified)} already verified, ${formatNumber(counts.unmatched)} unmatched, ${formatNumber(counts.skipped)} skipped, ${formatNumber(counts.errors)} error${counts.errors === 1 ? '' : 's'}.`;
+  return t('ops.artifact.rescan.summary', {
+    checked: tPlural('ops.artifact.rescan.checked', counts.artifacts, {
+      num: formatNumber(counts.artifacts),
+    }),
+    verified: formatNumber(counts.verified),
+    already: formatNumber(counts.alreadyVerified),
+    unmatched: formatNumber(counts.unmatched),
+    skipped: formatNumber(counts.skipped),
+    errors: tPlural('ops.artifact.rescan.errors', counts.errors, {
+      num: formatNumber(counts.errors),
+    }),
+  });
 }
 
 function artifactStatusClass(status: OpsArtifactItem['status']): string {
@@ -558,17 +595,33 @@ function artifactStatusClass(status: OpsArtifactItem['status']): string {
   return '';
 }
 
-const ARTIFACT_COUNT_FIELDS: { key: keyof OpsArtifacts['counts']; label: string }[] = [
-  { key: 'artifacts', label: 'Artifacts' },
-  { key: 'verified', label: 'Verified' },
-  { key: 'alreadyVerified', label: 'Already verified' },
-  { key: 'unmatched', label: 'Unmatched' },
-  { key: 'skipped', label: 'Skipped' },
-  { key: 'errors', label: 'Errors' },
+const ARTIFACT_STATUS_KEYS: Record<OpsArtifactItem['status'], MessageKey> = {
+  'verified': 'ops.artifact.status.verified',
+  'already-verified': 'ops.artifact.status.alreadyVerified',
+  'unmatched': 'ops.artifact.status.unmatched',
+  'skipped': 'ops.artifact.status.skipped',
+  'error': 'ops.artifact.status.error',
+};
+
+const ARTIFACT_COUNT_FIELDS: {
+  key: keyof OpsArtifacts['counts'];
+  labelKey: MessageKey;
+}[] = [
+  { key: 'artifacts', labelKey: 'ops.artifact.counts.artifacts' },
+  { key: 'verified', labelKey: 'ops.artifact.counts.verified' },
+  { key: 'alreadyVerified', labelKey: 'ops.artifact.counts.alreadyVerified' },
+  { key: 'unmatched', labelKey: 'ops.artifact.counts.unmatched' },
+  { key: 'skipped', labelKey: 'ops.artifact.counts.skipped' },
+  { key: 'errors', labelKey: 'ops.artifact.counts.errors' },
 ];
 
 function ArtifactItemRow({ item }: { item: OpsArtifactItem }) {
+  useLocale();
   const displayPath = item.path.startsWith(item.dir) ? item.path : `${item.dir}/${item.path}`;
+  const chainLabel =
+    item.chainId === undefined
+      ? undefined
+      : t('ops.chainLabel', { id: formatNumber(item.chainId) });
   return (
     <li className={artifactItem} data-testid="ops-artifact-item">
       <strong>{item.contractName}</strong>
@@ -580,15 +633,20 @@ function ArtifactItemRow({ item }: { item: OpsArtifactItem }) {
         className={cx(artifactBadge, artifactStatusClass(item.status))}
         data-testid="ops-artifact-status"
       >
-        {item.status}
+        {t(ARTIFACT_STATUS_KEYS[item.status])}
       </span>
-      {item.tier !== undefined && <span>tier: {item.tier}</span>}
-      {item.chainId !== undefined && item.address !== undefined ? (
+      {item.tier !== undefined && (
+        <span>{t('ops.artifact.tier', { tier: item.tier })}</span>
+      )}
+      {item.chainId !== undefined && item.address !== undefined && chainLabel !== undefined ? (
         <TypedLink className={refreshHint} to={`/chain/${item.chainId}/contract/${item.address}`}>
-          chain {formatNumber(item.chainId)} · {formatAddress(item.address)}
+          {t('ops.artifact.chainLink', {
+            chain: chainLabel,
+            address: formatAddress(item.address),
+          })}
         </TypedLink>
       ) : (
-        item.chainId !== undefined && <span>chain {formatNumber(item.chainId)}</span>
+        chainLabel !== undefined && <span>{chainLabel}</span>
       )}
       {item.reason !== undefined && item.status !== 'verified' && (
         <span className={artifactReason}>{item.reason}</span>
@@ -604,6 +662,7 @@ type RescanState =
   | { phase: 'failed'; text: string };
 
 function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry: () => void }) {
+  useLocale();
   const [rescan, setRescan] = useState<RescanState>({ phase: 'idle' });
 
   const rescanBusy = rescan.phase === 'running' || artifacts.running;
@@ -622,12 +681,12 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
 
   const rescanHint =
     artifacts.running || rescan.phase === 'running'
-      ? 'Scanning…'
+      ? t('ops.artifact.hint.scanning')
       : rescan.phase === 'done'
-        ? 'Rescan complete — the summary refreshes next.'
+        ? t('ops.artifact.hint.done')
         : artifacts.configured
-          ? 'Scans ARTIFACT_DIRS on the server now.'
-          : 'Disabled — set ARTIFACT_DIRS on the server first.';
+          ? t('ops.artifact.hint.ready')
+          : t('ops.artifact.hint.disabled');
 
   return (
     <>
@@ -635,32 +694,34 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
         <>
           <dl className={metaGrid}>
             <div className={metaItem}>
-              <dt className={metaLabel}>Last scan</dt>
+              <dt className={metaLabel}>{t('ops.artifact.lastScan')}</dt>
               <dd className={metaValue} title={artifacts.lastScanAt ?? undefined}>
                 {artifacts.lastScanAt === null
-                  ? 'No scan yet'
+                  ? t('ops.artifact.noScanYet')
                   : formatDateTime(artifacts.lastScanAt)}
               </dd>
             </div>
             <div className={metaItem}>
-              <dt className={metaLabel}>Scan duration</dt>
+              <dt className={metaLabel}>{t('ops.artifact.scanDuration')}</dt>
               <dd className={metaValue}>
-                {artifacts.durationMs === null ? '—' : `${formatNumber(artifacts.durationMs)} ms`}
+                {artifacts.durationMs === null
+                  ? '—'
+                  : t('ops.artifact.ms', { ms: formatNumber(artifacts.durationMs) })}
               </dd>
             </div>
             <div className={metaItem}>
-              <dt className={metaLabel}>Scan state</dt>
+              <dt className={metaLabel}>{t('ops.artifact.scanState')}</dt>
               <dd className={metaValue} data-testid="ops-artifacts-running">
-                {artifacts.running ? 'running' : 'idle'}
+                {artifacts.running ? t('ops.artifact.state.running') : t('ops.artifact.state.idle')}
               </dd>
             </div>
           </dl>
           <div className={sectionSpacer}>
-            <p className={metaLabel}>Counts</p>
+            <p className={metaLabel}>{t('ops.artifact.counts')}</p>
             <dl className={metaGrid}>
               {ARTIFACT_COUNT_FIELDS.map(field => (
                 <div key={field.key} className={metaItem}>
-                  <dt className={metaLabel}>{field.label}</dt>
+                  <dt className={metaLabel}>{t(field.labelKey)}</dt>
                   <dd className={metaValue} data-testid={`ops-artifacts-count-${field.key}`}>
                     {formatNumber(artifacts.counts[field.key])}
                   </dd>
@@ -670,18 +731,18 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
           </div>
           {(artifacts.dirs.length > 0 || artifacts.missingDirs.length > 0) && (
             <div className={sectionSpacer}>
-              <p className={metaLabel}>Directories</p>
+              <p className={metaLabel}>{t('ops.artifact.directories')}</p>
               <ul className={sectionList} data-testid="ops-artifacts-dirs">
                 {artifacts.dirs.map(dir => (
                   <li key={`dir:${dir}`} className={sectionRow}>
                     <span className={mono}>{dir}</span>
-                    <span>watched</span>
+                    <span>{t('ops.artifact.watched')}</span>
                   </li>
                 ))}
                 {artifacts.missingDirs.map(dir => (
                   <li key={`missing:${dir}`} className={sectionRow}>
                     <span className={mono}>{dir}</span>
-                    <span>missing — not found on disk</span>
+                    <span>{t('ops.artifact.missing')}</span>
                   </li>
                 ))}
               </ul>
@@ -689,16 +750,18 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
           )}
           {artifacts.scanError !== undefined && (
             <p className={rescanError} role="alert" data-testid="ops-artifacts-scan-error">
-              Last scan failed: {artifacts.scanError}
+              {t('ops.artifact.scanFailed', { error: artifacts.scanError })}
             </p>
           )}
           {artifacts.chainErrors.length > 0 && (
             <div className={sectionSpacer}>
-              <p className={metaLabel}>Chain errors</p>
+              <p className={metaLabel}>{t('ops.artifact.chainErrors')}</p>
               <ul className={sectionList} data-testid="ops-artifacts-chain-errors">
                 {artifacts.chainErrors.map(chainError => (
                   <li key={`${chainError.chainId}:${chainError.message}`} className={sectionRow}>
-                    <span className={mono}>chain {formatNumber(chainError.chainId)}</span>
+                    <span className={mono}>
+                      {t('ops.chainLabel', { id: formatNumber(chainError.chainId) })}
+                    </span>
                     <span>{chainError.message}</span>
                   </li>
                 ))}
@@ -707,7 +770,7 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
           )}
           {artifacts.items.length > 0 ? (
             <div className={sectionSpacer}>
-              <p className={metaLabel}>Artifacts</p>
+              <p className={metaLabel}>{t('ops.artifact.counts.artifacts')}</p>
               <ul className={artifactList} data-testid="ops-artifact-list">
                 {artifacts.items.map(item => (
                   <ArtifactItemRow
@@ -718,23 +781,24 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
               </ul>
             </div>
           ) : artifacts.lastScanAt !== null ? (
-            <p className={cx(emptyNote, sectionSpacer)}>
-              No build artifacts found in the configured directories.
-            </p>
+            <p className={cx(emptyNote, sectionSpacer)}>{t('ops.artifact.empty')}</p>
           ) : null}
           {artifacts.counts.artifacts > artifacts.items.length && (
             <p className={cx(emptyNote, sectionSpacer)} data-testid="ops-artifacts-truncated">
-              Showing first {formatNumber(artifacts.items.length)} of{' '}
-              {formatNumber(artifacts.counts.artifacts)} artifacts.
+              {t('ops.artifact.truncated', {
+                shown: formatNumber(artifacts.items.length),
+                total: formatNumber(artifacts.counts.artifacts),
+              })}
             </p>
           )}
         </>
       ) : (
         <p className={emptyNote} data-testid="ops-artifacts-unconfigured">
-          Artifact auto-verification is off — <code>ARTIFACT_DIRS</code> is not set on the server.
-          Set it to a comma-separated list of Foundry <code>out/</code> or Hardhat{' '}
-          <code>artifacts/build-info</code> directories and restart to have local builds matched
-          against on-chain bytecode.
+          {richMessage('ops.artifact.unconfigured', {
+            dirs: <code>ARTIFACT_DIRS</code>,
+            out: <code>out/</code>,
+            buildInfo: <code>artifacts/build-info</code>,
+          })}
         </p>
       )}
       <div className={refreshRow}>
@@ -746,7 +810,7 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
           loading={rescan.phase === 'running'}
           data-testid="ops-artifacts-rescan"
         >
-          Rescan artifact directories
+          {t('ops.artifact.rescanButton')}
         </Button>
         <span className={refreshHint}>{rescanHint}</span>
       </div>
@@ -765,23 +829,24 @@ function ArtifactBody({ artifacts, onRetry }: { artifacts: OpsArtifacts; onRetry
 }
 
 function ArtifactCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () => void }) {
+  useLocale();
   const artifacts = summary.artifacts;
   return (
     <div className={fullRow} data-testid="ops-artifacts-card">
       <Card>
         <CardHeader>
-          <CardTitle>Artifact verification</CardTitle>
+          <CardTitle>{t('ops.artifact.title')}</CardTitle>
           <CardDescription>
-            Local Foundry <code>out/</code> and Hardhat <code>build-info</code> artifacts under the
-            server&apos;s ARTIFACT_DIRS, recompiled and matched against each configured chain&apos;s
-            runtime bytecode. Only a bytecode match is written to the database — an unmatched
-            artifact is reported and never stored.
+            {richMessage('ops.artifact.description', {
+              out: <code>out/</code>,
+              buildInfo: <code>build-info</code>,
+            })}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {'error' in artifacts ? (
             <UnavailableSection
-              hint="Artifact verification status unavailable — the artifact section of the ops summary could not be read."
+              hint={t('ops.artifact.unavailable')}
               onRetry={onRetry}
             />
           ) : (
@@ -794,28 +859,23 @@ function ArtifactCard({ summary, onRetry }: { summary: OpsSummary; onRetry: () =
 }
 
 function BackupCard() {
+  useLocale();
   return (
     <Card className={fullRow}>
       <CardHeader>
-        <CardTitle>Backup &amp; durability</CardTitle>
-        <CardDescription>
-          Server data and browser-local data are different things and back up differently.
-        </CardDescription>
+        <CardTitle>{t('ops.backup.title')}</CardTitle>
+        <CardDescription>{t('ops.backup.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         <p className={gateText}>
-          <strong>Server data</strong> lives in one DuckDB under data/: contract sources, storage
-          layouts, indexed events and ranges, address labels, watch subscriptions, custom chains,
-          RPC configs, the signature cache and the count-bounded browse cache. Event indexes are
-          hours of compute: stop the server and copy the data/ directory for a cold backup.
+          {richMessage('ops.backup.serverData', {
+            strong: <strong>{t('ops.backup.serverDataLead')}</strong>,
+          })}
         </p>
         <p className={gateText}>
-          <strong>Browser-local data</strong> lives in this browser only: theme, value unit, IPFS
-          gateway, custom ABIs, search history and chain bookkeeping. It exports — together with
-          server labels, custom chains and RPC endpoint overrides — from Settings → Backup &amp;
-          restore. The dev-chain reset flow clears the chain’s cached
-          rows (sources, layouts, browse cache) AND its index (events, ranges, deep-scan rows);
-          caches refetch and the index rebuilds by re-indexing.
+          {richMessage('ops.backup.browserData', {
+            strong: <strong>{t('ops.backup.browserDataLead')}</strong>,
+          })}
         </p>
       </CardContent>
     </Card>
@@ -825,15 +885,15 @@ function BackupCard() {
 export function uninstallErrorText(error: unknown): string {
   const gate = adminGateFromError(error);
   if (gate === 'unauthorized') {
-    return 'The server requires an admin token for this action. Set it in the RPC/settings modal (⚙) and retry.';
+    return t('ops.error.adminRequired');
   }
   if (gate !== null) {
-    return 'This backend has no ADMIN_TOKEN configured, so it rejects every uninstall request by design — erasing all server data fails closed, and the server cannot authorize anyone. Start the server with ADMIN_TOKEN set and reload this page, or run my-block-explorer uninstall in a terminal (it deletes the same files).';
+    return t('ops.uninstall.error.adminUnset');
   }
   const wait = rateLimitWaitSeconds(error);
-  if (wait !== null) return `Too many requests — retry after ${wait}s.`;
+  if (wait !== null) return t('ops.error.tooManyRequests', { seconds: wait });
   if (isBackendUnreachable(error)) {
-    return 'The backend is unreachable — it may already be shutting down. Nothing was confirmed.';
+    return t('ops.uninstall.error.unreachable');
   }
   return errorMessage(error);
 }
@@ -897,6 +957,7 @@ const uninstallInput = css`
 `;
 
 function UninstallCard() {
+  useLocale();
   const toast = useToast();
   const [, setOpen, openControl] = useControl(false);
   const [phase, setPhase] = useState<'loading' | 'confirm' | 'executing' | 'accepted'>('loading');
@@ -928,7 +989,7 @@ function UninstallCard() {
     try {
       await requestBackendUninstall(UNINSTALL_CONFIRM_PHRASE);
       setPhase('accepted');
-      toast.danger('Erasure scheduled — the backend is shutting down and exits after deleting.', {
+      toast.danger(t('ops.uninstall.toast.scheduled'), {
         duration: 8000,
       });
     } catch (err) {
@@ -943,24 +1004,18 @@ function UninstallCard() {
   return (
     <Card className={fullRow}>
       <CardHeader>
-        <CardTitle>Uninstall — erase server data</CardTitle>
+        <CardTitle>{t('ops.uninstall.title')}</CardTitle>
         <CardDescription>
-          The in-server equivalent of <code>my-block-explorer uninstall</code>: deletes every file
-          this explorer wrote and exits the backend process. Requires the server&apos;s admin token
-          (fails closed without one) and a typed confirmation.
+          {richMessage('ops.uninstall.description', {
+            cmd: <code>my-block-explorer uninstall</code>,
+          })}
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <p className={gateText}>
-          Removes the main DuckDB (verified sources, labels, custom chains, RPC configs, indexed
-          events), the per-chain event databases, the solc cache and the IDE scratch dir.
-          Browser-local data (theme, IPFS gateway, custom ABIs, search history) is not touched —
-          clear site data to remove those. The watchlist and address annotations ARE server data,
-          so erasing the database removes them too. Nothing happens until you confirm.
-        </p>
+        <p className={gateText}>{t('ops.uninstall.body')}</p>
         <div className={refreshRow}>
           <Button variant="danger" size="sm" onClick={openDialog} data-testid="uninstall-button">
-            Erase server data…
+            {t('ops.uninstall.button')}
           </Button>
         </div>
       </CardContent>
@@ -968,25 +1023,25 @@ function UninstallCard() {
       <Dialog
         open={openControl}
         onClose={() => setOpen(false)}
-        title="Erase server data"
+        title={t('ops.uninstall.dialogTitle')}
         className={uninstallDialog}
       >
         {phase === 'accepted' ? (
           <div data-testid="uninstall-accepted">
             <p className={uninstallNote}>
-              Erasure scheduled — the backend is shutting down: it closes its databases, deletes the
-              files listed above and exits. This page goes offline within seconds; restart later
-              with <code>npx my-block-explorer</code>.
+              {richMessage('ops.uninstall.accepted', {
+                cmd: <code>npx my-block-explorer</code>,
+              })}
             </p>
             <div className={uninstallActions}>
               <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-                Close
+                {t('ops.uninstall.close')}
               </Button>
             </div>
           </div>
         ) : phase === 'loading' ? (
           <p className={uninstallNote} data-testid="uninstall-loading">
-            Enumerating what would be deleted…
+            {t('ops.uninstall.loading')}
           </p>
         ) : (
           <div data-testid="uninstall-confirm">
@@ -994,7 +1049,7 @@ function UninstallCard() {
               <div role="alert" data-testid="uninstall-error" className={uninstallNote}>
                 {error}{' '}
                 <Button variant="outline" size="sm" onClick={() => void loadPreview()}>
-                  Retry
+                  {t('common.retry')}
                 </Button>
               </div>
             )}
@@ -1005,31 +1060,35 @@ function UninstallCard() {
                     <div key={target.path} className={uninstallRow}>
                       <span>{target.label}</span>
                       <span>
-                        {formatFileSize(target.bytes)} · {formatNumber(target.files)}{' '}
-                        {target.files === 1 ? 'file' : 'files'}
+                        {tPlural('ops.uninstall.previewRow', target.files, {
+                          size: formatFileSize(target.bytes),
+                          num: formatNumber(target.files),
+                        })}
                       </span>
                     </div>
                   ))}
                   {missing.map(target => (
                     <div key={target.path} className={cx(uninstallRow, uninstallMissing)}>
                       <span>{target.label}</span>
-                      <span>not present</span>
+                      <span>{t('ops.uninstall.notPresent')}</span>
                     </div>
                   ))}
                 </div>
                 <p className={uninstallTotal}>
                   {existing.length === 0
-                    ? 'Nothing to delete — no explorer data exists on disk.'
-                    : `Total: ${formatFileSize(preview.existingBytes)} across ${formatNumber(preview.existingFiles)} files.`}
+                    ? t('ops.uninstall.nothing')
+                    : t('ops.uninstall.total', {
+                        size: formatFileSize(preview.existingBytes),
+                        count: formatNumber(preview.existingFiles),
+                      })}
                 </p>
               </>
             )}
-            <p className={uninstallNote}>
-              The backend process exits right after erasing — every panel on this page goes
-              offline. This cannot be undone.
-            </p>
+            <p className={uninstallNote}>{t('ops.uninstall.note')}</p>
             <label className={uninstallNote} htmlFor="uninstall-confirm-input">
-              Type <code>{UNINSTALL_CONFIRM_PHRASE}</code> to confirm
+              {richMessage('ops.uninstall.confirmLabel', {
+                phrase: <code>{UNINSTALL_CONFIRM_PHRASE}</code>,
+              })}
             </label>
             <input
               id="uninstall-confirm-input"
@@ -1044,7 +1103,7 @@ function UninstallCard() {
             />
             <div className={uninstallActions}>
               <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-                Cancel
+                {t('ops.action.cancel')}
               </Button>
               <Button
                 variant="danger"
@@ -1054,7 +1113,7 @@ function UninstallCard() {
                 onClick={() => void execute()}
                 data-testid="uninstall-execute"
               >
-                Erase everything
+                {t('ops.uninstall.execute')}
               </Button>
             </div>
           </div>
@@ -1065,6 +1124,7 @@ function UninstallCard() {
 }
 
 export default function Ops() {
+  useLocale();
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   const summary = useOpsSummary();
@@ -1077,8 +1137,8 @@ export default function Ops() {
   const copyDiagnostics = async () => {
     if (summary.data === undefined) return;
     await toastCopy(JSON.stringify(buildOpsDiagnostics(summary.data), null, 2), {
-      copied: 'Diagnostics copied to clipboard',
-      failed: 'Failed to copy diagnostics',
+      copied: t('ops.diagnostics.copied'),
+      failed: t('ops.diagnostics.copyFailed'),
     });
   };
 
@@ -1089,8 +1149,8 @@ export default function Ops() {
       <TopNavigation currentChainId={navChainId} onChainChange={handleNavChainChange} />
       <PageContainer>
         <PageHeader
-          title="Ops Dashboard"
-          chainInfo="Operator overview of this backend — storage, indexing, watch subscriptions, deep scans, build-artifact verification and rate limiting. Not chain-scoped: it reads the main DuckDB and the data/ directory, like the SQL console."
+          title={t('ops.title')}
+          chainInfo={t('ops.chainInfo')}
         />
         {gate !== null ? (
           <OpsGateCard gate={gate} />
@@ -1100,14 +1160,14 @@ export default function Ops() {
               error={summary.error}
               onRetryConnection={() => void handleRetryConnection()}
               retryConnectionPending={retryingConnection}
-              rateCopy="the ops summary allows 6 requests per minute."
-              fallbackCopy="Failed to load the ops summary."
+              rateCopy={t('ops.rateCopy')}
+              fallbackCopy={t('ops.loadFailed')}
             />
           </div>
         ) : summary.data === undefined ? (
           <Card>
             <CardContent>
-              <p className={emptyNote}>Loading the ops summary…</p>
+              <p className={emptyNote}>{t('ops.loading')}</p>
             </CardContent>
           </Card>
         ) : (
@@ -1115,38 +1175,37 @@ export default function Ops() {
             <div className={grid}>
               <Card className={fullRow}>
                 <CardHeader>
-                  <CardTitle>Backend</CardTitle>
-                  <CardDescription>
-                    This snapshot came from the backend itself; it auto-refreshes every 30 seconds
-                    while this tab is visible.
-                  </CardDescription>
+                  <CardTitle>{t('ops.backend.title')}</CardTitle>
+                  <CardDescription>{t('ops.backend.description')}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <dl className={metaGrid}>
                     <div className={metaItem}>
-                      <dt className={metaLabel}>Version</dt>
+                      <dt className={metaLabel}>{t('ops.backend.version')}</dt>
                       <dd className={metaValue}>{summary.data.meta.version}</dd>
                     </div>
                     <div className={metaItem}>
-                      <dt className={metaLabel}>Uptime</dt>
+                      <dt className={metaLabel}>{t('ops.backend.uptime')}</dt>
                       <dd className={metaValue}>
                         {formatDuration(summary.data.meta.uptimeSeconds)}
                       </dd>
                     </div>
                     <div className={metaItem}>
-                      <dt className={metaLabel}>Snapshot taken</dt>
+                      <dt className={metaLabel}>{t('ops.backend.snapshotTaken')}</dt>
                       <dd className={metaValue}>{summary.data.meta.timestamp}</dd>
                     </div>
                   </dl>
                   <div className={refreshRow}>
                     <Button variant="outline" size="sm" onClick={retry} loading={summary.fetching}>
-                      Refresh
+                      {t('ops.backend.refresh')}
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => void copyDiagnostics()}>
-                      Copy diagnostics
+                      {t('ops.backend.copyDiagnostics')}
                     </Button>
                     <span className={refreshHint}>
-                      {summary.fetching ? 'Refreshing…' : 'Auto-refresh: 30s while visible'}
+                      {summary.fetching
+                        ? t('ops.backend.refreshing')
+                        : t('ops.backend.autoRefresh')}
                     </span>
                   </div>
                 </CardContent>

@@ -10,6 +10,7 @@ import {
 } from '@/util/storageKeys';
 import { PRIVATE_NOTE_MAX_CHARS } from '@/util/privateNotes';
 import { checksummedAddressOrNull } from '@/util/addressValidity';
+import { getLocale, t } from '@/i18n';
 
 export const BACKUP_VERSION = 4;
 
@@ -164,20 +165,29 @@ export function parseBackup(json: string): ParsedBackup {
   try {
     raw = JSON.parse(json);
   } catch {
-    return { ok: false, error: { kind: 'not_json', message: 'The file is not valid JSON.' } };
+    return {
+      ok: false,
+      error: { kind: 'not_json', message: t('backup.error.notJson') },
+    };
   }
-  if (!isRecord(raw)) return malformed('The backup must be a JSON object.');
+  if (!isRecord(raw)) return malformed(t('backup.error.notObject'));
 
   if (typeof raw.version !== 'number' || !SUPPORTED_BACKUP_VERSIONS.includes(raw.version)) {
     const found =
       raw.version === undefined
-        ? 'missing'
-        : `got ${JSON.stringify(raw.version) ?? 'an unknown value'}`;
+        ? t('backup.error.versionMissing')
+        : t('backup.error.versionGot', {
+            value: JSON.stringify(raw.version) ?? t('backup.error.versionUnknown'),
+          });
+    const sep = getLocale() === 'zh-CN' ? '、' : ' and ';
     return {
       ok: false,
       error: {
         kind: 'unknown_version',
-        message: `Unsupported backup format version (${found}) — this explorer restores version ${SUPPORTED_BACKUP_VERSIONS.join(' and ')} files.`,
+        message: t('backup.error.unknownVersion', {
+          found,
+          versions: SUPPORTED_BACKUP_VERSIONS.join(sep),
+        }),
       },
     };
   }
@@ -185,30 +195,36 @@ export function parseBackup(json: string): ParsedBackup {
 
   const { exportedAt } = raw;
   if (typeof exportedAt !== 'string' || exportedAt.length === 0) {
-    return malformed('exportedAt must be a non-empty ISO timestamp string.');
+    return malformed(t('backup.error.exportedAt'));
   }
 
-  if (!Array.isArray(raw.labels)) return malformed('labels must be an array.');
+  if (!Array.isArray(raw.labels)) return malformed(t('backup.error.labelsArray'));
   const labelRows: unknown[] = raw.labels;
   const labels: BackupLabelRow[] = [];
   for (let i = 0; i < labelRows.length; i++) {
     const parsed = parseBackupLabelRow(labelRows[i]);
     if (parsed === null) {
       return malformed(
-        `labels[${i}] is not a valid row — expected {chainId, address, label (1-${LABEL_MAX_LENGTH} chars), note (≤${NOTE_MAX_LENGTH} chars or null), source ('builtin'|'user'), updatedAt}.`,
+        t('backup.error.labelRow', {
+          index: i,
+          fields: `{chainId, address, label (1-${LABEL_MAX_LENGTH} chars), note (≤${NOTE_MAX_LENGTH} chars or null), source ('builtin'|'user'), updatedAt}`,
+        }),
       );
     }
     labels.push(parsed);
   }
 
-  if (!Array.isArray(raw.customChains)) return malformed('customChains must be an array.');
+  if (!Array.isArray(raw.customChains)) return malformed(t('backup.error.customChainsArray'));
   const chainRows: unknown[] = raw.customChains;
   const customChains: BackupCustomChainRow[] = [];
   for (let i = 0; i < chainRows.length; i++) {
     const parsed = parseBackupChainRow(chainRows[i]);
     if (parsed === null) {
       return malformed(
-        `customChains[${i}] is not a valid row — expected {chainId, name, symbol, decimals, rpcUrl}.`,
+        t('backup.error.chainRow', {
+          index: i,
+          fields: '{chainId, name, symbol, decimals, rpcUrl}',
+        }),
       );
     }
     customChains.push(parsed);
@@ -216,20 +232,22 @@ export function parseBackup(json: string): ParsedBackup {
 
   const rpcConfigs: BackupRpcConfigRow[] = [];
   if (sourceVersion >= 4) {
-    if (!Array.isArray(raw.rpcConfigs)) return malformed('rpcConfigs must be an array.');
+    if (!Array.isArray(raw.rpcConfigs)) return malformed(t('backup.error.rpcConfigsArray'));
     const configRows: unknown[] = raw.rpcConfigs;
     const seenChains = new Set<number>();
     for (let i = 0; i < configRows.length; i += 1) {
       const parsed = parseBackupRpcConfigRow(configRows[i]);
       if (parsed === null) {
         return malformed(
-          `rpcConfigs[${i}] is not a valid row — expected {chainId, name, url (http(s)), supportsHistory (boolean|null), maxEventRange (positive integer|null)}.`,
+          t('backup.error.rpcConfigRow', {
+            index: i,
+            fields:
+              '{chainId, name, url (http(s)), supportsHistory (boolean|null), maxEventRange (positive integer|null)}',
+          }),
         );
       }
       if (seenChains.has(parsed.chainId)) {
-        return malformed(
-          `rpcConfigs[${i}].chainId is duplicated — one RPC endpoint override per chain.`,
-        );
+        return malformed(t('backup.error.rpcConfigDuplicate', { index: i }));
       }
       seenChains.add(parsed.chainId);
       rpcConfigs.push(parsed);
@@ -237,21 +255,23 @@ export function parseBackup(json: string): ParsedBackup {
   }
 
   const { browser } = raw;
-  if (!isRecord(browser)) return malformed('browser must be an object.');
+  if (!isRecord(browser)) return malformed(t('backup.error.browserObject'));
   const { watchlist, theme, locale, ipfsGateway, customAbis } = browser;
 
   let parsedWatchlist: string[] | null = null;
   if (watchlist !== null && watchlist !== undefined) {
-    if (!Array.isArray(watchlist)) return malformed('browser.watchlist must be an array or null.');
+    if (!Array.isArray(watchlist)) return malformed(t('backup.error.watchlistArray'));
     const entries: unknown[] = watchlist;
     if (entries.length > LEGACY_WATCHLIST_MAX_ENTRIES) {
-      return malformed(`browser.watchlist exceeds the ${LEGACY_WATCHLIST_MAX_ENTRIES}-entry cap.`);
+      return malformed(
+        t('backup.error.watchlistCap', { max: LEGACY_WATCHLIST_MAX_ENTRIES }),
+      );
     }
     const validated: string[] = [];
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (typeof entry !== 'string' || !HEX_ADDRESS_RE.test(entry)) {
-        return malformed(`browser.watchlist[${i}] is not a hex address.`);
+        return malformed(t('backup.error.watchlistEntry', { index: i }));
       }
       validated.push(entry);
     }
@@ -259,21 +279,21 @@ export function parseBackup(json: string): ParsedBackup {
   }
 
   if (theme !== null && theme !== 'light' && theme !== 'dark' && theme !== 'system') {
-    return malformed('browser.theme must be "light", "dark", "system" or null.');
+    return malformed(t('backup.error.theme'));
   }
   // `locale` is additive inside backup v4: older files omit it and parse as null.
   let parsedLocale: string | null = null;
   if (locale !== undefined && locale !== null) {
     if (locale !== 'en' && locale !== 'zh-CN') {
-      return malformed('browser.locale must be "en", "zh-CN" or null.');
+      return malformed(t('backup.error.locale'));
     }
     parsedLocale = locale;
   }
   if (ipfsGateway !== null && (typeof ipfsGateway !== 'string' || ipfsGateway.length === 0)) {
-    return malformed('browser.ipfsGateway must be a non-empty string or null.');
+    return malformed(t('backup.error.ipfsGateway'));
   }
 
-  if (!Array.isArray(customAbis)) return malformed('browser.customAbis must be an array.');
+  if (!Array.isArray(customAbis)) return malformed(t('backup.error.customAbisArray'));
   const abiRows: unknown[] = customAbis;
   const parsedAbis: BackupCustomAbi[] = [];
   const seenAbiKeys = new Set<string>();
@@ -285,15 +305,15 @@ export function parseBackup(json: string): ParsedBackup {
       typeof row.abi !== 'string' ||
       row.abi.length === 0
     ) {
-      return malformed(`browser.customAbis[${i}] must be an {key, abi} object.`);
-    }
-    if (!CUSTOM_ABI_KEY_RE.test(row.key)) {
       return malformed(
-        `browser.customAbis[${i}].key must match custom-abi:<chainId>:<lowercase address> — arbitrary localStorage keys cannot be restored.`,
+        t('backup.error.customAbiRow', { index: i, fields: '{key, abi}' }),
       );
     }
+    if (!CUSTOM_ABI_KEY_RE.test(row.key)) {
+      return malformed(t('backup.error.customAbiKey', { index: i }));
+    }
     if (seenAbiKeys.has(row.key)) {
-      return malformed(`browser.customAbis[${i}].key is duplicated.`);
+      return malformed(t('backup.error.customAbiDuplicate', { index: i }));
     }
     seenAbiKeys.add(row.key);
     parsedAbis.push({ key: row.key, abi: row.abi });
@@ -302,39 +322,40 @@ export function parseBackup(json: string): ParsedBackup {
   const privateNotes: BackupPrivateNote[] = [];
   if (sourceVersion >= 2 && browser.privateNotes !== undefined && browser.privateNotes !== null) {
     if (!Array.isArray(browser.privateNotes)) {
-      return malformed('browser.privateNotes must be an array.');
+      return malformed(t('backup.error.privateNotesArray'));
     }
     const noteRows: unknown[] = browser.privateNotes;
     const seenNotes = new Set<string>();
     for (let i = 0; i < noteRows.length; i++) {
       const row = noteRows[i];
       if (!isRecord(row)) {
-        return malformed(`browser.privateNotes[${i}] must be a {chainId, address, note} object.`);
+        return malformed(
+          t('backup.error.privateNotesRow', {
+            index: i,
+            fields: '{chainId, address, note}',
+          }),
+        );
       }
       const { chainId, address, note } = row;
       if (typeof chainId !== 'number' || !Number.isInteger(chainId) || chainId <= 0) {
-        return malformed(`browser.privateNotes[${i}].chainId must be a positive integer.`);
+        return malformed(t('backup.error.privateNotesChainId', { index: i }));
       }
       if (typeof address !== 'string' || typeof note !== 'string') {
-        return malformed(`browser.privateNotes[${i}] must carry string address and note fields.`);
+        return malformed(t('backup.error.privateNotesFields', { index: i }));
       }
       const checksummed = checksummedAddressOrNull(address);
       if (checksummed === null) {
-        return malformed(
-          `browser.privateNotes[${i}].address must be a valid address (0x + 40 hex chars, correct EIP-55 checksum when mixed-case).`,
-        );
+        return malformed(t('backup.error.privateNotesAddress', { index: i }));
       }
       const trimmed = note.trim();
       if (trimmed.length < 1 || trimmed.length > PRIVATE_NOTE_MAX_CHARS) {
         return malformed(
-          `browser.privateNotes[${i}].note must be 1-${PRIVATE_NOTE_MAX_CHARS} characters after trimming.`,
+          t('backup.error.privateNotesNote', { index: i, max: PRIVATE_NOTE_MAX_CHARS }),
         );
       }
       const dedupeKey = `${chainId}:${checksummed.toLowerCase()}`;
       if (seenNotes.has(dedupeKey)) {
-        return malformed(
-          `browser.privateNotes[${i}] duplicates an earlier note for the same address.`,
-        );
+        return malformed(t('backup.error.privateNotesDuplicate', { index: i }));
       }
       seenNotes.add(dedupeKey);
       privateNotes.push({ chainId, address: checksummed, note: trimmed });
@@ -344,7 +365,7 @@ export function parseBackup(json: string): ParsedBackup {
   let notes: string[] | undefined;
   if (raw.notes !== undefined) {
     if (!Array.isArray(raw.notes) || raw.notes.some(n => typeof n !== 'string')) {
-      return malformed('notes must be an array of strings.');
+      return malformed(t('backup.error.notesArray'));
     }
     notes = raw.notes as string[];
   }

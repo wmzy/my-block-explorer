@@ -4,6 +4,7 @@
 import { formatUnits, parseUnits } from 'viem';
 import { getChainSymbol, getNativeDecimals } from '@/config/chains';
 import { addressVerdict } from '@/util/address';
+import { t } from '@/i18n';
 
 export type Hex = `0x${string}`;
 
@@ -16,15 +17,15 @@ const RPC_URL_PROTOCOLS = ['http:', 'https:', 'ws:', 'wss:'];
 
 export function parseAddressInput(raw: string): Parsed<Hex> {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, reason: 'Enter an address' };
+  if (trimmed === '') return { ok: false, reason: t('dev.form.enterAddress') };
   const verdict = addressVerdict(trimmed);
   if (verdict.tier === 'invalid-shape') {
-    return { ok: false, reason: 'Not an address — expected 0x followed by 40 hex digits' };
+    return { ok: false, reason: t('dev.form.notAddress') };
   }
   if (verdict.tier === 'invalid-checksum') {
     return {
       ok: false,
-      reason: `The letter case is not a valid checksum — use ${verdict.checksummed}`,
+      reason: t('dev.form.badChecksum', { checksummed: verdict.checksummed }),
     };
   }
   return { ok: true, value: verdict.checksummed };
@@ -32,11 +33,11 @@ export function parseAddressInput(raw: string): Parsed<Hex> {
 
 export function parseHashInput(raw: string): Parsed<Hex> {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, reason: 'Enter a transaction hash' };
+  if (trimmed === '') return { ok: false, reason: t('dev.form.enterHash') };
   if (!HASH_PATTERN.test(trimmed)) {
     return {
       ok: false,
-      reason: 'Not a transaction hash — expected 0x followed by 64 hex digits',
+      reason: t('dev.form.notHash'),
     };
   }
   return { ok: true, value: trimmed.toLowerCase() as Hex };
@@ -50,13 +51,15 @@ export function parseIntegerInput(
 ): Parsed<number> {
   const trimmed = raw.trim();
   if (!INTEGER_PATTERN.test(trimmed)) {
-    return { ok: false, reason: `${label} must be a whole number` };
+    return { ok: false, reason: t('dev.form.integerWhole', { label }) };
   }
   const value = Number(trimmed);
-  if (!Number.isSafeInteger(value)) return { ok: false, reason: `${label} is too large` };
-  if (value < min) return { ok: false, reason: `${label} must be at least ${min}` };
+  if (!Number.isSafeInteger(value)) {
+    return { ok: false, reason: t('dev.form.integerTooLarge', { label }) };
+  }
+  if (value < min) return { ok: false, reason: t('dev.form.integerMin', { label, min }) };
   if (max !== undefined && value > max) {
-    return { ok: false, reason: `${label} must be at most ${max}` };
+    return { ok: false, reason: t('dev.form.integerMax', { label, max }) };
   }
   return { ok: true, value };
 }
@@ -64,7 +67,7 @@ export function parseIntegerInput(
 export function parseWeiAmount(raw: string, label: string): Parsed<bigint> {
   const trimmed = raw.trim();
   if (!INTEGER_PATTERN.test(trimmed)) {
-    return { ok: false, reason: `${label} must be a whole number of wei` };
+    return { ok: false, reason: t('dev.form.weiWhole', { label }) };
   }
   return { ok: true, value: BigInt(trimmed) };
 }
@@ -72,32 +75,36 @@ export function parseWeiAmount(raw: string, label: string): Parsed<bigint> {
 export function parseNativeAmount(raw: string, chainId: number): Parsed<bigint> {
   const trimmed = raw.trim();
   const decimals = getNativeDecimals(chainId);
-  if (trimmed === '') return { ok: false, reason: `Enter an amount in ${getChainSymbol(chainId)}` };
+  if (trimmed === '') {
+    return { ok: false, reason: t('dev.form.enterAmount', { symbol: getChainSymbol(chainId) }) };
+  }
   try {
     const wei = parseUnits(trimmed, decimals);
-    if (wei < 0n) return { ok: false, reason: 'The amount cannot be negative' };
+    if (wei < 0n) return { ok: false, reason: t('dev.form.negative') };
     return { ok: true, value: wei };
   } catch {
     return {
       ok: false,
-      reason: `Invalid amount — enter a decimal number with at most ${decimals} decimal places`,
+      reason: t('dev.form.invalidAmount', { decimals }),
     };
   }
 }
 
 export function parseHexInput(raw: string, label: string, bytes: number | null): Parsed<Hex> {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, reason: `Enter ${label.toLowerCase()}` };
+  if (trimmed === '') {
+    return { ok: false, reason: t('dev.form.enterHex', { label: label.toLowerCase() }) };
+  }
   if (!HEX_PATTERN.test(trimmed)) {
-    return { ok: false, reason: `${label} must be hex with a 0x prefix` };
+    return { ok: false, reason: t('dev.form.hexPrefix', { label }) };
   }
   if (trimmed.length % 2 !== 0) {
-    return { ok: false, reason: `${label} must have an even number of hex digits` };
+    return { ok: false, reason: t('dev.form.hexEven', { label }) };
   }
   if (bytes !== null && trimmed.length !== 2 + bytes * 2) {
     return {
       ok: false,
-      reason: `${label} must be exactly ${bytes} byte (${bytes * 2} hex digits)`,
+      reason: t('dev.form.hexBytes', { label, bytes, digits: bytes * 2 }),
     };
   }
   return { ok: true, value: trimmed.toLowerCase() as Hex };
@@ -106,13 +113,15 @@ export function parseHexInput(raw: string, label: string, bytes: number | null):
 // Storage slot / value: any 0x hex up to one word (left-padded to 32 bytes), like the service.
 export function parseStorageWord(raw: string, label: string): Parsed<Hex> {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, reason: `Enter a ${label.toLowerCase()}` };
+  if (trimmed === '') {
+    return { ok: false, reason: t('dev.form.enterStorage', { label: label.toLowerCase() }) };
+  }
   if (!HEX_PATTERN.test(trimmed)) {
-    return { ok: false, reason: `${label} must be hex with a 0x prefix` };
+    return { ok: false, reason: t('dev.form.hexPrefix', { label }) };
   }
   const digits = trimmed.slice(2);
   if (digits.length > 64) {
-    return { ok: false, reason: `${label} must fit in one 32-byte word (64 hex digits)` };
+    return { ok: false, reason: t('dev.form.hexMaxWord', { label }) };
   }
   return { ok: true, value: `0x${digits.padStart(64, '0').toLowerCase()}` };
 }
@@ -123,11 +132,11 @@ export function parseRpcUrlInput(raw: string): Parsed<string> {
   try {
     const url = new URL(trimmed);
     if (!RPC_URL_PROTOCOLS.includes(url.protocol)) {
-      return { ok: false, reason: 'The fork URL must use http, https, ws or wss' };
+      return { ok: false, reason: t('dev.form.rpcProtocols') };
     }
     return { ok: true, value: trimmed };
   } catch {
-    return { ok: false, reason: 'That is not a valid URL' };
+    return { ok: false, reason: t('dev.form.invalidUrl') };
   }
 }
 

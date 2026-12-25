@@ -17,6 +17,7 @@ import { formatContractResult } from './contractResult';
 import { MULTICALL3_ADDRESS } from './multicall';
 import { describeRevertedCall } from './paramParsing';
 import { createRpcClient } from './realTimeData';
+import { t } from '@/i18n';
 
 export type GetterReadOutcome =
   { status: 'success'; value: unknown } | { status: 'failure'; reason: string };
@@ -89,7 +90,9 @@ function describeThrownError(error: unknown, abi: Abi): string {
     return firstLine(error);
   }
   const text = String(error);
-  return text.trim() === '' || text === '[object Object]' ? 'Unknown error' : firstLine(text);
+  return text.trim() === '' || text === '[object Object]'
+    ? t('contractInteract.unknownError')
+    : firstLine(text);
 }
 
 const formatErrorArg = (value: unknown): string => {
@@ -111,7 +114,7 @@ function describeAggregateRevert(returnData: Hex, abi: Abi): string {
     });
     if (errorName === 'Error') {
       const [reason] = (args ?? []) as [string];
-      return reason !== '' ? reason : 'Error (no reason)';
+      return reason !== '' ? reason : t('contractInteract.readAll.reason.errorNoReason');
     }
     if (errorName === 'Panic') {
       const code = args?.[0] as bigint;
@@ -120,7 +123,9 @@ function describeAggregateRevert(returnData: Hex, abi: Abi): string {
     const formatted = (args ?? []).map(formatErrorArg);
     return formatted.length === 0 ? errorName : `${errorName}(${formatted.join(', ')})`;
   } catch {
-    return returnData === '0x' ? 'reverted (no reason)' : `reverted: ${truncateHex(returnData)}`;
+    return returnData === '0x'
+      ? t('contractInteract.readAll.reason.revertedNoReason')
+      : t('contractInteract.readAll.reason.revertedHex', { hex: truncateHex(returnData) });
   }
 }
 
@@ -143,7 +148,11 @@ function decodeGetterResult(
       ),
     );
   } catch (error) {
-    return failure(`cannot decode return data: ${describeThrownError(error, abi)}`);
+    return failure(
+      t('contractInteract.readAll.reason.cannotDecode', {
+        message: describeThrownError(error, abi),
+      }),
+    );
   }
 }
 
@@ -158,7 +167,9 @@ function prepareGetters(
     let callData: Hex;
     if (func.selector !== undefined) {
       if (!SELECTOR_PATTERN.test(func.selector)) {
-        outcomes[index] = failure(`cannot encode call: invalid selector ${func.selector}`);
+        outcomes[index] = failure(
+          t('contractInteract.readAll.reason.invalidSelector', { selector: func.selector }),
+        );
         return;
       }
       callData = func.selector.toLowerCase() as Hex;
@@ -166,7 +177,11 @@ function prepareGetters(
       try {
         callData = encodeFunctionData({ abi, functionName: func.name, args: [] });
       } catch (error) {
-        outcomes[index] = failure(`cannot encode call: ${describeThrownError(error, abi)}`);
+        outcomes[index] = failure(
+          t('contractInteract.readAll.reason.cannotEncode', {
+            message: describeThrownError(error, abi),
+          }),
+        );
         return;
       }
     }
@@ -252,7 +267,9 @@ async function readIndividually(
   abi: Abi,
   block: BlockParams,
 ): Promise<{ outcomes: GetterReadOutcome[]; requestCount: number }> {
-  const outcomes = Array.from({ length: sendable.length }, () => failure('Unknown error'));
+  const outcomes = Array.from({ length: sendable.length }, () =>
+    failure(t('contractInteract.unknownError')),
+  );
   let cursor = 0;
   let requestCount = 0;
   const worker = async (): Promise<void> => {
@@ -280,7 +297,10 @@ const toItems = (
   getters: readonly EnhancedContractFunction[],
   outcomes: readonly (GetterReadOutcome | undefined)[],
 ): GetterReadItem[] =>
-  getters.map((func, index) => ({ func, outcome: outcomes[index] ?? failure('Unknown error') }));
+  getters.map((func, index) => ({
+    func,
+    outcome: outcomes[index] ?? failure(t('contractInteract.unknownError')),
+  }));
 
 export async function readAllZeroArgGetters(params: {
   chainId: number;

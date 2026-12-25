@@ -207,6 +207,7 @@ export const txCards = {
     'No executed instructions in this frame at the analyzed step range.',
   'txCards.opcode.frame.showingInstructions': 'Showing {shown} of {total} instructions',
   'txCards.opcode.frame.truncatedTitle': 'PUSH immediate cut off by the end of the code.',
+  'txCards.opcode.frame.undefinedOpcode': 'Undefined opcode.',
   'txCards.opcode.frame.instructionTitleTruncated': '{description} {note}',
 
   // Token transfers card.

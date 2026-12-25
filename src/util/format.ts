@@ -1,4 +1,5 @@
 import { formatGwei, formatUnits } from 'viem';
+import { getLocale, t } from '@/i18n/locale';
 
 export function formatFixedDecimals(
   value: bigint,
@@ -203,16 +204,23 @@ export function formatFileSize(bytes: number): string {
 
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  if (seconds < 86400) {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    return `${hours}h ${minutes}m`;
+  if (seconds < 60) return t('time.duration.seconds', { seconds });
+  if (seconds < 3600) {
+    return t('time.duration.minutesSeconds', {
+      minutes: Math.floor(seconds / 60),
+      seconds: seconds % 60,
+    });
   }
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  return `${days}d ${hours}h`;
+  if (seconds < 86400) {
+    return t('time.duration.hoursMinutes', {
+      hours: Math.floor(seconds / 3600),
+      minutes: Math.floor((seconds % 3600) / 60),
+    });
+  }
+  return t('time.duration.daysHours', {
+    days: Math.floor(seconds / 86400),
+    hours: Math.floor((seconds % 86400) / 3600),
+  });
 }
 
 export function formatRelativeTime(timestamp: Date | string | number): string {
@@ -222,21 +230,27 @@ export function formatRelativeTime(timestamp: Date | string | number): string {
   const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
 
   if (diffInSeconds < -1) {
-    return `in ${formatDuration(-diffInSeconds)}`;
+    return t('time.relative.in', { duration: formatDuration(-diffInSeconds) });
   }
-  if (diffInSeconds < 60) return 'just now';
-  if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)} min ago`;
-  if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)} hours ago`;
-  if (diffInSeconds < 2592000) return `${Math.floor(diffInSeconds / 86400)} days ago`;
+  if (diffInSeconds < 60) return t('time.relative.justNow');
+  if (diffInSeconds < 3600) {
+    return t('time.relative.minutesAgo', { minutes: Math.floor(diffInSeconds / 60) });
+  }
+  if (diffInSeconds < 86400) {
+    return t('time.relative.hoursAgo', { hours: Math.floor(diffInSeconds / 3600) });
+  }
+  if (diffInSeconds < 2592000) {
+    return t('time.relative.daysAgo', { days: Math.floor(diffInSeconds / 86400) });
+  }
 
-  return date.toLocaleDateString('en-US');
+  return date.toLocaleDateString(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US');
 }
 
 export function formatDateTime(timestamp: Date | string | number | null | undefined): string {
   if (timestamp === null || timestamp === undefined || timestamp === '') return '—';
   const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('en-US', {
+  return date.toLocaleString(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

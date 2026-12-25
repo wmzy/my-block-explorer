@@ -27,6 +27,8 @@ import {
 import { formatPoolValue } from '@/views/Transactions/Pending';
 import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { chainPageInfo, useChainPage } from '@/views/chainNav';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 const TX_TYPE_LABELS: Record<DecodedRawTransaction['type'], string> = {
   legacy: 'Legacy',
@@ -38,14 +40,14 @@ const TX_TYPE_LABELS: Record<DecodedRawTransaction['type'], string> = {
 
 export function classifyBroadcastRejection(message: string): string {
   if (/already known|already exists/i.test(message)) {
-    return `Known to this RPC node already — it may have been broadcast before: ${message}`;
+    return t('broadcast.reject.known', { message });
   }
   if (
     /nonce too low|nonce too high|incorrect nonce|invalid nonce|insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid chain id/i.test(
       message,
     )
   ) {
-    return `Rejected by the RPC node: ${message}`;
+    return t('broadcast.reject.rejected', { message });
   }
   return message;
 }
@@ -111,6 +113,7 @@ type BroadcastState =
   { status: 'idle' } | { status: 'pending' } | { status: 'failed'; message: string };
 
 export default function BroadcastTransactionPage() {
+  useLocale();
   const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/broadcast');
 
   if (!chainInfo) {
@@ -128,7 +131,7 @@ export default function BroadcastTransactionPage() {
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
         <PageHeader
-          title="Broadcast Transaction"
+          title={t('broadcast.title')}
           chainInfo={chainPageInfo(currentChainId)}
         />
 
@@ -139,6 +142,7 @@ export default function BroadcastTransactionPage() {
 }
 
 function BroadcastBody({ chainId }: { chainId: number }) {
+  useLocale();
   const { router } = useMatched();
   const [rawInput, setRawInput] = useState('');
   const [decode, setDecode] = useState<RawTransactionDecodeResult | null>(null);
@@ -159,7 +163,7 @@ function BroadcastBody({ chainId }: { chainId: number }) {
       })
       .catch(() => {
         if (!cancelled) {
-          setDecode({ ok: false, error: 'The local decoder failed unexpectedly.' });
+          setDecode({ ok: false, error: t('broadcast.decoderFailed') });
         }
       });
     return () => {
@@ -186,15 +190,20 @@ function BroadcastBody({ chainId }: { chainId: number }) {
   const unsettled = !settled;
   const broadcastDisabled = tx === null || mismatchInfo !== null || busy;
   const disabledTitle = busy
-    ? 'Broadcasting…'
+    ? t('broadcast.disabled.busy')
     : unsettled
-      ? 'Re-checking the pasted transaction…'
+      ? t('broadcast.disabled.rechecking')
       : tx === null
         ? currentTrimmedRaw === ''
-          ? 'Paste a signed raw transaction first'
-          : 'The pasted input does not decode as a signed transaction'
+          ? t('broadcast.disabled.empty')
+          : t('broadcast.disabled.invalid')
         : mismatchInfo !== null
-          ? `Disabled: the transaction is signed for ${mismatchInfo.txChainName} (chain ID ${mismatchInfo.txChainId}), not ${currentChainName} (chain ID ${chainId})`
+          ? t('broadcast.disabled.mismatch', {
+              txChain: mismatchInfo.txChainName,
+              txChainId: mismatchInfo.txChainId,
+              chain: currentChainName,
+              chainId,
+            })
           : undefined;
 
   const broadcastTx = async () => {
@@ -218,17 +227,15 @@ function BroadcastBody({ chainId }: { chainId: number }) {
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Signed raw transaction</CardTitle>
+          <CardTitle>{t('broadcast.raw.title')}</CardTitle>
           <CardDescription>
-            Broadcasting sends the bytes below through the RPC endpoint this explorer uses for{' '}
-            {currentChainName} — the explorer itself stores nothing about it. The decoded preview is
-            computed locally in your browser, so the RPC cannot forge what you see.
+            {t('broadcast.raw.description', { chain: currentChainName })}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <textarea
             className={rawInputArea}
-            aria-label="Raw signed transaction"
+            aria-label={t('broadcast.raw.aria')}
             placeholder="0x…"
             value={rawInput}
             onChange={event => setRawInput(event.target.value)}
@@ -242,11 +249,11 @@ function BroadcastBody({ chainId }: { chainId: number }) {
               disabled={broadcastDisabled}
               title={disabledTitle}
             >
-              {busy ? 'Broadcasting…' : 'Broadcast Transaction'}
+              {busy ? t('broadcast.button.broadcasting') : t('broadcast.button.broadcast')}
             </Button>
             {broadcast.status === 'failed' && (
               <Button variant="secondary" onClick={() => setBroadcast({ status: 'idle' })}>
-                Clear failure
+                {t('broadcast.button.clearFailure')}
               </Button>
             )}
           </div>
@@ -254,8 +261,7 @@ function BroadcastBody({ chainId }: { chainId: number }) {
           {decode !== null && !decode.ok && (
             <div className={noticeBox}>
               <Alert variant="danger">
-                Could not decode the pasted input as a signed transaction — nothing was sent.{' '}
-                {decode.error}
+                {t('broadcast.decodeError', { error: decode.error })}
               </Alert>
             </div>
           )}
@@ -263,10 +269,7 @@ function BroadcastBody({ chainId }: { chainId: number }) {
           {broadcast.status === 'failed' && (
             <div className={noticeBox}>
               <Alert variant="danger">
-                <p className={failureLead}>
-                  The transaction was not accepted. The text below is the RPC endpoint's own
-                  message, shown verbatim — this explorer added nothing to it.
-                </p>
+                <p className={failureLead}>{t('broadcast.failure.lead')}</p>
                 <code className={cx(monoStyle, rpcMessageStyle)}>
                   {classifyBroadcastRejection(broadcast.message)}
                 </code>
@@ -279,69 +282,68 @@ function BroadcastBody({ chainId }: { chainId: number }) {
       {tx !== null && (
         <Card className={previewCard}>
           <CardHeader>
-            <CardTitle>Decoded locally — not yet seen by the RPC</CardTitle>
-            <CardDescription>
-              Everything below was derived in your browser from the pasted bytes alone. Nothing has
-              been sent anywhere until you press Broadcast.
-            </CardDescription>
+            <CardTitle>{t('broadcast.preview.title')}</CardTitle>
+            <CardDescription>{t('broadcast.preview.description')}</CardDescription>
           </CardHeader>
           <CardContent>
             {(mismatchInfo !== null || tx.chainId === null || tx.from === null) && (
               <div className={warningsStack}>
                 {mismatchInfo !== null && (
                   <Alert variant="danger">
-                    <strong>Wrong network.</strong> This transaction is signed for{' '}
-                    {mismatchInfo.txChainName} (chain ID {mismatchInfo.txChainId}), but you are
-                    viewing {currentChainName} (chain ID {chainId}). Broadcasting it here cannot
-                    reach the signing chain — the button is disabled for that reason.
+                    {richMessage('broadcast.warning.wrongNetwork', {
+                      strong: <strong>{t('broadcast.warning.wrongNetworkLead')}</strong>,
+                      txChain: mismatchInfo.txChainName,
+                      txChainId: mismatchInfo.txChainId,
+                      chain: currentChainName,
+                      chainId,
+                    })}
                   </Alert>
                 )}
                 {tx.chainId === null && (
                   <Alert variant="warning">
-                    <strong>Legacy pre-EIP-155 transaction.</strong> It carries no chain ID, so it
-                    is in principle replayable on any chain that still accepts pre-EIP-155
-                    transactions. Broadcasting stays enabled — that judgement is yours, not the
-                    explorer's.
+                    {richMessage('broadcast.warning.legacy', {
+                      strong: <strong>{t('broadcast.warning.legacyLead')}</strong>,
+                    })}
                   </Alert>
                 )}
                 {tx.from === null && (
                   <Alert variant="warning">
-                    <strong>Sender could not be recovered.</strong> The signature did not yield a
-                    sender address, so this preview cannot attribute the transaction to anyone —
-                    treat it with care.
+                    {richMessage('broadcast.warning.sender', {
+                      strong: <strong>{t('broadcast.warning.senderLead')}</strong>,
+                    })}
                   </Alert>
                 )}
               </div>
             )}
 
             <InfoGrid>
-              <InfoItem label="Type">
+              <InfoItem label={t('broadcast.field.type')}>
                 <Badge variant="info" size="sm">
                   {TX_TYPE_LABELS[tx.type]}
                 </Badge>
               </InfoItem>
-              <InfoItem label="Chain ID">
+              <InfoItem label={t('broadcast.field.chainId')}>
                 {tx.chainId === null ? (
-                  <span title="Pre-EIP-155 legacy transactions carry no chain ID">
-                    None (pre-EIP-155)
+                  <span title={t('broadcast.chainId.noneTitle')}>
+                    {t('broadcast.chainId.none')}
                   </span>
                 ) : (
                   formatNumber(BigInt(tx.chainId))
                 )}
               </InfoItem>
-              <InfoItem label="From">
+              <InfoItem label={t('broadcast.field.from')}>
                 {tx.from !== null ? (
                   <CopyableHash
                     value={getAddress(tx.from)}
                     href={`/chain/${chainId}/address/${getAddress(tx.from)}`}
                   />
                 ) : (
-                  <span title="No recoverable signature — the sender cannot be attributed">
-                    Not recoverable
+                  <span title={t('broadcast.from.notRecoverableTitle')}>
+                    {t('broadcast.from.notRecoverable')}
                   </span>
                 )}
               </InfoItem>
-              <InfoItem label="To">
+              <InfoItem label={t('broadcast.field.to')}>
                 {tx.to !== null ? (
                   <TypedLink
                     to={`/chain/${chainId}/address/${getAddress(tx.to)}`}
@@ -351,66 +353,79 @@ function BroadcastBody({ chainId }: { chainId: number }) {
                     {getAddress(tx.to)}
                   </TypedLink>
                 ) : (
-                  <span title="No recipient — this transaction creates a contract">
-                    Contract creation
+                  <span title={t('broadcast.to.contractCreationTitle')}>
+                    {t('broadcast.to.contractCreation')}
                   </span>
                 )}
               </InfoItem>
-              <InfoItem label="Value">
+              <InfoItem label={t('broadcast.field.value')}>
                 <span
                   title={
                     tx.chainId === null
-                      ? `Denominated in ${valueSymbol} of the viewed chain — a pre-EIP-155 transaction names no chain`
-                      : `${tx.value} wei`
+                      ? t('broadcast.value.pre155Title', { symbol: valueSymbol })
+                      : t('broadcast.value.weiTitle', { wei: String(tx.value) })
                   }
                 >
                   {formatPoolValue(tx.value, valueDecimals, valueSymbol)}
                 </span>
               </InfoItem>
-              <InfoItem label="Nonce">{formatNumber(tx.nonce)}</InfoItem>
-              <InfoItem label="Gas Limit">{formatNumber(tx.gas)}</InfoItem>
+              <InfoItem label={t('broadcast.field.nonce')}>{formatNumber(tx.nonce)}</InfoItem>
+              <InfoItem label={t('broadcast.field.gasLimit')}>{formatNumber(tx.gas)}</InfoItem>
               {tx.gasPrice !== undefined && (
-                <InfoItem label="Gas Price">{formatGasPrice(tx.gasPrice)} gwei</InfoItem>
+                <InfoItem label={t('broadcast.field.gasPrice')}>
+                  {formatGasPrice(tx.gasPrice)} gwei
+                </InfoItem>
               )}
               {tx.maxFeePerGas !== undefined && (
-                <InfoItem label="Max Fee Per Gas">{formatGasPrice(tx.maxFeePerGas)} gwei</InfoItem>
+                <InfoItem label={t('broadcast.field.maxFeePerGas')}>
+                  {formatGasPrice(tx.maxFeePerGas)} gwei
+                </InfoItem>
               )}
               {tx.maxPriorityFeePerGas !== undefined && (
-                <InfoItem label="Max Priority Fee Per Gas">
+                <InfoItem label={t('broadcast.field.maxPriorityFeePerGas')}>
                   {formatGasPrice(tx.maxPriorityFeePerGas)} gwei
                 </InfoItem>
               )}
               {tx.maxFeePerBlobGas !== undefined && (
-                <InfoItem label="Max Fee Per Blob Gas">
+                <InfoItem label={t('broadcast.field.maxFeePerBlobGas')}>
                   {formatGasPrice(tx.maxFeePerBlobGas)} gwei
                 </InfoItem>
               )}
               {tx.accessListLength !== undefined && tx.accessListLength > 0 && (
-                <InfoItem label="Access List">
-                  {`${formatNumber(tx.accessListLength)} ${tx.accessListLength === 1 ? 'entry' : 'entries'}`}
+                <InfoItem label={t('broadcast.field.accessList')}>
+                  {tPlural('broadcast.accessList.count', tx.accessListLength, {
+                    num: formatNumber(tx.accessListLength),
+                  })}
                 </InfoItem>
               )}
               {tx.blobVersionedHashes !== undefined && tx.blobVersionedHashes.length > 0 && (
-                <InfoItem label="Blob Versioned Hashes">
+                <InfoItem label={t('broadcast.field.blobVersionedHashes')}>
                   <span title={tx.blobVersionedHashes.join('\n')}>
-                    {tx.blobVersionedHashes.length}
-                    {tx.blobVersionedHashes.length === 1 ? ' blob' : ' blobs'}
+                    {tPlural('broadcast.blobs.count', tx.blobVersionedHashes.length, {
+                      num: tx.blobVersionedHashes.length,
+                    })}
                   </span>
                 </InfoItem>
               )}
               {tx.authorizationListLength !== undefined && tx.authorizationListLength > 0 && (
-                <InfoItem label="Authorizations">
-                  <span title="EIP-7702 authorization list entries">
+                <InfoItem label={t('broadcast.field.authorizations')}>
+                  <span title={t('broadcast.authorizations.title')}>
                     {formatNumber(tx.authorizationListLength)}
                   </span>
                 </InfoItem>
               )}
-              <InfoItem label="Input Data">
+              <InfoItem label={t('broadcast.field.inputData')}>
                 {tx.dataByteLength === 0 ? (
-                  <span title="The transaction carries no input data">Empty (0 bytes)</span>
+                  <span title={t('broadcast.input.emptyTitle')}>{t('broadcast.input.empty')}</span>
                 ) : (
-                  <span className={monoStyle} title={`${tx.dataByteLength} bytes`}>
-                    {`${formatNumber(BigInt(tx.dataByteLength))} bytes · ${tx.dataPreview}`}
+                  <span
+                    className={monoStyle}
+                    title={t('broadcast.input.bytesTitle', { bytes: tx.dataByteLength })}
+                  >
+                    {t('broadcast.input.bytes', {
+                      count: formatNumber(BigInt(tx.dataByteLength)),
+                      preview: tx.dataPreview,
+                    })}
                   </span>
                 )}
               </InfoItem>

@@ -182,4 +182,58 @@ export const contractInteract: { [K in keyof ContractInteractMessages]: string }
   'contractInteract.stateOverride.combineConflict':
     '{address}.state：不能在同一地址上同时使用 state 与 stateDiff',
   'contractInteract.stateOverride.empty': 'stateOverride：空对象——不会发送任何覆盖',
+
+  // 参数解析 / 编码错误（paramParsing、cast/viem/guessed 构建器）。
+  'contractInteract.arg.label': '参数 {index}',
+  'contractInteract.arg.required': '{label}：必填',
+  'contractInteract.arg.withLabel': '{label}：{error}',
+  'contractInteract.arg.missingValue': '缺少参数值',
+  'contractInteract.arg.invalidArguments': '参数无效',
+  'contractInteract.arg.unsupportedArrayType': '{label}：不支持的类型 \'{type}\'',
+  'contractInteract.arg.expectedItems': '{label}：应为 {count} 项，实际为 {got} 项',
+  'contractInteract.arg.expectedTupleValues':
+    '{label}：应为 {count} 个元组值，实际为 {got} 个',
+  'contractInteract.arg.invalidBool': 'bool 无效——请使用 true 或 false',
+  'contractInteract.arg.invalidHex': '{type} 无效——应为 0x 前缀的十六进制',
+  'contractInteract.arg.invalidBytesOdd': 'bytes 无效——十六进制长度为奇数',
+  'contractInteract.arg.invalidHexDigits': '{type} 无效——应为 {expected} 位十六进制',
+  'contractInteract.arg.invalidInteger': '{type} 无效——应为整数',
+  'contractInteract.arg.outOfRange': '值超出 {type} 的范围',
+  'contractInteract.arg.malformedMissingClosing': '列表格式错误——缺少右括号',
+  'contractInteract.arg.malformedUnbalanced': '列表格式错误——括号或引号不匹配',
+  'contractInteract.arg.cannotEncodeCalldata': '无法编码 calldata：{message}',
+  'contractInteract.arg.invalidSelector': '无效的函数选择器',
+
+  // 状态覆盖结构校验（util/stateOverride）。
+  'contractInteract.stateOverride.detail.mapShape':
+    '{address}.{field}：必须是映射 32 字节槽位十六进制到 32 字节值十六进制的对象',
+  'contractInteract.stateOverride.detail.tooManySlots':
+    '{address}.{field}：槽位过多（最多 {max} 个）',
+  'contractInteract.stateOverride.detail.badSlotKey':
+    '{address}.{field}：槽位键 {preview} 不是 32 字节十六进制值',
+  'contractInteract.stateOverride.detail.badSlotValue':
+    '{address}.{field}[{slot}]：值必须是 32 字节十六进制值',
+  'contractInteract.stateOverride.detail.rootShape':
+    'stateOverride：必须是按地址为键的对象',
+  'contractInteract.stateOverride.detail.tooManyAddresses':
+    'stateOverride：地址过多（最多 {max} 个）',
+  'contractInteract.stateOverride.detail.badAddress':
+    'stateOverride：地址键 {preview} 不是有效的十六进制地址',
+  'contractInteract.stateOverride.detail.entryShape': '{address}：必须是对象',
+  'contractInteract.stateOverride.detail.badQuantity':
+    '{address}.{field}：必须是十六进制数量，如 0x1（无前导零）',
+  'contractInteract.stateOverride.detail.badCode':
+    '{address}.code：必须是至少一字节的偶数长度十六进制字节码',
+  'contractInteract.stateOverride.detail.unknownField':
+    '{address}.{field}：未知字段（应为 balance、nonce、code、state 或 stateDiff）',
+  'contractInteract.stateOverride.detail.emptyEntry':
+    '{address}：至少需要一个覆盖字段',
+
+  // 读取全部 getter 的失败原因。
+  'contractInteract.readAll.reason.errorNoReason': '错误（无原因）',
+  'contractInteract.readAll.reason.revertedNoReason': '已回滚（无原因）',
+  'contractInteract.readAll.reason.revertedHex': '已回滚：{hex}',
+  'contractInteract.readAll.reason.cannotDecode': '无法解码返回数据：{message}',
+  'contractInteract.readAll.reason.invalidSelector': '无法编码调用：无效选择器 {selector}',
+  'contractInteract.readAll.reason.cannotEncode': '无法编码调用：{message}',
 };

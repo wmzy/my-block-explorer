@@ -26,6 +26,7 @@ import { UnsupportedChainPage } from '@/views/UnsupportedChainPage';
 import { CONTRACT_DIRECTORY_PAGE_SIZE, useContractDirectory } from '@/services/contractDirectory';
 import { formatNumber, formatRelativeTime } from '@/util/format';
 import { errorMessage } from '@/util/errorHandler';
+import { t, useLocale } from '@/i18n';
 
 const verificationCell = css`
   display: inline-flex;
@@ -44,6 +45,7 @@ export const searchSchema = z.object({
 });
 
 export default function ContractsList() {
+  useLocale();
   const { params, router } = useMatched();
   const setSearch = useSetSearch(searchSchema);
   const { q: qParam, offset } = useSearch(searchSchema);
@@ -95,13 +97,13 @@ export default function ContractsList() {
       <PageContainer>
         <div className={listToolbar}>
           <PageHeader
-            title="Contracts"
+            title={t('contractsList.title')}
             chainInfo={chainPageInfo(currentChainId)}
           />
           <div className={toolbarActions}>
             <div className={filterBox}>
               <Input
-                placeholder="Filter by name or address prefix..."
+                placeholder={t('contractsList.filter.placeholder')}
                 value={qFilter.control}
               />
             </div>
@@ -109,9 +111,7 @@ export default function ContractsList() {
           </div>
         </div>
 
-        <div className={sourceNote}>
-          Cached contract sources on this explorer — open a contract page to cache more.
-        </div>
+        <div className={sourceNote}>{t('contractsList.sourceNote')}</div>
 
         <PageCoverageBadge
           routePath="/chain/:chainId/contracts"
@@ -119,13 +119,11 @@ export default function ContractsList() {
             error !== undefined
               ? {
                   level: 'unavailable',
-                  detail:
-                    'Contract directory: the backend read failed for this render — the cached-contract list is not shown and nothing is claimed about it.',
+                  detail: t('contractsList.coverage.failed'),
                 }
               : {
                   level: 'cached-immutable',
-                  detail:
-                    'Lists the contract sources this explorer has cached — not an enumeration of the chain’s verified set.',
+                  detail: t('contractsList.coverage.cached'),
                 },
           ]}
         />
@@ -134,7 +132,7 @@ export default function ContractsList() {
 
         {error && (
           <ErrorState
-            message={errorMessage(error, 'Failed to fetch contracts')}
+            message={errorMessage(error, t('contractsList.error.fetch'))}
             onRetry={refetch}
           />
         )}
@@ -143,10 +141,10 @@ export default function ContractsList() {
           <EmptyState
             message={
               qParam !== undefined && qParam !== ''
-                ? `No cached contracts match "${qParam}"`
+                ? t('contractsList.empty.noMatch', { q: qParam })
                 : offset > 0
-                  ? 'No cached contracts on this page — go back'
-                  : 'No cached contracts yet — open a contract page to cache its source'
+                  ? t('contractsList.empty.page')
+                  : t('contractsList.empty.none')
             }
           />
         )}
@@ -155,10 +153,10 @@ export default function ContractsList() {
           <DataTable>
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Address</th>
-                <th>Verification</th>
-                <th>Cached</th>
+                <th>{t('contractsList.col.name')}</th>
+                <th>{t('contractsList.col.address')}</th>
+                <th>{t('contractsList.col.verification')}</th>
+                <th>{t('contractsList.col.cached')}</th>
               </tr>
             </thead>
             <tbody>
@@ -187,11 +185,11 @@ export default function ContractsList() {
                     <span className={verificationCell}>
                       {row.isVerified ? (
                         <Badge variant="success" size="sm">
-                          Verified
+                          {t('contractsList.verified')}
                         </Badge>
                       ) : (
                         <Badge variant="default" size="sm">
-                          Unverified
+                          {t('contractsList.unverified')}
                         </Badge>
                       )}
                       {row.isVerified && row.verificationSource !== null && (
@@ -215,7 +213,10 @@ export default function ContractsList() {
         {(contracts.length > 0 || hasNext) && (
           <Pagination
             page={page}
-            pageInfo={`Page ${page} • ${formatNumber(total)} cached contracts`}
+            pageInfo={t('contractsList.pageInfo', {
+              page,
+              total: formatNumber(total),
+            })}
             hasPrev={hasPrev}
             hasNext={hasNext}
             onPrev={goPrev}

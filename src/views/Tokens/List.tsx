@@ -35,6 +35,7 @@ import {
   toolbarActions,
 } from '@/components/ui/listToolbar';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { t, useLocale } from '@/i18n';
 
 const tokenCell = css`
   display: flex;
@@ -61,9 +62,6 @@ const filterCountNote = css`
   margin-top: var(--haze-space-2);
 `;
 
-export const DIRECTORY_CAVEAT =
-  'Known tokens on this chain — a curated list plus tokens opened in this browser. Not a complete registry.';
-
 export const searchSchema = z.object({ q: z.string().optional() });
 
 type DisplayRow = {
@@ -76,6 +74,7 @@ type DisplayRow = {
 };
 
 export default function TokensList() {
+  useLocale();
   const { params, router } = useMatched();
   const setSearch = useSetSearch(searchSchema);
   const { q: qParam } = useSearch(searchSchema);
@@ -143,13 +142,13 @@ export default function TokensList() {
       <PageContainer>
         <div className={listToolbar}>
           <PageHeader
-            title="Tokens"
+            title={t('tokens.title')}
             chainInfo={chainPageInfo(currentChainId)}
           />
           <div className={toolbarActions}>
             <div className={filterBox}>
               <Input
-                placeholder="Filter by symbol, name or address..."
+                placeholder={t('tokens.filter.placeholder')}
                 value={qFilter.control}
               />
             </div>
@@ -157,29 +156,27 @@ export default function TokensList() {
           </div>
         </div>
 
-        <div className={sourceNote}>{DIRECTORY_CAVEAT}</div>
+        <div className={sourceNote}>{t('tokens.caveat.directory')}</div>
 
         <PageCoverageBadge
           routePath="/chain/:chainId/tokens"
           sources={[
             {
               level: 'discovered',
-              detail:
-                'A curated list plus tokens opened in this browser; not a complete on-chain registry.',
+              detail: t('tokens.coverage.discovered'),
             },
             readsQuery.error !== undefined
               ? {
                   level: 'partial',
-                  detail:
-                    'Runtime enrichment failed — symbol/decimals/supply values for this render are unavailable or fall back to curation hints.',
+                  detail: t('tokens.coverage.enrichmentFailed'),
                 }
               : {
                   level: 'cached-immutable',
-                  detail: 'Runtime symbol/name/decimals/supply read via one Multicall3 batch.',
+                  detail: t('tokens.coverage.enriched'),
                 },
             {
               level: 'sampled',
-              detail: 'USD values are DefiLlama spot samples, not historical truth.',
+              detail: t('tokens.coverage.usd'),
             },
           ]}
         />
@@ -191,7 +188,7 @@ export default function TokensList() {
             message={
               readsQuery.error instanceof Error
                 ? readsQuery.error.message
-                : 'Failed to fetch token details'
+                : t('tokens.error.details')
             }
             onRetry={refresh}
           />
@@ -201,8 +198,8 @@ export default function TokensList() {
           <EmptyState
             message={
               qParam !== undefined && qParam !== ''
-                ? `No tokens match "${qParam}"`
-                : 'No known tokens on this chain yet — open a token page to add it here'
+                ? t('tokens.empty.noMatch', { q: qParam })
+                : t('tokens.empty.none')
             }
           />
         )}
@@ -211,10 +208,10 @@ export default function TokensList() {
           <DataTable>
             <thead>
               <tr>
-                <th>Token</th>
-                <th>Standard</th>
-                <th>Price</th>
-                <th>Source</th>
+                <th>{t('tokens.col.token')}</th>
+                <th>{t('tokens.col.standard')}</th>
+                <th>{t('tokens.col.price')}</th>
+                <th>{t('tokens.col.source')}</th>
               </tr>
             </thead>
             <tbody>
@@ -255,7 +252,9 @@ export default function TokensList() {
                     </td>
                     <td>
                       <Badge variant={row.provenance === 'curated' ? 'info' : 'default'} size="sm">
-                        {row.provenance === 'curated' ? 'Curated' : 'Viewed'}
+                        {row.provenance === 'curated'
+                          ? t('tokens.provenance.curated')
+                          : t('tokens.provenance.viewed')}
                       </Badge>
                     </td>
                   </tr>
@@ -267,7 +266,11 @@ export default function TokensList() {
 
         {(qParam ?? '') !== '' && rowsVisible && (
           <div className={filterCountNote}>
-            {visibleRows.length} of {displayRows.length} tokens match "{qParam}"
+            {t('tokens.filter.count', {
+              visible: visibleRows.length,
+              total: displayRows.length,
+              q: qParam ?? '',
+            })}
           </div>
         )}
       </PageContainer>

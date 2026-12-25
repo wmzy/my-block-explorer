@@ -1,6 +1,7 @@
 import { encodeAbiParameters, encodeFunctionData } from 'viem';
 import type { AbiFunction, AbiParameter } from 'viem';
 import { errorMessage } from './errorHandler';
+import { t } from '@/i18n';
 import { normalizeFunctionSelector } from './functionSelector';
 import {
   ARRAY_SUFFIX_PATTERN,
@@ -66,7 +67,10 @@ export function buildCastCommand({
           })
         : encodeSelectorCalldata(guessed.selector, effectiveInputs, values);
   } catch (error) {
-    return { ok: false, reason: `cannot encode calldata: ${errorMessage(error)}` };
+    return {
+      ok: false,
+      reason: t('contractInteract.arg.cannotEncodeCalldata', { message: errorMessage(error) }),
+    };
   }
 
   const mode = func.stateMutability === 'view' || func.stateMutability === 'pure' ? 'call' : 'send';
@@ -154,7 +158,7 @@ export function resolveGuessedSelector(func: Pick<CastableFunction, 'selector'>)
   if (func.selector === undefined) return undefined;
   const selector = normalizeFunctionSelector(func.selector);
   return selector === null
-    ? { ok: false, reason: 'invalid function selector' }
+    ? { ok: false, reason: t('contractInteract.arg.invalidSelector') }
     : { ok: true, selector };
 }
 

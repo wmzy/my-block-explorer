@@ -5,6 +5,7 @@ import {
   type ParamComponent,
 } from './paramParsing';
 import { errorMessage } from './errorHandler';
+import { t } from '@/i18n';
 import {
   type CastableFunction,
   encodeSelectorCalldata,
@@ -60,7 +61,10 @@ export function buildViemScript({
     try {
       calldata = encodeSelectorCalldata(guessed.selector, effectiveInputs, values);
     } catch (error) {
-      return { ok: false, reason: `cannot encode calldata: ${errorMessage(error)}` };
+      return {
+        ok: false,
+        reason: t('contractInteract.arg.cannotEncodeCalldata', { message: errorMessage(error) }),
+      };
     }
   }
 

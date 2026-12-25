@@ -1,4 +1,5 @@
 import { ApiError } from '@/util/apiError';
+import { t } from '@/i18n';
 
 export function adminGateFromError(error: unknown): 'unconfigured' | 'unauthorized' | null {
   if (!(error instanceof ApiError) || error.status !== 403) return null;
@@ -15,17 +16,17 @@ export function rateLimitWaitSeconds(error: unknown): number | null {
 export const ADMIN_TOKEN_REQUIRED_MESSAGE =
   'Requires admin token — set it via ⚙️ RPC → Admin token. The server must have ADMIN_TOKEN configured.';
 
-const ADMIN_TOKEN_SHORT_GUIDANCE = 'Set it via ⚙️ RPC → Admin token (stored in this browser)';
-
 // Mutation feedback: a 403 ApiError gets the admin-token guidance suffix, any other
 // ApiError keeps its own message, and non-API failures use the caller's fallback.
 export function describeApiError(
   error: unknown,
   fallback: string,
-  guidance = ADMIN_TOKEN_SHORT_GUIDANCE,
+  guidance?: string,
 ): string {
   if (error instanceof ApiError) {
-    return error.status === 403 ? `${error.message} — ${guidance}` : error.message;
+    return error.status === 403
+      ? `${error.message} — ${guidance ?? t('errors.adminTokenShortGuidance')}`
+      : error.message;
   }
   return fallback;
 }

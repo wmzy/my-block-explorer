@@ -1,4 +1,5 @@
 import type { RangeDirection, RangeStatus } from '@/types/indexingRange';
+import { t } from '@/i18n';
 
 export type EtaSample = { readonly t: number; readonly block: number };
 
@@ -69,13 +70,21 @@ export const estimateRangeEta = (
 
 export const formatEtaDuration = (ms: number): string => {
   const totalSeconds = Math.round(ms / 1_000);
-  if (totalSeconds < 90) return `${Math.max(totalSeconds, 1)}s`;
+  if (totalSeconds < 90) {
+    return t('time.duration.seconds', { seconds: Math.max(totalSeconds, 1) });
+  }
   const totalMinutes = Math.round(totalSeconds / 60);
-  if (totalMinutes < 90) return `${totalMinutes}m`;
+  if (totalMinutes < 90) return t('time.duration.minutesOnly', { minutes: totalMinutes });
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (hours < 36) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  if (hours < 36) {
+    return minutes > 0
+      ? t('time.duration.hoursMinutes', { hours, minutes })
+      : t('time.duration.hoursOnly', { hours });
+  }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return restHours > 0 ? `${days}d ${restHours}h` : `${days}d`;
+  return restHours > 0
+    ? t('time.duration.daysHours', { days, hours: restHours })
+    : t('time.duration.daysOnly', { days });
 };

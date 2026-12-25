@@ -2,6 +2,7 @@ import { createRpcClient } from './realTimeData';
 import { withRetry } from './errorHandler';
 import { formatContractCallError, formatContractResult } from './contractResult';
 import { get } from '@/util/http';
+import { t } from '@/i18n';
 import type { Abi, Address, StateOverride } from 'viem';
 import type { ContractCallResult } from '@/types/contractInteraction';
 import type { EnhancedContractFunction } from './contractAbi';
@@ -18,7 +19,10 @@ type ContractCallParams = {
   blockNumber?: bigint;
 };
 
-const ABI_UNAVAILABLE: ContractCallResult = { success: false, error: 'Contract ABI not available' };
+const abiUnavailable = (): ContractCallResult => ({
+  success: false,
+  error: t('contractInteract.abiUnavailable'),
+});
 
 // The call's ABI: the caller's, else the stored contract source's. Null when neither has one.
 async function resolveCallAbi(params: ContractCallParams & { abi?: string }): Promise<Abi | null> {
@@ -35,7 +39,7 @@ export async function readContract(
   try {
     const abi = await resolveCallAbi(params);
     if (!abi) {
-      return ABI_UNAVAILABLE;
+      return abiUnavailable();
     }
 
     const client = await createRpcClient(params.chainId);
@@ -69,7 +73,7 @@ export async function simulateContract(
   try {
     const abi = await resolveCallAbi(params);
     if (!abi) {
-      return ABI_UNAVAILABLE;
+      return abiUnavailable();
     }
 
     const client = await createRpcClient(params.chainId);

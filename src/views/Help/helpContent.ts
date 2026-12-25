@@ -1,26 +1,12 @@
-type HelpFact = {
-  readonly label: string;
-  readonly detail: string;
-};
-
-type HelpQuote = {
-  readonly text: string;
-  readonly detail: string;
-};
-
-type HelpTopic = {
-  readonly slug: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly body: readonly string[];
-  readonly where: string;
-  readonly quotes?: readonly HelpQuote[];
-  readonly table?: {
-    readonly title: string;
-    readonly intro?: string;
-    readonly rows: readonly HelpFact[];
-  };
-};
+import { getLocale, type Locale } from '../../i18n/locale';
+import { getLoadedHelpContent } from '../../i18n/help/store';
+import type {
+  FaqEntry,
+  GlossaryTerm,
+  HelpContent,
+  HelpTopic,
+  Shortcut,
+} from '../../i18n/help/types';
 
 export const HELP_INDEX_TITLE = 'Help';
 export const HELP_INDEX_SUBTITLE =
@@ -203,22 +189,20 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-const topicBySlug = new Map(HELP_TOPICS.map(topic => [topic.slug, topic]));
-
-export function findHelpTopic(slug: string | undefined): HelpTopic | undefined {
+export function findHelpTopic(
+  slug: string | undefined,
+  locale: Locale = getLocale(),
+): HelpTopic | undefined {
   if (slug === undefined) return undefined;
-  return topicBySlug.get(slug);
+  return getHelpContent(locale).topics.find(topic => topic.slug === slug);
 }
 
-export function relatedHelpTopics(slug: string): HelpTopic[] {
-  return HELP_TOPICS.filter(topic => topic.slug !== slug);
+export function relatedHelpTopics(
+  slug: string,
+  locale: Locale = getLocale(),
+): HelpTopic[] {
+  return getHelpContent(locale).topics.filter(topic => topic.slug !== slug);
 }
-
-type Shortcut = {
-  readonly keys: string;
-  readonly action: string;
-  readonly macNote?: string;
-};
 
 export const KEYBOARD_SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+K / ⌘K', action: 'Open the command palette' },
@@ -228,11 +212,6 @@ export const KEYBOARD_SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Enter', action: 'Run the top-bar search, or confirm the highlighted chain' },
   { keys: 'Enter', action: 'Activate a button-shaped row (labels, anchors, storage keys)' },
 ];
-
-type GlossaryTerm = {
-  readonly term: string;
-  readonly meaning: string;
-};
 
 export const GLOSSARY: readonly GlossaryTerm[] = [
   {
@@ -295,11 +274,6 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   },
 ];
 
-type FaqEntry = {
-  readonly question: string;
-  readonly answer: readonly string[];
-};
-
 export const FAQ: readonly FaqEntry[] = [
   {
     question: 'Do I need the backend?',
@@ -344,3 +318,25 @@ export const FAQ: readonly FaqEntry[] = [
     ],
   },
 ];
+
+const EN_HELP: HelpContent = {
+  indexTitle: HELP_INDEX_TITLE,
+  indexSubtitle: HELP_INDEX_SUBTITLE,
+  sectionDescription: HELP_SECTION_DESCRIPTION,
+  topics: HELP_TOPICS,
+  shortcuts: KEYBOARD_SHORTCUTS,
+  glossary: GLOSSARY,
+  faq: FAQ,
+};
+
+/**
+ * Long-form help content for the active (or explicit) locale. zh-CN content is loaded
+ * together with the zh-CN catalog chunk; until it resolves the English content is used.
+ */
+export function getHelpContent(locale: Locale = getLocale()): HelpContent {
+  if (locale === 'zh-CN') {
+    const zh = getLoadedHelpContent();
+    if (zh !== null) return zh;
+  }
+  return EN_HELP;
+}

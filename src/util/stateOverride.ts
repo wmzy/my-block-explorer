@@ -1,5 +1,6 @@
 import { HEX_ADDRESS_RE } from './address';
 import { isRecord } from './isRecord';
+import { t } from '@/i18n';
 
 export type StateOverrideEntry = {
   balance?: `0x${string}`;
@@ -34,14 +35,20 @@ const parseStorageMap = (
 ): Record<`0x${string}`, `0x${string}`> | null => {
   if (!isRecord(raw)) {
     details.push(
-      `${address}.${field}: must be an object mapping 32-byte slot hex to 32-byte value hex`,
+      t('contractInteract.stateOverride.detail.mapShape', { address, field }),
     );
     return null;
   }
 
   const entries = Object.entries(raw);
   if (entries.length > MAX_SLOTS_PER_MAP) {
-    details.push(`${address}.${field}: too many slots (max ${MAX_SLOTS_PER_MAP})`);
+    details.push(
+      t('contractInteract.stateOverride.detail.tooManySlots', {
+        address,
+        field,
+        max: MAX_SLOTS_PER_MAP,
+      }),
+    );
     return null;
   }
 
@@ -49,12 +56,24 @@ const parseStorageMap = (
   let valid = true;
   for (const [slot, slotValue] of entries) {
     if (!HEX_32_BYTE_RE.test(slot)) {
-      details.push(`${address}.${field}: slot key ${preview(slot)} is not a 32-byte hex value`);
+      details.push(
+        t('contractInteract.stateOverride.detail.badSlotKey', {
+          address,
+          field,
+          preview: preview(slot),
+        }),
+      );
       valid = false;
       continue;
     }
     if (typeof slotValue !== 'string' || !HEX_32_BYTE_RE.test(slotValue)) {
-      details.push(`${address}.${field}[${slot}]: value must be a 32-byte hex value`);
+      details.push(
+        t('contractInteract.stateOverride.detail.badSlotValue', {
+          address,
+          field,
+          slot,
+        }),
+      );
       valid = false;
       continue;
     }
@@ -65,12 +84,20 @@ const parseStorageMap = (
 
 export function parseStateOverride(raw: unknown): StateOverrideParseResult {
   if (!isRecord(raw)) {
-    return { ok: false, details: ['stateOverride: must be an object keyed by address'] };
+    return {
+      ok: false,
+      details: [t('contractInteract.stateOverride.detail.rootShape')],
+    };
   }
 
   const entries = Object.entries(raw);
   if (entries.length > MAX_ADDRESSES) {
-    return { ok: false, details: [`stateOverride: too many addresses (max ${MAX_ADDRESSES})`] };
+    return {
+      ok: false,
+      details: [
+        t('contractInteract.stateOverride.detail.tooManyAddresses', { max: MAX_ADDRESSES }),
+      ],
+    };
   }
 
   const details: string[] = [];
@@ -78,12 +105,14 @@ export function parseStateOverride(raw: unknown): StateOverrideParseResult {
 
   for (const [address, entryRaw] of entries) {
     if (!HEX_ADDRESS_RE.test(address)) {
-      details.push(`stateOverride: address key ${preview(address)} is not a valid hex address`);
+      details.push(
+        t('contractInteract.stateOverride.detail.badAddress', { preview: preview(address) }),
+      );
       continue;
     }
 
     if (!isRecord(entryRaw)) {
-      details.push(`${address}: must be an object`);
+      details.push(t('contractInteract.stateOverride.detail.entryShape', { address }));
       continue;
     }
 
@@ -95,14 +124,16 @@ export function parseStateOverride(raw: unknown): StateOverrideParseResult {
         case 'balance':
         case 'nonce':
           if (typeof fieldValue !== 'string' || !HEX_QUANTITY_RE.test(fieldValue)) {
-            details.push(`${address}.${field}: must be a hex quantity like 0x1 (no leading zeros)`);
+            details.push(
+              t('contractInteract.stateOverride.detail.badQuantity', { address, field }),
+            );
           } else {
             entry[field] = fieldValue as `0x${string}`;
           }
           break;
         case 'code':
           if (typeof fieldValue !== 'string' || !HEX_BYTES_RE.test(fieldValue)) {
-            details.push(`${address}.code: must be even-length hex bytecode of at least one byte`);
+            details.push(t('contractInteract.stateOverride.detail.badCode', { address }));
           } else {
             entry.code = fieldValue as `0x${string}`;
           }
@@ -117,13 +148,13 @@ export function parseStateOverride(raw: unknown): StateOverrideParseResult {
         }
         default:
           details.push(
-            `${address}.${field}: unknown field (expected balance, nonce, code, state, or stateDiff)`,
+            t('contractInteract.stateOverride.detail.unknownField', { address, field }),
           );
       }
     }
 
     if (fields.length === 0) {
-      details.push(`${address}: at least one override field is required`);
+      details.push(t('contractInteract.stateOverride.detail.emptyEntry', { address }));
     } else {
       value[address] = entry;
     }

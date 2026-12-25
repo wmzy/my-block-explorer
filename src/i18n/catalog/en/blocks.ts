@@ -81,6 +81,8 @@ export const blocks = {
     'This block contains no transactions — internal calls only exist inside transactions, so there is nothing to trace.',
   'blocks.internalTxns.fetchingList': 'Fetching the block\'s transaction list...',
   'blocks.internalTxns.fetchListFailed': 'Failed to fetch this block\'s transactions from the RPC.',
+  'blocks.internalTxns.blockTxListUnusable':
+    'the block payload did not carry a usable transaction list',
   'blocks.internalTxns.summary': '{calls} {callUnit} across {txs} {txUnit}',
   'blocks.internalTxns.unit.call.one': 'internal call',
   'blocks.internalTxns.unit.call.other': 'internal calls',

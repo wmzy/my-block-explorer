@@ -33,6 +33,7 @@ import {
   sectionTitle,
 } from './styles';
 import { useDevAction } from './useDevAction';
+import { t, useLocale } from '@/i18n';
 
 type PoolCardProps = {
   chainId: number;
@@ -73,6 +74,7 @@ export function PoolCard({
   onLoad,
   askConfirm,
 }: PoolCardProps) {
+  useLocale();
   const action = useDevAction();
   const [formError, setFormError] = useState<string | null>(null);
   const [dropHash, setDropHash] = useState('');
@@ -81,13 +83,13 @@ export function PoolCard({
   const drop = (tx: DevPoolTx) => {
     const short = formatHash(tx.hash, 10);
     askConfirm({
-      title: 'Drop pending transaction',
-      body: `Remove ${short} (nonce ${tx.nonce}) from the node's pool? The sender can rebroadcast it — nothing is cancelled on chain.`,
-      confirmLabel: 'Drop transaction',
+      title: t('dev.pool.drop.title'),
+      body: t('dev.pool.drop.bodyWithNonce', { short, nonce: tx.nonce }),
+      confirmLabel: t('dev.pool.drop.confirm'),
       action: async () => {
         await action.run(
           () => dropTransaction(chainId, kind, tx.hash),
-          () => `Dropped ${short} from the pool`,
+          () => t('dev.pool.result.dropped', { short }),
           onLoad,
         );
       },
@@ -104,13 +106,13 @@ export function PoolCard({
     const hash = parsed.value;
     const short = formatHash(hash, 10);
     askConfirm({
-      title: 'Drop pending transaction',
-      body: `Remove ${short} from the node's pool? The sender can rebroadcast it — nothing is cancelled on chain.`,
-      confirmLabel: 'Drop transaction',
+      title: t('dev.pool.drop.title'),
+      body: t('dev.pool.drop.body', { short }),
+      confirmLabel: t('dev.pool.drop.confirm'),
       action: async () => {
         const accepted = await action.run(
           () => dropTransaction(chainId, kind, hash),
-          () => `Dropped ${short} from the pool`,
+          () => t('dev.pool.result.dropped', { short }),
           onLoad,
         );
         if (accepted) setDropHash('');
@@ -120,13 +122,15 @@ export function PoolCard({
 
   const submitReplace = async () => {
     if (draft === null) return;
-    const nonce = parseIntegerInput(draft.nonce, 'Nonce', 0);
+    const nonce = parseIntegerInput(draft.nonce, t('dev.label.nonce'), 0);
     if (!nonce.ok) {
       setFormError(nonce.reason);
       return;
     }
     const maxFee =
-      draft.maxFee.trim() === '' ? null : parseWeiAmount(draft.maxFee, 'Max fee per gas');
+      draft.maxFee.trim() === ''
+        ? null
+        : parseWeiAmount(draft.maxFee, t('dev.label.maxFeePerGas'));
     if (maxFee !== null && !maxFee.ok) {
       setFormError(maxFee.reason);
       return;
@@ -134,13 +138,13 @@ export function PoolCard({
     const maxPriority =
       draft.maxPriority.trim() === ''
         ? null
-        : parseWeiAmount(draft.maxPriority, 'Max priority fee per gas');
+        : parseWeiAmount(draft.maxPriority, t('dev.label.maxPriorityFeePerGas'));
     if (maxPriority !== null && !maxPriority.ok) {
       setFormError(maxPriority.reason);
       return;
     }
     if (maxFee === null && maxPriority === null) {
-      setFormError('Enter at least one bumped fee — a replacement has to be priced differently');
+      setFormError(t('dev.pool.error.noFeeBump'));
       return;
     }
     setFormError(null);
@@ -158,7 +162,12 @@ export function PoolCard({
           ...(maxFee === null ? {} : { maxFeePerGas: maxFee.value }),
           ...(maxPriority === null ? {} : { maxPriorityFeePerGas: maxPriority.value }),
         }),
-      txHash => `Replacement for ${short} sent — ${formatHash(txHash, 10)} (nonce ${nonce.value})`,
+      txHash =>
+        t('dev.pool.result.replaced', {
+          short,
+          txHash: formatHash(txHash, 10),
+          nonce: nonce.value,
+        }),
       onLoad,
     );
     if (accepted) setDraft(null);
@@ -174,15 +183,15 @@ export function PoolCard({
       loading={action.busy}
       onClick={() => void onLoad()}
     >
-      Refresh pool
+      {t('dev.pool.refresh')}
     </Button>
   );
 
   return (
     <DevCard
       testId="dev-pool-card"
-      title="Pending pool"
-      description="Transactions waiting on the node. Hardhat does not list its pool — drop by hash still works there."
+      title={t('dev.pool.title')}
+      description={t('dev.pool.description')}
       actions={refreshButton}
     >
       <FormError message={formError} />
@@ -193,11 +202,13 @@ export function PoolCard({
           data-testid="dev-pool-load-error"
           className={cx(noticeBoxError, feedback)}
         >
-          The pending pool could not be read — {poolError}
+          {t('dev.pool.loadError', { error: poolError })}
         </div>
       )}
 
-      {!poolLoaded && poolError === null && <div className={muted}>Pool not loaded yet.</div>}
+      {!poolLoaded && poolError === null && (
+        <div className={muted}>{t('dev.pool.notLoaded')}</div>
+      )}
 
       {pool !== null && pool.supported === false && (
         <div
@@ -205,13 +216,14 @@ export function PoolCard({
           data-testid="dev-pool-unsupported"
           className={cx(noticeBoxError, feedback)}
         >
-          This node does not list its pending pool
-          {pool.reason === undefined ? '' : ` — ${pool.reason}`}. Drop a transaction by hash below.
+          {pool.reason === undefined
+            ? t('dev.pool.unsupported')
+            : t('dev.pool.unsupportedWithReason', { reason: pool.reason })}
         </div>
       )}
 
       {pool !== null && pool.supported && transactions.length === 0 && (
-        <div className={muted}>The pool reports no pending transactions.</div>
+        <div className={muted}>{t('dev.pool.empty')}</div>
       )}
 
       {pool !== null && pool.supported && transactions.length > 0 && (
@@ -223,9 +235,11 @@ export function PoolCard({
               </span>
               <span className={cx(mono, grow)}>
                 {formatAddress(tx.from, 6)} →{' '}
-                {tx.to === null ? 'contract creation' : formatAddress(tx.to, 6)}
+                {tx.to === null
+                  ? t('dev.pool.contractCreation')
+                  : formatAddress(tx.to, 6)}
               </span>
-              <span className={muted}>nonce {tx.nonce}</span>
+              <span className={muted}>{t('dev.row.nonce', { nonce: tx.nonce })}</span>
               <span className={mono}>{formatNativeBalance(tx.valueWei, chainId)}</span>
               <span className={muted}>{tx.status}</span>
               <Button
@@ -235,7 +249,7 @@ export function PoolCard({
                 disabled={action.busy}
                 onClick={() => drop(tx)}
               >
-                Drop
+                {t('dev.pool.dropButton')}
               </Button>
               {tx.to !== null && (
                 <Button
@@ -248,37 +262,36 @@ export function PoolCard({
                     setDraft(openReplaceDraft(tx));
                   }}
                 >
-                  Replace
+                  {t('dev.pool.replaceButton')}
                 </Button>
               )}
               {tx.to === null && (
-                <span className={muted}>contract creation — replace not offered</span>
+                <span className={muted}>{t('dev.pool.replaceNotOffered')}</span>
               )}
               {draft !== null && draft.tx.hash === tx.hash && (
                 <div className={inlineForm} data-testid="dev-replace-form">
                   {tx.maxFeePerGas === undefined && tx.gasPrice !== undefined && (
                     <div className={muted} data-testid="dev-replace-legacy-note">
-                      Legacy-priced transaction (gas price {tx.gasPrice.toString()} wei) — the
-                      replacement is sent as EIP-1559 with the fees below.
+                      {t('dev.pool.legacyNote', { gasPrice: tx.gasPrice.toString() })}
                     </div>
                   )}
                   <div className={formRow}>
                     <DevField
-                      label="Nonce (fixed)"
+                      label={t('dev.pool.nonceFixed')}
                       readOnly
                       value={draft.nonce}
                       onChange={() => undefined}
                       data-testid="dev-replace-nonce"
                     />
                     <DevField
-                      label="Max fee per gas (wei)"
+                      label={t('dev.pool.maxFeeLabel')}
                       inputMode="numeric"
                       value={draft.maxFee}
                       onChange={e => setDraft({ ...draft, maxFee: e.target.value })}
                       data-testid="dev-replace-max-fee"
                     />
                     <DevField
-                      label="Max priority fee per gas (wei)"
+                      label={t('dev.pool.maxPriorityLabel')}
                       inputMode="numeric"
                       value={draft.maxPriority}
                       onChange={e => setDraft({ ...draft, maxPriority: e.target.value })}
@@ -291,7 +304,7 @@ export function PoolCard({
                       disabled={action.busy}
                       onClick={() => void submitReplace()}
                     >
-                      Send replacement
+                      {t('dev.pool.sendReplacement')}
                     </Button>
                     <Button
                       data-testid="dev-replace-cancel"
@@ -299,7 +312,7 @@ export function PoolCard({
                       disabled={action.busy}
                       onClick={() => setDraft(null)}
                     >
-                      Cancel
+                      {t('dev.action.cancel')}
                     </Button>
                   </div>
                 </div>
@@ -310,10 +323,10 @@ export function PoolCard({
       )}
 
       <div className={section}>
-        <h3 className={sectionTitle}>Drop by hash</h3>
+        <h3 className={sectionTitle}>{t('dev.pool.dropByHashSection')}</h3>
         <div className={formRow}>
           <DevField
-            label="Transaction hash"
+            label={t('dev.pool.hashLabel')}
             placeholder="0x…"
             value={dropHash}
             onChange={e => setDropHash(e.target.value)}
@@ -325,7 +338,7 @@ export function PoolCard({
             disabled={action.busy}
             onClick={dropByHash}
           >
-            Drop by hash
+            {t('dev.pool.dropByHashButton')}
           </Button>
         </div>
       </div>

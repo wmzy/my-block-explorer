@@ -27,7 +27,7 @@ import {
 } from '../util/rpcConfigService';
 import { parseBackup, planRestore, type RestorePlan } from '@/util/localBackup';
 import { readStorageItem } from '@/util/storageAccess';
-import { setLocale, t, tPlural, useLocale, type Locale } from '@/i18n';
+import { requestLocale, t, tPlural, useLocale, type Locale } from '@/i18n';
 import { richMessage } from '@/i18n/rich';
 import {
   collectBackupParts,
@@ -1007,7 +1007,11 @@ export default function RpcConfig({ open, onClose, chainId, onConfigSaved }: Pro
               id={languageSelectId}
               data-testid="settings-language-select"
               value={locale}
-              onChange={event => setLocale(event.target.value as Locale)}
+              onChange={event => {
+                void requestLocale(event.target.value as Locale).catch(() => {
+                  toast.danger(t('settings.language.loadFailed'));
+                });
+              }}
             >
               <option value="en">{t('settings.language.en')}</option>
               <option value="zh-CN">{t('settings.language.zhCN')}</option>

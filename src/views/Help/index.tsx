@@ -5,15 +5,10 @@ import TopNavigation from '@/components/TopNavigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { useChainlessNav } from '@/views/chainNav';
-import {
-  FAQ,
-  GLOSSARY,
-  HELP_INDEX_SUBTITLE,
-  HELP_INDEX_TITLE,
-  HELP_TOPICS,
-  KEYBOARD_SHORTCUTS,
-} from './helpContent';
+import { getHelpContent } from './helpContent';
 import { sectionCardStyle, proseParagraph, proseLink } from './helpStyles';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 const topicGrid = css`
   list-style: none;
@@ -137,23 +132,22 @@ const pointerList = css`
 `;
 
 export default function Help() {
+  const locale = useLocale();
+  const content = getHelpContent(locale);
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   return (
     <>
       <TopNavigation currentChainId={navChainId} onChainChange={handleNavChainChange} />
       <PageContainer>
-        <PageHeader title={HELP_INDEX_TITLE} chainInfo={HELP_INDEX_SUBTITLE} />
+        <PageHeader title={content.indexTitle} chainInfo={content.indexSubtitle} />
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Topics</CardTitle>
-            <p className={proseParagraph}>
-              Each topic is its own page, so a specific answer can be linked on its own. Start at the
-              one that matches the question you arrived with.
-            </p>
+            <CardTitle as="h2">{t('help.topics.title')}</CardTitle>
+            <p className={proseParagraph}>{t('help.topics.intro')}</p>
             <ul className={topicGrid}>
-              {HELP_TOPICS.map(topic => (
+              {content.topics.map(topic => (
                 <li key={topic.slug}>
                   <Card className={topicCard}>
                     <CardHeader>
@@ -163,7 +157,7 @@ export default function Help() {
                       <p className={proseParagraph}>{topic.summary}</p>
                       <p className={proseParagraph}>
                         <TypedLink to={`/help/${topic.slug}`} className={topicLink}>
-                          Read &rarr;
+                          {t('help.topics.read')}
                         </TypedLink>
                       </p>
                     </CardContent>
@@ -176,9 +170,9 @@ export default function Help() {
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Keyboard shortcuts</CardTitle>
+            <CardTitle as="h2">{t('help.shortcuts.title')}</CardTitle>
             <ul className={shortcutList}>
-              {KEYBOARD_SHORTCUTS.map(({ keys, action }) => (
+              {content.shortcuts.map(({ keys, action }) => (
                 <li key={`${keys}-${action}`} className={shortcutItem}>
                   <span className={keysStyle}>{keys}</span>
                   <p className={meaningStyle}>{action}</p>
@@ -186,20 +180,22 @@ export default function Help() {
               ))}
             </ul>
             <p className={proseParagraph}>
-              The command palette is hidden on narrow screens. The{' '}
-              <TypedLink to="/tools" className={proseLink}>
-                Tools page
-              </TypedLink>{' '}
-              lists the same destinations as cards you can tap.
+              {richMessage('help.shortcuts.note', {
+                tools: (
+                  <TypedLink to="/tools" className={proseLink}>
+                    {t('help.shortcuts.toolsLink')}
+                  </TypedLink>
+                ),
+              })}
             </p>
           </CardContent>
         </Card>
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Glossary</CardTitle>
+            <CardTitle as="h2">{t('help.glossary.title')}</CardTitle>
             <dl className={definitionList}>
-              {GLOSSARY.map(({ term, meaning }) => (
+              {content.glossary.map(({ term, meaning }) => (
                 <div key={term} className={definitionItem}>
                   <dt className={termStyle}>{term}</dt>
                   <dd className={meaningStyle}>{meaning}</dd>
@@ -211,9 +207,9 @@ export default function Help() {
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Frequently asked</CardTitle>
+            <CardTitle as="h2">{t('help.faq.title')}</CardTitle>
             <ul className={faqList}>
-              {FAQ.map(({ question, answer }) => (
+              {content.faq.map(({ question, answer }) => (
                 <li key={question}>
                   <h3 className={questionStyle}>{question}</h3>
                   {answer.map(paragraph => (
@@ -229,25 +225,30 @@ export default function Help() {
 
         <Card className={sectionCardStyle}>
           <CardContent>
-            <CardTitle as="h2">Two explainers that live elsewhere</CardTitle>
+            <CardTitle as="h2">{t('help.elsewhere.title')}</CardTitle>
             <ul className={pointerList}>
               <li className={answerStyle}>
-                <TypedLink to="/about/coverage" className={proseLink}>
-                  Data coverage
-                </TypedLink>{' '}
-                &mdash; what each coverage badge level means, and why a number here can be smaller
-                than a full indexer&rsquo;s.
+                {richMessage('help.elsewhere.coverage', {
+                  title: (
+                    <TypedLink to="/about/coverage" className={proseLink}>
+                      {t('help.elsewhere.coverageTitle')}
+                    </TypedLink>
+                  ),
+                })}
               </li>
               <li className={answerStyle}>
-                <TypedLink to="/tools" className={proseLink}>
-                  Tools
-                </TypedLink>{' '}
-                &mdash; every tool in one page: chain pages, search, signatures, the SQL console, Ops
-                and backup &amp; restore.
+                {richMessage('help.elsewhere.tools', {
+                  title: (
+                    <TypedLink to="/tools" className={proseLink}>
+                      {t('help.elsewhere.toolsTitle')}
+                    </TypedLink>
+                  ),
+                })}
               </li>
               <li className={answerStyle}>
-                The full documentation (install, configuration, API reference, deployment) lives in
-                the repository&rsquo;s <span>docs/</span> directory, linked from the README.
+                {richMessage('help.elsewhere.docs', {
+                  docs: <span>docs/</span>,
+                })}
               </li>
             </ul>
           </CardContent>

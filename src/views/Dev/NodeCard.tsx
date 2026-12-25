@@ -14,6 +14,7 @@ import { parseIntegerInput } from './devForm';
 import { ActionFeedback, DevCard, DevField, FormError } from './parts';
 import { formRow, mono, section, sectionTitle } from './styles';
 import { useDevAction } from './useDevAction';
+import { t, tPlural, useLocale } from '@/i18n';
 
 type NodeCardProps = {
   chainId: number;
@@ -25,8 +26,6 @@ type NodeCardProps = {
   onChanged: () => Promise<void>;
 };
 
-const UNKNOWN = 'unknown — node does not report it';
-
 export function NodeCard({
   chainId,
   kind,
@@ -36,6 +35,7 @@ export function NodeCard({
   intervalMs,
   onChanged,
 }: NodeCardProps) {
+  useLocale();
   const action = useDevAction();
   const { run } = action;
   const [formError, setFormError] = useState<string | null>(null);
@@ -49,9 +49,18 @@ export function NodeCard({
     if (accepted) await onChanged();
   }
 
-  const automineText = automine === null ? UNKNOWN : automine ? 'enabled' : 'disabled';
+  const automineText =
+    automine === null
+      ? t('dev.node.unknown')
+      : automine
+        ? t('dev.node.automine.enabled')
+        : t('dev.node.automine.disabled');
   const intervalTextual =
-    intervalMs === null ? UNKNOWN : intervalMs === 0 ? 'off' : `every ${intervalMs} ms`;
+    intervalMs === null
+      ? t('dev.node.unknown')
+      : intervalMs === 0
+        ? t('dev.node.interval.off')
+        : t('dev.node.interval.every', { ms: intervalMs });
 
   const toggleAutomine = () => {
     setFormError(null);
@@ -59,12 +68,20 @@ export function NodeCard({
     const next = automine !== true;
     void perform(
       () => setAutomine(chainId, kind, next),
-      () => `Automine ${next ? 'enabled' : 'disabled'} on the node`,
+      () =>
+        next
+          ? t('dev.node.result.automineEnabled')
+          : t('dev.node.result.automineDisabled'),
     );
   };
 
   const mine = () => {
-    const parsed = parseIntegerInput(mineCount, 'Block count', 1, DEV_MAX_MINE_BLOCKS);
+    const parsed = parseIntegerInput(
+      mineCount,
+      t('dev.label.blockCount'),
+      1,
+      DEV_MAX_MINE_BLOCKS,
+    );
     if (!parsed.ok) {
       setFormError(parsed.reason);
       return;
@@ -72,12 +89,12 @@ export function NodeCard({
     setFormError(null);
     void perform(
       () => mineBlocks(chainId, kind, parsed.value),
-      () => `Mined ${parsed.value} block${parsed.value === 1 ? '' : 's'}`,
+      () => tPlural('dev.node.result.mined', parsed.value),
     );
   };
 
   const applyInterval = () => {
-    const parsed = parseIntegerInput(intervalText, 'Interval', 0);
+    const parsed = parseIntegerInput(intervalText, t('dev.label.interval'), 0);
     if (!parsed.ok) {
       setFormError(parsed.reason);
       return;
@@ -87,8 +104,8 @@ export function NodeCard({
       () => setIntervalMining(chainId, kind, parsed.value),
       () =>
         parsed.value === 0
-          ? 'Interval mining set to 0 ms (off)'
-          : `Interval mining set to every ${parsed.value} ms`,
+          ? t('dev.node.result.intervalOff')
+          : t('dev.node.result.intervalSet', { ms: parsed.value }),
     );
   };
 
@@ -96,12 +113,12 @@ export function NodeCard({
     setFormError(null);
     void perform(
       () => setIntervalMining(chainId, kind, null),
-      () => 'Interval mining turned off',
+      () => t('dev.node.result.intervalStopped'),
     );
   };
 
   const increaseTimeBy = () => {
-    const parsed = parseIntegerInput(secondsText, 'Seconds', 1);
+    const parsed = parseIntegerInput(secondsText, t('dev.label.seconds'), 1);
     if (!parsed.ok) {
       setFormError(parsed.reason);
       return;
@@ -109,12 +126,16 @@ export function NodeCard({
     setFormError(null);
     void perform(
       () => increaseTime(chainId, parsed.value),
-      returned => `Time moved forward by ${parsed.value} s — the node returned ${returned}`,
+      returned =>
+        t('dev.node.result.timeMoved', {
+          seconds: parsed.value,
+          returned,
+        }),
     );
   };
 
   const setNextTimestamp = () => {
-    const parsed = parseIntegerInput(timestampText, 'Timestamp', 1);
+    const parsed = parseIntegerInput(timestampText, t('dev.label.timestamp'), 1);
     if (!parsed.ok) {
       setFormError(parsed.reason);
       return;
@@ -122,36 +143,36 @@ export function NodeCard({
     setFormError(null);
     void perform(
       () => setNextBlockTimestamp(chainId, parsed.value),
-      () => `Next block timestamp set to ${parsed.value} (unix seconds)`,
+      () => t('dev.node.result.timestampSet', { value: parsed.value }),
     );
   };
 
   return (
     <DevCard
       testId="dev-node-card"
-      title="Node"
-      description="Mining, clock and automine controls — every action changes the node itself."
+      title={t('dev.node.title')}
+      description={t('dev.node.description')}
     >
       <InfoGrid>
-        <InfoItem label="Kind">
+        <InfoItem label={t('dev.node.kind')}>
           <span className={mono}>{kind}</span>
         </InfoItem>
-        <InfoItem label="Client version">
+        <InfoItem label={t('dev.node.clientVersion')}>
           <span className={mono} data-testid="dev-client-version">
             {clientVersion}
           </span>
         </InfoItem>
-        <InfoItem label="Head block">
+        <InfoItem label={t('dev.node.headBlock')}>
           <span className={mono} data-testid="dev-head">
-            {head === null ? 'not loaded' : `#${head}`}
+            {head === null ? t('dev.node.notLoaded') : `#${head}`}
           </span>
         </InfoItem>
-        <InfoItem label="Automine">
+        <InfoItem label={t('dev.node.automine')}>
           <span className={mono} data-testid="dev-automine-state">
             {automineText}
           </span>
         </InfoItem>
-        <InfoItem label="Interval mining">
+        <InfoItem label={t('dev.node.intervalMining')}>
           <span className={mono} data-testid="dev-interval-state">
             {intervalTextual}
           </span>
@@ -161,7 +182,7 @@ export function NodeCard({
       <FormError message={formError} />
 
       <div className={section}>
-        <h3 className={sectionTitle}>Mining</h3>
+        <h3 className={sectionTitle}>{t('dev.node.section.mining')}</h3>
         <div className={formRow}>
           <Button
             data-testid="dev-automine-toggle"
@@ -169,12 +190,14 @@ export function NodeCard({
             disabled={action.busy}
             onClick={toggleAutomine}
           >
-            {automine === true ? 'Disable automine' : 'Enable automine'}
+            {automine === true
+              ? t('dev.node.disableAutomine')
+              : t('dev.node.enableAutomine')}
           </Button>
         </div>
         <div className={formRow}>
           <DevField
-            label="Blocks to mine"
+            label={t('dev.node.blocksToMine')}
             hint={`1–${DEV_MAX_MINE_BLOCKS}`}
             inputMode="numeric"
             value={mineCount}
@@ -182,20 +205,20 @@ export function NodeCard({
             data-testid="dev-mine-count"
           />
           <Button data-testid="dev-mine-button" disabled={action.busy} onClick={mine}>
-            Mine
+            {t('dev.node.mine')}
           </Button>
         </div>
         <div className={formRow}>
           <DevField
-            label="Interval (ms)"
-            hint="0 stops interval mining; Anvil rounds up to whole seconds"
+            label={t('dev.node.intervalMs')}
+            hint={t('dev.node.intervalHint')}
             inputMode="numeric"
             value={intervalText}
             onChange={e => setIntervalText(e.target.value)}
             data-testid="dev-interval-ms"
           />
           <Button data-testid="dev-set-interval" disabled={action.busy} onClick={applyInterval}>
-            Set interval
+            {t('dev.node.setInterval')}
           </Button>
           <Button
             data-testid="dev-stop-interval"
@@ -203,16 +226,16 @@ export function NodeCard({
             disabled={action.busy}
             onClick={stopInterval}
           >
-            Stop interval
+            {t('dev.node.stopInterval')}
           </Button>
         </div>
       </div>
 
       <div className={section}>
-        <h3 className={sectionTitle}>Time</h3>
+        <h3 className={sectionTitle}>{t('dev.node.section.time')}</h3>
         <div className={formRow}>
           <DevField
-            label="Seconds to add"
+            label={t('dev.node.secondsToAdd')}
             hint="evm_increaseTime"
             inputMode="numeric"
             value={secondsText}
@@ -220,12 +243,12 @@ export function NodeCard({
             data-testid="dev-increase-seconds"
           />
           <Button data-testid="dev-increase-time" disabled={action.busy} onClick={increaseTimeBy}>
-            Increase time
+            {t('dev.node.increaseTime')}
           </Button>
         </div>
         <div className={formRow}>
           <DevField
-            label="Next block timestamp (unix seconds)"
+            label={t('dev.node.nextTimestampLabel')}
             hint="evm_setNextBlockTimestamp"
             inputMode="numeric"
             value={timestampText}
@@ -237,7 +260,7 @@ export function NodeCard({
             disabled={action.busy}
             onClick={setNextTimestamp}
           >
-            Set timestamp
+            {t('dev.node.setTimestamp')}
           </Button>
         </div>
       </div>

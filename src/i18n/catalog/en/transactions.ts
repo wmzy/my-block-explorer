@@ -120,6 +120,8 @@ export const transactions = {
   'transactions.trace.targetNotReported': 'target not reported',
   'transactions.trace.nestedRef': '→ call #{index}',
   'transactions.trace.returns': '→ returns',
+  'transactions.trace.abi.custom': 'custom ABI',
+  'transactions.trace.abi.implementation': 'implementation {address}',
 } as const;
 
 export type TransactionsMessages = typeof transactions;

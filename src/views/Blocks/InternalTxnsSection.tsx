@@ -93,7 +93,7 @@ const fetchBlockTxHashes = async (chainId: number, blockHash: string): Promise<s
   });
   const hashes = extractBlockTxHashes(block);
   if (hashes === null) {
-    throw new Error('the block payload did not carry a usable transaction list');
+    throw new Error(t('blocks.internalTxns.blockTxListUnusable'));
   }
   return hashes;
 };

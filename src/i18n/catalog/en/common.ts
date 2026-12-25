@@ -10,6 +10,7 @@ export const common = {
   'common.copyFailed': 'Copy failed',
   'common.somethingWentWrong': 'Something went wrong',
   'common.unexpectedError': 'An unexpected error occurred.',
+  'common.unknownError': 'Unknown error',
   'common.tryAgain': 'Try again',
   'common.backToChain': 'Back to {chain}',
   'common.chainPageInfo': '{chain} • Chain ID: {id}',

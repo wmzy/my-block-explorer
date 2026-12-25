@@ -8,6 +8,7 @@ import { rateLimitWaitSeconds } from '@/util/adminGate';
 import { ApiError } from '@/util/apiError';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
+import { t, useLocale } from '@/i18n';
 
 const gateCard = css`
   max-width: 640px;
@@ -51,6 +52,7 @@ export function AdminErrorNotice({
   rateCopy: string;
   fallbackCopy: string;
 }) {
+  useLocale();
   if (isBackendUnreachable(error)) {
     return (
       <BackendOfflineState
@@ -63,7 +65,10 @@ export function AdminErrorNotice({
     const wait = rateLimitWaitSeconds(error);
     return (
       <Alert variant="warning">
-        Rate limited — {rateCopy} {wait !== null ? `Retry in ${wait}s.` : error.message}
+        {t('adminConsole.rateLimited', {
+          rateCopy,
+          retry: wait !== null ? t('adminConsole.retryIn', { seconds: wait }) : error.message,
+        })}
       </Alert>
     );
   }

@@ -11,6 +11,7 @@ import { ownResult } from '@/util/useQuery';
 import { formatNumber } from '@/util/format';
 import { chartSkeletonShape, shimmerPulse } from '@/components/ui/skeleton';
 import { formatGwei } from '@/services/gasHistory';
+import { t, tPlural, useLocale } from '@/i18n';
 import {
   CHART_DAY_COUNT,
   gasCoverageLabel,
@@ -43,39 +44,40 @@ const PLOT_BOTTOM = 30;
 const TICK_TEXT_X = 42;
 const TICK_TEXT_Y = 202;
 
-const PAGE_UNAVAILABLE_COPY: Record<ChartsUnavailableReason, string> = {
-  'unsupported-chain': 'Charts unavailable — this chain cannot be reached.',
-  'rpc-error': 'Charts unavailable — the RPC did not answer the block probes.',
-  'method-not-supported':
-    'Charts unavailable — this RPC does not implement the block methods the series needs.',
-  'insufficient-history':
-    'Charts unavailable — fewer than one complete day of blocks is resolvable on this chain yet.',
+const pageUnavailableCopy = (reason: ChartsUnavailableReason): string => {
+  switch (reason) {
+    case 'unsupported-chain':
+      return t('charts.unavailable.unsupportedChain');
+    case 'rpc-error':
+      return t('charts.unavailable.rpcError');
+    case 'method-not-supported':
+      return t('charts.unavailable.methodNotSupported');
+    case 'insufficient-history':
+      return t('charts.unavailable.insufficientHistory');
+  }
 };
 
-const GAS_UNAVAILABLE_COPY: Record<GasChartUnavailableReason, string> = {
-  'rpc-cap':
-    'Fee history unavailable — this RPC refuses fee-history windows even at the minimum size.',
-  'method-not-supported':
-    'Fee history unavailable — this endpoint does not implement eth_feeHistory.',
-  'pre-eip-1559':
-    'Fee history unavailable — no EIP-1559 base-fee data was returned (pre-EIP-1559 chain).',
-  'rpc-error': 'Fee history unavailable — the fee-history requests failed.',
+const gasUnavailableCopy = (reason: GasChartUnavailableReason): string => {
+  switch (reason) {
+    case 'rpc-cap':
+      return t('charts.gas.unavailable.rpcCap');
+    case 'method-not-supported':
+      return t('charts.gas.unavailable.methodNotSupported');
+    case 'pre-eip-1559':
+      return t('charts.gas.unavailable.preEip1559');
+    case 'rpc-error':
+      return t('charts.gas.unavailable.rpcError');
+  }
 };
 
-const TX_UNAVAILABLE_COPY: Record<TxChartUnavailableReason, string> = {
-  'method-not-supported':
-    'Transaction counts unavailable — this endpoint does not implement eth_getBlockTransactionCount.',
-  'rpc-error':
-    'Transaction counts unavailable — too few sampled blocks answered to extrapolate any day.',
+const txUnavailableCopy = (reason: TxChartUnavailableReason): string => {
+  switch (reason) {
+    case 'method-not-supported':
+      return t('charts.tx.unavailable.methodNotSupported');
+    case 'rpc-error':
+      return t('charts.tx.unavailable.rpcError');
+  }
 };
-
-const LABEL_BLOCKS_PER_DAY = 'block numbers at day boundaries — derived from block timestamps';
-const LABEL_BLOCK_TIME = 'day-boundary block numbers — derived from block timestamps';
-const LABEL_GAS_USED = 'sampled: one block per day boundary';
-const PAGE_SAMPLING_NOTE =
-  'Derived from block headers, eth_feeHistory windows, and sampled eth_getBlockTransactionCount probes fetched live from this chain\u2019s RPC — sampled estimates, not an indexer\u2019s full-chain aggregation.';
-const BURNT_FEES_NOTE =
-  'Daily burnt-fee totals are not available without full indexing — they need every block\u2019s base fee \u00d7 gas used, not these samples.';
 
 const samplingNote = css`
   margin: calc(-1 * var(--haze-space-3)) 0 var(--haze-space-4);
@@ -370,17 +372,18 @@ function GasFeesCard({
   snapshot: ChartsSnapshot;
   reason: GasChartUnavailableReason | null;
 }) {
+  useLocale();
   if (snapshot.gasDaily.length === 0) {
     const effective: GasChartUnavailableReason = reason ?? 'rpc-error';
     return (
       <div data-testid="charts-gas-fees">
         <Card>
           <CardHeader>
-            <CardTitle>Gas Prices (daily avg)</CardTitle>
+            <CardTitle>{t('charts.card.gasPrices')}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className={unavailableStyle} data-testid="charts-gas-unavailable">
-              {GAS_UNAVAILABLE_COPY[effective]}
+              {gasUnavailableCopy(effective)}
             </div>
           </CardContent>
         </Card>
@@ -406,8 +409,10 @@ function GasFeesCard({
       <Card>
         <CardHeader>
           <div className={headerRow}>
-            <CardTitle>Gas Prices (daily avg)</CardTitle>
-            <span className={sourceLabel}>daily averages · {coverage}</span>
+            <CardTitle>{t('charts.card.gasPrices')}</CardTitle>
+            <span className={sourceLabel}>
+              {t('charts.gas.source', { coverage: coverage ?? '' })}
+            </span>
           </div>
         </CardHeader>
         <CardContent>
@@ -419,33 +424,39 @@ function GasFeesCard({
               { values: prioritySeries, tone: 'secondary' },
             ]}
             formatValue={value => `${formatGwei(value)} gwei`}
-            ariaLabel="Daily average base fee and priority fee"
+            ariaLabel={t('charts.gas.chartAria')}
           />
           <ChartLegend
             items={[
-              { label: 'Base fee (avg)', tone: 'primary' },
+              { label: t('charts.gas.legendBase'), tone: 'primary' },
               {
                 label:
                   priorityPresent.length > 0
-                    ? 'Priority fee (25th pct reward, avg)'
-                    : 'Priority fee not returned by this RPC',
+                    ? t('charts.gas.legendPriority')
+                    : t('charts.gas.legendPriorityAbsent'),
                 tone: 'secondary',
               },
             ]}
           />
           <p className={summaryRow}>
-            Base fee avg {baseMean !== null ? `${formatGwei(baseMean)} gwei` : '—'}
             {priorityPresent.length > 0 && priorityMean !== null
-              ? ` · Priority avg ${formatGwei(priorityMean)} gwei`
-              : ''}
+              ? t('charts.gas.summaryWithPriority', {
+                  base: baseMean !== null ? `${formatGwei(baseMean)} gwei` : '—',
+                  priority: formatGwei(priorityMean),
+                })
+              : t('charts.gas.summaryBaseOnly', {
+                  base: baseMean !== null ? `${formatGwei(baseMean)} gwei` : '—',
+                })}
           </p>
           {partialDays > 0 && (
             <p className={caveat}>
-              {partialDays} of {snapshot.gasDaily.length} days cover only part of their block span
-              (RPC window limits) — partial days are averaged over the blocks actually returned.
+              {t('charts.gas.partialDays', {
+                partial: partialDays,
+                total: snapshot.gasDaily.length,
+              })}
             </p>
           )}
-          <p className={caveat}>{BURNT_FEES_NOTE}</p>
+          <p className={caveat}>{t('charts.gas.burntFeesNote')}</p>
         </CardContent>
       </Card>
     </div>
@@ -459,17 +470,18 @@ function TxPerDayCard({
   snapshot: ChartsSnapshot;
   reason: TxChartUnavailableReason | null;
 }) {
+  useLocale();
   if (snapshot.txPerDay.length === 0) {
     const effective: TxChartUnavailableReason = reason ?? 'rpc-error';
     return (
       <div data-testid="charts-tx-day">
         <Card>
           <CardHeader>
-            <CardTitle>Transactions per Day (sampled)</CardTitle>
+            <CardTitle>{t('charts.card.txPerDay')}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className={unavailableStyle} data-testid="charts-tx-unavailable">
-              {TX_UNAVAILABLE_COPY[effective]}
+              {txUnavailableCopy(effective)}
             </div>
           </CardContent>
         </Card>
@@ -487,7 +499,7 @@ function TxPerDayCard({
       <Card>
         <CardHeader>
           <div className={headerRow}>
-            <CardTitle>Transactions per Day (sampled)</CardTitle>
+            <CardTitle>{t('charts.card.txPerDay')}</CardTitle>
             <span className={sourceLabel}>{txSamplingLabel(snapshot)}</span>
           </div>
         </CardHeader>
@@ -497,16 +509,20 @@ function TxPerDayCard({
             mode="bars"
             series={[{ values: txSeries, tone: 'primary' }]}
             formatValue={compactTick}
-            ariaLabel="Extrapolated transactions per day from sampled blocks"
+            ariaLabel={t('charts.tx.chartAria')}
           />
           <p className={summaryRow}>
-            {txMean !== null ? `avg ${formatNumber(Math.round(txMean))} tx/day (est.)` : '—'}
+            {txMean !== null
+              ? t('charts.tx.summaryAvg', { count: formatNumber(Math.round(txMean)) })
+              : '—'}
           </p>
           {thinDays > 0 && (
             <p className={caveat}>
-              {thinDays} of {snapshot.txPerDay.length} days rest on fewer than{' '}
-              {snapshot.txSamplesPerDay} sampled blocks (RPC gaps) — extrapolated from the blocks
-              that answered.
+              {t('charts.tx.thinDays', {
+                thin: thinDays,
+                total: snapshot.txPerDay.length,
+                samples: snapshot.txSamplesPerDay,
+              })}
             </p>
           )}
         </CardContent>
@@ -516,6 +532,7 @@ function TxPerDayCard({
 }
 
 export default function ChartsPage() {
+  useLocale();
   const { rawChainId, currentChainId, chainInfo, handleChainChange } = useChainPage('/charts');
 
   if (!chainInfo) {
@@ -533,11 +550,11 @@ export default function ChartsPage() {
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <PageContainer>
         <PageHeader
-          title={`${getChainName(currentChainId)} Charts`}
-          chainInfo={`Chain ID: ${currentChainId}`}
+          title={t('charts.title', { chain: getChainName(currentChainId) })}
+          chainInfo={t('charts.chainInfo', { id: currentChainId })}
         />
 
-        <p className={samplingNote}>{PAGE_SAMPLING_NOTE}</p>
+        <p className={samplingNote}>{t('charts.samplingNote')}</p>
 
         <PageCoverageBadge routePath="/chain/:chainId/charts" />
 
@@ -548,6 +565,7 @@ export default function ChartsPage() {
 }
 
 function ChartsBody({ chainId }: { chainId: number }) {
+  useLocale();
   const feed = useChartStats(chainId);
 
   const own = ownResult(feed.data, { chainId });
@@ -555,11 +573,11 @@ function ChartsBody({ chainId }: { chainId: number }) {
   if (own === undefined && feed.loading) {
     return (
       <div className={cardsGrid}>
-        <ChartSkeletonCard title="Blocks per Day" />
-        <ChartSkeletonCard title="Average Block Time" />
-        <ChartSkeletonCard title="Gas Used (sampled)" />
-        <ChartSkeletonCard title="Gas Prices (daily avg)" />
-        <ChartSkeletonCard title="Transactions per Day (sampled)" />
+        <ChartSkeletonCard title={t('charts.card.blocksPerDay')} />
+        <ChartSkeletonCard title={t('charts.card.blockTime')} />
+        <ChartSkeletonCard title={t('charts.card.gasUsed')} />
+        <ChartSkeletonCard title={t('charts.card.gasPrices')} />
+        <ChartSkeletonCard title={t('charts.card.txPerDay')} />
       </div>
     );
   }
@@ -571,10 +589,10 @@ function ChartsBody({ chainId }: { chainId: number }) {
       <div data-testid="charts-unavailable">
         <Card>
           <CardHeader>
-            <CardTitle>Charts</CardTitle>
+            <CardTitle>{t('charts.card.charts')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className={unavailableStyle}>{PAGE_UNAVAILABLE_COPY[reason]}</div>
+            <div className={unavailableStyle}>{pageUnavailableCopy(reason)}</div>
           </CardContent>
         </Card>
       </div>
@@ -599,6 +617,7 @@ function ChartsCards({
   gasUnavailableReason: GasChartUnavailableReason | null;
   txUnavailableReason: TxChartUnavailableReason | null;
 }) {
+  useLocale();
   const grid = snapshot.gridDayStarts;
   const blocksByDay = useMemo(
     () => new Map(snapshot.blocksPerDay.map(point => [point.dayStart, point.blocks])),
@@ -624,9 +643,9 @@ function ChartsCards({
     <>
       {snapshot.blocksPerDay.length < CHART_DAY_COUNT && (
         <p className={daysNote}>
-          Showing {snapshot.blocksPerDay.length} complete day
-          {snapshot.blocksPerDay.length === 1 ? '' : 's'} — this chain has less than the{' '}
-          {CHART_DAY_COUNT}-day window of resolvable history.
+          {tPlural('charts.daysNote', snapshot.blocksPerDay.length, {
+            window: CHART_DAY_COUNT,
+          })}
         </p>
       )}
       <div className={cardsGrid}>
@@ -634,8 +653,8 @@ function ChartsCards({
           <Card>
             <CardHeader>
               <div className={headerRow}>
-                <CardTitle>Blocks per Day</CardTitle>
-                <span className={sourceLabel}>{LABEL_BLOCKS_PER_DAY}</span>
+                <CardTitle>{t('charts.card.blocksPerDay')}</CardTitle>
+                <span className={sourceLabel}>{t('charts.label.blocksPerDay')}</span>
               </div>
             </CardHeader>
             <CardContent>
@@ -644,11 +663,13 @@ function ChartsCards({
                 mode="bars"
                 series={[{ values: blocksSeries, tone: 'primary' }]}
                 formatValue={compactTick}
-                ariaLabel="Blocks mined per day"
+                ariaLabel={t('charts.blocks.chartAria')}
               />
               <p className={summaryRow}>
                 {blocksMean !== null
-                  ? `avg ${formatNumber(Math.round(blocksMean))} blocks/day`
+                  ? t('charts.blocks.summaryAvg', {
+                      count: formatNumber(Math.round(blocksMean)),
+                    })
                   : '—'}
               </p>
             </CardContent>
@@ -659,8 +680,8 @@ function ChartsCards({
           <Card>
             <CardHeader>
               <div className={headerRow}>
-                <CardTitle>Average Block Time</CardTitle>
-                <span className={sourceLabel}>{LABEL_BLOCK_TIME}</span>
+                <CardTitle>{t('charts.card.blockTime')}</CardTitle>
+                <span className={sourceLabel}>{t('charts.label.blockTime')}</span>
               </div>
             </CardHeader>
             <CardContent>
@@ -668,11 +689,13 @@ function ChartsCards({
                 gridDayStarts={grid}
                 mode="lines"
                 series={[{ values: blockTimeSeries, tone: 'primary' }]}
-                formatValue={value => `${value.toFixed(1)} s`}
-                ariaLabel="Average block time per day"
+                formatValue={value => t('charts.blockTime.tick', { value: value.toFixed(1) })}
+                ariaLabel={t('charts.blockTime.chartAria')}
               />
               <p className={summaryRow}>
-                {blockTimeMean !== null ? `avg ${blockTimeMean.toFixed(2)} s/block` : '—'}
+                {blockTimeMean !== null
+                  ? t('charts.blockTime.summaryAvg', { value: blockTimeMean.toFixed(2) })
+                  : '—'}
               </p>
             </CardContent>
           </Card>
@@ -682,8 +705,8 @@ function ChartsCards({
           <Card>
             <CardHeader>
               <div className={headerRow}>
-                <CardTitle>Gas Used (sampled)</CardTitle>
-                <span className={sourceLabel}>{LABEL_GAS_USED}</span>
+                <CardTitle>{t('charts.card.gasUsed')}</CardTitle>
+                <span className={sourceLabel}>{t('charts.label.gasUsed')}</span>
               </div>
             </CardHeader>
             <CardContent>
@@ -692,11 +715,13 @@ function ChartsCards({
                 mode="bars"
                 series={[{ values: gasUsedSeries, tone: 'primary' }]}
                 formatValue={compactTick}
-                ariaLabel="Gas used by the day-boundary block"
+                ariaLabel={t('charts.gasUsed.chartAria')}
               />
               <p className={summaryRow}>
                 {gasUsedMean !== null
-                  ? `sampled avg ${formatNumber(Math.round(gasUsedMean))} gas/block`
+                  ? t('charts.gasUsed.summaryAvg', {
+                      count: formatNumber(Math.round(gasUsedMean)),
+                    })
                   : '—'}
               </p>
             </CardContent>

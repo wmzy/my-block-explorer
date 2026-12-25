@@ -11,7 +11,7 @@ import { createRpcClient } from '@/util/realTimeData';
 import { getApiBase, onApiBaseChange } from '@/util/apiBase';
 import { isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { ADMIN_TOKEN_REQUIRED_MESSAGE, describeApiError } from '@/util/adminGate';
+import { describeApiError } from '@/util/adminGate';
 import { useLiveBlockEvents, useWatchEvents } from '@/services/liveChain';
 import type { LiveBlockPayload } from '@/types/blockchain';
 import {
@@ -519,7 +519,7 @@ function ServerWatchPanelConnected({ chainId }: { chainId: number }) {
               reason: describeApiError(
                 subs.error,
                 t('home.watch.requestFailed'),
-                ADMIN_TOKEN_REQUIRED_MESSAGE,
+                t('errors.adminTokenRequired'),
               ),
             })}
           </div>

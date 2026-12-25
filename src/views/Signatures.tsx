@@ -19,6 +19,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { useChainlessNav } from '@/views/chainNav';
+import { t, useLocale } from '@/i18n';
 
 export type SignatureQueryClassification =
   | { kind: 'selector'; normalized: string }
@@ -34,8 +35,7 @@ export function classifySignatureQuery(raw: string): SignatureQueryClassificatio
   if (query === '') {
     return {
       kind: 'invalid',
-      reason:
-        'Enter a 4-byte function selector (0x + 8 hex characters) or a 32-byte event topic0 (0x + 64 hex characters).',
+      reason: t('signatures.invalid.empty'),
     };
   }
   if (query.slice(0, 2).toLowerCase() === '0x') {
@@ -43,7 +43,7 @@ export function classifySignatureQuery(raw: string): SignatureQueryClassificatio
     if (!HEX_BODY_RE.test(body)) {
       return {
         kind: 'invalid',
-        reason: `"${query}" has the 0x prefix but contains characters that are not hexadecimal.`,
+        reason: t('signatures.invalid.notHex', { query }),
       };
     }
     if (body.length === 8) {
@@ -54,15 +54,13 @@ export function classifySignatureQuery(raw: string): SignatureQueryClassificatio
     }
     return {
       kind: 'invalid',
-      reason:
-        `"${query}" is ${body.length} hex characters after 0x — a function selector is exactly 8 and an event topic0 exactly 64. ` +
-        'Lengths are strict: zero-padding or truncating a value would name a different selector, so enter the exact-width form.',
+      reason: t('signatures.invalid.wrongLength', { query, length: body.length }),
     };
   }
   if (HEX_BODY_RE.test(query)) {
     return {
       kind: 'invalid',
-      reason: `"${query}" looks like a hex value without its 0x prefix — add it (and mind the exact 8-or-64 length) to look the value up.`,
+      reason: t('signatures.invalid.noPrefix', { query }),
     };
   }
   if (NAME_FRAGMENT_RE.test(query)) {
@@ -70,7 +68,7 @@ export function classifySignatureQuery(raw: string): SignatureQueryClassificatio
   }
   return {
     kind: 'invalid',
-    reason: `"${query}" is neither a 0x-prefixed selector/topic0 nor signature syntax (letters, digits, _ [ ] , ( )).`,
+    reason: t('signatures.invalid.notSyntax', { query }),
   };
 }
 
@@ -226,8 +224,12 @@ function LookupSection({
   onRetryConnection,
   retryConnectionPending,
 }: LookupSectionProps) {
+  useLocale();
   return (
-    <section className={resultsSection} aria-label={`${title} signatures`}>
+    <section
+      className={resultsSection}
+      aria-label={t('signatures.section.aria', { title })}
+    >
       <h2 className={sectionTitle}>{title}</h2>
       {!applicable ? (
         <p className={sectionNote}>{inapplicableNote}</p>
@@ -241,26 +243,20 @@ function LookupSection({
           />
         ) : (
           <ErrorState
-            message={errorMessage(lookup.error, 'Signature lookup failed')}
+            message={errorMessage(lookup.error, t('signatures.error.lookupFailed'))}
             onRetry={() => void lookup.refetch()}
           />
         )
       ) : lookup.status === 'unavailable' ? (
         <div className={unavailableCard} role="status">
-          <p className={unavailableText}>
-            Lookup unavailable right now — the backend could not get an answer from the openchain
-            registry. This is a temporary failure, not a “no match” result.
-          </p>
+          <p className={unavailableText}>{t('signatures.unavailable')}</p>
           <Button variant="outline" size="sm" onClick={() => void lookup.refetch()}>
-            Retry lookup
+            {t('signatures.retryLookup')}
           </Button>
         </div>
       ) : lookup.status === 'miss' ? (
-        <EmptyState message="No match in the openchain registry.">
-          <p className={emptyNote}>
-            The registry is a public submissions database — a miss here is not proof that no
-            signature exists.
-          </p>
+        <EmptyState message={t('signatures.noMatch')}>
+          <p className={emptyNote}>{t('signatures.noMatchNote')}</p>
         </EmptyState>
       ) : lookup.status === 'found' ? (
         <FoundSignatureRows outcome={lookup.outcome} />
@@ -271,6 +267,7 @@ function LookupSection({
 }
 
 export default function SignaturesView() {
+  useLocale();
   const setSearch = useSetSearch(searchSchema);
   const { q: qParam } = useSearch(searchSchema);
 
@@ -304,23 +301,18 @@ export default function SignaturesView() {
     <>
       <TopNavigation currentChainId={navChainId} onChainChange={handleNavChainChange} />
       <PageContainer>
-        <PageHeader
-          title="Signatures"
-          chainInfo="Function selectors and event topic0 hashes resolved against the openchain
-            signature registry through this explorer's backend cache. Not chain-scoped — a
-            selector hashes the same canonical text on every chain."
-        />
+        <PageHeader title={t('signatures.title')} chainInfo={t('signatures.pageInfo')} />
 
         <PageCoverageBadge routePath="/signatures" />
 
         <div className={toolbar}>
           <div className={queryBox}>
             <Input
-              placeholder="Function selector (0x + 8 hex) or event topic0 (0x + 64 hex)"
+              placeholder={t('signatures.placeholder')}
               value={qFilter.control}
               onKeyDown={handleInputKeyDown}
               spellCheck={false}
-              aria-label="Signature lookup query"
+              aria-label={t('signatures.queryAria')}
             />
           </div>
           <Button
@@ -329,20 +321,14 @@ export default function SignaturesView() {
             onClick={() => qFilter.commit(qFilter.value.trim())}
             disabled={!canSubmit}
           >
-            Look up
+            {t('signatures.lookUp')}
           </Button>
         </div>
 
-        <p className={dataSourceNote}>
-          Sourced from the openchain signature registry (public submissions — a miss is not proof no
-          signature exists). Lookups are not recorded in search history.
-        </p>
+        <p className={dataSourceNote}>{t('signatures.dataSourceNote')}</p>
 
         {classification === null && (
-          <p className={idleHint}>
-            Enter a function selector or an event topic0 to resolve it. The events table’s “Look up
-            topic0” chips link here pre-filled.
-          </p>
+          <p className={idleHint}>{t('signatures.idleHint')}</p>
         )}
 
         {classification?.kind === 'invalid' && (
@@ -350,27 +336,23 @@ export default function SignaturesView() {
         )}
 
         {classification?.kind === 'name' && (
-          <p className={guidanceCard}>
-            Name search needs an exact signature — enter a 4-byte selector or 32-byte topic0. This
-            explorer’s backend resolves exact selectors only; it cannot search the registry by name
-            fragment.
-          </p>
+          <p className={guidanceCard}>{t('signatures.nameGuidance')}</p>
         )}
 
         {classification !== null && lookupSelector !== undefined && (
           <>
             <LookupSection
-              title="Functions"
+              title={t('signatures.section.functions')}
               applicable={classification.kind === 'selector'}
-              inapplicableNote="This query is an event topic0 — function selectors (0x + 8 hex characters) resolve here."
+              inapplicableNote={t('signatures.inapplicable.topic0')}
               lookup={lookup}
               onRetryConnection={() => void handleRetryConnection()}
               retryConnectionPending={retryingConnection}
             />
             <LookupSection
-              title="Events"
+              title={t('signatures.section.events')}
               applicable={classification.kind === 'topic0'}
-              inapplicableNote="This query is a function selector — event topic0 hashes (0x + 64 hex characters) resolve here."
+              inapplicableNote={t('signatures.inapplicable.selector')}
               lookup={lookup}
               onRetryConnection={() => void handleRetryConnection()}
               retryConnectionPending={retryingConnection}

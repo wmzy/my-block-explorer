@@ -427,7 +427,7 @@ describe('DeepScan ETA and live language switching', () => {
 
     act(() => setLocale('zh-CN'));
     expect(screen.getByTestId('deep-scan-eta').textContent).toBe(
-      '预计剩余 ~9s（基于抽样速率 3333.3 区块/秒）',
+      '预计剩余 ~9 秒（基于抽样速率 3333.3 区块/秒）',
     );
     expect(screen.getByTestId('deep-scan-status').textContent).toContain(
       '运行中——正在向前遍历并验证余额检查点',

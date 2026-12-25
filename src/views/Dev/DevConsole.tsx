@@ -26,6 +26,8 @@ import { PoolCard } from './PoolCard';
 import { ResetCard } from './ResetCard';
 import { SnapshotsCard } from './SnapshotsCard';
 import { consoleGrid, feedback, loadError, muted } from './styles';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 type SnapshotList = { snapshots: DevSnapshot[]; error: string | null };
 
@@ -34,7 +36,7 @@ const readSnapshotList = (chainId: number): SnapshotList => {
   try {
     return { snapshots: readSnapshots(chainId), error: null };
   } catch (error) {
-    return { snapshots: [], error: errorMessage(error, 'Unknown error') };
+    return { snapshots: [], error: errorMessage(error, t('common.unknownError')) };
   }
 };
 
@@ -50,6 +52,7 @@ export function DevConsole({ chainId }: { chainId: number }) {
 }
 
 function ProbeSession({ chainId, onRetry }: { chainId: number; onRetry: () => void }) {
+  useLocale();
   const [probe, setProbe] = useState<DevNodeProbe | null>(null);
 
   useEffect(() => {
@@ -57,7 +60,7 @@ function ProbeSession({ chainId, onRetry }: { chainId: number; onRetry: () => vo
     void probeDevNode(chainId)
       .catch((error: unknown): DevNodeProbe => ({
         status: 'error',
-        message: errorMessage(error, 'Unknown error'),
+        message: errorMessage(error, t('common.unknownError')),
         chainId,
       }))
       .then(result => {
@@ -71,7 +74,7 @@ function ProbeSession({ chainId, onRetry }: { chainId: number; onRetry: () => vo
   if (probe === null) {
     return (
       <p className={muted} data-testid="dev-probe-checking">
-        Checking whether this chain&apos;s RPC is a local dev node…
+        {t('dev.probe.checking')}
       </p>
     );
   }
@@ -80,14 +83,14 @@ function ProbeSession({ chainId, onRetry }: { chainId: number; onRetry: () => vo
     return (
       <DevCard
         testId="dev-probe-error"
-        title="Dev node probe failed"
-        description="The RPC endpoint did not answer the probe."
+        title={t('dev.probe.failedTitle')}
+        description={t('dev.probe.failedDescription')}
       >
         <p role="alert" data-testid="dev-probe-message">
           {probe.message}
         </p>
         <Button data-testid="dev-probe-retry" variant="secondary" onClick={onRetry}>
-          Retry
+          {t('common.retry')}
         </Button>
       </DevCard>
     );
@@ -97,21 +100,22 @@ function ProbeSession({ chainId, onRetry }: { chainId: number; onRetry: () => vo
     return (
       <DevCard
         testId="dev-not-dev-node"
-        title="Not a local dev node"
-        description="This chain's RPC is not an Anvil or Hardhat node, so there is nothing to control here."
+        title={t('dev.notDev.title')}
+        description={t('dev.notDev.description')}
       >
         <p>
-          Client version:{' '}
+          {t('dev.notDev.clientVersion')}{' '}
           <code className={muted} data-testid="dev-client-version">
-            {probe.clientVersion ?? 'not reported'}
+            {probe.clientVersion ?? t('dev.notDev.notReported')}
           </code>
         </p>
         <p>
-          To use this console, point the chain&apos;s RPC at a local dev node — for example Anvil on{' '}
-          <code className={muted}>http://127.0.0.1:8545</code> — then check again.
+          {richMessage('dev.notDev.howTo', {
+            url: <code className={muted}>http://127.0.0.1:8545</code>,
+          })}
         </p>
         <Button data-testid="dev-probe-retry" variant="secondary" onClick={onRetry}>
-          Check again
+          {t('dev.notDev.checkAgain')}
         </Button>
       </DevCard>
     );
@@ -129,6 +133,7 @@ function DevWorkspace({
   kind: DevNodeKind;
   clientVersion: string;
 }) {
+  useLocale();
   const [head, setHead] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<DevAccount[] | null>(null);
   const [automine, setAutomine] = useState<boolean | null>(null);
@@ -161,28 +166,33 @@ function DevWorkspace({
     refreshInFlight.current = true;
     setRefreshing(true);
     const failures: string[] = [];
-    const attempt = async (label: string, task: () => Promise<void>) => {
+    const attempt = async (section: string, task: () => Promise<void>) => {
       try {
         await task();
       } catch (error) {
-        failures.push(`${label}: ${errorMessage(error, 'Unknown error')}`);
+        failures.push(
+          t('dev.load.failure', {
+            section,
+            error: errorMessage(error, t('common.unknownError')),
+          }),
+        );
       }
     };
     try {
       await Promise.all([
-        attempt('head', async () => {
+        attempt(t('dev.section.head'), async () => {
           const value = await fetchDevHead(chainId);
           if (mounted.current) setHead(value);
         }),
-        attempt('accounts', async () => {
+        attempt(t('dev.section.accounts'), async () => {
           const value = await fetchDevAccounts(chainId);
           if (mounted.current) setAccounts(value);
         }),
-        attempt('automine', async () => {
+        attempt(t('dev.section.automine'), async () => {
           const value = await getAutomine(chainId, kind);
           if (mounted.current) setAutomine(value);
         }),
-        attempt('interval mining', async () => {
+        attempt(t('dev.section.intervalMining'), async () => {
           const value = await getIntervalMining(chainId, kind);
           if (mounted.current) setIntervalMs(value);
         }),
@@ -209,7 +219,7 @@ function DevWorkspace({
     } catch (error) {
       if (!mounted.current) return;
       setPool(null);
-      setPoolError(errorMessage(error, 'Unknown error'));
+      setPoolError(errorMessage(error, t('common.unknownError')));
     } finally {
       poolLoadedRef.current = true;
       if (mounted.current) setPoolLoaded(true);
@@ -250,7 +260,7 @@ function DevWorkspace({
           data-testid="dev-load-error"
           className={cx(noticeBoxError, feedback, loadError)}
         >
-          <span>Some node data could not be read — {refreshError}</span>
+          <span>{t('dev.load.banner', { errors: refreshError })}</span>
           <Button
             data-testid="dev-load-retry"
             variant="secondary"
@@ -258,7 +268,7 @@ function DevWorkspace({
             disabled={refreshing}
             onClick={() => void refresh()}
           >
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       )}

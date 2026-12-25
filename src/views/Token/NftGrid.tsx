@@ -14,6 +14,7 @@ import { formatNumber, shortTokenId } from '@/util/format';
 import { shimmerPulse } from '@/components/ui/skeleton';
 import { NFT_ITEMS_LIMIT, type NftItem } from './nftItems';
 import { NftThumb } from '@/components/ui/NftThumb';
+import { t, useLocale } from '@/i18n';
 
 type NftGridProps = {
   chainId: number;
@@ -151,6 +152,7 @@ type NftTileProps = {
 };
 
 function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
+  useLocale();
   const copyFeedback = useCopyFeedback();
 
   const copyId = () => {
@@ -168,8 +170,8 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
       data-testid="nft-item-tile"
       data-token-id={item.tokenId}
       data-standard={item.standard}
-      title={`token id ${item.tokenId} — click to copy the id`}
-      aria-label={`token id ${item.tokenId}, copy the id`}
+      title={t('token.nft.tileTitle', { id: item.tokenId })}
+      aria-label={t('token.nft.tileAria', { id: item.tokenId })}
       onClick={copyId}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -184,7 +186,7 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
         <>
           <NftThumb
             src={outcome.image}
-            alt={outcome.name ?? `token ${item.tokenId}`}
+            alt={outcome.name ?? t('token.nft.altFallback', { id: item.tokenId })}
             className={tileImage}
             placeholderClassName={tileImagePlaceholder}
             iconSize={24}
@@ -200,17 +202,17 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
         <span
           className={tileChip}
           data-testid="nft-tile-chip-none"
-          title="the contract has no resolvable metadata URI for this token id"
+          title={t('token.nft.noMetadataTitle')}
         >
-          no metadata
+          {t('token.nft.noMetadata')}
         </span>
       ) : (
         <span
           className={tileChip}
           data-testid="nft-tile-chip-unavailable"
-          title="metadata could not be fetched (transport failure) — retryable"
+          title={t('token.nft.unavailableTitle')}
         >
-          metadata unavailable
+          {t('token.nft.unavailable')}
         </span>
       )}
 
@@ -225,7 +227,7 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
             onRetry({ contract, tokenId: item.tokenId, standard: item.standard });
           }}
         >
-          {retrying ? 'retrying…' : 'retry'}
+          {retrying ? t('token.nft.retrying') : t('token.nft.retry')}
         </button>
       )}
 
@@ -243,15 +245,15 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
           <span
             className={cx(tileAmount, tileBurned)}
             data-testid="nft-tile-burned"
-            title="more units burned than minted within the scanned window — net floored at 0"
+            title={t('token.nft.burnedTitle')}
           >
-            burned
+            {t('token.nft.burned')}
           </span>
         ) : (
           <span
             className={tileAmount}
             data-testid="nft-tile-amount"
-            title="net units minted within the scanned window (mints minus burns)"
+            title={t('token.nft.amountTitle')}
           >
             × {formatNumber(item.amount)}
           </span>
@@ -263,6 +265,7 @@ function NftTile({ item, contract, outcome, onRetry, retrying }: NftTileProps) {
 const UNAVAILABLE_OUTCOME: NftMetadataOutcome = Object.freeze({ status: 'unavailable' });
 
 export default function NftGrid({ chainId, contract, items }: NftGridProps) {
+  useLocale();
   const metadataItems = useMemo<NftMetadataItem[]>(
     () => items.map(item => ({ contract, tokenId: item.tokenId, standard: item.standard })),
     [items, contract],
@@ -293,7 +296,7 @@ export default function NftGrid({ chainId, contract, items }: NftGridProps) {
   return (
     <Card className={sectionMargin}>
       <CardHeader>
-        <CardTitle>Items (discovered)</CardTitle>
+        <CardTitle>{t('token.nft.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className={tileGrid}>
@@ -312,8 +315,7 @@ export default function NftGrid({ chainId, contract, items }: NftGridProps) {
           })}
         </div>
         <p className={caveat} data-testid="nft-items-caveat">
-          Showing up to {NFT_ITEMS_LIMIT} items discovered from scanned transfers — not the full
-          collection supply.
+          {t('token.nft.caveat', { limit: NFT_ITEMS_LIMIT })}
         </p>
       </CardContent>
     </Card>

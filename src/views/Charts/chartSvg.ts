@@ -1,3 +1,5 @@
+import { getLocale } from '@/i18n';
+
 export type GappedSeries = ReadonlyArray<number | null>;
 
 export function seriesExtent(series: readonly GappedSeries[]): { min: number; max: number } | null {
@@ -131,7 +133,7 @@ export function dayTickPositions(dayCount: number, maxTicks = 5): number[] {
 }
 
 export function formatDayTick(dayStart: number): string {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US', {
     month: 'short',
     day: 'numeric',
     timeZone: 'UTC',

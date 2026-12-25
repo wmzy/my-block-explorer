@@ -1,5 +1,6 @@
 import type { CallTraceNode } from '@/util/traceFormat';
 import { formatNumber } from '@/util/format';
+import { t, tPlural } from '@/i18n';
 import { runBoundedPool } from '@/util/boundedPool';
 
 export type InternalTxRow = {
@@ -163,8 +164,20 @@ export const onlyUnsupported = (
   failedTxs: readonly FailedTraceTx[],
 ): boolean => traced.length === 0 && failedTxs.some(f => f.unsupported);
 
-export function tracedSummary(rowCount: number, rowNoun: string, tracedCount: number): string {
-  return `${pluralize(rowCount, rowNoun)} across ${pluralize(tracedCount, 'traced transaction')}`;
+export function internalTxSummary(aggregate: InternalTxAggregate): string {
+  return t('addressActivity.internalTxns.summary', {
+    rows: formatNumber(aggregate.rows.length),
+    rowUnit: tPlural('addressActivity.internalTxns.unit.internalTransfer', aggregate.rows.length),
+    traced: formatNumber(aggregate.tracedCount),
+    txUnit: tPlural('addressActivity.internalTxns.unit.tracedTx', aggregate.tracedCount),
+  });
+}
+
+export function tracedScopeLabel(tracedCount: number, page: number): string {
+  const count = formatNumber(tracedCount);
+  return page > 1
+    ? t('addressActivity.internalTxns.scope.page', { count, page: formatNumber(page) })
+    : t('addressActivity.internalTxns.scope.first', { count });
 }
 
 export function aggregateInternalTxns(
@@ -192,20 +205,6 @@ export function aggregateInternalTxns(
     tracedCount: traced.length,
     unsupported: onlyUnsupported(traced, failedTxs),
   };
-}
-
-const pluralize = (count: number, singular: string): string =>
-  `${formatNumber(count)} ${singular}${count === 1 ? '' : 's'}`;
-
-export function internalTxSummary(aggregate: InternalTxAggregate): string {
-  return tracedSummary(aggregate.rows.length, 'internal transfer', aggregate.tracedCount);
-}
-
-export function tracedScopeLabel(tracedCount: number, page: number): string {
-  const count = formatNumber(tracedCount);
-  return page > 1
-    ? `Traced ${count} discovered transactions (page ${formatNumber(page)} of the discovered set)`
-    : `Traced the first ${count} discovered transactions`;
 }
 
 export const TRACE_CONCURRENCY = 4;

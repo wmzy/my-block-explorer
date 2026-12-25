@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/util/errorHandler';
+import { t } from '@/i18n';
 
 type DevActionState = { busy: boolean; result: string | null; error: string | null };
 
@@ -45,7 +46,11 @@ export function useDevAction(): DevAction {
         return true;
       } catch (error) {
         if (mounted.current) {
-          setState({ busy: false, result: null, error: errorMessage(error, 'Unknown error') });
+          setState({
+            busy: false,
+            result: null,
+            error: errorMessage(error, t('common.unknownError')),
+          });
         }
         return false;
       } finally {

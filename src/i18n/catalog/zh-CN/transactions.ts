@@ -104,4 +104,6 @@ export const transactions: { [K in keyof TransactionsMessages]: string } = {
   'transactions.trace.targetNotReported': '未报告目标',
   'transactions.trace.nestedRef': '→ 调用 #{index}',
   'transactions.trace.returns': '→ 返回',
+  'transactions.trace.abi.custom': '自定义 ABI',
+  'transactions.trace.abi.implementation': '实现合约 {address}',
 };

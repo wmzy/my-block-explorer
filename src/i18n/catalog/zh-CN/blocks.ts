@@ -74,6 +74,7 @@ export const blocks: { [K in keyof BlocksMessages]: string } = {
   'blocks.internalTxns.zeroTxs': '该区块不含交易——内部调用只存在于交易内部，因此没有可追踪的内容。',
   'blocks.internalTxns.fetchingList': '正在获取该区块的交易列表…',
   'blocks.internalTxns.fetchListFailed': '从 RPC 获取该区块的交易失败。',
+  'blocks.internalTxns.blockTxListUnusable': '区块载荷未携带可用的交易列表',
   'blocks.internalTxns.summary': '{calls} {callUnit}，来自 {txs} {txUnit}',
   'blocks.internalTxns.unit.call.one': '个内部调用',
   'blocks.internalTxns.unit.call.other': '个内部调用',

@@ -197,6 +197,7 @@ export const txCards: { [K in keyof TxCardsMessages]: string } = {
   'txCards.opcode.frame.disassemblyEmpty': '在已分析的步骤范围内，此帧没有已执行的指令。',
   'txCards.opcode.frame.showingInstructions': '显示 {total} 条指令中的 {shown} 条',
   'txCards.opcode.frame.truncatedTitle': 'PUSH 立即数被代码末尾截断。',
+  'txCards.opcode.frame.undefinedOpcode': '未定义的操作码。',
   'txCards.opcode.frame.instructionTitleTruncated': '{description} {note}',
 
   // Token transfers card.

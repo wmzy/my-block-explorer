@@ -8,6 +8,7 @@ import { PageContainer, PageHeader } from '@/components/ui/PageLayout';
 import { getChainName } from '@/config/chains';
 import { readRememberedChainId } from '@/views/Home/Landing';
 import { useChainlessNav } from '@/views/chainNav';
+import { t, useLocale } from '@/i18n';
 
 export type ToolCard = {
   id: string;
@@ -19,18 +20,23 @@ export type ToolCard = {
   unavailableNote?: string;
 };
 
-export const NO_CHAIN_REMEMBERED_NOTE =
-  'No chain remembered yet — open any chain page first, then this card links there.';
+function noChainRememberedNote(): string {
+  return t('tools.noChainRemembered');
+}
 
 export function buildToolCards(
   rememberedChainId: number | undefined,
   chainName: string | undefined,
 ): ToolCard[] {
   const chainPrefix = rememberedChainId === undefined ? null : `/chain/${rememberedChainId}`;
-  const scopeNote =
+  const chainLabel =
     rememberedChainId === undefined
       ? undefined
-      : `${chainName ?? `Chain ${rememberedChainId}`} · remembered chain`;
+      : (chainName ?? t('tools.chainFallback', { id: rememberedChainId }));
+  const scopeNote =
+    rememberedChainId === undefined || chainLabel === undefined
+      ? undefined
+      : t('tools.scopeNote', { chain: chainLabel });
 
   const chainCard = (id: string, suffix: string, title: string, description: string): ToolCard => ({
     id,
@@ -39,105 +45,104 @@ export function buildToolCards(
     href: chainPrefix === null ? null : `${chainPrefix}${suffix}`,
     admin: false,
     scopeNote,
-    unavailableNote: chainPrefix === null ? NO_CHAIN_REMEMBERED_NOTE : undefined,
+    unavailableNote: chainPrefix === null ? noChainRememberedNote() : undefined,
   });
 
   return [
-    chainCard('blocks', '/blocks', 'Blocks', 'Recent blocks with finality labels and details.'),
+    chainCard(
+      'blocks',
+      '/blocks',
+      t('tools.card.blocks.title'),
+      t('tools.card.blocks.description'),
+    ),
     chainCard(
       'transactions',
       '/transactions',
-      'Transactions',
-      'Latest transactions with decoded method names.',
+      t('tools.card.transactions.title'),
+      t('tools.card.transactions.description'),
     ),
     chainCard(
       'pending',
       '/pending',
-      'Pending',
-      'The node\'s own pending pool (txpool) — live RPC, honest unsupported state when the node keeps it private.',
+      t('tools.card.pending.title'),
+      t('tools.card.pending.description'),
     ),
     chainCard(
       'broadcast',
       '/broadcast',
-      'Broadcast',
-      'Publish a locally signed raw transaction through the RPC this explorer uses for the chain, with a pre-flight decode.',
+      t('tools.card.broadcast.title'),
+      t('tools.card.broadcast.description'),
     ),
     chainCard(
       'contracts',
       '/contracts',
-      'Contracts',
-      'Directory of contracts cached by this explorer — verified sources, storage layouts, event indexing.',
+      t('tools.card.contracts.title'),
+      t('tools.card.contracts.description'),
     ),
     chainCard(
       'tokens',
       '/tokens',
-      'Tokens',
-      'Known tokens plus tokens opened in this browser, priced where DefiLlama resolves them.',
+      t('tools.card.tokens.title'),
+      t('tools.card.tokens.description'),
     ),
     chainCard(
       'charts',
       '/charts',
-      'Charts',
-      'Daily charts sampled client-side from RPC — the page labels its own sampling basis.',
+      t('tools.card.charts.title'),
+      t('tools.card.charts.description'),
     ),
     chainCard(
       'watchlist',
       '',
-      'Watchlist',
-      'Saved addresses with live activity and optional webhook delivery — the watchlist section on the chain home page.',
+      t('tools.card.watchlist.title'),
+      t('tools.card.watchlist.description'),
     ),
     {
       id: 'search',
-      title: 'Search',
-      description:
-        'Cross-chain search through the backend index: addresses, blocks, transactions, tokens.',
+      title: t('tools.card.search.title'),
+      description: t('tools.card.search.description'),
       href: '/search',
       admin: false,
     },
     {
       id: 'signatures',
-      title: 'Signatures',
-      description: 'Resolve function selectors and event topic0 hashes (openchain-backed lookup).',
+      title: t('tools.card.signatures.title'),
+      description: t('tools.card.signatures.description'),
       href: '/signatures',
       admin: false,
     },
     {
       id: 'coverage',
-      title: 'Coverage legend',
-      description:
-        'What the live / cached-immutable / discovered / sampled chips on every page mean.',
+      title: t('tools.card.coverage.title'),
+      description: t('tools.card.coverage.description'),
       href: '/about/coverage',
       admin: false,
     },
     {
       id: 'help',
-      title: 'Help',
-      description:
-        'How this explorer works and what its data means — getting started, navigation and shortcuts, addresses, contracts, tokens, storage, RPC settings, a glossary and an FAQ.',
+      title: t('tools.card.help.title'),
+      description: t('tools.card.help.description'),
       href: '/help',
       admin: false,
     },
     {
       id: 'sql',
-      title: 'SQL console',
-      description:
-        'Read-only, admin-gated queries against the explorer\'s main DuckDB (every chain\'s indexed rows). Not chain-scoped.',
+      title: t('tools.card.sql.title'),
+      description: t('tools.card.sql.description'),
       href: '/sql',
       admin: true,
     },
     {
       id: 'ops',
-      title: 'Ops',
-      description:
-        'Operator dashboard: storage sizes, indexing/watch/deep-scan status, rate limits and backup guidance. Opt-in admin tier.',
+      title: t('tools.card.ops.title'),
+      description: t('tools.card.ops.description'),
       href: '/ops',
       admin: true,
     },
     {
       id: 'backup',
-      title: 'Backup & restore',
-      description:
-        'Lives in the settings modal — open the ⚙️ RPC button in the top bar; backup & restore is a tab there. It is not a separate page.',
+      title: t('tools.card.backup.title'),
+      description: t('tools.card.backup.description'),
       href: null,
       admin: false,
     },
@@ -200,6 +205,7 @@ const paletteHint = css`
 `;
 
 export default function Tools() {
+  useLocale();
   const remembered = readRememberedChainId();
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
@@ -213,13 +219,10 @@ export default function Tools() {
       <TopNavigation currentChainId={navChainId} onChainChange={handleNavChainChange} />
       <PageContainer>
         <PageHeader
-          title="Tools"
-          chainInfo="Every tool in this explorer on one page. Chain tools follow the chain you were browsing; admin tools are marked with a chip."
+          title={t('tools.pageTitle')}
+          chainInfo={t('tools.pageInfo')}
         />
-        <p className={paletteHint}>
-          On a keyboard? Press Ctrl/Cmd+K anywhere for the command palette — the cards below are the
-          full list and the touch-friendly way in.
-        </p>
+        <p className={paletteHint}>{t('tools.paletteHint')}</p>
         <div className={grid}>
           {cards.map(card => (
             <Card key={card.id} className={cardStyle}>
@@ -228,7 +231,7 @@ export default function Tools() {
                   <CardTitle>{card.title}</CardTitle>
                   {card.admin && (
                     <Badge variant="default" size="sm">
-                      admin
+                      {t('tools.adminBadge')}
                     </Badge>
                   )}
                 </div>
@@ -243,16 +246,14 @@ export default function Tools() {
                     <TypedLink
                       to={card.href}
                       className={openLink}
-                      aria-label={`Open ${card.title}`}
+                      aria-label={t('tools.openAria', { title: card.title })}
                     >
-                      Open →
+                      {t('tools.open')}
                     </TypedLink>
                   ) : card.unavailableNote !== undefined ? (
                     <div className={unavailableNoteStyle}>{card.unavailableNote}</div>
                   ) : (
-                    <div className={infoNoteStyle}>
-                      No separate page — see the description above for where this lives.
-                    </div>
+                    <div className={infoNoteStyle}>{t('tools.inPageNote')}</div>
                   )}
                 </div>
               </CardContent>

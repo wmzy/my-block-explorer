@@ -3,7 +3,10 @@ import { screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { renderAt } from './pages/helpers/testBed';
 import './pages/helpers/topNavigationMock';
-import ToolsPage, { buildToolCards, NO_CHAIN_REMEMBERED_NOTE } from '@/views/Tools';
+import ToolsPage, { buildToolCards } from '@/views/Tools';
+
+const NO_CHAIN_REMEMBERED_NOTE =
+  'No chain remembered yet — open any chain page first, then this card links there.';
 
 const { mockReadRememberedChainId } = vi.hoisted(() => ({
   mockReadRememberedChainId: vi.fn<() => number | undefined>(),

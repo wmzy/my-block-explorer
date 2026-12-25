@@ -21,6 +21,7 @@ import { readStorageItem, writeStorageItem } from '@/util/storageAccess';
 import { SQL_CONSOLE_STORAGE_KEY } from '@/util/storageKeys';
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
+import { t, tPlural, useLocale } from '@/i18n';
 
 export { SQL_CONSOLE_STORAGE_KEY as SQL_HISTORY_KEY };
 export const SQL_HISTORY_MAX = 10;
@@ -225,41 +226,40 @@ const cellStyle = css`
 `;
 
 function SqlGateCard({ gate }: { gate: SqlAdminGate }) {
+  useLocale();
   return (
-    <AdminGateCard title="SQL console is locked — admin token required.">
+    <AdminGateCard title={t('sql.gate.title')}>
       <p className={gateText}>
         {gate === 'unconfigured'
-          ? 'This backend has no ADMIN_TOKEN configured, so it rejects every SQL console request by design (the console executes raw SQL and fails closed). Start the server with a token set — for example:'
-          : 'This backend requires an admin token, and this browser has none (or a wrong one) stored. Open the settings dialog (⚙️ RPC, top right), enter the server\u2019s ADMIN_TOKEN in the Admin token section, and save.'}
+          ? t('sql.gate.unconfigured')
+          : t('sql.gate.unauthorized')}
       </p>
       {gate === 'unconfigured' && (
         <code className={gateCode}>ADMIN_TOKEN=your-local-secret pnpm dev:server</code>
       )}
       <p className={gateText}>
         {gate === 'unconfigured'
-          ? 'Then store the same token in this browser via ⚙️ RPC → Admin token, reload this page, and the console unlocks.'
-          : 'The token is stored in this browser only and is sent as the x-admin-token header on every console request.'}
+          ? t('sql.gate.unconfiguredNext')
+          : t('sql.gate.unauthorizedNote')}
       </p>
     </AdminGateCard>
   );
 }
 
 function SqlResults({ result }: { result: SqlQueryResult }) {
+  useLocale();
   return (
-    <section className={resultsSection} aria-label="Query results">
+    <section className={resultsSection} aria-label={t('sql.results.aria')}>
       <div className={resultsMeta}>
-        <span>
-          {result.rowCount} {result.rowCount === 1 ? 'row' : 'rows'}
-        </span>
+        <span>{tPlural('sql.results.rowCount', result.rowCount)}</span>
         {result.truncated && (
-          <span title="The result set had more rows than the console returns">
-            ⚠ showing the first 500 rows — result truncated; narrow the query (LIMIT / filters) to
-            see the rest
+          <span title={t('sql.results.truncatedTitle')}>
+            {t('sql.results.truncated')}
           </span>
         )}
       </div>
       {result.rowCount === 0 ? (
-        <EmptyState message="0 rows — the query ran successfully and returned no rows." />
+        <EmptyState message={t('sql.results.empty')} />
       ) : (
         <DataTable>
           <thead>
@@ -289,6 +289,7 @@ function SqlResults({ result }: { result: SqlQueryResult }) {
 }
 
 export default function SqlConsole() {
+  useLocale();
   const { navChainId, handleNavChainChange } = useChainlessNav();
 
   const tables = useSqlTables();
@@ -344,17 +345,17 @@ export default function SqlConsole() {
       <TopNavigation currentChainId={navChainId} onChainChange={handleNavChainChange} />
       <PageContainer>
         <PageHeader
-          title="SQL Console"
-          chainInfo="Read-only SELECT/WITH queries against this explorer's own DuckDB — every chain's indexed rows in one database, not a per-chain view or per-chain event files. Results cap at 500 rows."
+          title={t('sql.title')}
+          chainInfo={t('sql.chainInfo')}
         />
         {gate ? (
           <SqlGateCard gate={gate} />
         ) : (
           <div className={consoleLayout}>
-            <aside className={sidebar} aria-label="Database schema">
-              <h2 className={sidebarTitle}>Tables</h2>
+            <aside className={sidebar} aria-label={t('sql.sidebar.aria')}>
+              <h2 className={sidebarTitle}>{t('sql.sidebar.tables')}</h2>
               {tables.loading ? (
-                <p className={sidebarNote}>Loading schema…</p>
+                <p className={sidebarNote}>{t('sql.sidebar.loading')}</p>
               ) : tables.error ? (
                 isBackendUnreachable(tables.error) ? (
                   <BackendOfflineState
@@ -364,18 +365,17 @@ export default function SqlConsole() {
                 ) : (
                   <div>
                     <p className={sidebarNote}>
-                      Schema unavailable:{' '}
-                      {errorMessage(tables.error, 'unknown error')}
+                      {t('sql.sidebar.unavailable', {
+                        error: errorMessage(tables.error, t('sql.sidebar.unknownError')),
+                      })}
                     </p>
                     <Button variant="outline" size="sm" onClick={() => void tables.refetch()}>
-                      Retry
+                      {t('common.retry')}
                     </Button>
                   </div>
                 )
               ) : sidebarTableList.length === 0 ? (
-                <p className={sidebarNote}>
-                  No tables yet — the indexer creates them as data arrives.
-                </p>
+                <p className={sidebarNote}>{t('sql.sidebar.empty')}</p>
               ) : (
                 sidebarTableList.map(({ table, columns }) => (
                   <div key={table}>
@@ -383,7 +383,7 @@ export default function SqlConsole() {
                       type="button"
                       className={sidebarTable}
                       onClick={() => setQueryText(`SELECT *\nFROM "${table}"\nLIMIT 100;`)}
-                      title={`Fill the editor with a starter query for "${table}"`}
+                      title={t('sql.sidebar.fillTitle', { table })}
                     >
                       {table}
                     </button>
@@ -402,7 +402,7 @@ export default function SqlConsole() {
                   onKeyDown={handleEditorKeyDown}
                   placeholder={'SELECT *\nFROM transactions\nLIMIT 100;'}
                   spellCheck={false}
-                  aria-label="SQL query"
+                  aria-label={t('sql.editor.aria')}
                   data-testid="sql-editor"
                 />
                 <div className={editorActions}>
@@ -412,7 +412,7 @@ export default function SqlConsole() {
                     onClick={() => void runQuery()}
                     disabled={running || queryText.trim() === ''}
                   >
-                    {running ? 'Running…' : 'Run'}
+                    {running ? t('sql.editor.running') : t('sql.editor.run')}
                   </Button>
                   <span className={shortcutHint}>⌘/Ctrl + Enter</span>
                 </div>
@@ -424,15 +424,15 @@ export default function SqlConsole() {
                     error={runError}
                     onRetryConnection={() => void retryRunConnection()}
                     retryConnectionPending={retryingRunConnection}
-                    rateCopy="the console allows 6 queries per minute."
-                    fallbackCopy="Query failed."
+                    rateCopy={t('sql.rateCopy')}
+                    fallbackCopy={t('sql.queryFailed')}
                   />
                 </div>
               )}
 
               {history.length > 0 && (
                 <div className={historySection}>
-                  <h3 className={historyTitle}>Recent queries</h3>
+                  <h3 className={historyTitle}>{t('sql.history.title')}</h3>
                   {history.map(entry => (
                     <button
                       key={entry}

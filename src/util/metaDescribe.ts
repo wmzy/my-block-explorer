@@ -1,5 +1,6 @@
 import { getChainName } from '../config/chains';
-import { HELP_SECTION_DESCRIPTION, findHelpTopic } from '../views/Help/helpContent';
+import { findHelpTopic, getHelpContent } from '../views/Help/helpContent';
+import { translateIn } from '../i18n/locale';
 import { parseChainIdParam } from './chainParam';
 
 const FALLBACK_TITLE = 'My Block Explorer';
@@ -10,33 +11,36 @@ const shortHash = (value: string): string => `${value.slice(0, 10)}…`;
 const searchChainId = (search: string): number | null =>
   parseChainIdParam(new URLSearchParams(search).get('chain') ?? undefined);
 
-// `_locale` is threaded from DocumentTitle so a language switch re-runs the effect today;
-// the catalog-backed titles land when metaDescribe is extracted (i18n wave W6).
 export function deriveDocumentTitle(
   pathname: string,
   search: string,
-  _locale: string = 'en',
+  locale: string = 'en',
 ): string {
+  const loc = locale === 'zh-CN' ? 'zh-CN' : 'en';
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {
     const chainId = searchChainId(search);
-    return chainId !== null ? `Search · ${getChainName(chainId)}` : 'Search · Explorer';
+    return chainId !== null
+      ? translateIn(loc, 'meta.searchWithChain', { chain: getChainName(chainId) })
+      : translateIn(loc, 'meta.searchNoChain');
   }
 
   if (segments[0] === 'about' && segments[1] === 'coverage' && segments.length === 2) {
-    return `Data Coverage — ${FALLBACK_TITLE}`;
+    return translateIn(loc, 'meta.dataCoverage', { app: FALLBACK_TITLE });
   }
 
   if (segments[0] === 'tools' && segments.length === 1) {
-    return `Tools — ${FALLBACK_TITLE}`;
+    return translateIn(loc, 'meta.tools', { app: FALLBACK_TITLE });
   }
   if (segments[0] === 'help' && segments.length === 1) {
-    return `Help — ${FALLBACK_TITLE}`;
+    return translateIn(loc, 'meta.help', { app: FALLBACK_TITLE });
   }
   if (segments[0] === 'help' && segments.length === 2) {
-    const topic = findHelpTopic(segments[1]);
-    return topic === undefined ? FALLBACK_TITLE : `${topic.title} — ${FALLBACK_TITLE}`;
+    const topic = findHelpTopic(segments[1], loc);
+    return topic === undefined
+      ? FALLBACK_TITLE
+      : translateIn(loc, 'meta.helpTopic', { topic: topic.title, app: FALLBACK_TITLE });
   }
 
   if (segments[0] !== 'chain' || segments.length < 2) return FALLBACK_TITLE;
@@ -47,109 +51,146 @@ export function deriveDocumentTitle(
 
   switch (segments[2]) {
     case undefined:
-      return `${chainName} Explorer`;
+      return translateIn(loc, 'meta.chainHome', { chain: chainName });
     case 'blocks':
-      return `${chainName} Blocks`;
+      return translateIn(loc, 'meta.chainBlocks', { chain: chainName });
     case 'transactions':
-      return `${chainName} Transactions`;
+      return translateIn(loc, 'meta.chainTransactions', { chain: chainName });
     case 'pending':
-      return `Pending Transactions · ${chainName}`;
+      return translateIn(loc, 'meta.chainPending', { chain: chainName });
     case 'contracts':
-      return `${chainName} Contracts`;
+      return translateIn(loc, 'meta.chainContracts', { chain: chainName });
     case 'charts':
-      return `${chainName} Charts`;
+      return translateIn(loc, 'meta.chainCharts', { chain: chainName });
     case 'block':
-      return segments[3] ? `Block #${segments[3]} · ${chainName}` : FALLBACK_TITLE;
+      return segments[3]
+        ? translateIn(loc, 'meta.block', { n: segments[3], chain: chainName })
+        : FALLBACK_TITLE;
     case 'tx':
-      return segments[3] ? `Tx ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
+      return segments[3]
+        ? translateIn(loc, 'meta.tx', {
+            hash: shortHash(segments[3]),
+            chain: chainName,
+          })
+        : FALLBACK_TITLE;
     case 'address':
-      return segments[3] ? `Address ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
+      return segments[3]
+        ? translateIn(loc, 'meta.address', {
+            hash: shortHash(segments[3]),
+            chain: chainName,
+          })
+        : FALLBACK_TITLE;
     case 'token':
-      return segments[3] ? `Token ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
+      return segments[3]
+        ? translateIn(loc, 'meta.token', {
+            hash: shortHash(segments[3]),
+            chain: chainName,
+          })
+        : FALLBACK_TITLE;
     case 'contract':
-      return segments[3] ? `Contract ${shortHash(segments[3])} · ${chainName}` : FALLBACK_TITLE;
+      return segments[3]
+        ? translateIn(loc, 'meta.contract', {
+            hash: shortHash(segments[3]),
+            chain: chainName,
+          })
+        : FALLBACK_TITLE;
     default:
       return FALLBACK_TITLE;
   }
 }
 
-const FALLBACK_DESCRIPTION =
-  'A modern blockchain explorer for Ethereum and compatible networks — blocks, transactions, addresses and contracts.';
-
 export function deriveMetaDescription(
   pathname: string,
   search: string,
-  _locale: string = 'en',
+  locale: string = 'en',
 ): string {
+  const loc = locale === 'zh-CN' ? 'zh-CN' : 'en';
   const segments = pathname.split('/').filter(Boolean);
 
   if (segments[0] === 'search') {
     const chainId = searchChainId(search);
     return chainId !== null
-      ? `Search blocks, transactions, addresses and contracts on ${getChainName(chainId)}.`
-      : 'Search blocks, transactions, addresses and contracts across chains.';
+      ? translateIn(loc, 'meta.desc.searchChain', { chain: getChainName(chainId) })
+      : translateIn(loc, 'meta.desc.searchAll');
   }
 
   if (segments[0] === 'about' && segments[1] === 'coverage' && segments.length === 2) {
-    return 'What the data-coverage levels — live, cached, discovered, sampled, partial and unavailable — mean in this explorer, and why its numbers can differ from full-indexer explorers.';
+    return translateIn(loc, 'meta.desc.coverage');
   }
 
   if (segments[0] === 'tools' && segments.length === 1) {
-    return 'Every tool this explorer ships on one page — chain pages, search, signatures, the SQL console, the ops dashboard and where to find backup & restore.';
+    return translateIn(loc, 'meta.desc.tools');
   }
   if (segments[0] === 'help' && segments.length === 1) {
-    return HELP_SECTION_DESCRIPTION;
+    return getHelpContent(loc).sectionDescription;
   }
   if (segments[0] === 'help' && segments.length === 2) {
-    return findHelpTopic(segments[1])?.summary ?? HELP_SECTION_DESCRIPTION;
+    return (
+      findHelpTopic(segments[1], loc)?.summary ?? getHelpContent(loc).sectionDescription
+    );
   }
 
-  if (segments[0] !== 'chain' || segments.length < 2) return FALLBACK_DESCRIPTION;
+  if (segments[0] !== 'chain' || segments.length < 2) {
+    return translateIn(loc, 'meta.desc.fallback');
+  }
 
   const chainId = parseChainIdParam(segments[1]);
-  const chainNoun = chainId !== null ? getChainName(chainId) : 'the chain';
+  const chainNoun =
+    chainId !== null ? getChainName(chainId) : translateIn(loc, 'meta.chainFallback');
 
   switch (segments[2]) {
     case undefined:
-      return `Explore ${chainNoun}: latest blocks, transactions, gas and chain stats.`;
+      return translateIn(loc, 'meta.desc.chainHome', { chain: chainNoun });
     case 'blocks':
-      return `Browse the latest blocks on ${chainNoun}.`;
+      return translateIn(loc, 'meta.desc.blocks', { chain: chainNoun });
     case 'transactions':
-      return `Browse the latest transactions on ${chainNoun}.`;
+      return translateIn(loc, 'meta.desc.transactions', { chain: chainNoun });
     case 'pending':
-      return `Pending (unconfirmed) transactions in this node's transaction pool on ${chainNoun}.`;
+      return translateIn(loc, 'meta.desc.pending', { chain: chainNoun });
     case 'contracts':
-      return `Browse the explorer's cached contracts on ${chainNoun}.`;
+      return translateIn(loc, 'meta.desc.contracts', { chain: chainNoun });
     case 'charts':
-      return `Daily chain charts for ${chainNoun} — blocks per day, block time, gas usage and gas prices (sampled from RPC).`;
+      return translateIn(loc, 'meta.desc.charts', { chain: chainNoun });
     case 'block':
       return segments[3]
-        ? `View block #${segments[3]} on ${chainNoun} — transactions, gas used and more.`
-        : FALLBACK_DESCRIPTION;
+        ? translateIn(loc, 'meta.desc.block', { n: segments[3], chain: chainNoun })
+        : translateIn(loc, 'meta.desc.fallback');
     case 'tx':
       return segments[3]
-        ? `View transaction ${shortHash(segments[3])} on ${chainNoun} — block, gas, status and decoded calls.`
-        : FALLBACK_DESCRIPTION;
+        ? translateIn(loc, 'meta.desc.tx', {
+            hash: shortHash(segments[3]),
+            chain: chainNoun,
+          })
+        : translateIn(loc, 'meta.desc.fallback');
     case 'address':
       return segments[3]
-        ? `View address ${shortHash(segments[3])} on ${chainNoun} — balance, nonce, transactions and token holdings.`
-        : FALLBACK_DESCRIPTION;
+        ? translateIn(loc, 'meta.desc.address', {
+            hash: shortHash(segments[3]),
+            chain: chainNoun,
+          })
+        : translateIn(loc, 'meta.desc.fallback');
     case 'token':
       return segments[3]
-        ? `View token ${shortHash(segments[3])} on ${chainNoun} — overview, transfers, holders and mint/burn totals.`
-        : FALLBACK_DESCRIPTION;
+        ? translateIn(loc, 'meta.desc.token', {
+            hash: shortHash(segments[3]),
+            chain: chainNoun,
+          })
+        : translateIn(loc, 'meta.desc.fallback');
     case 'contract':
       return segments[3]
-        ? `View contract ${shortHash(segments[3])} on ${chainNoun} — source, ABI, events and interaction.`
-        : FALLBACK_DESCRIPTION;
+        ? translateIn(loc, 'meta.desc.contract', {
+            hash: shortHash(segments[3]),
+            chain: chainNoun,
+          })
+        : translateIn(loc, 'meta.desc.fallback');
     default:
-      return FALLBACK_DESCRIPTION;
+      return translateIn(loc, 'meta.desc.fallback');
   }
 }
 
 export function isDerivableMetaPath(pathname: string, search: string): boolean {
   return (
     deriveDocumentTitle(pathname, search) !== FALLBACK_TITLE ||
-    deriveMetaDescription(pathname, search) !== FALLBACK_DESCRIPTION
+    deriveMetaDescription(pathname, search) !== translateIn('en', 'meta.desc.fallback')
   );
 }

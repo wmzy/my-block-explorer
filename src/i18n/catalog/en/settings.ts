@@ -8,6 +8,8 @@ export const settings = {
     'Stored in this browser only; the interface re-renders immediately when switched.',
   'settings.language.en': 'English',
   'settings.language.zhCN': '简体中文',
+  'settings.language.loadFailed':
+    'Could not load the 简体中文 catalog — staying in English.',
 } as const;
 
 export type SettingsMessages = typeof settings;

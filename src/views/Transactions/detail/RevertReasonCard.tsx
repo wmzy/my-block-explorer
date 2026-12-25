@@ -14,7 +14,7 @@ import { replayCaveatStyle } from './styles';
 type RevertState =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'decoded'; reason: string; rawData: string }
+  | { kind: 'decoded'; rawData: string }
   | { kind: 'unavailable' };
 
 export function RevertReasonCard({
@@ -63,12 +63,7 @@ export function RevertReasonCard({
         if (cancelled) return;
         const data = extractRevertData(err);
         if (data !== null) {
-          const description = describeRevertData(data, abi ?? undefined);
-          setState({
-            kind: 'decoded',
-            reason: description === null ? data : formatRevertDescription(description),
-            rawData: data,
-          });
+          setState({ kind: 'decoded', rawData: data });
         } else {
           setState({ kind: 'unavailable' });
         }
@@ -92,7 +87,10 @@ export function RevertReasonCard({
         {state.kind === 'loading' && <p>{t('txCards.revert.checking')}</p>}
         {state.kind === 'decoded' && (
           <span className={monoStyle} title={state.rawData}>
-            {state.reason}
+            {(() => {
+              const description = describeRevertData(state.rawData, abi ?? undefined);
+              return description === null ? state.rawData : formatRevertDescription(description);
+            })()}
           </span>
         )}
         {state.kind === 'unavailable' && <p>{t('txCards.revert.unavailable')}</p>}
