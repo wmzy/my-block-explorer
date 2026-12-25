@@ -20,6 +20,8 @@ for persistent data, its own viem clients for chain reads, never DuckDB.
 
 ## Run and verify
 
+Package manager: **pnpm** (npm breaks on this repo's node_modules layout).
+
 ```bash
 pnpm install
 pnpm dev            # API on :8201 + Vite on :3000 proxying /api (real server, one stack)
