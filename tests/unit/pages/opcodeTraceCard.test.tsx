@@ -15,6 +15,7 @@ import type {
   StructLogStep,
 } from '@/util/opcodeTrace';
 import type { FrameCode } from '@/util/opcodeTraceRpc';
+import { ApiError } from '@/util/apiError';
 import { TimeoutError } from '@/util/withTimeout';
 
 const {
@@ -22,13 +23,19 @@ const {
   isUnsupportedMock,
   fetchOpcodeStackTraceMock,
   fetchFrameCodeMock,
+  fetchFrameSourceMapMock,
   disassembleMock,
 } = vi.hoisted(() => ({
   fetchOpcodeTraceMock: vi.fn(),
   isUnsupportedMock: vi.fn(),
   fetchOpcodeStackTraceMock: vi.fn(),
   fetchFrameCodeMock: vi.fn(),
+  fetchFrameSourceMapMock: vi.fn(),
   disassembleMock: vi.fn(),
+}));
+vi.mock('@/services/contractSourceMap', () => ({
+  fetchFrameSourceMap: fetchFrameSourceMapMock,
+  FRAME_SOURCE_MAP_BUDGET_MS: 20_000,
 }));
 vi.mock('@/util/opcodeTraceRpc', () => ({
   fetchOpcodeTrace: fetchOpcodeTraceMock,
@@ -725,6 +732,8 @@ describe('OpcodeTraceCard', () => {
     beforeEach(() => {
       fetchOpcodeStackTraceMock.mockReset();
       fetchFrameCodeMock.mockReset();
+      fetchFrameSourceMapMock.mockReset();
+      fetchFrameSourceMapMock.mockReturnValue(new Promise(() => {}));
       disassembleMock.mockReset();
       disassembleMock.mockReturnValue([]);
     });
@@ -1110,6 +1119,7 @@ describe('OpcodeTraceCard', () => {
       fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
 
       expect(fetchFrameCodeMock).not.toHaveBeenCalled();
+      expect(fetchFrameSourceMapMock).toHaveBeenCalledWith(CHAIN_ID, CHILD, 'creation');
       expect(disassembleMock).toHaveBeenCalledWith('0x6080604052');
       expect(within(inspector()).getByTestId('opcode-frame-code-summary')).toHaveTextContent(
         '5 bytes · 3 instructions · init code from the call trace',
@@ -1364,6 +1374,163 @@ describe('OpcodeTraceCard', () => {
         within(inspector()).queryByTestId('opcode-frame-view-disassembly'),
       ).not.toBeInTheDocument();
       expect(stepRows()).toHaveLength(3);
+    });
+
+    it('loads the runtime source map and shows source lines in disassembly and executed steps', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      const sourceMap = {
+        sourceMap: Array.from({ length: 17 }, () => '0:17:0').join(';'),
+        sourceIds: { 'src/Reader.sol': 0 },
+        sources: {
+          'src/Reader.sol':
+            'contract Reader {\n  function read() external {\n    revert();\n  }\n}\n',
+        },
+      };
+      fetchFrameSourceMapMock.mockResolvedValue(sourceMap);
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(fetchFrameSourceMapMock).toHaveBeenCalledWith(CHAIN_ID, READER, 'runtime');
+      expect(within(inspector()).queryByTestId('opcode-frame-source-map-error')).not.toBeInTheDocument();
+      expect(within(inspector()).queryByTestId('opcode-frame-source-map-unavailable')).not.toBeInTheDocument();
+      const sourceCells = await within(inspector()).findAllByTestId('opcode-frame-source-location');
+      expect(sourceCells).toHaveLength(17);
+      const firstRowCell = within(disassemblyRows()[0]).getByTestId('opcode-frame-source-location');
+      expect(firstRowCell).toHaveTextContent('Reader.sol:1');
+      expect(firstRowCell).toHaveAttribute('data-source-file', 'src/Reader.sol');
+      expect(firstRowCell).toHaveAttribute('data-source-line', '1');
+      expect(firstRowCell).toHaveAttribute('title', 'src/Reader.sol:1:1\ncontract Reader {');
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-view-executed'));
+      const executedRows = stepRows();
+      expect(executedRows).toHaveLength(16);
+      const rowAtPc12 = executedRows.find(row => row.textContent?.includes('pc 12'));
+      expect(rowAtPc12).toBeDefined();
+      expect(
+        within(rowAtPc12 as HTMLElement).getByTestId('opcode-frame-source-location'),
+      ).toHaveTextContent('Reader.sol:1');
+    });
+
+    it('shows an honest unavailable note when no source map is stored', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      fetchFrameSourceMapMock.mockResolvedValue(null);
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-source-map-unavailable'),
+      ).toHaveTextContent(
+        'No source map is available for this contract — source locations come from Sourcify-verified or locally compiled contracts.',
+      );
+      expect(within(inspector()).queryAllByTestId('opcode-frame-source-location')).toHaveLength(0);
+    });
+
+    it('reports a source-map timeout with the budget and retries', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      fetchFrameSourceMapMock.mockRejectedValueOnce(
+        new TimeoutError('Frame source map timed out after 20000ms'),
+      );
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-source-map-error'),
+      ).toHaveTextContent('The explorer API did not return a source map within 20 seconds.');
+      fetchFrameSourceMapMock.mockResolvedValueOnce({
+        sourceMap: Array.from({ length: 17 }, () => '0:17:0').join(';'),
+        sourceIds: { 'src/Reader.sol': 0 },
+        sources: { 'src/Reader.sol': 'contract Reader {}\n' },
+      });
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-source-map-retry'));
+      await within(inspector()).findAllByTestId('opcode-frame-source-location');
+      expect(fetchFrameSourceMapMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('names the backend as offline when the source-map endpoint is unreachable', async () => {
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      fetchFrameSourceMapMock.mockRejectedValueOnce(
+        new ApiError('Backend not connected — indexed data unavailable', 0),
+      );
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-source-map-error'),
+      ).toHaveTextContent(
+        'Source map needs the explorer API — the backend is not connected.',
+      );
+    });
+
+    it('explains an unreachable backend and unmapped instructions with a latest-code caveat', async () => {
+      fetchFrameCodeMock.mockResolvedValueOnce({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue([instruction(0, 'PUSH1', { immediate: '0x80' })]);
+      fetchFrameSourceMapMock.mockRejectedValueOnce(new Error('offline'));
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-source-map-error'),
+      ).toHaveTextContent('Failed to load the source map from the explorer API.');
+
+      // Second attempt: latest code plus a source map whose only entry is generated (-1).
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'latest' });
+      fetchFrameSourceMapMock.mockResolvedValue({
+        sourceMap: '-1:-1:-1',
+        sourceIds: { 'src/Reader.sol': 0 },
+        sources: { 'src/Reader.sol': 'contract Reader {}\n' },
+      });
+      selectFrame(0);
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      expect(
+        await within(inspector()).findByTestId('opcode-frame-source-map-unmapped'),
+      ).toHaveTextContent(
+        'Source map loaded, but none of these instructions map to a source line.',
+      );
+      expect(
+        within(inspector()).getByTestId('opcode-frame-source-map-latest-caveat'),
+      ).toHaveTextContent(
+        'Source map comes from the stored contract source; code was read at the latest block, so lines may not match.',
+      );
+      expect(within(inspector()).queryAllByTestId('opcode-frame-source-location')).toHaveLength(0);
+    });
+
+    it('discards a late source-map result after switching frames', async () => {
+      const late = deferred<{
+        sourceMap: string;
+        sourceIds: Record<string, number>;
+        sources: Record<string, string>;
+      }>();
+      fetchFrameCodeMock.mockResolvedValue({ code: READER_CODE, at: 'prior-block' });
+      disassembleMock.mockReturnValue(readerInstructions());
+      fetchFrameSourceMapMock.mockReturnValueOnce(late.promise);
+      await renderInspector();
+
+      fireEvent.click(within(inspector()).getByTestId('opcode-frame-load-code'));
+      await within(inspector()).findByTestId('opcode-frame-disassembly');
+      selectFrame(3);
+      await act(async () => {
+        late.resolve({
+          sourceMap: Array.from({ length: 17 }, () => '0:17:0').join(';'),
+          sourceIds: { 'src/Reader.sol': 0 },
+          sources: { 'src/Reader.sol': 'contract Reader {}\n' },
+        });
+      });
+      expect(within(inspector()).queryByTestId('opcode-frame-disassembly')).not.toBeInTheDocument();
+      expect(within(inspector()).queryAllByTestId('opcode-frame-source-location')).toHaveLength(0);
     });
   });
 });

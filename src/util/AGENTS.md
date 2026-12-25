@@ -65,6 +65,9 @@ util/
 │                          #   isRevertOpcode/immediateBytesOf (pure)
 ├── evmDisassemble.ts      # disassembleBytecode (pure): EVM bytecode hex →
 │                          #   instructions (pc, op, PUSH immediate, truncated)
+├── sourceMap.ts           # Solidity source-map parse (s:l:f:j:m, inheritance),
+│                          #   source-id normalization, UTF-8 byte offset →
+│                          #   line/column/snippet, instruction-ordinal → pc map
 ├── opcodeTrace.ts         # analyzeOpcodeTrace + extractFrameStackTrace (pure
 │                          #   sync): struct-logger steps → own-gas aggregates,
 │                          #   hot pcs, call-trace frame alignment, failed-frame
@@ -118,6 +121,7 @@ util/
 | Opcode trace analysis       | opcodeTrace.ts       | `analyzeOpcodeTrace()` / `extractFrameStackTrace()` |
 | Opcode table / inferrers    | evmOpcodes.ts        | `opcodeInfo()` / `isCallFamilyOpcode()`   |
 | Bytecode disassembly        | evmDisassemble.ts    | `disassembleBytecode()`                   |
+| Solidity source map mapping | sourceMap.ts         | `mapInstructionsToSources()` / `parseSourceMap()` |
 
 ## KEY PATTERNS
 

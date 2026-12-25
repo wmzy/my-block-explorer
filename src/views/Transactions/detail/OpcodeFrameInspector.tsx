@@ -5,7 +5,14 @@ import { Button } from '@/components/ui/Button';
 import { shortAddress } from '@/components/ui/EnsInline';
 import { t, useLocale } from '@/i18n';
 import { localizedOpcodeDescription } from '@/i18n/opcodes/describe';
+import {
+  fetchFrameSourceMap,
+  FRAME_SOURCE_MAP_BUDGET_MS,
+  type FrameSourceMapData,
+} from '@/services/contractSourceMap';
 import { disassembleBytecode, type DisassemblyInstruction } from '@/util/evmDisassemble';
+import { isBackendUnreachable } from '@/util/http';
+import { mapInstructionsToSources, type FrameSourceLocation } from '@/util/sourceMap';
 import { formatNumber } from '@/util/format';
 import {
   FRAME_STACK_MAX_STEPS,
@@ -32,6 +39,7 @@ import {
   opcodeFrameExecutedStyle,
   opcodeFrameIndexStyle,
   opcodeFrameSelectStyle,
+  opcodeFrameSourceCellStyle,
   opcodeFrameStackCellStyle,
   opcodeFrameTitleRowStyle,
   opcodeFrameViewButtonStyle,
@@ -66,9 +74,16 @@ type StackState =
   | { phase: 'unsupported' }
   | { phase: 'error'; timedOut: boolean };
 
+type SourceMapState =
+  | { phase: 'idle' }
+  | { phase: 'loading' }
+  | { phase: 'loaded'; data: FrameSourceMapData }
+  | { phase: 'unavailable'; reason: 'none' | 'no-target' }
+  | { phase: 'error'; timedOut: boolean; offline: boolean };
+
 /** What a frame's bytecode is read from. */
 type CodeTarget =
-  | { kind: 'create'; code: string }
+  | { kind: 'create'; code: string; address: string | null }
   | { kind: 'account'; address: string }
   | { kind: 'missing'; reason: string };
 
@@ -78,7 +93,7 @@ const codeTarget = (frame: OpcodeFrame): CodeTarget => {
   if (frame.callType === 'CREATE' || frame.callType === 'CREATE2') {
     return frame.input === null
       ? { kind: 'missing', reason: t('txCards.opcode.frame.noInitCode') }
-      : { kind: 'create', code: frame.input };
+      : { kind: 'create', code: frame.input, address: frame.to };
   }
   return frame.to === null
     ? { kind: 'missing', reason: t('txCards.opcode.frame.noTarget') }
@@ -146,16 +161,42 @@ const stackCellText = (stack: string[]): string => {
 const stackCellTitle = (stack: string[]): string =>
   stack.length === 0 ? t('txCards.opcode.frame.emptyStack') : stack.slice().reverse().join('\n');
 
+const sourceCellLabel = (location: FrameSourceLocation): string => {
+  const slash = location.file.lastIndexOf('/');
+  const file = slash >= 0 ? location.file.slice(slash + 1) : location.file;
+  return `${file}:${location.line}`;
+};
+
+const sourceCellTitle = (location: FrameSourceLocation): string =>
+  `${location.file}:${location.line}:${location.column}\n${location.snippet}`;
+
+function SourceLocationCell({ location }: { location: FrameSourceLocation | null }) {
+  if (location === null) return null;
+  return (
+    <span
+      className={opcodeFrameSourceCellStyle}
+      data-testid="opcode-frame-source-location"
+      data-source-file={location.file}
+      data-source-line={location.line}
+      title={sourceCellTitle(location)}
+    >
+      {sourceCellLabel(location)}
+    </span>
+  );
+}
+
 function ExecutedSteps({
   steps,
   trace,
   limit,
   onMore,
+  locations,
 }: {
   steps: StructLogStep[];
   trace: FrameStackTrace | null;
   limit: number;
   onMore: () => void;
+  locations: ReadonlyMap<number, FrameSourceLocation> | null;
 }) {
   useLocale();
   const rows = steps.slice(0, limit);
@@ -176,6 +217,7 @@ function ExecutedSteps({
               <span>{step.op}</span>
               <span>{t('txCards.opcode.step.gas', { gas: formatNumber(step.gas) })}</span>
               <span>−{formatNumber(step.gasCost)}</span>
+              <SourceLocationCell location={locations?.get(step.pc) ?? null} />
               {snapshot !== null && (
                 <span
                   className={opcodeFrameStackCellStyle}
@@ -230,6 +272,7 @@ function FrameDetail({
   useLocale();
   const [code, setCode] = useState<CodeState>({ phase: 'idle' });
   const [stack, setStack] = useState<StackState>({ phase: 'idle' });
+  const [sourceMap, setSourceMap] = useState<SourceMapState>({ phase: 'idle' });
   const [view, setView] = useState<FrameView>('executed');
   const [stepLimit, setStepLimit] = useState(CHUNK_ROWS);
   const [disassemblyLimit, setDisassemblyLimit] = useState(CHUNK_ROWS);
@@ -255,6 +298,39 @@ function FrameDetail({
         : instructions.filter(instruction => (executedByPc.get(instruction.pc) ?? 0) > 0),
     [instructions, executedOnly, executedByPc],
   );
+  const sourceLocations = useMemo(() => {
+    if (sourceMap.phase !== 'loaded' || instructions === null) return null;
+    return mapInstructionsToSources(
+      instructions,
+      sourceMap.data.sourceMap,
+      sourceMap.data.sourceIds,
+      sourceMap.data.sources,
+    );
+  }, [sourceMap, instructions]);
+
+  const loadSourceMap = async () => {
+    if (target.kind === 'missing') return;
+    const address = target.address;
+    if (address === null) {
+      setSourceMap({ phase: 'unavailable', reason: 'no-target' });
+      return;
+    }
+    setSourceMap({ phase: 'loading' });
+    try {
+      const data = await fetchFrameSourceMap(
+        chainId,
+        address,
+        target.kind === 'create' ? 'creation' : 'runtime',
+      );
+      setSourceMap(data === null ? { phase: 'unavailable', reason: 'none' } : { phase: 'loaded', data });
+    } catch (error) {
+      setSourceMap({
+        phase: 'error',
+        timedOut: error instanceof TimeoutError,
+        offline: isBackendUnreachable(error),
+      });
+    }
+  };
 
   const showCode = (codeHex: string, origin: CodeOrigin) => {
     const decoded = disassembleBytecode(codeHex);
@@ -270,6 +346,7 @@ function FrameDetail({
   const loadCode = async () => {
     if (target.kind === 'create') {
       showCode(target.code, 'init-code');
+      void loadSourceMap();
       return;
     }
     if (target.kind === 'account') {
@@ -277,7 +354,10 @@ function FrameDetail({
       try {
         const result = await fetchFrameCode(chainId, target.address, blockNumber);
         if (result.code === '0x') setCode({ phase: 'no-code' });
-        else showCode(result.code, result.at);
+        else {
+          showCode(result.code, result.at);
+          void loadSourceMap();
+        }
       } catch {
         setCode({ phase: 'error' });
       }
@@ -406,6 +486,53 @@ function FrameDetail({
           )}
         </div>
       </div>
+      {code.phase === 'loaded' && sourceMap.phase === 'loading' && (
+        <p className={stateDiffMutedStyle} data-testid="opcode-frame-source-map-loading">
+          {t('txCards.opcode.frame.sourceMapLoading')}
+        </p>
+      )}
+      {code.phase === 'loaded' && sourceMap.phase === 'unavailable' && (
+        <p className={stateDiffMutedStyle} data-testid="opcode-frame-source-map-unavailable">
+          {sourceMap.reason === 'no-target'
+            ? t('txCards.opcode.frame.sourceMapNoTarget')
+            : t('txCards.opcode.frame.sourceMapUnavailable')}
+        </p>
+      )}
+      {code.phase === 'loaded' && sourceMap.phase === 'error' && (
+        <div className={opcodeFrameActionRowStyle}>
+          <p className={stateDiffMutedStyle} data-testid="opcode-frame-source-map-error">
+            {sourceMap.offline
+              ? t('txCards.opcode.frame.sourceMapOffline')
+              : sourceMap.timedOut
+                ? t('txCards.opcode.frame.sourceMapTimeout', {
+                    seconds: FRAME_SOURCE_MAP_BUDGET_MS / 1000,
+                  })
+                : t('txCards.opcode.frame.sourceMapFailed')}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="opcode-frame-source-map-retry"
+            onClick={() => void loadSourceMap()}
+          >
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+      {code.phase === 'loaded' && sourceMap.phase === 'loaded' && sourceLocations !== null && (
+        <>
+          {instructions !== null && instructions.length > 0 && sourceLocations.size === 0 && (
+            <p className={stateDiffMutedStyle} data-testid="opcode-frame-source-map-unmapped">
+              {t('txCards.opcode.frame.sourceMapUnmapped')}
+            </p>
+          )}
+          {code.origin === 'latest' && (
+            <p className={replayCaveatStyle} data-testid="opcode-frame-source-map-latest-caveat">
+              {t('txCards.opcode.frame.sourceMapLatestCaveat')}
+            </p>
+          )}
+        </>
+      )}
       {hasDisassembly && (
         <span
           className={opcodeFrameViewGroupStyle}
@@ -445,6 +572,7 @@ function FrameDetail({
             trace={trace}
             limit={stepLimit}
             onMore={() => setStepLimit(limit => limit + CHUNK_ROWS)}
+            locations={sourceLocations}
           />
         )
       ) : (
@@ -489,6 +617,7 @@ function FrameDetail({
                       {executed > 0 && (
                         <span className={opcodeFrameCountStyle}>×{formatNumber(executed)}</span>
                       )}
+                      <SourceLocationCell location={sourceLocations?.get(instruction.pc) ?? null} />
                     </div>
                   );
                 })}

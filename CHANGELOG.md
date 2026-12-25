@@ -175,6 +175,37 @@ commit subjects rather than a curated release notes process.
   pages, `document.title`/`og:*` in Chinese, persisted deep links, zh
   relative times and tx title/date, 390px Help layout, and zero console
   errors.
+- **2026-12-25 opcode trace source maps (7.4c)** — the transaction detail
+  frame inspector now maps disassembled instructions and executed steps to
+  Solidity source lines when the verified contract has a stored compiler
+  source map. `contract_sources` gains a `source_map` JSON column (migration
+  0026) with `ContractSourceMap { runtime?, creation?, sourceIds }`:
+  Sourcify fetches now request `runtimeBytecode,creationBytecode,sourceIds`
+  and normalize them; `CompileVerifyService` requests
+  `evm.bytecode.sourceMap`/`evm.deployedBytecode.sourceMap` and carries the
+  solc source-id list in its saved payload, so local `verify/compile`, the
+  Etherscan-compatible endpoint and artifact auto-verification all persist
+  maps. `src/util/sourceMap.ts` parses the semicolon-separated `s:l:f:j:m`
+  format (empty-field inheritance, negative/generated and malformed entries
+  skipped), resolves UTF-8 byte offsets to one-based line/column/snippet and
+  maps by instruction ordinal (not byte pc). `src/services/contractSourceMap.ts`
+  reads the existing `/source` endpoint lazily when the user clicks Load
+  disassembly, with an explicit 20s budget, 5-minute LRU (null results
+  cached, failures not) and single-file `sourceCode` fallback; frames choose
+  runtime vs creation maps (created address from the callTracer `to`).
+  Disassembly and executed rows show `File.sol:line` cells whose title carries
+  the full path, line, column and source line; honest states cover no source
+  map, creation frame without a target address, timeout, unreachable backend,
+  generic failure with Retry, loaded-but-unmapped, and a latest-code caveat
+  when the bytecode fell back to `latest`. New tests `sourceMap.test.ts`,
+  `frameSourceMapService.test.ts`, extended `contractSourceService` /
+  `compileVerifyService` / `compileVerifyInput` and 5 new frame-inspector
+  cases; real Anvil + verified Vault smoke mapped failing `pc 381 REVERT` to
+  `Vault.sol:15:9` (`require(balances[msg.sender] >= amount, "insufficient
+  balance");`), showed source lines on 186 of the first 200 disassembly rows
+  and 69 of 107 executed steps, with no 390px overflow and no console errors.
+  Existing cached source rows from before this change stay without a map
+  until refreshed.
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

@@ -3,6 +3,7 @@ import { eq, and } from 'drizzle-orm';
 import { createLogger } from '../../server/logger';
 import { checksumAddress, isValidAddress } from '../../util/address';
 import { ageHours } from '../../util/negativeCache';
+import { parseContractSourceMap } from '../../util/sourceMap';
 import type { Address } from 'viem';
 import type { ContractFile, ProxyType, VerificationSource } from '@/types/contractSource';
 import type {
@@ -250,6 +251,7 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
     const conflictingImplementations = parseConflictingImplementations(
       row.conflictingImplementations,
     );
+    const sourceMap = parseContractSourceMap(row.sourceMap);
     return {
       chainId: row.chainId,
       address: row.address,
@@ -260,6 +262,7 @@ export async function getFromDatabase(chainId: number, address: Address): Promis
       optimizationRuns: row.runs ?? undefined,
       sourceCode: row.sourceCode ?? '',
       sourceFiles,
+      ...(sourceMap !== undefined ? { sourceMap } : {}),
       abi: row.abi ?? '',
       constructorArguments: row.constructorArguments ?? undefined,
       verificationStatus: row.isVerified ? 'verified' : 'unverified',
@@ -294,6 +297,8 @@ export async function saveToDatabase(contractSource: ContractSource): Promise<vo
       ? JSON.stringify(contractSource.sourceFiles)
       : null;
 
+    const sourceMapJson = contractSource.sourceMap ? JSON.stringify(contractSource.sourceMap) : null;
+
     const implementationAddressesJson = contractSource.implementationAddresses?.length
       ? JSON.stringify(contractSource.implementationAddresses)
       : null;
@@ -312,6 +317,7 @@ export async function saveToDatabase(contractSource: ContractSource): Promise<vo
       runs: contractSource.optimizationRuns ?? null,
       sourceCode: contractSource.sourceCode ?? null,
       sourceFiles: sourceFilesJson,
+      sourceMap: sourceMapJson,
       abi: contractSource.abi ?? null,
       constructorArguments: constructorArgs,
       isVerified: contractSource.verificationStatus === 'verified',

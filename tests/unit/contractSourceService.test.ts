@@ -580,6 +580,56 @@ describe('ContractSourceService - Proxy Detection', () => {
       expect(result.implementationAddresses).toEqual([F0, F1, F2]);
     });
 
+    it('stores Sourcify runtime/creation source maps with their normalized source ids', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          jsonResponse({
+            match: 'match',
+            abi: [],
+            compilation: { name: 'Counter', compilerVersion: '0.8.24' },
+            sources: { 'src/Counter.sol': { content: 'contract Counter {}' } },
+            sourceIds: { 'src/Counter.sol': { id: 0 } },
+            runtimeBytecode: { sourceMap: '0:15:0:-:0' },
+            creationBytecode: { sourceMap: '0:30:0:-:0' },
+          }),
+        ),
+      );
+
+      const result = await (contractSourceService as any).fetchFromSourcify(
+        chainId,
+        diamondAddress,
+      );
+
+      expect(result.sourceMap).toEqual({
+        runtime: '0:15:0:-:0',
+        creation: '0:30:0:-:0',
+        sourceIds: { 'src/Counter.sol': 0 },
+      });
+    });
+
+    it('omits the source map when Sourcify returns none or no source ids', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          jsonResponse({
+            match: 'match',
+            abi: [],
+            compilation: { name: 'Counter', compilerVersion: '0.8.24' },
+            sources: { 'src/Counter.sol': { content: 'contract Counter {}' } },
+            runtimeBytecode: {},
+          }),
+        ),
+      );
+
+      const result = await (contractSourceService as any).fetchFromSourcify(
+        chainId,
+        diamondAddress,
+      );
+
+      expect(result.sourceMap).toBeUndefined();
+    });
+
     it('exposes a single implementation as a one-entry facet list', async () => {
       mockClient.getStorageAt.mockResolvedValue(
         '0x0000000000000000000000000000000000000000000000000000000000000000',
@@ -1412,6 +1462,39 @@ describe('ContractSourceService - manual (local-trust) verification', () => {
       expect(read?.verificationStatus).toBe('verified');
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(insertValues).toHaveLength(0);
+    });
+  });
+
+  describe('source map persistence', () => {
+    it('saves compiler source maps with local-compile verification and reads them back', async () => {
+      const sourceMap = {
+        runtime: '0:12:0:-:0',
+        creation: '0:24:0:-:0',
+        sourceIds: { 'C.sol': 0 },
+      };
+      await service.saveLocalCompileVerification(chainId, contractAddress, {
+        name: 'C',
+        abi: ABI,
+        sourceFiles: [{ filename: 'C.sol', content: 'contract C {}' }],
+        sourceCode: 'contract C {}',
+        sourceMap,
+        compilerVersion: '0.8.24+commit.e11b9ed9',
+      });
+
+      expect(insertValues).toHaveLength(1);
+      expect(insertValues[0]?.sourceMap).toBe(JSON.stringify(sourceMap));
+
+      selectQueue.push([{ ...insertValues[0] }]);
+      const read = await service.getStoredSource(chainId, contractAddress);
+      expect(read?.sourceMap).toEqual(sourceMap);
+    });
+
+    it('ignores malformed sourceMap JSON in legacy rows', async () => {
+      selectQueue.push([manualRow({ sourceMap: '{not json' })]);
+
+      const read = await service.getStoredSource(chainId, contractAddress);
+
+      expect(read?.sourceMap).toBeUndefined();
     });
   });
 

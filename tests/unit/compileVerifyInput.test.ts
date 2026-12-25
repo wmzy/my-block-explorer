@@ -118,6 +118,8 @@ describe('buildCompileInput', () => {
       'abi',
       'evm.bytecode.object',
       'evm.deployedBytecode.object',
+      'evm.bytecode.sourceMap',
+      'evm.deployedBytecode.sourceMap',
     ]);
     expect('stopAfter' in built.settings).toBe(false);
     expect(built.settings.optimizer).toEqual({ enabled: true, runs: 999 });

@@ -169,6 +169,13 @@
       "when": 1798109313181,
       "tag": "0025_metadata_packs",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798171262884,
+      "tag": "0026_petite_mister_fear",
+      "breakpoints": true
     }
   ]
 }

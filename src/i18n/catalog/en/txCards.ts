@@ -193,6 +193,20 @@ export const txCards = {
   'txCards.opcode.frame.stackTimeout':
     'This RPC did not return a stack trace within {seconds} seconds.',
   'txCards.opcode.frame.stackFailed': 'Failed to fetch the stack trace from this RPC.',
+  'txCards.opcode.frame.sourceMapLoading': 'Loading source map…',
+  'txCards.opcode.frame.sourceMapFailed': 'Failed to load the source map from the explorer API.',
+  'txCards.opcode.frame.sourceMapOffline':
+    'Source map needs the explorer API — the backend is not connected.',
+  'txCards.opcode.frame.sourceMapTimeout':
+    'The explorer API did not return a source map within {seconds} seconds.',
+  'txCards.opcode.frame.sourceMapUnavailable':
+    'No source map is available for this contract — source locations come from Sourcify-verified or locally compiled contracts.',
+  'txCards.opcode.frame.sourceMapNoTarget':
+    'No source map: this creation frame has no created-contract address.',
+  'txCards.opcode.frame.sourceMapUnmapped':
+    'Source map loaded, but none of these instructions map to a source line.',
+  'txCards.opcode.frame.sourceMapLatestCaveat':
+    'Source map comes from the stored contract source; code was read at the latest block, so lines may not match.',
   'txCards.opcode.frame.viewGroupLabel': 'Inspector view',
   'txCards.opcode.frame.viewExecuted': 'Executed path',
   'txCards.opcode.frame.viewDisassembly': 'Disassembly',

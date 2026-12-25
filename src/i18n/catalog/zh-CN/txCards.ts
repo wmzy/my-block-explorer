@@ -185,6 +185,16 @@ export const txCards: { [K in keyof TxCardsMessages]: string } = {
     '此 RPC 不支持栈追踪——带栈快照的 debug_traceTransaction 不可用。',
   'txCards.opcode.frame.stackTimeout': '此 RPC 未在 {seconds} 秒内返回栈追踪。',
   'txCards.opcode.frame.stackFailed': '无法从此 RPC 获取栈追踪。',
+  'txCards.opcode.frame.sourceMapLoading': '正在加载源码映射…',
+  'txCards.opcode.frame.sourceMapFailed': '无法从浏览器 API 加载源码映射。',
+  'txCards.opcode.frame.sourceMapOffline': '源码映射需要浏览器 API——后端未连接。',
+  'txCards.opcode.frame.sourceMapTimeout': '浏览器 API 未在 {seconds} 秒内返回源码映射。',
+  'txCards.opcode.frame.sourceMapUnavailable':
+    '此合约没有可用的源码映射——源码位置来自 Sourcify 验证或本地编译的合约。',
+  'txCards.opcode.frame.sourceMapNoTarget': '没有源码映射：此创建帧没有已创建合约地址。',
+  'txCards.opcode.frame.sourceMapUnmapped': '源码映射已加载，但这些指令都没有映射到源码行。',
+  'txCards.opcode.frame.sourceMapLatestCaveat':
+    '源码映射来自已存储的合约源码；代码读自最新区块，因此行号可能不匹配。',
   'txCards.opcode.frame.viewGroupLabel': '检查器视图',
   'txCards.opcode.frame.viewExecuted': '执行路径',
   'txCards.opcode.frame.viewDisassembly': '反汇编',

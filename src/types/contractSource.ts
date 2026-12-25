@@ -27,6 +27,17 @@ export type ContractFile = {
   content: string;
 };
 
+/**
+ * Compiler source maps for a verified contract. `runtime` / `creation` are solc's
+ * `s:l:f:j:m` source-map strings; `sourceIds` maps source filename to the source id
+ * those entries reference.
+ */
+export type ContractSourceMap = {
+  runtime?: string;
+  creation?: string;
+  sourceIds: Record<string, number>;
+};
+
 // Fields shared by the persisted model (ContractSourceBase<Address, Date>) and the
 // browser's wire view (ContractSourceBase<string, string>).
 export type ContractSourceBase<Addr = string, Time = string> = {
@@ -39,6 +50,7 @@ export type ContractSourceBase<Addr = string, Time = string> = {
   optimizationRuns?: number;
   sourceCode: string;
   sourceFiles?: ContractFile[];
+  sourceMap?: ContractSourceMap;
   abi: string;
   constructorArguments?: string;
   verificationStatus: 'verified' | 'unverified' | 'partial';

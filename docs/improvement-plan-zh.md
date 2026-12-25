@@ -108,7 +108,7 @@ quadrantChart
 | 7.1  | ~~State Diff~~（已完成 2026-12-23）                        | P0     | M         | —               |
 | 7.2  | ~~余额变化表~~（已完成 2026-12-23）                        | P0     | S         | 7.1             |
 | 7.3  | ~~帧级 ABI 解码~~（已完成 2026-12-24）                     | P0     | M–L       | —               |
-| 7.4  | ~~操作码追踪与 gas 剖析~~（7.4a / 7.4b 已完成 2026-12-24） | P0     | L（可拆） | 7.3             |
+| 7.4  | ~~操作码追踪与 gas 剖析~~（7.4a / 7.4b / 7.4c 已完成 2026-12-24/25） | P0     | L（可拆） | 7.3             |
 | 8.1  | ~~Etherscan 兼容验证端点~~（已完成 2026-12-24）            | P0     | M         | —               |
 | 8.2  | ~~构建产物自动验证~~（已完成 2026-12-24）                  | P0     | S + M     | 建议在 8.1 之后 |
 | 8.3  | ~~本地节点控制台~~（已完成 2026-12-24）                    | P0     | M–L       | —               |
@@ -282,7 +282,7 @@ quadrantChart
     不识别 Safe 槽 0 单例（9.3）；代理实现地址大小写不同会导致一次重复的 `/abi`
     请求（无害）；线上验证用本地手动验证写入 ABI 模拟，未连 Sourcify。
 
-### 7.4 操作码追踪与 gas 剖析（7.4a / 7.4b 已完成，2026-12-24；7.4c 待做）
+### 7.4 操作码追踪与 gas 剖析（7.4a / 7.4b 已完成 2026-12-24；7.4c sourceMap 已完成 2026-12-25）
 
 - **目标**：交易页提供 (a) 失败帧及其 pc 列表（"跳到 revert"）；(b) 按操作码聚合的 gas 表和前 N 个热 pc；(c) 懒加载的反汇编 / 栈视图。源码映射后置：第一版接受没有源码映射（决策 7）。
 - **证据**：Blockscout 的 Raw Trace；Anvil
@@ -417,8 +417,20 @@ quadrantChart
     `eth_getCode`。1280px 与 390px（执行路径与反汇编视图）无横向溢出、无 console 错误、无失败请求。
   - 没做到的（7.4b）：7.4c sourceMap；`latest`
     回退、无代码、CREATE 无 input、推断帧无目标、栈不支持 / 超时等分支仅单测覆盖（Anvil 造不出历史状态缺失等状态）；公共 RPC 未验证。
+- **7.4c 验收（2026-12-25）**：
+  - ✓ 源码映射解析单测：`s:l:f:j:m` 空字段继承、负/畸形字段、Sourcify `{id}` 与 solc 纯数字 id、UTF-8 字节偏移的 line/column/snippet、按指令序号（而非字节 pc）映射、生成源码 `-1`/未知 id/缺失源码跳过。
+  - ✓ 数据来源单测：Sourcify v2 `runtimeBytecode`/`creationBytecode` + `sourceIds` 提取并落库；本地编译（verify/compile、Etherscan 兼容端点、artifact 扫描共用的 `compileForVerification`）从 solc 输出提取两张 source map 与 `sources[].id`；`contract_sources.source_map` 0026 迁移、读写回与畸形 JSON 容错。
+  - ✓ 前端服务单测：`/source` 响应取 runtime/creation map、单文件 `sourceCode` 回退、未验证/畸形/缺源码返回 null、5 分钟缓存（含 null）、失败不缓存可重试、20 秒预算超时。
+  - ✓ 组件单测：加载反汇编同时按 runtime/creation 取 source map；反汇编与执行路径行显示 `File.sol:line` 及完整 title；无 source map / 创建帧无目标地址 / 超时 / 离线 / 通用失败 / unmapped / latest 代码 caveat 状态与 Retry；切帧丢弃迟到结果。
+  - ✓ 真实浏览器（Anvil 1.7.1 `--steps-tracing` + 一次性 DuckDB，Vault 经 `verify/compile` 精确验证）：`/source` 返回 runtime/creation source map 与 `sourceIds`；失败 withdraw 交易展开 Opcodes & Gas，帧 #0（107 步）Load disassembly 显示 `797 bytes · 508 instructions · code read at block 3`，首 200 行中 186 行带 `Vault.sol:line`，执行路径 107 步中 69 步带源码位置；失败 `pc 381 REVERT` 映射到 `Vault.sol:15:9` 且 title 为 `require(balances[msg.sender] >= amount, "insufficient balance");`（与源文件第 15 行一致）；390px 无横向溢出、无 console/page 错误。
+  - ✓ 门禁：全量 `vitest run --maxWorkers=4` **464 文件 / 6,226 通过 / 2 跳过**；`pnpm typecheck`、`pnpm lint`（0 errors / 95 warnings）、`pnpm build` 通过。
+- **7.4c 实现记录（2026-12-25）**：
+  - 存储与来源：`src/types/contractSource.ts` 新增 `ContractSourceMap { runtime?, creation?, sourceIds }`，`contract_sources` 新增 `source_map text`（`drizzle/0026_petite_mister_fear.sql`，drizzle-kit 生成含 snapshot/journal）；`sourceCache` 读写校验，`ContractSourceService.saveLocalCompileVerification` 接收 `sourceMap`。Sourcify fetch 追加 `runtimeBytecode,creationBytecode,sourceIds` 字段并由 `extractSourcifySourceMap` 归一；`CompileVerifyService.buildCompileInput` 追加 `evm.bytecode.sourceMap` / `evm.deployedBytecode.sourceMap`，`compileForVerification` 用 `extractCompiledSourceMap` 把 `output.sources[].id` 与两张 map 放进 `saved`（因此本地编译、Etherscan 端点与 artifact 扫描自动带上）。
+  - 浏览器读取：`src/util/sourceMap.ts`（纯解析/定位/映射，无 `Buffer` 依赖）；`src/services/contractSourceMap.ts` 走现有 `/source` REST，`FRAME_SOURCE_MAP_BUDGET_MS = 20_000`、5 分钟 32 条 LRU、失败丢缓存；单文件 bundle 用唯一 `sourceIds` 键回填 `sourceCode`。`OpcodeFrameInspector` 在用户点击 Load disassembly 后才取 map（不增加默认请求），按帧类型选 runtime/creation，创建地址取 callTracer 的 `to`；`OpcodeTraceCard` 不需改协议。
+  - 展示：反汇编行与执行路径行在末尾追加 `File.sol:line` 源位置单元格（`data-source-file`/`data-source-line`，title 为 `路径:行:列` + 该行源码，长行截断 160 字符）；无法映射时保留 pc/操作码不造数据；`latest` 代码回退额外显示 source map caveat。所有新状态文案入 `txCards.opcode.frame.sourceMap*` en/zh。
+  - 已知限制：升级前已缓存的 `contract_sources` 行没有 `source_map`（30 天验证缓存期内），需清缓存或重新验证后才会出现源码位置；Blockscan 来源与手动信任标记没有 source map（控件诚实显示不可用）；CREATE/CREATE2 帧依赖 callTracer 给出创建地址且该地址已有验证源码；未提供 generatedSources（solc 生成的 Yul 工具源 id 跳过，不显示虚假行号）。
 - **拆分**：7.4a 聚合 + 失败 pc（已完成 2026-12-24）；7.4b 反汇编 / 栈（已完成 2026-12-24）；7.4c
-  sourceMap。
+  sourceMap（已完成 2026-12-25）。
 
 ## 8. P0-B 开发闭环
 
@@ -1176,7 +1188,7 @@ flowchart LR
 | 4    | MCP 永久只读                                   | 9.4      | 写入类和节点控制永不进 MCP；`docs/MCP.md` 把只读写成长期规则                                                                     |
 | 5    | 只分发目录和清单，不分发数据                   | 9.1、9.5 | 公共源目录和数据包清单随包；下载由用户触发                                                                                       |
 | 6    | i18n 先做中文，先出方案                        | §10      | 先出文案外置与测试改造的设计，范围 zh-CN                                                                                         |
-| 7    | 7.4 第一版接受没有源码映射                     | 7.4      | 第一版只到 pc + 操作码；sourceMap 是后续项                                                                                       |
+| 7    | 7.4 第一版接受没有源码映射                     | 7.4      | 第一版只到 pc + 操作码；sourceMap 由 7.4c（2026-12-25）作为后续项补齐                                                            |
 
 ## 14. 核实方法与局限
 

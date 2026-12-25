@@ -191,6 +191,11 @@ const counterPayload: CompileVerificationPayload = {
   abi: '[{"type":"function","name":"count","inputs":[],"outputs":[{"name":"","type":"uint256"}],"stateMutability":"view"}]',
   sourceFiles: [{ filename: 'src/Counter.sol', content: COUNTER_SOURCE }],
   sourceCode: COUNTER_SOURCE,
+  sourceMap: {
+    runtime: '0:10:0:-:0',
+    creation: '0:20:0:-:0',
+    sourceIds: { 'src/Counter.sol': 0 },
+  },
   compilerVersion: COMPILER,
   optimizationEnabled: true,
   optimizationRuns: 200,

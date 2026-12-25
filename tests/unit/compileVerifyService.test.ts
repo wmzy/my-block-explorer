@@ -158,7 +158,52 @@ describe('verifyByCompilation — match tiers', () => {
       expect(outcome.saved.optimizationRuns).toBe(999);
       expect(outcome.saved.evmVersion).toBe('shanghai');
       expect(JSON.parse(outcome.saved.abi)[0].name).toBe('get');
+      expect(outcome.saved.sourceMap).toBeUndefined();
     }
+  });
+
+  it('extracts both source maps with the compiler source id map when solc returns them', async () => {
+    const withMaps = {
+      sources: { 'Storage.sol': { id: 3 } },
+      contracts: {
+        'Storage.sol': {
+          Storage: {
+            abi: [{ type: 'function', name: 'get', inputs: [], outputs: [] }],
+            evm: {
+              deployedBytecode: {
+                object: `0x${RUNTIME}${auxdataBlock(AUXDATA)}`,
+                sourceMap: '0:12:3:-:0;12:1:3:-:0',
+              },
+              bytecode: {
+                object: '0x',
+                sourceMap: '0:24:3:-:0;',
+              },
+            },
+          },
+        },
+      },
+    };
+    const { service, compile } = createHarness({ compileReturn: withMaps });
+    const outcome = await service.verifyByCompilation(CHAIN_ID, ADDRESS, {
+      compilerVersion: LONG_VERSION,
+      standardJsonInput: standardInput(),
+    });
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) {
+      expect(outcome.saved.sourceMap).toEqual({
+        runtime: '0:12:3:-:0;12:1:3:-:0',
+        creation: '0:24:3:-:0;',
+        sourceIds: { 'Storage.sol': 3 },
+      });
+    }
+    const [inputJson] = compile.mock.calls[0] as [string];
+    const requested = (
+      JSON.parse(inputJson) as {
+        settings: { outputSelection: Record<string, Record<string, string[]>> };
+      }
+    ).settings.outputSelection['*']['*'];
+    expect(requested).toContain('evm.deployedBytecode.sourceMap');
+    expect(requested).toContain('evm.bytecode.sourceMap');
   });
 
   it('compiles with the merged output selection and dropped stopAfter', async () => {

@@ -381,6 +381,14 @@ export const opcodeFrameCountStyle = css`
   color: var(--haze-color-text-muted);
 `;
 
+export const opcodeFrameSourceCellStyle = css`
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--haze-color-text-muted);
+`;
+
 export const opcodeFrameExecutedStyle = css`
   padding: 0 var(--haze-space-2);
   box-shadow: inset 2px 0 0 var(--haze-color-primary);

@@ -149,6 +149,7 @@ export const contractSources = duckdbTable(
     ...chainAddressColumns,
     sourceCode: text(),
     sourceFiles: text(),
+    sourceMap: text(),
     abi: text(),
     contractName: varchar({ length: 255 }),
     compilerVersion: varchar({ length: 50 }),

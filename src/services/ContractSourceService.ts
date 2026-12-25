@@ -32,9 +32,10 @@ import {
 } from './contractSource/proxyDetection';
 import type { ProxyInfo, ProxyInfoExtras } from './contractSource/proxyDetection';
 import { generateFunctionSignature, generateEventSignature } from './contractSource/abiUtils';
+import { extractSourcifySourceMap } from './contractSource/sourceMap';
 import type { ProxyResolutionState } from './contractSource/proxyDetection';
 import type { AbiError, AbiEvent, AbiFunction } from './contractSource/abiUtils';
-import type { ContractFile, ProxyType } from '@/types/contractSource';
+import type { ContractFile, ContractSourceMap, ProxyType } from '@/types/contractSource';
 import type { ContractCreationInfo, ContractSource } from './contractSource/types';
 
 export {
@@ -330,6 +331,7 @@ export class ContractSourceService {
       abi: string;
       sourceFiles: ContractFile[];
       sourceCode: string;
+      sourceMap?: ContractSourceMap;
       compilerVersion: string;
       optimizationEnabled?: boolean;
       optimizationRuns?: number;
@@ -350,6 +352,7 @@ export class ContractSourceService {
       ...(input.optimizationRuns !== undefined ? { optimizationRuns: input.optimizationRuns } : {}),
       sourceCode: input.sourceCode,
       sourceFiles: input.sourceFiles,
+      ...(input.sourceMap !== undefined ? { sourceMap: input.sourceMap } : {}),
       abi: input.abi,
       verificationStatus: 'verified',
       verificationSource,
@@ -389,7 +392,7 @@ export class ContractSourceService {
   ): Promise<ContractSource | null> {
     try {
       const baseUrl = 'https://sourcify.dev/server/v2';
-      const contractUrl = `${baseUrl}/contract/${chainId}/${address}?fields=abi,sources,compilation,proxyResolution`;
+      const contractUrl = `${baseUrl}/contract/${chainId}/${address}?fields=abi,sources,compilation,proxyResolution,runtimeBytecode,creationBytecode,sourceIds`;
 
       const response = await fetchWithTimeout(contractUrl, {}, 10000);
 
@@ -423,6 +426,7 @@ export class ContractSourceService {
         ({ sourceCode, sourceFiles } = buildSourceBundle(data.sources as Sources));
       }
 
+      const sourceMap = extractSourcifySourceMap(data);
       const result: ContractSource = {
         chainId,
         address,
@@ -430,6 +434,7 @@ export class ContractSourceService {
         compilerVersion,
         sourceCode,
         sourceFiles,
+        ...(sourceMap !== undefined ? { sourceMap } : {}),
         abi,
         verificationStatus: isPartial ? 'partial' : 'verified',
         verificationSource: 'sourcify',

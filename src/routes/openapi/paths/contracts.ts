@@ -96,6 +96,14 @@ export const contractsPaths: Record<string, PathItemObject> = {
               isProxy: bool(),
               abi: arr(fields({}, 'ABI entry')),
               sources: fields({}, 'File name → content'),
+              sourceMap: fields(
+                {
+                  runtime: str('solc s:l:f:j:m source map for deployed bytecode'),
+                  creation: str('solc source map for creation bytecode'),
+                  sourceIds: fields({}, 'Source filename → compiler source id'),
+                },
+                'Optional compiler source maps from Sourcify or local/artifact verification',
+              ),
             }),
             timestamp: tsProp,
           }),

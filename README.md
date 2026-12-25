@@ -154,10 +154,14 @@ own server): https://wmzy.github.io/my-block-explorer/
 - **Frame inspector** — pick a frame of an opcode trace to load its bytecode
   (read at the block before the transaction; CREATE / CREATE2 frames use the
   call tracer's init code), view the disassembly with executed-pc counts
-  (executed-only filter) or the frame's own executed steps, and on demand fetch
-  a stack-enabled trace to see each step's stack (top first, full stack in the
-  hover title). Loading is explicit — no extra RPCs until you click; without
-  historical state the code falls back to `latest` and says so
+  (executed-only filter) or the frame's own executed steps, map instructions to
+  their Solidity source line when the contract has a stored source map
+  (Sourcify or local compile/artifact verification; runtime vs creation code
+  chosen by frame), and on demand fetch a stack-enabled trace to see each
+  step's stack (top first, full stack in the hover title). Loading is explicit —
+  no extra RPCs or source-map lookups until you click; without a source map,
+  historical state or backend the inspector says so; when code falls back to
+  `latest` it says that too
 - **Address annotations** — private per-chain labels (backend-persisted,
   admin-gated writes) and CSV export of the discovered transaction list
 - **Cached-contract directory** — `/chain/:id/contracts` lists every locally

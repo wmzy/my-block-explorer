@@ -9,6 +9,8 @@ import { fetchJson } from '../util/fetchJson';
 import { fetchWithTimeout } from '../util/fetchWithTimeout';
 import { MS_PER_DAY } from '../util/time';
 import type { Address } from 'viem';
+import type { ContractSourceMap } from '@/types/contractSource';
+import { extractCompiledSourceMap } from './contractSource/sourceMap';
 
 const logger = createLogger('compile-verify-service');
 
@@ -326,7 +328,14 @@ export function buildCompileInput(input: StandardJsonInput): StandardJsonInput {
   const star = isRecord(outputSelection['*']) ? { ...outputSelection['*'] } : {};
   const requested = Array.isArray(star['*']) ? star['*'] : [];
   star['*'] = [
-    ...new Set([...requested, 'abi', 'evm.bytecode.object', 'evm.deployedBytecode.object']),
+    ...new Set([
+      ...requested,
+      'abi',
+      'evm.bytecode.object',
+      'evm.deployedBytecode.object',
+      'evm.bytecode.sourceMap',
+      'evm.deployedBytecode.sourceMap',
+    ]),
   ];
   outputSelection['*'] = star;
   settings.outputSelection = outputSelection;
@@ -696,6 +705,7 @@ export type CompileVerificationPayload = {
   abi: string;
   sourceFiles: { filename: string; content: string }[];
   sourceCode: string;
+  sourceMap?: ContractSourceMap;
   compilerVersion: string;
   optimizationEnabled?: boolean;
   optimizationRuns?: number;
@@ -1017,6 +1027,7 @@ export class CompileVerifyService {
       optimizer !== undefined && typeof optimizer.runs === 'number' ? optimizer.runs : undefined;
     const evmVersion = asString(settings.evmVersion);
     const sourceFiles = collectSourceFiles(validation.input.sources);
+    const outputSources = isRecord(output) ? output.sources : undefined;
     const sharedSaved = {
       sourceFiles,
       sourceCode: sourceFiles[0]?.content ?? '',
@@ -1032,12 +1043,18 @@ export class CompileVerifyService {
       warnings,
       contracts: contracts.map(contract => {
         const abi = extractAbi(contract.contract);
+        const sourceMap = extractCompiledSourceMap(contract.contract, outputSources);
         return {
           key: contract.key,
           name: contract.name,
           abi,
           runtimeBytecode: extractRuntimeBytecode(contract.contract),
-          saved: { name: contract.name, abi, ...sharedSaved },
+          saved: {
+            name: contract.name,
+            abi,
+            ...sharedSaved,
+            ...(sourceMap !== undefined ? { sourceMap } : {}),
+          },
         };
       }),
     };
