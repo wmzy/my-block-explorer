@@ -4,6 +4,8 @@ import * as ff from 'fetch-fun';
 import { get, post, longRunningApi } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { describeSubmitError, type PanelResult } from './verifyShared';
+import { t, tPlural, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 import {
   noticeBoxError,
   noticeBoxOk,
@@ -165,7 +167,7 @@ const auxdataStyles = css`
 `;
 
 const truncateHex = (hex: string | undefined, chars = 64): string => {
-  if (hex === undefined) return '(none)';
+  if (hex === undefined) return t('contractVerify.compile.none');
   const body = hex.startsWith('0x') ? hex.slice(2) : hex;
   return body.length <= chars ? body : `${body.slice(0, chars)}…`;
 };
@@ -181,8 +183,7 @@ const parseJsonFeedback = (raw: string): JsonFeedback | null => {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return {
         ok: false,
-        reason:
-          'The input must be a JSON object (Standard JSON input or a Hardhat build-info file).',
+        reason: t('contractVerify.compile.jsonMustBeObject'),
       };
     }
     const record = parsed as Record<string, unknown>;
@@ -190,20 +191,10 @@ const parseJsonFeedback = (raw: string): JsonFeedback | null => {
   } catch {
     return {
       ok: false,
-      reason:
-        'Not valid JSON — paste the Standard JSON input object (or a Hardhat build-info file verbatim).',
+      reason: t('contractVerify.compile.jsonInvalid'),
     };
   }
 };
-
-const ARTIFACT_NOT_JSON_REASON =
-  'That file is not valid JSON — pick the Foundry out/<Contract>.json artifact or a Hardhat build-info file.';
-
-const ARTIFACT_NEITHER_REASON =
-  'That file is neither a Foundry out/<Contract>.json artifact (abi, deployedBytecode and metadata) nor a Hardhat build-info file (input and solcVersion).';
-
-const ARTIFACT_INCOMPLETE_REASON =
-  'Foundry artifact found, but its metadata is incomplete (needs compiler.version, settings and sources) — rebuild with forge build and pick out/<Contract>.json again.';
 
 type PickedFile = { file: File; path: string };
 
@@ -255,10 +246,10 @@ const parseArtifactFile = (text: string): ArtifactParse => {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, reason: ARTIFACT_NOT_JSON_REASON };
+    return { ok: false, reason: t('contractVerify.compile.artifactNotJson') };
   }
   const record = asRecord(parsed);
-  if (record === null) return { ok: false, reason: ARTIFACT_NOT_JSON_REASON };
+  if (record === null) return { ok: false, reason: t('contractVerify.compile.artifactNotJson') };
   if (
     asRecord(record.input) !== null &&
     (isText(record.solcLongVersion) || isText(record.solcVersion))
@@ -268,7 +259,7 @@ const parseArtifactFile = (text: string): ArtifactParse => {
   const bytecode = asRecord(record.deployedBytecode)?.object ?? record.deployedBytecode;
   const metadata = parseMetadata(record.metadata);
   if (!Array.isArray(record.abi) || !isText(bytecode) || metadata === null) {
-    return { ok: false, reason: ARTIFACT_NEITHER_REASON };
+    return { ok: false, reason: t('contractVerify.compile.artifactNeither') };
   }
   const compilerVersion = asRecord(metadata.compiler)?.version;
   const settings = asRecord(metadata.settings);
@@ -279,7 +270,7 @@ const parseArtifactFile = (text: string): ArtifactParse => {
     sources === null ||
     Object.keys(sources).length === 0
   ) {
-    return { ok: false, reason: ARTIFACT_INCOMPLETE_REASON };
+    return { ok: false, reason: t('contractVerify.compile.artifactIncomplete') };
   }
   const targetEntry = asRecord(settings.compilationTarget);
   const [targetFile, targetName] =
@@ -404,6 +395,7 @@ export function CompileVerifyPanel({
   address: string;
   onVerified: () => void;
 }) {
+  useLocale();
   const [versions, setVersions] = useState<CompilerVersionEntry[] | null>(null);
   const [listNote, setListNote] = useState<string | null>(null);
   const [listUnavailable, setListUnavailable] = useState<string | null>(null);
@@ -430,7 +422,7 @@ export function CompileVerifyPanel({
       .catch(error => {
         if (cancelled) return;
         setVersions([]);
-        setListUnavailable(errorMessage(error, 'Compiler list unavailable.'));
+        setListUnavailable(errorMessage(error, t('contractVerify.compile.compilerListUnavailable')));
       });
     return () => {
       cancelled = true;
@@ -467,7 +459,9 @@ export function CompileVerifyPanel({
         if (cancelled) return;
         setDraft(null);
         setDraftError(
-          `The build artifact file could not be read — ${errorMessage(error, 'unknown error')}.`,
+          t('contractVerify.compile.artifactReadFailed', {
+            error: errorMessage(error, t('contractVerify.compile.unknownError')),
+          }),
         );
         setJsonState(current => (current.auto ? { text: '', auto: false } : current));
       });
@@ -519,7 +513,9 @@ export function CompileVerifyPanel({
         if (cancelled) return;
         setAssembly({
           status: 'failed',
-          reason: `A source file could not be read — ${errorMessage(error, 'unknown error')}.`,
+          reason: t('contractVerify.compile.sourceReadFailed', {
+            error: errorMessage(error, t('contractVerify.compile.unknownError')),
+          }),
         });
         setJsonState(current => (current.auto ? { text: '', auto: false } : current));
       });
@@ -571,7 +567,7 @@ export function CompileVerifyPanel({
         setResult({
           kind: 'verified',
           tier: response.tier === 'matches-metadata-only' ? 'matches-metadata-only' : 'exact',
-          contractName: response.contractName ?? 'unknown',
+          contractName: response.contractName ?? t('contractVerify.unknown'),
           compilerVersion: response.compilerVersion ?? selectedVersion,
           ...(response.comparison?.onChainAuxdata !== undefined
             ? { onChainAuxdata: response.comparison.onChainAuxdata }
@@ -586,25 +582,25 @@ export function CompileVerifyPanel({
       } else if (response.kind === 'mismatch') {
         setResult({
           kind: 'mismatch',
-          text: response.message ?? 'The recompiled bytecode does not match.',
+          text: response.message ?? t('contractVerify.compile.bytecodeMismatch'),
         });
       } else {
         setResult({
           kind: 'notice',
           text:
             response.message ??
-            `The backend answered "${response.kind ?? 'unknown'}" without a match.`,
+            t('contractVerify.compile.backendAnswered', {
+              kind: response.kind ?? t('contractVerify.unknown'),
+            }),
         });
       }
     } catch (error) {
       setResult({
         kind: 'error',
         text: describeSubmitError(error, {
-          fallback: 'Verification request failed.',
+          fallback: t('contractVerify.requestFailed'),
           statusText: apiError =>
-            apiError.status === 504
-              ? 'The compile run exceeded its time budget — try a smaller input or a compiler version already downloaded.'
-              : null,
+            apiError.status === 504 ? t('contractVerify.compile.timeBudget') : null,
         }),
       });
     } finally {
@@ -644,56 +640,65 @@ export function CompileVerifyPanel({
 
   type ArtifactNote = { tone: 'ok' | 'hint' | 'danger'; text: string };
   const sourceFilesLabel = (count: number): string =>
-    `${count} source file${count === 1 ? '' : 's'}`;
+    tPlural('contractVerify.compile.sourceFiles', count, { count });
   const artifactNote = ((): ArtifactNote | null => {
     if (draftError !== null) return { tone: 'danger', text: draftError };
     if (draft === null) {
       if (pickedSources.length === 0) return null;
       return {
         tone: 'hint',
-        text: `${sourceFilesLabel(pickedSources.length)} picked — now pick the Foundry out/<Contract>.json artifact (or a Hardhat build-info file) to assemble the input.`,
+        text: t('contractVerify.compile.artifactSourcesPicked', {
+          files: sourceFilesLabel(pickedSources.length),
+        }),
       };
     }
     if (draft.kind === 'build-info') return null;
     const total = draft.artifact.sourceKeys.length;
     if (pickedSources.length === 0) {
       const contractLabel =
-        draft.artifact.contractName !== '' ? draft.artifact.contractName : 'unnamed contract';
+        draft.artifact.contractName !== ''
+          ? draft.artifact.contractName
+          : t('contractVerify.compile.unnamedContract');
       return {
         tone: 'hint',
-        text: `Foundry artifact loaded (${contractLabel}, solc ${draft.artifact.compilerVersion}) — pick the project directory (the folder holding foundry.toml) to read its ${sourceFilesLabel(total)}.`,
+        text: t('contractVerify.compile.artifactLoadedHint', {
+          contract: contractLabel,
+          version: draft.artifact.compilerVersion,
+          files: sourceFilesLabel(total),
+        }),
       };
     }
     if (resolution !== null && resolution.missing.length > 0) {
       return {
         tone: 'danger',
-        text: `${resolution.missing.length} of ${sourceFilesLabel(total)} in the metadata were not found in the picked directory — the Standard JSON input was not filled. Missing: ${resolution.missing.join(', ')}`,
+        text: t('contractVerify.compile.artifactMissing', {
+          count: resolution.missing.length,
+          files: sourceFilesLabel(total),
+          missing: resolution.missing.join(', '),
+        }),
       };
     }
     if (assembly.status === 'resolved') {
       return {
         tone: 'ok',
-        text: `Foundry artifact resolved — ${assembly.matched}/${assembly.total} source files matched; Standard JSON filled above.`,
+        text: t('contractVerify.compile.artifactResolved', {
+          matched: assembly.matched,
+          total: assembly.total,
+        }),
       };
     }
     if (assembly.status === 'failed') return { tone: 'danger', text: assembly.reason };
     return {
       tone: 'hint',
-      text: `Reading ${sourceFilesLabel(total)} from the picked directory…`,
+      text: t('contractVerify.compile.readingSources', { files: sourceFilesLabel(total) }),
     };
   })();
 
   return (
     <div className={panelStyles}>
-      <p className={introStyles}>
-        Verify by compiling locally: the backend downloads the selected solc build from
-        binaries.soliditylang.org (cached under data/solc-cache — internet needed once per version),
-        recompiles your input, and matches the runtime bytecode against this chain&apos;s own RPC.
-        Works on private chains Sourcify does not cover; a metadata-hash difference alone still
-        counts as a match and is reported.
-      </p>
+      <p className={introStyles}>{t('contractVerify.compile.intro')}</p>
       <label className={fieldLabelStyles} htmlFor="compile-verify-version">
-        Compiler version
+        {t('contractVerify.compile.compilerVersionLabel')}
       </label>
       <select
         id="compile-verify-version"
@@ -707,39 +712,42 @@ export function CompileVerifyPanel({
       >
         <option value="">
           {versions === null
-            ? 'Loading compiler versions…'
+            ? t('contractVerify.compile.compilerLoading')
             : versions.length === 0
-              ? 'No compiler versions available'
-              : 'Select a version'}
+              ? t('contractVerify.compile.compilerNone')
+              : t('contractVerify.compile.compilerSelect')}
         </option>
         {(versions ?? []).map(entry => (
           <option key={entry.longVersion} value={entry.longVersion ?? ''}>
             {entry.longVersion ?? entry.version}
-            {entry.prerelease === true ? ' (prerelease)' : ''}
+            {entry.prerelease === true
+              ? ` (${t('contractVerify.compile.prerelease')})`
+              : ''}
           </option>
         ))}
       </select>
       {derivedVersion !== '' && userVersion === '' && (
         <p className={hintStyles}>
-          Preselected from the pasted build&apos;s compiler ({derivedVersion}) — change it if the
-          on-chain code was built with another.
+          {t('contractVerify.compile.preselectedHint', { version: derivedVersion })}
         </p>
       )}
       {listNote !== null && <p className={hintStyles}>{listNote}</p>}
       {listUnavailable !== null && (
-        <p className={hintStyles}>{listUnavailable} — compile verification needs it.</p>
+        <p className={hintStyles}>
+          {t('contractVerify.compile.listUnavailableHint', { message: listUnavailable })}
+        </p>
       )}
       <div className={artifactBoxStyles}>
-        <p className={artifactBoxTitleStyles}>From a local build — no manual JSON</p>
+        <p className={artifactBoxTitleStyles}>{t('contractVerify.compile.artifactBoxTitle')}</p>
         <p className={artifactHintStyles}>
-          Pick a Foundry <code>out/&lt;Contract&gt;.json</code> artifact and the project directory
-          (the folder holding <code>foundry.toml</code>): the Standard JSON input below is assembled
-          from the artifact&apos;s compiler metadata and the source files on disk. A Hardhat{' '}
-          <code>artifacts/build-info/*.json</code> file works in the artifact picker verbatim — no
-          directory needed.
+          {richMessage('contractVerify.compile.artifactBoxHint', {
+            artifact: <code>out/&lt;Contract&gt;.json</code>,
+            toml: <code>foundry.toml</code>,
+            buildInfo: <code>artifacts/build-info/*.json</code>,
+          })}
         </p>
         <label className={fieldLabelStyles} htmlFor="compile-verify-artifact-file">
-          Build artifact (Foundry out/&lt;Contract&gt;.json or Hardhat build-info)
+          {t('contractVerify.compile.artifactLabel')}
         </label>
         <input
           id="compile-verify-artifact-file"
@@ -750,7 +758,7 @@ export function CompileVerifyPanel({
           data-testid="compile-verify-artifact-file"
         />
         <label className={fieldLabelStyles} htmlFor="compile-verify-sources-dir">
-          Project directory (Foundry only — the folder holding foundry.toml)
+          {t('contractVerify.compile.sourcesDirLabel')}
         </label>
         <input
           id="compile-verify-sources-dir"
@@ -782,7 +790,7 @@ export function CompileVerifyPanel({
         )}
       </div>
       <label className={fieldLabelStyles} htmlFor="compile-verify-input">
-        Standard JSON input (a Hardhat build-info file works verbatim)
+        {t('contractVerify.compile.inputLabel')}
       </label>
       <textarea
         id="compile-verify-input"
@@ -799,18 +807,19 @@ export function CompileVerifyPanel({
       )}
       {jsonFeedback?.ok === true && jsonFeedback.buildInfo && (
         <p className={hintStyles}>
-          Hardhat build-info detected — its <code>input</code> object is submitted (the backend
-          accepts the file either way).
+          {richMessage('contractVerify.compile.buildInfoDetected', {
+            input: <code>input</code>,
+          })}
         </p>
       )}
       <label className={fieldLabelStyles} htmlFor="compile-verify-contract">
-        Contract name (optional)
+        {t('contractVerify.compile.contractNameLabel')}
       </label>
       <input
         id="compile-verify-contract"
         className={inputStyles}
         value={contractNameText}
-        placeholder="e.g. Storage or contracts/Storage.sol:Storage — required when the input compiles to several contracts"
+        placeholder={t('contractVerify.compile.contractNamePlaceholder')}
         onChange={e => {
           setContractNameText(e.target.value);
           setContractNameAuto(false);
@@ -823,40 +832,50 @@ export function CompileVerifyPanel({
           disabled={!canSubmit}
           onClick={() => void handleSubmit()}
         >
-          {submitting ? 'Compiling & comparing…' : 'Verify by compiling'}
+          {submitting
+            ? t('contractVerify.compile.submitting')
+            : t('contractVerify.compile.submit')}
         </button>
       </div>
       {submitting && (
-        <p className={hintStyles}>
-          Compiling runs on this explorer&apos;s server and can take a while the first time a
-          version is used (the ~9 MB compiler build is downloaded once).
-        </p>
+        <p className={hintStyles}>{t('contractVerify.compile.submittingHint')}</p>
       )}
       {result?.kind === 'verified' && result.tier === 'exact' && (
         <div role="status" className={cx(noticeBoxOk, resultVerifiedStyles)} data-testid="compile-verify-result">
-          Verified — recompiled bytecode matches the on-chain code exactly ({result.contractName},
-          solc {result.compilerVersion}). Source saved and marked verified.
+          {t('contractVerify.compile.verifiedExact', {
+            name: result.contractName,
+            version: result.compilerVersion,
+          })}
         </div>
       )}
       {result?.kind === 'verified' && result.tier === 'matches-metadata-only' && (
         <div role="status" className={cx(noticeBoxOk, resultVerifiedStyles)} data-testid="compile-verify-result">
-          Verified — bytecode matches after ignoring the metadata hash ({result.contractName}, solc{' '}
-          {result.compilerVersion}). Source saved and marked verified. The auxdata differs:
-          <div className={auxdataStyles}>on-chain: {truncateHex(result.onChainAuxdata)}</div>
-          <div className={auxdataStyles}>recompiled: {truncateHex(result.compiledAuxdata)}</div>
+          {t('contractVerify.compile.verifiedMetadataOnly', {
+            name: result.contractName,
+            version: result.compilerVersion,
+          })}
+          <div className={auxdataStyles}>
+            {t('contractVerify.compile.auxOnChain', {
+              value: truncateHex(result.onChainAuxdata),
+            })}
+          </div>
+          <div className={auxdataStyles}>
+            {t('contractVerify.compile.auxRecompiled', {
+              value: truncateHex(result.compiledAuxdata),
+            })}
+          </div>
         </div>
       )}
       {result?.kind === 'mismatch' && (
         <div role="alert" className={cx(noticeBoxError, resultMismatchStyles)} data-testid="compile-verify-result">
-          {result.text} Check the compiler version, optimizer settings, and that the contract was
-          not deployed with constructor arguments baked into runtime values (immutables).
+          {t('contractVerify.compile.mismatchHint', { message: result.text })}
         </div>
       )}
       {result?.kind === 'compile-error' && (
         <div role="alert" className={cx(noticeBoxError, resultErrorListStyles)} data-testid="compile-verify-result">
           {result.errors.length > 0
             ? result.errors.join('\n')
-            : 'The compiler reported errors without detail.'}
+            : t('contractVerify.compile.noErrorDetail')}
         </div>
       )}
       {result?.kind === 'notice' && (

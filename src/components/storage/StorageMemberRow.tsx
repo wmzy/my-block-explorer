@@ -2,6 +2,7 @@ import { css } from '@linaria/core';
 import { useState } from 'react';
 import type { Hex } from 'viem';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { t, useLocale } from '@/i18n';
 import type { StorageMapping, StorageType } from '@/types/storage';
 import { shortSlot, type StructRow } from './columnModel';
 import { buildViemReadSnippet } from '@/util/storageSlotCode';
@@ -178,6 +179,7 @@ type StorageMemberRowProps = {
 };
 
 export function StorageMemberRow(props: StorageMemberRowProps) {
+  useLocale();
   const { label, slot, slotChip, type } = props;
   const expand = props.expand ?? typeExpandOf(type);
   return (
@@ -186,7 +188,9 @@ export function StorageMemberRow(props: StorageMemberRowProps) {
         {slotChip === 'decimal' && (
           <CopyButton
             text={slot}
-            label={`slot ${formatSlotDecimal(slot)}`}
+            label={t('contractStorage.column.slotDecimalLabel', {
+              slot: formatSlotDecimal(slot),
+            })}
             title={slot}
             className={copyButtonStyle}
           />
@@ -194,7 +198,7 @@ export function StorageMemberRow(props: StorageMemberRowProps) {
         {slotChip === 'hex' && (
           <CopyButton
             text={slot}
-            label={`slot: ${shortSlot(slot)}`}
+            label={t('contractStorage.column.slotLabel', { slot: shortSlot(slot) })}
             title={slot}
             className={copyButtonStyle}
           />
@@ -207,15 +211,18 @@ export function StorageMemberRow(props: StorageMemberRowProps) {
               slotExpr: props.expr,
             })}
             label="viem"
-            title={`Copy a runnable viem snippet reading ${label} (slot ${formatSlotDecimal(slot)})`}
+            title={t('contractStorage.member.viemTitle', {
+              label,
+              slot: formatSlotDecimal(slot),
+            })}
             className={copyButtonStyle}
           />
         )}
         <span className={labelStyle} title={label}>
           {label}
         </span>
-        <span className={typeChipStyle} title={type?.label ?? 'unknown type'}>
-          {type?.label ?? 'unknown type'}
+        <span className={typeChipStyle} title={type?.label ?? t('contractStorage.member.unknownType')}>
+          {type?.label ?? t('contractStorage.member.unknownType')}
         </span>
         {expand === 'leaf' && (
           <span className={valueSlotStyle}>
@@ -224,7 +231,7 @@ export function StorageMemberRow(props: StorageMemberRowProps) {
         )}
         {(expand === 'struct' || expand === 'array') && (
           <button type="button" className={openButtonStyle} onClick={props.onOpen}>
-            Open ▸
+            {t('contractStorage.member.open')}
           </button>
         )}
       </div>
@@ -251,6 +258,7 @@ function MappingKeyGroup({
   typeLookup: (typeKey: string) => StorageType | null;
   onOpenKey: (key: string) => void;
 }) {
+  useLocale();
   const valueType = typeLookup(mappingType.value);
   const valueExpand = typeExpandOf(valueType);
   const keyLabel = typeLookup(mappingType.key)?.label ?? extractKeyLabel(mappingType.label);
@@ -281,8 +289,8 @@ function MappingKeyGroup({
           className={keyInputStyle}
           type="text"
           value={keyText}
-          placeholder={`${keyLabel} key`}
-          aria-label={`Mapping key for ${mappingType.label}`}
+          placeholder={t('contractStorage.mapping.keyPlaceholder', { keyLabel })}
+          aria-label={t('contractStorage.mapping.keyAria', { label: mappingType.label })}
           onChange={e => setKeyText(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter') {
@@ -293,7 +301,7 @@ function MappingKeyGroup({
         />
         {composite && (
           <button type="button" className={openButtonStyle} disabled={!keyValid} onClick={open}>
-            Open ▸
+            {t('contractStorage.member.open')}
           </button>
         )}
       </div>
@@ -302,7 +310,9 @@ function MappingKeyGroup({
           {validationError}
         </span>
       )}
-      {keyValid && valueType === null && <span className={mutedTextStyle}>unknown value type</span>}
+      {keyValid && valueType === null && (
+        <span className={mutedTextStyle}>{t('contractStorage.member.unknownValueType')}</span>
+      )}
       {inlineSlot !== null && valueType !== null && (
         <StorageLeafValue slot={inlineSlot} offset={0} type={valueType} />
       )}

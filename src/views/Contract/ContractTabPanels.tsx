@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { SourceCodeViewer } from '@/components/SourceCodeViewer';
+import { t, useLocale } from '@/i18n';
 import { EventsPanel } from './EventsPanel';
 import { AbiListPanel } from './AbiListPanel';
 import { parseAbiEntries } from './abiList';
@@ -55,13 +56,14 @@ export function ContractTabPanels({
   setAbiFocusSignal,
   revokeIntent,
 }: ContractTabPanelsProps) {
+  useLocale();
   const abiUnlockHint = () => (
     <AbiUnlockHint
-      title="Paste an ABI to unlock this tab"
+      title={t('contract.tab.pasteAbiToUnlock')}
       message={
         implNotVerifiedTier
-          ? 'Implementation not verified — paste its ABI, or switch to the Proxy view to use the proxy\'s own ABI.'
-          : 'No ABI is available for this contract. Use the custom ABI panel below the tab bar to paste one.'
+          ? t('contract.tab.implUnverifiedAbi')
+          : t('contract.tab.noAbiAvailable')
       }
       onFocusPanel={() => setAbiFocusSignal(n => n + 1)}
       onSwitchView={implNotVerifiedTier ? () => setContractTarget('proxy') : undefined}
@@ -76,9 +78,11 @@ export function ContractTabPanels({
             <h2>
               {isProxy
                 ? contractTarget === 'impl'
-                  ? `Implementation Source (${contractSource.implementationContract?.name ?? 'Unknown'})`
-                  : 'Proxy Contract Source'
-                : 'Source Code'}
+                  ? t('contract.tab.implSource', {
+                      name: contractSource.implementationContract?.name ?? t('contract.info.unknown'),
+                    })
+                  : t('contract.tab.proxySource')
+                : t('contract.tab.sourceCode')}
             </h2>
             <OpenInIdeButton chainId={currentChainId} address={address} />
           </div>
@@ -93,7 +97,7 @@ export function ContractTabPanels({
               sourceFiles={contractSource.sourceFiles}
             />
           ) : (
-            <div>No source code available</div>
+            <div>{t('contract.tab.noSourceCode')}</div>
           )}
         </div>
       )}
@@ -106,15 +110,17 @@ export function ContractTabPanels({
             <h2>
               {isProxy
                 ? contractTarget === 'impl'
-                  ? `Implementation ABI (${contractSource.implementationContract?.name ?? 'Unknown'})`
-                  : 'Proxy Contract ABI'
-                : 'Contract ABI'}
+                  ? t('contract.tab.implAbi', {
+                      name: contractSource.implementationContract?.name ?? t('contract.info.unknown'),
+                    })
+                  : t('contract.tab.proxyAbi')
+                : t('contract.tab.contractAbi')}
             </h2>
             {customAbiActive ? (
               <AbiListPanel
                 abi={parseAbiEntries(customAbiRaw ?? '')}
                 rawJson={customAbiRaw ?? ''}
-                provenanceLabel="Custom ABI (this browser)"
+                provenanceLabel={t('contract.tab.customAbiProvenance')}
               />
             ) : contractTarget === 'impl' && contractSource.implementationContract?.abi ? (
               <AbiListPanel
@@ -131,7 +137,7 @@ export function ContractTabPanels({
                 rawJson={JSON.stringify(JSON.parse(contractSource.abi), null, 2)}
               />
             ) : (
-              <SourceCodeViewer sourceCode="No ABI available" />
+              <SourceCodeViewer sourceCode={t('contract.tab.noAbiScreen')} />
             )}
           </div>
         ))}
@@ -140,13 +146,13 @@ export function ContractTabPanels({
         <>
           {!abiHasEvents && (
             <AbiUnlockHint
-              title="Paste an ABI with event definitions"
+              title={t('contract.tab.pasteEventsAbi')}
               message={
                 abiLocked
                   ? implNotVerifiedTier
-                    ? 'Implementation not verified — paste its ABI with event definitions, or switch to the Proxy view to use the proxy\'s own ABI.'
-                    : 'No ABI is available for this contract. Use the custom ABI panel below the tab bar to paste an ABI with event definitions to decode and filter events.'
-                  : 'The current ABI has no event definitions. Paste an ABI with event definitions to decode and filter events.'
+                    ? t('contract.tab.implUnverifiedEvents')
+                    : t('contract.tab.noAbiEvents')
+                  : t('contract.tab.noEventDefinitions')
               }
               onFocusPanel={
                 serverAbiUnavailable ? () => setAbiFocusSignal(n => n + 1) : undefined

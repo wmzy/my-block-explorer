@@ -5,6 +5,7 @@ import { badgeWarn, cardStyles } from './styles';
 import type { ContractABI } from './types';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
 import { errorMessage } from '@/util/errorHandler';
+import { t, tPlural, useLocale } from '@/i18n';
 
 export function parseAbiString(abiString: string, verificationStatus: string): ContractABI | null {
   try {
@@ -53,8 +54,6 @@ export function parseAbiString(abiString: string, verificationStatus: string): C
 type AbiValidation =
   { ok: true; entries: number; ignored: number } | { ok: false; message: string };
 
-const ABI_SHAPE_ERROR = 'ABI must be a JSON array of entries with a string "type" field';
-
 const NON_CALLABLE_TYPES = new Set(['constructor', 'fallback', 'receive']);
 
 function isAbiEntry(value: unknown): value is Record<string, unknown> {
@@ -72,11 +71,11 @@ function validateAbiJson(raw: string): AbiValidation {
   } catch (err) {
     return {
       ok: false,
-      message: `Not valid JSON: ${errorMessage(err)}`,
+      message: t('contractInteract.customAbi.invalidJson', { error: errorMessage(err) }),
     };
   }
   if (!Array.isArray(parsed) || !parsed.every(isAbiEntry)) {
-    return { ok: false, message: ABI_SHAPE_ERROR };
+    return { ok: false, message: t('contractInteract.customAbi.shapeError') };
   }
   return {
     ok: true,
@@ -208,6 +207,7 @@ export function CustomAbiPanel({
   focusSignal?: number;
   unlockReason?: 'no-server-abi' | 'impl-unverified';
 }) {
+  useLocale();
   const [draft, setDraft] = useState(storedRaw);
   const [validation, setValidation] = useState<AbiValidation | null>(null);
   const { state: copyState, copy } = useCopyFeedback();
@@ -248,28 +248,22 @@ export function CustomAbiPanel({
   return (
     <div className={`${cardStyles} ${panelStyles}${active ? ' active' : ''}`}>
       <div className={panelHeaderStyles}>
-        <h2>Use custom ABI</h2>
-        {active && <span className={cx(badgeWarn, activeChipStyles)}>Active</span>}
+        <h2>{t('contractInteract.customAbi.title')}</h2>
+        {active && (
+          <span className={cx(badgeWarn, activeChipStyles)}>
+            {t('contractInteract.customAbi.active')}
+          </span>
+        )}
       </div>
       {unlockReason === 'impl-unverified' ? (
-        <p className={panelNoteStyles}>
-          The implementation contract is not verified, so its ABI is not available from verification
-          services. Paste the implementation's ABI here to unlock the ABI, Events and Interact
-          views, or switch to the Proxy view to use the proxy's own ABI. Pasting an ABI does not
-          verify the contract and is not shared with other users.
-        </p>
+        <p className={panelNoteStyles}>{t('contractInteract.customAbi.unlockImpl')}</p>
       ) : (
-        <p className={panelNoteStyles}>
-          No ABI is available for this contract from verification services. Paste a contract ABI (a
-          JSON array) to unlock the ABI, Events and Interact views. It is saved in this browser for
-          this chain and address and persists across sessions. Pasting an ABI does not verify the
-          contract and is not shared with other users.
-        </p>
+        <p className={panelNoteStyles}>{t('contractInteract.customAbi.unlockNoAbi')}</p>
       )}
       <textarea
         ref={textareaRef}
         className={textareaStyles}
-        aria-label="Custom ABI JSON"
+        aria-label={t('contractInteract.customAbi.jsonAria')}
         placeholder='[{"type":"function","name":"transfer","inputs":[],"outputs":[]}]'
         spellCheck={false}
         value={draft}
@@ -282,7 +276,7 @@ export function CustomAbiPanel({
           onClick={() => setValidation(validateAbiJson(trimmed))}
           disabled={!trimmed}
         >
-          Validate
+          {t('contractInteract.customAbi.validate')}
         </button>
         <button
           type="button"
@@ -290,7 +284,7 @@ export function CustomAbiPanel({
           onClick={handleApply}
           disabled={!trimmed}
         >
-          Apply
+          {t('contractInteract.customAbi.apply')}
         </button>
         <button
           type="button"
@@ -298,7 +292,7 @@ export function CustomAbiPanel({
           onClick={handleClear}
           disabled={!storedRaw && !trimmed}
         >
-          Clear
+          {t('contractInteract.customAbi.clear')}
         </button>
         <button
           type="button"
@@ -306,7 +300,11 @@ export function CustomAbiPanel({
           onClick={handleCopy}
           disabled={!copySource}
         >
-          {copyState === 'ok' ? 'Copied!' : copyState === 'fail' ? 'Copy failed' : 'Copy ABI'}
+          {copyState === 'ok'
+            ? t('contractInteract.customAbi.copied')
+            : copyState === 'fail'
+              ? t('common.copyFailed')
+              : t('contractInteract.customAbi.copy')}
         </button>
       </div>
       {validation && !validation.ok && (
@@ -316,11 +314,9 @@ export function CustomAbiPanel({
       )}
       {validation?.ok && (
         <div className={`${feedbackStyles} ok`}>
-          Valid ABI: {validation.entries} {validation.entries === 1 ? 'entry' : 'entries'}
+          {tPlural('contractInteract.customAbi.valid', validation.entries)}
           {validation.ignored > 0 &&
-            ` (${validation.ignored} constructor/fallback/receive ${
-              validation.ignored === 1 ? 'entry' : 'entries'
-            } ignored)`}
+            ` ${tPlural('contractInteract.customAbi.ignored', validation.ignored)}`}
         </div>
       )}
     </div>

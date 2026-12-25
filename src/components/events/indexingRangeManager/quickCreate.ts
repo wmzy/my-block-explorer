@@ -1,6 +1,7 @@
 import { toast } from 'haze-ui';
 
 import { formatNumber } from '@/util/format';
+import { t } from '@/i18n';
 
 export const CATCHUP_ACTION_LOADING = -3;
 
@@ -14,18 +15,43 @@ export type QuickCreateResponse = {
 };
 
 export const quickCreateToast = (data: QuickCreateResponse): void => {
-  const blocks = `blocks ${
-    data.fromBlock === undefined ? '?' : formatNumber(data.fromBlock)
-  } - ${data.toBlock === undefined ? '?' : formatNumber(data.toBlock)}`;
-  const truncated =
-    data.truncatedToBlock !== undefined
-      ? ` — toBlock exceeds chain head ${formatNumber(data.truncatedToBlock)} — truncated`
-      : '';
+  const blocks = t('contractEvents.ranges.blocksSpan', {
+    from: data.fromBlock === undefined ? '?' : formatNumber(data.fromBlock),
+    to: data.toBlock === undefined ? '?' : formatNumber(data.toBlock),
+  });
+  const truncatedHead = data.truncatedToBlock;
   if (data.started) {
-    toast.success(`Indexing started: ${blocks}${truncated}`);
+    toast.success(
+      truncatedHead !== undefined
+        ? t('contractEvents.ranges.toast.startedTruncated', {
+            blocks,
+            head: formatNumber(truncatedHead),
+          })
+        : t('contractEvents.ranges.toast.started', { blocks }),
+    );
+    return;
+  }
+  if (data.startError) {
+    toast.success(
+      truncatedHead !== undefined
+        ? t('contractEvents.ranges.toast.createdNotStartedTruncated', {
+            blocks,
+            error: data.startError,
+            head: formatNumber(truncatedHead),
+          })
+        : t('contractEvents.ranges.toast.createdNotStarted', {
+            blocks,
+            error: data.startError,
+          }),
+    );
     return;
   }
   toast.success(
-    `Range created: ${blocks}${data.startError ? ` — not started: ${data.startError}` : ''}${truncated}`,
+    truncatedHead !== undefined
+      ? t('contractEvents.ranges.toast.createdTruncated', {
+          blocks,
+          head: formatNumber(truncatedHead),
+        })
+      : t('contractEvents.ranges.toast.created', { blocks }),
   );
 };

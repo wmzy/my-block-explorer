@@ -1,4 +1,5 @@
 import { formatNumber } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 import type { SortConfig, SortMetrics } from '@/util/sorting-optimization';
 import {
   addSortButton,
@@ -61,10 +62,11 @@ export function SortControls({
   showPerformanceInfo,
   setShowPerformanceInfo,
 }: SortControlsProps) {
+  useLocale();
   return (
     <div className={sortControlsContainer}>
       <div className={sortOptionsContainer}>
-        <span className={sortLabel}>Sort:</span>
+        <span className={sortLabel}>{t('contractEvents.sort.label')}</span>
         <select
           className={sortSelect}
           value={currentSortField}
@@ -81,19 +83,23 @@ export function SortControls({
           aria-pressed={sort.direction === 'desc'}
           onClick={() => handleSortDirectionChange(sort.direction === 'asc' ? 'desc' : 'asc')}
         >
-          {sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending'}
+          {sort.direction === 'asc'
+            ? t('contractEvents.sort.ascending')
+            : t('contractEvents.sort.descending')}
         </button>
 
         {enableMultiSort && (
           <>
             <button className={addSortButton} onClick={addToMultiSort}>
-              + Add to multi-sort
+              {t('contractEvents.sort.addMulti')}
             </button>
             <button
               className={addSortButton}
               onClick={() => setShowAdvancedSort(!showAdvancedSort)}
             >
-              {showAdvancedSort ? 'Hide' : 'Show'} advanced sort
+              {showAdvancedSort
+                ? t('contractEvents.sort.hideAdvanced')
+                : t('contractEvents.sort.showAdvanced')}
             </button>
           </>
         )}
@@ -101,7 +107,7 @@ export function SortControls({
 
       {enableCustomPageSize && (
         <div className={pageSizeControl}>
-          <span className={controlLabelStyle}>Rows per page:</span>
+          <span className={controlLabelStyle}>{t('contractEvents.sort.rowsPerPage')}</span>
           <select
             className={sortSelect}
             value={pageSize}
@@ -123,14 +129,15 @@ export function SortControls({
             aria-pressed={showPerformanceInfo}
             onClick={() => setShowPerformanceInfo(!showPerformanceInfo)}
           >
-            Perf: {sortingMetrics.durationMs.toFixed(1)}
-            ms
+            {t('contractEvents.sort.perfToggle', {
+              ms: sortingMetrics.durationMs.toFixed(1),
+            })}
           </button>
 
           {showPerformanceInfo && (
             <div className={performanceInfoContainer}>
               <div className={performanceHeader}>
-                Sorting performance
+                {t('contractEvents.sort.perfHeader')}
                 <button
                   className={performanceCloseButton}
                   onClick={() => setShowPerformanceInfo(false)}
@@ -140,21 +147,27 @@ export function SortControls({
               </div>
 
               <div className={performanceMetric}>
-                <span className={performanceMetricLabel}>Rows:</span>
+                <span className={performanceMetricLabel}>
+                  {t('contractEvents.sort.perfRows')}
+                </span>
                 <span className={performanceMetricValue}>
                   {formatNumber(sortingMetrics.rowCount)}
                 </span>
               </div>
 
               <div className={performanceMetric}>
-                <span className={performanceMetricLabel}>Sort keys:</span>
+                <span className={performanceMetricLabel}>
+                  {t('contractEvents.sort.perfSortKeys')}
+                </span>
                 <span className={performanceMetricValue}>
-                  {sortingMetrics.sortKeys.join(' → ') || 'none'}
+                  {sortingMetrics.sortKeys.join(' → ') || t('contractEvents.sort.perfNone')}
                 </span>
               </div>
 
               <div className={performanceMetric}>
-                <span className={performanceMetricLabel}>Sort time:</span>
+                <span className={performanceMetricLabel}>
+                  {t('contractEvents.sort.perfSortTime')}
+                </span>
                 <span
                   className={performanceMetricValue}
                   data-highlight={sortingMetrics.durationMs < 10 || undefined}
@@ -164,9 +177,11 @@ export function SortControls({
               </div>
 
               <div className={performanceMetric}>
-                <span className={performanceMetricLabel}>Sort mode:</span>
+                <span className={performanceMetricLabel}>
+                  {t('contractEvents.sort.perfSortMode')}
+                </span>
                 <span className={performanceMetricValue} data-highlight>
-                  Client-side
+                  {t('contractEvents.sort.perfModeClient')}
                 </span>
               </div>
             </div>
@@ -192,6 +207,7 @@ export function MultiSortControls({
   clearMultiSort,
   applyMultiSort,
 }: MultiSortControlsProps) {
+  useLocale();
   return (
     <div
       className={sortControlsContainer}
@@ -202,7 +218,7 @@ export function MultiSortControls({
       }}
     >
       <div>
-        <span className={sortLabel}>Multi-sort:</span>
+        <span className={sortLabel}>{t('contractEvents.sort.multiSortLabel')}</span>
         <div className={multiSortContainer}>
           {multiSort.map(sortConfig => {
             const option = availableSortOptions.find(opt => opt.key === sortConfig.key);
@@ -220,10 +236,10 @@ export function MultiSortControls({
             );
           })}
           <button className={addSortButton} onClick={clearMultiSort}>
-            Clear all
+            {t('contractEvents.sort.clearAll')}
           </button>
           <button className={addSortButton} onClick={applyMultiSort}>
-            Apply multi-sort
+            {t('contractEvents.sort.applyMulti')}
           </button>
         </div>
       </div>

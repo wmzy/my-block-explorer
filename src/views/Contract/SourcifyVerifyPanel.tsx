@@ -3,6 +3,7 @@ import { css, cx } from '@linaria/core';
 import { post } from '@/util/http';
 import { formatFileSize } from '@/util/format';
 import { describeSubmitError, type PanelResult } from './verifyShared';
+import { t, useLocale } from '@/i18n';
 import {
   noticeBoxError,
   noticeBoxOk,
@@ -116,6 +117,7 @@ export function SourcifyVerifyPanel({
   address: string;
   onVerified: () => void;
 }) {
+  useLocale();
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [reading, setReading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -172,21 +174,25 @@ export function SourcifyVerifyPanel({
       } else if (response.kind === 'unsupported_chain') {
         setResult({
           kind: 'notice',
-          text: `Sourcify does not support this chain: ${response.message ?? 'chain not supported'}`,
+          text: t('contractVerify.sourcify.unsupportedChain', {
+            message: response.message ?? t('contractVerify.sourcify.chainNotSupported'),
+          }),
         });
       } else {
         setResult({
           kind: 'error',
-          text: response.message ?? 'Sourcify refused the verification.',
+          text: response.message ?? t('contractVerify.sourcify.refused'),
         });
       }
     } catch (error) {
       setResult({
         kind: 'error',
         text: describeSubmitError(error, {
-          fallback: 'Verification request failed.',
+          fallback: t('contractVerify.requestFailed'),
           statusText: apiError =>
-            apiError.status === 502 ? `${apiError.message} Try again in a moment.` : null,
+            apiError.status === 502
+              ? t('contractVerify.tryAgainSoon', { message: apiError.message })
+              : null,
         }),
       });
     } finally {
@@ -196,19 +202,14 @@ export function SourcifyVerifyPanel({
 
   return (
     <div className={panelStyles}>
-      <p className={introStyles}>
-        Pick the contract&apos;s metadata.json (from your build&apos;s artifacts) and the Solidity
-        source files it references — the same bundle Sourcify&apos;s own verifier takes. The
-        submission goes through this explorer&apos;s backend and refreshes the source here on
-        success.
-      </p>
+      <p className={introStyles}>{t('contractVerify.sourcify.intro')}</p>
       <div className={fileRowStyles}>
         <input
           className={fileInputStyles}
           type="file"
           multiple
           accept=".json,.sol"
-          aria-label="Verification files"
+          aria-label={t('contractVerify.sourcify.filesAria')}
           onChange={e => {
             void handleFilesPicked(e.target.files);
             e.target.value = '';
@@ -224,7 +225,7 @@ export function SourcifyVerifyPanel({
               <button
                 type="button"
                 className={chipRemoveStyles}
-                aria-label={`Remove ${file.name}`}
+                aria-label={t('contractVerify.removeFileAria', { name: file.name })}
                 onClick={() => removeFile(file.name)}
               >
                 ×
@@ -233,16 +234,16 @@ export function SourcifyVerifyPanel({
           ))}
         </div>
       )}
-      {reading && <p className={hintStyles}>Reading files…</p>}
+      {reading && <p className={hintStyles}>{t('contractVerify.sourcify.readingFiles')}</p>}
       {files.length > 0 && !hasMetadata && (
-        <p className={hintStyles}>
-          metadata.json is required — add it (and the sources it references) before submitting.
-        </p>
+        <p className={hintStyles}>{t('contractVerify.sourcify.metadataRequired')}</p>
       )}
-      {tooMany && <p className={hintStyles}>Too many files — the limit is {MAX_FILES}.</p>}
+      {tooMany && (
+        <p className={hintStyles}>{t('contractVerify.sourcify.tooMany', { max: MAX_FILES })}</p>
+      )}
       {tooBig && (
         <p className={hintStyles}>
-          Selected files total {formatFileSize(totalBytes)} — the limit is 2 MB.
+          {t('contractVerify.sourcify.tooBig', { total: formatFileSize(totalBytes) })}
         </p>
       )}
       <div className={verifyActionsRow}>
@@ -252,12 +253,14 @@ export function SourcifyVerifyPanel({
           disabled={!canSubmit}
           onClick={() => void handleSubmit()}
         >
-          {submitting ? 'Verifying…' : 'Verify via Sourcify'}
+          {submitting
+            ? t('contractVerify.sourcify.submitting')
+            : t('contractVerify.sourcify.submit')}
         </button>
       </div>
       {result?.kind === 'verified' && (
         <div role="status" className={cx(noticeBoxOk, resultVerifiedStyles)} data-testid="verify-result">
-          Verified ({result.status}) — source refreshed
+          {t('contractVerify.sourcify.verified', { status: result.status })}
         </div>
       )}
       {result?.kind === 'notice' && (

@@ -1,5 +1,7 @@
 import React from 'react';
 import { css } from '@linaria/core';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 type Props = {
   functionName: string;
@@ -136,33 +138,34 @@ export default function RpcFunctionError({
   onConfigureRpc,
   onRetry,
 }: Props) {
+  useLocale();
   const getSuggestions = (functionName: string) => {
     switch (functionName) {
       case 'getContractCreationInfo':
         return [
-          'The current RPC node may not support historical state queries',
-          'Consider configuring an archive-mode RPC node',
-          'Try an RPC from a provider such as Alchemy or Infura',
-          'Some free RPC nodes restrict access to historical data',
+          t('contract.rpcError.suggestion.creation.1'),
+          t('contract.rpcError.suggestion.creation.2'),
+          t('contract.rpcError.suggestion.creation.3'),
+          t('contract.rpcError.suggestion.creation.4'),
         ];
       case 'getEvents':
         return [
-          'The current RPC node may limit the block range for event queries',
-          'Reduce the queried block range or configure a more capable RPC node',
-          'Some RPC nodes cap a single query at 1000 blocks',
-          'Configure an RPC node that supports wide-range queries',
+          t('contract.rpcError.suggestion.events.1'),
+          t('contract.rpcError.suggestion.events.2'),
+          t('contract.rpcError.suggestion.events.3'),
+          t('contract.rpcError.suggestion.events.4'),
         ];
       case 'getStorageAt':
         return [
-          'The current RPC node may not support storage slot queries',
-          'Proxy contract detection requires an RPC node that supports eth_getStorageAt',
-          'Use a full node or a professional RPC service',
+          t('contract.rpcError.suggestion.storage.1'),
+          t('contract.rpcError.suggestion.storage.2'),
+          t('contract.rpcError.suggestion.storage.3'),
         ];
       default:
         return [
-          'The current RPC node may have capability limitations',
-          'Consider configuring a more stable, fully featured RPC node',
-          'Try keeping multiple RPC nodes as fallbacks',
+          t('contract.rpcError.suggestion.default.1'),
+          t('contract.rpcError.suggestion.default.2'),
+          t('contract.rpcError.suggestion.default.3'),
         ];
     }
   };
@@ -170,11 +173,11 @@ export default function RpcFunctionError({
   const getFunctionDisplayName = (functionName: string) => {
     switch (functionName) {
       case 'getContractCreationInfo':
-        return 'Contract creation query';
+        return t('contract.rpcError.fn.getContractCreationInfo');
       case 'getEvents':
-        return 'Event log query';
+        return t('contract.rpcError.fn.getEvents');
       case 'getStorageAt':
-        return 'Storage slot query';
+        return t('contract.rpcError.fn.getStorageAt');
       default:
         return functionName;
     }
@@ -184,27 +187,29 @@ export default function RpcFunctionError({
     <div className={errorBoxStyles}>
       <div className="error-header">
         <span className="icon">⚠️</span>
-        <h4 className="title">RPC call failed</h4>
+        <h4 className="title">{t('contract.rpcError.title')}</h4>
       </div>
 
       <div className="error-content">
         <p>
-          <span className="function-name">{getFunctionDisplayName(functionName)}</span> failed on{' '}
-          <span className="chain-info">
-            {chainName} (Chain ID:
-            {chainId})
-          </span>
-          .
+          {richMessage('contract.rpcError.content', {
+            fn: <span className="function-name">{getFunctionDisplayName(functionName)}</span>,
+            chain: (
+              <span className="chain-info">
+                {t('contract.rpcError.chainInfo', { chain: chainName, id: chainId })}
+              </span>
+            ),
+          })}
         </p>
       </div>
 
       <div className="error-details">
-        Error details:
+        {t('contract.rpcError.details')}
         {error}
       </div>
 
       <div className="suggestions">
-        <div className="suggestion-title">💡 Possible solutions:</div>
+        <div className="suggestion-title">{t('contract.rpcError.possibleSolutions')}</div>
         <ul>
           {getSuggestions(functionName).map((suggestion, index) => (
             <li key={index}>{suggestion}</li>
@@ -214,11 +219,11 @@ export default function RpcFunctionError({
 
       <div className="actions">
         <button className={`${buttonStyles} primary`} onClick={onConfigureRpc}>
-          Configure {chainName} RPC
+          {t('contract.rpcError.configureRpc', { chain: chainName })}
         </button>
         {onRetry && (
           <button className={`${buttonStyles} secondary`} onClick={onRetry}>
-            Retry
+            {t('common.retry')}
           </button>
         )}
       </div>

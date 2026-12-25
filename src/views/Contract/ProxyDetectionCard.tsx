@@ -4,9 +4,10 @@ import { TypedLink } from '@native-router/react';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import { type DetectedProxy, type DetectedProxySignal } from '@/util/proxyDetection';
 import { badgeWarn, cardStyles, cardHeaderStyles, infoGridStyles, noticeBoxWarn } from './styles';
+import { t, useLocale } from '@/i18n';
 import {
-  DETECTED_PROXY_KIND_LABELS,
-  DETECTED_PROXY_VIA_LABELS,
+  proxyKindLabel,
+  proxyViaLabel,
   resolveProxyImplementation,
 } from './resolveProxyImplementation';
 
@@ -71,9 +72,9 @@ const proxyFootnoteStyles = css`
 `;
 
 const signalViaText = (signal: DetectedProxySignal): string => {
-  const parts = [DETECTED_PROXY_VIA_LABELS[signal.via]];
+  const parts = [proxyViaLabel(signal.via)];
   if (signal.slot) parts.push(`(${signal.slot})`);
-  if (signal.inferred) parts.push('(inferred)');
+  if (signal.inferred) parts.push(t('contract.proxy.inferredSuffix'));
   return parts.join(' ');
 };
 
@@ -91,6 +92,7 @@ export function ProxyConflictWarning({
   testId: string;
   className?: string;
 }) {
+  useLocale();
   return (
     <div role="alert" data-testid={testId} className={cx(noticeBoxWarn, className)}>
       {message}
@@ -101,7 +103,7 @@ export function ProxyConflictWarning({
             data-testid="proxy-conflict-candidate"
             className={proxyConflictItemStyles}
           >
-            <span className={proxyKindBadgeStyles}>{DETECTED_PROXY_KIND_LABELS[signal.kind]}</span>
+            <span className={proxyKindBadgeStyles}>{proxyKindLabel(signal.kind)}</span>
             <TypedLink
               className={proxyImplLinkStyles}
               to={`/chain/${chainId}/contract/${signal.implementation}`}
@@ -125,6 +127,7 @@ export function ProxyDetectionCard({
   address: string;
   enabled: boolean;
 }) {
+  useLocale();
   const [detection, setDetection] = useState<DetectedProxy | null>(null);
   const [settled, setSettled] = useState(false);
 
@@ -150,40 +153,38 @@ export function ProxyDetectionCard({
 
   if (!enabled || !settled || !detection) return null;
 
-  const viaLabel = DETECTED_PROXY_VIA_LABELS[detection.via];
+  const viaLabel = proxyViaLabel(detection.via);
   const conflicts = detection.conflicts ?? [];
   const facets = conflicts.length === 0 ? (detection.facets ?? []) : [];
 
   return (
     <div className={cardStyles}>
       <div className={cardHeaderStyles}>
-        <h2>Proxy Detection</h2>
+        <h2>{t('contract.proxy.title')}</h2>
       </div>
       {conflicts.length > 0 ? (
         <ProxyConflictWarning
           chainId={chainId}
           signals={conflicts}
-          message="Conflicting implementations — on-chain signals disagree about this proxy's implementation. Do not trust a single source; the proxy may be malformed or spoofed."
+          message={t('contract.proxy.conflict')}
           testId="proxy-conflict-warning"
           className={proxyConflictWarningStyles}
         />
       ) : (
         <InfoGrid className={infoGridStyles}>
-          <InfoItem label="Proxy Kind">
-            <span className={proxyKindBadgeStyles}>
-              {DETECTED_PROXY_KIND_LABELS[detection.kind]}
-            </span>
+          <InfoItem label={t('contract.proxy.field.proxyKind')}>
+            <span className={proxyKindBadgeStyles}>{proxyKindLabel(detection.kind)}</span>
             {detection.inferred && (
               <span
                 className={cx(badgeWarn, proxyInferredBadgeStyles)}
                 data-testid="proxy-inferred-badge"
               >
-                inferred
+                {t('contract.proxy.inferred')}
               </span>
             )}
           </InfoItem>
           {facets.length > 0 ? (
-            <InfoItem label="Facets">
+            <InfoItem label={t('contract.field.facets')}>
               {facets.map(facet => (
                 <div key={facet}>
                   <TypedLink
@@ -196,7 +197,7 @@ export function ProxyDetectionCard({
               ))}
             </InfoItem>
           ) : (
-            <InfoItem label="Implementation">
+            <InfoItem label={t('contract.field.implementation')}>
               {detection.implementation ? (
                 <TypedLink
                   className={proxyImplLinkStyles}
@@ -205,11 +206,11 @@ export function ProxyDetectionCard({
                   {detection.implementation}
                 </TypedLink>
               ) : (
-                'Not resolved'
+                t('contract.proxy.notResolved')
               )}
             </InfoItem>
           )}
-          <InfoItem label="Detected Via">
+          <InfoItem label={t('contract.proxy.field.detectedVia')}>
             {viaLabel}
             {detection.slot ? ` (${detection.slot})` : ''}
           </InfoItem>
@@ -217,8 +218,11 @@ export function ProxyDetectionCard({
       )}
       <p className={proxyFootnoteStyles}>
         {conflicts.length > 0
-          ? 'Conflicting on-chain signals — not verified source data.'
-          : `Detected on-chain via ${viaLabel}${detection.inferred ? ' (inferred)' : ''} — not verified source data.`}
+          ? t('contract.proxy.footnoteConflict')
+          : t(
+              detection.inferred ? 'contract.proxy.footnoteInferred' : 'contract.proxy.footnote',
+              { via: viaLabel },
+            )}
       </p>
     </div>
   );

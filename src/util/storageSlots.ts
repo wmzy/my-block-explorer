@@ -10,6 +10,7 @@ import {
   toHex,
 } from 'viem';
 import type { Hex } from 'viem';
+import { t } from '@/i18n';
 import { HEX_ADDRESS_RE } from './address';
 
 type KeyFamily = 'uint' | 'int' | 'bool' | 'address' | 'bytes' | 'string' | 'unsupported';
@@ -50,7 +51,7 @@ export function keyTypeFamily(keyTypeLabel: string): KeyFamily {
 
 export function validateMappingKey(key: string, keyTypeLabel: string): string | null {
   const trimmed = key.trim();
-  if (trimmed === '') return 'Empty key';
+  if (trimmed === '') return t('contractStorage.mapping.error.empty');
   switch (keyTypeFamily(keyTypeLabel)) {
     case 'uint':
     case 'int': {
@@ -58,34 +59,34 @@ export function validateMappingKey(key: string, keyTypeLabel: string): string | 
       try {
         value = BigInt(trimmed);
       } catch {
-        return 'Not a number';
+        return t('contractStorage.mapping.error.notNumber');
       }
       if (value < 0n && keyTypeFamily(keyTypeLabel) === 'uint') {
-        return 'Negative value not allowed for unsigned key';
+        return t('contractStorage.mapping.error.negativeUnsigned');
       }
       return null;
     }
     case 'bool':
       return trimmed.toLowerCase() === 'true' || trimmed.toLowerCase() === 'false'
         ? null
-        : 'Expected true/false';
+        : t('contractStorage.mapping.error.expectedBool');
     case 'address':
-      return HEX_ADDRESS_RE.test(trimmed) ? null : 'Invalid address';
+      return HEX_ADDRESS_RE.test(trimmed) ? null : t('contractStorage.mapping.error.invalidAddress');
     case 'bytes': {
       if (!/^0x[0-9a-fA-F]*$/.test(trimmed) || trimmed.length % 2 !== 0) {
-        return 'Invalid hex';
+        return t('contractStorage.mapping.error.invalidHex');
       }
       const label = keyTypeLabel.trim();
       const fixed = /^bytes(\d+)$/.exec(label);
       if (fixed !== null && (trimmed.length - 2) / 2 !== Number(fixed[1])) {
-        return `Expected ${fixed[1]} bytes`;
+        return t('contractStorage.mapping.error.expectedBytes', { count: fixed[1] });
       }
       return null;
     }
     case 'string':
       return null;
     default:
-      return `Unsupported key type: ${keyTypeLabel}`;
+      return t('contractStorage.mapping.error.unsupportedType', { type: keyTypeLabel });
   }
 }
 

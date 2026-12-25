@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { css, cx } from '@linaria/core';
+import { t, useLocale } from '@/i18n';
 import { badgeWarn } from './styles';
 import type { ContractABI } from './types';
 import type { TabId } from './useContractRouteState';
@@ -97,6 +98,7 @@ export function ContractTabBar({
   customAbiShadowed,
   handleClearCustomAbi,
 }: ContractTabBarProps) {
+  useLocale();
   return (
     <div className={className}>
       <div className="tabs-left">
@@ -104,7 +106,7 @@ export function ContractTabBar({
           className={`tab ${activeTab === 'source' ? 'active' : ''}`}
           onClick={() => setActiveTab('source')}
         >
-          Source Code
+          {t('contract.tab.source')}
         </button>
         <button
           className={`tab ${activeTab === 'abi' ? 'active' : ''}`}
@@ -116,34 +118,36 @@ export function ContractTabBar({
           className={`tab ${activeTab === 'events' ? 'active' : ''}`}
           onClick={() => setActiveTab('events')}
         >
-          Events{abiHasEvents && effectiveABI ? ` (${effectiveABI.events.length})` : ''}
+          {abiHasEvents && effectiveABI
+            ? t('contract.tab.eventsWithCount', { count: effectiveABI.events.length })
+            : t('contract.tab.events')}
         </button>
         <button
           className={`tab ${activeTab === 'storage' ? 'active' : ''}`}
           onClick={() => setActiveTab('storage')}
         >
-          Storage
+          {t('contract.tab.storage')}
         </button>
         <button
           className={`tab ${activeTab === 'interact' ? 'active' : ''}`}
           onClick={() => setActiveTab('interact')}
         >
-          Interact
+          {t('contract.tab.interact')}
         </button>
         {(customAbiActive || customAbiShadowed) && (
           <span
             className={cx(badgeWarn, customAbiBadgeStyles)}
             title={
               customAbiActive
-                ? 'ABI views are using your pasted custom ABI'
-                : 'Your pasted custom ABI is stored but not used while a verified source is available'
+                ? t('contract.tab.customAbiActiveTitle')
+                : t('contract.tab.customAbiShadowedTitle')
             }
           >
-            <span>Custom ABI</span>
+            <span>{t('contract.tab.customAbi')}</span>
             <button
               type="button"
               className={customAbiBadgeClearStyles}
-              aria-label="Clear custom ABI"
+              aria-label={t('contract.tab.clearCustomAbi')}
               onClick={handleClearCustomAbi}
             >
               ×
@@ -153,19 +157,19 @@ export function ContractTabBar({
       </div>
       {isProxy && (
         <div className={proxyToggleStyles}>
-          <span className="toggle-label">View:</span>
+          <span className="toggle-label">{t('contract.tab.view')}</span>
           <div className="toggle-group">
             <button
               className={`toggle-option ${contractTarget === 'proxy' ? 'active' : ''}`}
               onClick={() => setContractTarget('proxy')}
             >
-              Proxy
+              {t('contract.tab.viewProxy')}
             </button>
             <button
               className={`toggle-option ${contractTarget === 'impl' ? 'active' : ''}`}
               onClick={() => setContractTarget('impl')}
             >
-              Implementation
+              {t('contract.tab.viewImplementation')}
             </button>
           </div>
         </div>

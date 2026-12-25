@@ -1,6 +1,6 @@
 # i18n 方案（zh-CN）
 
-> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0–W3 已完成**（2026-12-24/25，偏差记于 §12），ADR 为
+> **状态**：设计文档（2026-12-24），决策 1–7 已按推荐默认确认（见 §11）。实现按 §7 波次推进：**W0–W4 已完成**（2026-12-24/25，偏差记于 §12），ADR 为
 > [ADR-0011](./adr/0011-i18n-messages-zh-cn.md)。
 
 ## 1. 现状（事实）
@@ -558,3 +558,57 @@ truth；诚实度 caveat「改文案是刻意行为」的性质保留），预�
   （Anvil 1.7.1 + 一次性 DuckDB + 部署 ERC-20/ERC-721 与 Multicall3）验证 en→zh 即时切换、
   页头/概览/覆盖度徽章/标签编辑器/Approvals 行与历史/余额历史/NFT/筛选栏校验/内部交易空态/
   索引源面板/深度扫描完成态（刷新后）/390px 概览与内部交易无横向溢出、无 console 错误。
+
+### W4 Contract（2026-12-25）
+
+- **目录域**（en / zh-CN 同构，均已接入 `index`）：新增 `contract`（176）、`contractInteract`
+  （144）、`contractVerify`（85）、`contractEvents`（181）、`contractStorage`（68）；全目录
+  **1,949 key**；实测 JSON en 141.3 KB / zh 139.8 KB，gzip en 37.1 KB / zh 40.6 KB / 合并
+  **77.7 KB**（仍低于 §4.1 的单 50 KB / 合并 80 KB 阈值，继续静态 import；已逼近 80 KB，
+  W5/W6 完成后须复测，超出即按 §4.1 改 zh-CN 动态 `import()` + 失败回退 en）。
+- **范围**：`Contract/*` 全部自有文案（Info/Source/ABI/Events/Storage/Interact/Proxy/
+  CompileVerify/Artifact/Inferred ABI/Read-all/Diamond）以及共享组件
+  `src/components/storage/**`、`src/components/events/**`、`RpcFunctionError`、
+  `wrongRouteCopy`、`views/index.tsx` 的 `ContractSkeleton`、`util/storageSlots` 的
+  `validateMappingKey` 错误。
+- **集成期修正 / 调用期解析**：
+  - `wrongRouteCopy` 的 `NO_ON_CHAIN_CODE_CAVEAT` 常量改为调用期 `noOnChainCodeCaveat()`
+    （`Token/index.tsx` 仅做 1 行切换）；`Contract` 的 403 改用 `errors.adminTokenRequired`。
+  - 模块级标签表改为 key 表 + 调用期 `t()`：`resolveProxyImplementation`
+    （`proxyTypeDisplayLabel` / `proxyKindLabel` / `proxyViaLabel`）、`eventTable/sort.ts`
+    的 `defaultSortOptions`（由常量改为函数，`EventTable` 在 render 期解析默认值）、
+    `AbiListPanel` 的 `categoryLabel`。`EventRow`（`React.memo`）自订阅 `useLocale()`。
+  - `ContractInteract` 的区块错误状态改为布尔值（切换语言时可见错误同步重译）；撤销意图
+    选择改为 render 期解析（`resolveRevokeTarget`），撤销摘要随 locale 即时更新；revoke
+    汇总文案在 `revokeIntent` 调用期取 key。
+  - 事件快速创建 toast 用完整句式 key（避免目录值首尾空白），重叠警告用 `richMessage`
+    保留 `<strong>` 警示词；`tPlural` 用于 read-all、ABI 校验条目、错误定义说明等确有
+    单复数分支处（event sort 的 header 等保持旧单一形式）。
+  - `CompileVerifyPanel` / `SourcifyVerifyPanel` / `ManualVerifyPanel` 的
+    `describeSubmitError` fallback 走 `t()`（`verifyShared` 本体只翻「API 不可达」整句，
+    不改签名与错误透传）；`stateOverrideInput` 错误/警告改 key 化。
+  - 冒烟夹具发现未验证合约 ABI 推断、proxy 检测卡与 `unverified` 代理（无 source
+    metadata）时的 Storage 布局区分均按现有逻辑工作；`StorageExplorer` 的代理脚注由
+    `layoutAddress !== address` 决定（单测覆盖）。
+- **英文逐字保持**：普通英文断言零改动；`EventRow` 的 `Raw log for block {block}, log
+  index {logIndex}`、read-all 单复数、`Multicall3` 回退句、`t('contract...)` 的撇号转义等
+  均与迁移前逐字一致。`validateMappingKey` 的错误串也在 en 原样保留（`storageSlots.test`
+  未改）。
+- **留待 W6**：`describeCallError` / `buildCastCommand` / `buildViemScript` 的 reason 串、
+  `parseStateOverride` 的 `details`、`abiRiskScan` 的 flag label/detail、
+  `formatContractCallError`、时间格式化、`metaDescribe` 标题与 Help 长文仍英文。
+- **冒烟中发现的既有缺陷（与 W4 无关，未修）**：`IndexingRangeManager` 方向徽章 SVG
+  `path d="M5 12l12M19 12"` 非法（Events 标签页 console 报
+  `Error: <path> attribute d: Expected number`）；该错误在 HEAD 即存在，未修。
+- **测试与验证**：新增 `tests/unit/i18nW4CoreVerify.test.tsx`（4）、
+  `i18nW4EventsStorage.test.tsx`（8）、`i18nW4Interact.test.tsx`（7），共 19 用例
+  （含 live `act(() => setLocale('zh-CN'))` 切换）；相关既有测试文件零改动全绿；
+  全量 `vitest run --maxWorkers=4` 457 文件 / 6,182 通过 / 2 跳过；`pnpm typecheck`、
+  `pnpm lint`（0 errors / 95 既有 warnings）、`pnpm build` 通过；真实浏览器
+  （Anvil + 一次性 DuckDB，Vault 已验证 / UnverifiedBox 未验证 / 代理地址）验证：
+  Vault 概览/源代码/ABI/事件（范围管理、覆盖率、筛选、排序、表格、raw log 展开、分页）/
+  存储（实时值、槽位复制、tooltip）/交互（read-all、区块校验、名称筛选空态、可支付写表单、
+  状态覆盖、节点发送、复制按钮）；UnverifiedBox 的推断 ABI 横幅/风险扫描/guessed chip/
+  Custom ABI 面板/三类验证面板；代理页代理检测卡与存储；EOA 的 not-a-contract 文案；
+  Settings 弹窗 en↔zh 即时切换（主页面同步重译）；390px 7 个页面/标签无横向溢出；
+  无 W4 新增 console 错误。

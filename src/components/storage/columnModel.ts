@@ -17,6 +17,7 @@ import {
 } from '@/util/storageSlots';
 import { exprAdd, exprKeccakConcat, exprPad, type SlotExpr } from '@/util/storageSlotCode';
 import { toHex, type Hex } from 'viem';
+import { t } from '@/i18n';
 
 export type Segment =
   | { t: 'm'; label: string }
@@ -246,21 +247,25 @@ function errorColumn(prev: ResolvedColumn, seg: Segment, message: string): Resol
 function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayout): ResolvedColumn {
   if (seg.t === 'm') {
     if (prev.node.kind !== 'struct') {
-      return errorColumn(prev, seg, 'Member segment requires a struct column');
+      return errorColumn(prev, seg, t('contractStorage.error.memberRequiresStruct'));
     }
     const row = prev.node.rows.find(candidate => candidate.label === seg.label);
     if (row === undefined) {
-      return errorColumn(prev, seg, `Unknown member: ${seg.label}`);
+      return errorColumn(prev, seg, t('contractStorage.error.unknownMember', { label: seg.label }));
     }
     if (row.type === null) {
       return errorColumn(
         prev,
         seg,
-        `Unknown type for ${seg.label} — the layout carries no type information`,
+        t('contractStorage.error.unknownTypeForMember', { label: seg.label }),
       );
     }
     if (row.expr === null) {
-      return errorColumn(prev, seg, `No slot expression for ${seg.label}`);
+      return errorColumn(
+        prev,
+        seg,
+        t('contractStorage.error.noSlotExpression', { label: seg.label }),
+      );
     }
     if (row.expand === 'mapping') {
       return {
@@ -275,7 +280,10 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
       return errorColumn(
         prev,
         seg,
-        `Cannot drill into ${seg.label}: ${row.type.label} is a value, not a container`,
+        t('contractStorage.error.cannotDrillInto', {
+          label: seg.label,
+          type: row.type.label,
+        }),
       );
     }
     const node = valueNodeFor(row.type, row.slot, row.expr, layout.types);
@@ -291,22 +299,18 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
 
   if (seg.t === 'k') {
     if (prev.node.kind !== 'struct') {
-      return errorColumn(prev, seg, 'This key does not apply to this column');
+      return errorColumn(prev, seg, t('contractStorage.error.keyNotApplicable'));
     }
     const mappingRows = prev.node.rows.filter(candidate => candidate.expand === 'mapping');
     if (mappingRows.length === 0) {
-      return errorColumn(prev, seg, 'No mapping in this column to unlock with a key');
+      return errorColumn(prev, seg, t('contractStorage.error.noMappingForKey'));
     }
     if (mappingRows.length > 1) {
-      return errorColumn(
-        prev,
-        seg,
-        'This key could unlock several mappings here — open one mapping row first',
-      );
+      return errorColumn(prev, seg, t('contractStorage.error.keySeveralMappings'));
     }
     const row = mappingRows[0];
     if (row.type?.encoding !== 'mapping') {
-      return errorColumn(prev, seg, 'This column holds no openable mapping');
+      return errorColumn(prev, seg, t('contractStorage.error.noOpenableMapping'));
     }
     const keyTypeLabel = layout.types?.[row.type.key]?.label ?? row.type.key;
     const encoded = encodeMappingKey(seg.key, keyTypeLabel);
@@ -315,10 +319,18 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
     }
     const valueType = layout.types?.[row.type.value] ?? null;
     if (valueType === null) {
-      return errorColumn(prev, seg, `Unknown value type for mapping ${row.type.label}`);
+      return errorColumn(
+        prev,
+        seg,
+        t('contractStorage.error.unknownMappingValueType', { label: row.type.label }),
+      );
     }
     if (row.expr === null) {
-      return errorColumn(prev, seg, `No slot expression for mapping ${row.type.label}`);
+      return errorColumn(
+        prev,
+        seg,
+        t('contractStorage.error.noMappingSlotExpression', { label: row.type.label }),
+      );
     }
     const valueSlot = mappingValueSlot(encoded.encoded, row.slot);
     const valueExpr = exprKeccakConcat(keyExprFor(seg.key, keyTypeLabel), exprPad(row.expr));
@@ -335,22 +347,26 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
 
   if (seg.t === 'i') {
     if (prev.node.kind !== 'array') {
-      return errorColumn(prev, seg, 'Index segment requires an array column');
+      return errorColumn(prev, seg, t('contractStorage.error.indexRequiresArray'));
     }
     if (!Number.isInteger(seg.index) || seg.index < 0) {
-      return errorColumn(prev, seg, `Invalid array index: ${String(seg.index)}`);
-    }
-    const elementType = prev.node.elementType;
-    if (elementType === null) {
       return errorColumn(
         prev,
         seg,
-        'Unknown element type — the layout carries no type information',
+        t('contractStorage.error.invalidArrayIndex', { index: String(seg.index) }),
       );
+    }
+    const elementType = prev.node.elementType;
+    if (elementType === null) {
+      return errorColumn(prev, seg, t('contractStorage.error.unknownElementType'));
     }
     const elementBytes = Number(elementType.numberOfBytes);
     if (!Number.isInteger(elementBytes) || elementBytes < 1) {
-      return errorColumn(prev, seg, `Invalid element byte size: ${elementType.numberOfBytes}`);
+      return errorColumn(
+        prev,
+        seg,
+        t('contractStorage.error.invalidElementByteSize', { bytes: elementType.numberOfBytes }),
+      );
     }
     const { slotDelta } = arrayElementPlacement(seg.index, elementBytes);
     const slot = slotAdd(prev.node.dataSlot, BigInt(slotDelta));
@@ -367,10 +383,14 @@ function resolveSegment(prev: ResolvedColumn, seg: Segment, layout: StorageLayou
   }
 
   if (prev.node.kind !== 'array') {
-    return errorColumn(prev, seg, 'Range segment requires an array column');
+    return errorColumn(prev, seg, t('contractStorage.error.rangeRequiresArray'));
   }
   if (seg.from < 0 || seg.to <= seg.from || seg.to - seg.from > MAX_COLUMN_SPAN) {
-    return errorColumn(prev, seg, `Invalid range ${seg.from}-${seg.to}`);
+    return errorColumn(
+      prev,
+      seg,
+      t('contractStorage.error.invalidRange', { from: seg.from, to: seg.to }),
+    );
   }
   return {
     segments: [...prev.segments, seg],

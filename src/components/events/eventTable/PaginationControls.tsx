@@ -1,6 +1,7 @@
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import { pageInfoStyle } from '@/components/ui/DataTable';
 import { formatNumber } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 import {
   controlLabelStyle,
   exportCsvButton,
@@ -50,17 +51,24 @@ export function PaginationControls({
   backendConnected,
   exportHref,
 }: PaginationControlsProps) {
+  useLocale();
   return (
     <div className={paginationContainer}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
         <div className={pageInfoStyle}>
-          Showing {pagination.startIndex ?? 1}-{pagination.endIndex ?? pageRowCount} of{' '}
-          {pagination.total} events
+          {t('contractEvents.pagination.showing', {
+            start: pagination.startIndex ?? 1,
+            end: pagination.endIndex ?? pageRowCount,
+            total: pagination.total,
+          })}
         </div>
 
         {totalPages > 1 && (
           <div className={pageInfo}>
-            Page {pagination.page} / {totalPages}
+            {t('contractEvents.pagination.pageOf', {
+              page: pagination.page,
+              total: totalPages,
+            })}
           </div>
         )}
       </div>
@@ -70,7 +78,7 @@ export function PaginationControls({
           className={paginationButton}
           onClick={handleFirstPage}
           disabled={pagination.page <= 1 || loading}
-          title="First page"
+          title={t('contractEvents.pagination.firstPageTitle')}
         >
           ⇤
         </button>
@@ -79,7 +87,7 @@ export function PaginationControls({
           className={paginationButton}
           onClick={handlePrevPage}
           disabled={pagination.page <= 1 || loading}
-          title="Previous page"
+          title={t('contractEvents.pagination.prevPageTitle')}
         >
           ←
         </button>
@@ -89,7 +97,7 @@ export function PaginationControls({
             <div className={paginationSeparator} />
 
             <div className={goToPageContainer}>
-              <span className={controlLabelStyle}>Go to:</span>
+              <span className={controlLabelStyle}>{t('contractEvents.pagination.goTo')}</span>
               <input
                 className={paginationInput}
                 type="number"
@@ -105,7 +113,7 @@ export function PaginationControls({
                 onClick={handleGoToPage}
                 disabled={!pageInput || loading}
               >
-                Go
+                {t('contractEvents.pagination.go')}
               </button>
             </div>
 
@@ -117,7 +125,7 @@ export function PaginationControls({
           className={paginationButton}
           onClick={handleNextPage}
           disabled={(!pagination.hasMore && pagination.page >= totalPages) || loading}
-          title="Next page"
+          title={t('contractEvents.pagination.nextPageTitle')}
         >
           →
         </button>
@@ -127,7 +135,7 @@ export function PaginationControls({
             className={paginationButton}
             onClick={handleLastPage}
             disabled={pagination.page >= totalPages || loading}
-            title="Last page"
+            title={t('contractEvents.pagination.lastPageTitle')}
           >
             ⇥
           </button>
@@ -137,13 +145,14 @@ export function PaginationControls({
           <>
             {exportExceedsLimit && (
               <span className={exportLimitNotice}>
-                Too many rows ({formatNumber(pagination.total)}) — narrow the block range
-                or filters and export in chunks (limit 100,000 rows).
+                {t('contractEvents.pagination.exportLimitNotice', {
+                  total: formatNumber(pagination.total),
+                })}
               </span>
             )}
             {!backendConnected && (
               <span className={exportLimitNotice}>
-                Backend not connected — export unavailable.
+                {t('contractEvents.pagination.backendNotConnected')}
               </span>
             )}
             <a
@@ -153,7 +162,7 @@ export function PaginationControls({
                 : { href: exportHref, download: true })}
               aria-disabled={exportExceedsLimit || !backendConnected ? true : undefined}
             >
-              Export CSV
+              {t('contractEvents.pagination.exportCsv')}
             </a>
           </>
         )}

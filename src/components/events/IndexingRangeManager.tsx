@@ -10,6 +10,8 @@ import { parseStrictInteger } from '@/util/validation';
 import { useEventRanges } from '@/services/eventsRanges';
 import { useGenerationGuard } from '@/util/useGenerationGuard';
 import { describeApiError } from '@/util/adminGate';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 import {
   CATCHUP_ACTION_LOADING,
   quickCreateToast,
@@ -84,6 +86,7 @@ const IndexingRangeManager: React.FC<Props> = ({
   abi,
   onRefresh,
 }) => {
+  useLocale();
   const [showAddForm, setShowAddForm] = useState(false);
   const [formState, setFormState] = useState<AddRangeForm>(defaultFormState);
   const [quickFormState, setQuickFormState] = useState<QuickCreateForm>(defaultQuickFormState);
@@ -156,7 +159,9 @@ const IndexingRangeManager: React.FC<Props> = ({
   const rangeEtaText = (range: IndexingRange): string | null => {
     if (range.status !== 'indexing') return null;
     const eta = estimateRangeEta(etaTrackersRef.current.get(range.rangeId)?.samples ?? [], range);
-    return eta === null ? null : `~${formatEtaDuration(eta.remainingMs)} remaining (est.)`;
+    return eta === null
+      ? null
+      : t('contractEvents.ranges.etaRemaining', { eta: formatEtaDuration(eta.remainingMs) });
   };
   const maxCurrentBlock = furthestIndexedBlock(ranges);
   const stalenessGap =
@@ -174,19 +179,21 @@ const IndexingRangeManager: React.FC<Props> = ({
       const toBlock = isToTag ? toBlockValue : parseStrictInteger(formState.toBlock);
 
       if (!isFromTag && fromBlock === null) {
-        toast.danger('Please enter valid block numbers or tags (latest, finalized, safe, earliest)');
+        toast.danger(t('contractEvents.ranges.toast.invalidBlock'));
         return;
       }
       if (!isToTag && toBlock === null) {
-        toast.danger('Please enter valid block numbers or tags (latest, finalized, safe, earliest)');
+        toast.danger(t('contractEvents.ranges.toast.invalidBlock'));
         return;
       }
       if (!isFromTag && !isToTag && (fromBlock as number) >= (toBlock as number)) {
-        toast.danger('From block must be less than to block');
+        toast.danger(t('contractEvents.ranges.toast.fromBeforeTo'));
         return;
       }
       if (!isFromTag && hasKnownCreationBlock && (fromBlock as number) < creationBlockNumber) {
-        toast.danger(`From block cannot be before contract creation block (${creationBlockNumber})`);
+        toast.danger(
+          t('contractEvents.ranges.toast.beforeCreation', { block: creationBlockNumber }),
+        );
         return;
       }
       if (!isFromTag && !isToTag && !confirmOverlap) {
@@ -220,7 +227,7 @@ const IndexingRangeManager: React.FC<Props> = ({
         onRefresh?.();
       } catch (error) {
         console.error('Failed to add range:', error);
-        toast.danger(describeApiError(error, 'Failed to add range'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedAdd')));
       } finally {
         setActionLoading(null);
         setOverlapGate(null);
@@ -274,7 +281,7 @@ const IndexingRangeManager: React.FC<Props> = ({
           return false;
         }
         console.error('Failed to create range:', error);
-        toast.danger(describeApiError(error, 'Failed to create range'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedCreate')));
         return false;
       } finally {
         setActionLoading(null);
@@ -298,7 +305,7 @@ const IndexingRangeManager: React.FC<Props> = ({
       const blockCountNum = needsBlockCount ? parseStrictInteger(blockCount) : 0;
 
       if (needsBlockCount && (blockCountNum === null || blockCountNum <= 0)) {
-        toast.danger('Please enter a valid block count');
+        toast.danger(t('contractEvents.ranges.toast.invalidBlockCount'));
         return;
       }
       const effectiveBlockCount = needsBlockCount ? (blockCountNum as number) : undefined;
@@ -336,11 +343,11 @@ const IndexingRangeManager: React.FC<Props> = ({
           `/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/${rangeId}/start`,
           { abi },
         );
-        toast.success('Indexing started');
+        toast.success(t('contractEvents.ranges.toast.indexingStarted'));
         await refetchRanges();
       } catch (error) {
         console.error('Failed to start indexing:', error);
-        toast.danger(describeApiError(error, 'Failed to start indexing'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedStart')));
       } finally {
         setActionLoading(null);
       }
@@ -365,7 +372,7 @@ const IndexingRangeManager: React.FC<Props> = ({
           return next;
         });
         console.error('Failed to pause indexing:', error);
-        toast.danger(describeApiError(error, 'Failed to pause indexing'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedPause')));
       } finally {
         setActionLoading(null);
       }
@@ -380,11 +387,11 @@ const IndexingRangeManager: React.FC<Props> = ({
           `/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/${rangeId}/resume`,
           { abi },
         );
-        toast.success('Indexing resumed');
+        toast.success(t('contractEvents.ranges.toast.indexingResumed'));
         await refetchRanges();
       } catch (error) {
         console.error('Failed to resume indexing:', error);
-        toast.danger(describeApiError(error, 'Failed to resume indexing'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedResume')));
       } finally {
         setActionLoading(null);
       }
@@ -394,7 +401,7 @@ const IndexingRangeManager: React.FC<Props> = ({
   const handleDeleteRange = useCallback(
     async (rangeId: number) => {
       // eslint-disable-next-line no-alert
-      if (!window.confirm('Are you sure you want to delete this range?')) return;
+      if (!window.confirm(t('contractEvents.ranges.toast.confirmDelete'))) return;
       setActionLoading(rangeId);
       try {
         await del(`/api/chains/${chainId}/contracts/${contractAddress}/events/ranges/${rangeId}`);
@@ -402,7 +409,7 @@ const IndexingRangeManager: React.FC<Props> = ({
         onRefresh?.();
       } catch (error) {
         console.error('Failed to delete range:', error);
-        toast.danger(describeApiError(error, 'Failed to delete range'));
+        toast.danger(describeApiError(error, t('contractEvents.ranges.toast.failedDelete')));
       } finally {
         setActionLoading(null);
       }
@@ -417,14 +424,14 @@ const IndexingRangeManager: React.FC<Props> = ({
     setFullHistoryConfirmed(false);
   }, []);
   const manualSubmitLabel = (): string => {
-    if (actionLoading === -1) return 'Adding...';
-    if (overlapGate?.source === 'manual') return 'Create anyway';
-    return 'Add Range';
+    if (actionLoading === -1) return t('contractEvents.ranges.action.adding');
+    if (overlapGate?.source === 'manual') return t('contractEvents.ranges.action.createAnyway');
+    return t('contractEvents.ranges.action.addRange');
   };
   const quickSubmitLabel = (): string => {
-    if (actionLoading === -2) return 'Creating...';
-    if (overlapGate?.source === 'quick') return 'Create anyway';
-    return 'Create';
+    if (actionLoading === -2) return t('contractEvents.ranges.action.creating');
+    if (overlapGate?.source === 'quick') return t('contractEvents.ranges.action.createAnyway');
+    return t('contractEvents.ranges.action.create');
   };
   const coveredBlocksOf = (range: IndexingRange): number => {
     if (range.currentBlock === null || range.currentBlock === undefined) return 0;
@@ -444,11 +451,11 @@ const IndexingRangeManager: React.FC<Props> = ({
   };
   const getStatusLabel = (status: RangeStatus): string => {
     const labels: Record<RangeStatus, string> = {
-      pending: 'Pending',
-      indexing: 'Indexing',
-      paused: 'Paused',
-      completed: 'Completed',
-      error: 'Error',
+      pending: t('contractEvents.ranges.status.pending'),
+      indexing: t('contractEvents.ranges.status.indexing'),
+      paused: t('contractEvents.ranges.status.paused'),
+      completed: t('contractEvents.ranges.status.completed'),
+      error: t('contractEvents.ranges.status.error'),
     };
     return labels[status] || status;
   };
@@ -459,7 +466,10 @@ const IndexingRangeManager: React.FC<Props> = ({
     const canPause = range.status === 'indexing';
     const canResume = range.status === 'paused' || range.status === 'error';
     const canDelete = range.status !== 'indexing';
-    const resumeLabel = range.status === 'error' ? 'Resume (continues from checkpoint)' : 'Resume';
+    const resumeLabel =
+      range.status === 'error'
+        ? t('contractEvents.ranges.action.resumeFromCheckpoint')
+        : t('contractEvents.ranges.action.resume');
     return (
       <div style={{ display: 'flex', gap: '8px' }}>
         {canStart && (
@@ -468,7 +478,9 @@ const IndexingRangeManager: React.FC<Props> = ({
             onClick={() => handleStartIndexing(range.rangeId)}
             disabled={isLoading}
           >
-            {isLoading ? 'Starting...' : 'Start'}
+            {isLoading
+              ? t('contractEvents.ranges.action.starting')
+              : t('contractEvents.ranges.action.start')}
           </button>
         )}
         {canPause && (
@@ -477,7 +489,9 @@ const IndexingRangeManager: React.FC<Props> = ({
             onClick={() => handlePauseIndexing(range.rangeId)}
             disabled={isLoading || isPausing}
           >
-            {isLoading || isPausing ? 'Pausing...' : 'Pause'}
+            {isLoading || isPausing
+              ? t('contractEvents.ranges.action.pausing')
+              : t('contractEvents.ranges.action.pause')}
           </button>
         )}
         {canResume && (
@@ -486,7 +500,7 @@ const IndexingRangeManager: React.FC<Props> = ({
             onClick={() => handleResumeIndexing(range.rangeId)}
             disabled={isLoading}
           >
-            {isLoading ? 'Resuming...' : resumeLabel}
+            {isLoading ? t('contractEvents.ranges.action.resuming') : resumeLabel}
           </button>
         )}
         {canDelete && (
@@ -495,7 +509,7 @@ const IndexingRangeManager: React.FC<Props> = ({
             onClick={() => handleDeleteRange(range.rangeId)}
             disabled={isLoading}
           >
-            Delete
+            {t('contractEvents.ranges.action.delete')}
           </button>
         )}
       </div>
@@ -505,7 +519,7 @@ const IndexingRangeManager: React.FC<Props> = ({
     return (
       <div className={containerStyles}>
         <div className={headerStyles}>
-          <h3>Event Indexing Ranges</h3>
+          <h3>{t('contractEvents.ranges.title')}</h3>
         </div>
         <LoadingState />
       </div>
@@ -515,12 +529,12 @@ const IndexingRangeManager: React.FC<Props> = ({
     return (
       <div className={containerStyles}>
         <div className={headerStyles}>
-          <h3>Event Indexing Ranges</h3>
+          <h3>{t('contractEvents.ranges.title')}</h3>
         </div>
         <ErrorState
-          message={`Failed to load indexing ranges: ${
-            rangesQuery.error?.message ?? 'unknown error'
-          }`}
+          message={t('contractEvents.ranges.loadFailed', {
+            error: rangesQuery.error?.message ?? t('contractEvents.ranges.unknownError'),
+          })}
           onRetry={() => void refetchRanges()}
         />
       </div>
@@ -529,11 +543,13 @@ const IndexingRangeManager: React.FC<Props> = ({
   return (
     <div className={containerStyles}>
       <div className={headerStyles}>
-        <h3>Event Indexing Ranges</h3>
+        <h3>{t('contractEvents.ranges.title')}</h3>
         <span className="creation-info">
           {hasKnownCreationBlock
-            ? `Contract created at block #${formatNumber(creationBlockNumber)}`
-            : 'Contract creation block: unknown'}
+            ? t('contractEvents.ranges.createdAt', {
+                block: formatNumber(creationBlockNumber),
+              })
+            : t('contractEvents.ranges.creationBlockUnknown')}
         </span>
         <div style={{ display: 'flex', gap: '8px', marginLeft: 'auto' }}>
           {ranges.length > 0 && headBlock > maxRangeToBlock && (
@@ -541,9 +557,14 @@ const IndexingRangeManager: React.FC<Props> = ({
               className={`${actionButtonStyles} primary`}
               onClick={handleCatchupToHead}
               disabled={actionLoading !== null}
-              title={`Catch up from block ${formatNumber(maxRangeToBlock)} to the head (${formatNumber(headBlock)})`}
+              title={t('contractEvents.ranges.catchupTitle', {
+                from: formatNumber(maxRangeToBlock),
+                head: formatNumber(headBlock),
+              })}
             >
-              {actionLoading === CATCHUP_ACTION_LOADING ? 'Catching up...' : 'Catch up to head'}
+              {actionLoading === CATCHUP_ACTION_LOADING
+                ? t('contractEvents.ranges.catchingUp')
+                : t('contractEvents.ranges.catchup')}
             </button>
           )}
           <button
@@ -553,7 +574,9 @@ const IndexingRangeManager: React.FC<Props> = ({
               setOverlapGate(null);
             }}
           >
-            {showAddForm ? 'Cancel' : '+ Add Range'}
+            {showAddForm
+              ? t('contractEvents.ranges.cancel')
+              : t('contractEvents.ranges.addRange')}
           </button>
         </div>
       </div>
@@ -561,7 +584,7 @@ const IndexingRangeManager: React.FC<Props> = ({
         ranges.length > 0 ? (
           <div className={stalenessBannerStyles}>
             <span className={stalenessDotStyles} />
-            Nothing indexed yet — start a range
+            {t('contractEvents.ranges.nothingIndexed')}
           </div>
         ) : null
       ) : (
@@ -569,8 +592,11 @@ const IndexingRangeManager: React.FC<Props> = ({
           <div className={stalenessBannerStyles}>
             <span className={stalenessDotStyles} />
             {stalenessGap === 0
-              ? 'Up to date'
-              : `Indexed through block ${formatNumber(maxCurrentBlock)} - ${formatNumber(stalenessGap)} blocks behind head`}
+              ? t('contractEvents.ranges.upToDate')
+              : t('contractEvents.ranges.behindHead', {
+                  block: formatNumber(maxCurrentBlock),
+                  gap: formatNumber(stalenessGap),
+                })}
           </div>
         )
       )}
@@ -588,13 +614,17 @@ const IndexingRangeManager: React.FC<Props> = ({
       )}
       {overlaps.length > 0 && (
         <div className={warningStyles}>
-          <strong>Warning:</strong> Some existing ranges overlap with the range. Events in
-          overlapping blocks will be re-indexed:
+          {richMessage('contractEvents.ranges.overlapWarning', {
+            warning: <strong>{t('contractEvents.ranges.warningLabel')}</strong>,
+          })}
           <ul style={{ margin: '8px 0 0', paddingLeft: '16px' }}>
             {overlaps.map(o => (
               <li key={o.rangeId}>
-                Range #{o.rangeId}: blocks {formatNumber(o.overlapStart)} -{' '}
-                {formatNumber(o.overlapEnd)}
+                {t('contractEvents.ranges.overlapItem', {
+                  id: o.rangeId,
+                  start: formatNumber(o.overlapStart),
+                  end: formatNumber(o.overlapEnd),
+                })}
                 <button
                   style={{
                     marginLeft: '8px',
@@ -606,7 +636,7 @@ const IndexingRangeManager: React.FC<Props> = ({
                   }}
                   onClick={() => setOverlaps([])}
                 >
-                  Dismiss
+                  {t('contractEvents.ranges.dismiss')}
                 </button>
               </li>
             ))}
@@ -615,13 +645,17 @@ const IndexingRangeManager: React.FC<Props> = ({
       )}
       {truncatedNotice !== null && (
         <div className={warningStyles} role="alert">
-          toBlock exceeds chain head {formatNumber(truncatedNotice)} — truncated
+          {t('contractEvents.ranges.truncatedNotice', {
+            head: formatNumber(truncatedNotice),
+          })}
         </div>
       )}
       {fullHistoryGate !== null && (
         <div className={warningStyles} role="alert">
-          Full history spans about {Math.round(fullHistoryGate.spanBlocks / 1_000_000)}M blocks (
-          {formatNumber(fullHistoryGate.spanBlocks)}) — indexing may take hours to days.
+          {t('contractEvents.ranges.fullHistoryGate', {
+            millions: Math.round(fullHistoryGate.spanBlocks / 1_000_000),
+            blocks: formatNumber(fullHistoryGate.spanBlocks),
+          })}
           <label
             style={{
               display: 'flex',
@@ -636,28 +670,30 @@ const IndexingRangeManager: React.FC<Props> = ({
               checked={fullHistoryConfirmed}
               onChange={e => setFullHistoryConfirmed(e.target.checked)}
             />
-            I understand — index full history
+            {t('contractEvents.ranges.fullHistoryConfirm')}
           </label>
         </div>
       )}
       {ranges.length === 0 ? (
         <div className={emptyStateStyles}>
-          <p>No indexing ranges configured. Add a range to start indexing events.</p>
+          <p>{t('contractEvents.ranges.empty')}</p>
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '12px' }}>
             <button
               className={`${actionButtonStyles} primary`}
               onClick={() => void runQuickCreate('all', undefined, -2)}
               disabled={actionLoading !== null}
             >
-              {actionLoading === -2 ? 'Starting...' : 'Index everything'}
+              {actionLoading === -2
+                ? t('contractEvents.ranges.starting')
+                : t('contractEvents.ranges.indexEverything')}
             </button>
             <button
               className={quickButtonStyles}
               onClick={() => void runQuickCreate('recent', 1000, -2)}
               disabled={actionLoading !== null}
-              title="Create and start a range covering the most recent 1,000 blocks"
+              title={t('contractEvents.ranges.indexRecentTitle')}
             >
-              Index recent
+              {t('contractEvents.ranges.indexRecent')}
             </button>
           </div>
         </div>
@@ -682,7 +718,11 @@ const IndexingRangeManager: React.FC<Props> = ({
                           <path d="M19 12l5 12" />
                         </svg>
                       )}
-                      <span>{range.direction === 'forward' ? 'Forward' : 'Backward'}</span>
+                      <span>
+                        {range.direction === 'forward'
+                          ? t('contractEvents.ranges.forward')
+                          : t('contractEvents.ranges.backward')}
+                      </span>
                     </span>
                     <span style={{ marginLeft: '8px' }}>
                       #{formatNumber(range.fromBlock)} - {formatNumber(range.toBlock)}
@@ -693,7 +733,9 @@ const IndexingRangeManager: React.FC<Props> = ({
                       range.currentBlock !== null &&
                       range.currentBlock !== undefined && (
                       <>
-                        Progress: {calculateProgress(range)}%
+                        {t('contractEvents.ranges.progressPct', {
+                          pct: calculateProgress(range),
+                        })}
                         {range.direction === 'forward'
                           ? `(${formatNumber(range.currentBlock)} / ${formatNumber(range.toBlock)})`
                           : `(${formatNumber(range.fromBlock)} / ${formatNumber(range.currentBlock)})`}
@@ -701,7 +743,11 @@ const IndexingRangeManager: React.FC<Props> = ({
                       </>
                     )}
                     {range.totalEventsIndexed > 0 && (
-                      <span>{formatNumber(range.totalEventsIndexed)} events indexed</span>
+                      <span>
+                        {t('contractEvents.ranges.eventsIndexed', {
+                          count: formatNumber(range.totalEventsIndexed),
+                        })}
+                      </span>
                     )}
                     {range.errorMessage && (
                       <span style={{ color: 'var(--haze-color-danger)' }}>
@@ -727,7 +773,7 @@ const IndexingRangeManager: React.FC<Props> = ({
                 marginRight: '8px',
               }}
             >
-              Quick Create:
+              {t('contractEvents.ranges.quickCreate')}
             </span>
             <button
               className={quickButtonStyles}
@@ -738,7 +784,7 @@ const IndexingRangeManager: React.FC<Props> = ({
               }}
               disabled={actionLoading !== null}
             >
-              Index All
+              {t('contractEvents.ranges.indexAll')}
             </button>
             <button
               className={quickButtonStyles}
@@ -749,7 +795,7 @@ const IndexingRangeManager: React.FC<Props> = ({
               }}
               disabled={actionLoading !== null}
             >
-              Recent Blocks
+              {t('contractEvents.ranges.recentBlocks')}
             </button>
             <button
               className={quickButtonStyles}
@@ -759,9 +805,13 @@ const IndexingRangeManager: React.FC<Props> = ({
                 resetFullHistoryGate();
               }}
               disabled={actionLoading !== null || !hasKnownCreationBlock}
-              title={hasKnownCreationBlock ? undefined : 'Contract creation block unknown'}
+              title={
+                hasKnownCreationBlock
+                  ? undefined
+                  : t('contractEvents.ranges.creationBlockUnknownTitle')
+              }
             >
-              First Blocks
+              {t('contractEvents.ranges.firstBlocks')}
             </button>
             <button
               className={quickButtonStyles}
@@ -771,15 +821,17 @@ const IndexingRangeManager: React.FC<Props> = ({
                 resetFullHistoryGate();
               }}
               disabled={actionLoading !== null || ranges.length === 0}
-              title={ranges.length === 0 ? 'No previous range yet' : undefined}
+              title={
+                ranges.length === 0 ? t('contractEvents.ranges.noPreviousRange') : undefined
+              }
             >
-              Continue
+              {t('contractEvents.ranges.continue')}
             </button>
             {quickFormState.mode !== 'all' && (
               <div className={inputGroupStyles} style={{ marginLeft: '8px' }}>
                 <input
                   type="number"
-                  placeholder="Count"
+                  placeholder={t('contractEvents.ranges.countPlaceholder')}
                   value={quickFormState.blockCount}
                   onChange={e => {
                     setQuickFormState({ ...quickFormState, blockCount: e.target.value });
@@ -809,13 +861,13 @@ const IndexingRangeManager: React.FC<Props> = ({
           )}
           <div className={addFormStyles}>
             <div className={inputGroupStyles}>
-              <label>From Block</label>
+              <label>{t('contractEvents.ranges.fromBlock')}</label>
               <input
                 type="text"
                 placeholder={
                   hasKnownCreationBlock
                     ? creationBlockNumber.toString()
-                    : 'start block (or earliest)'
+                    : t('contractEvents.ranges.fromBlockPlaceholder')
                 }
                 value={formState.fromBlock}
                 onChange={e => {
@@ -825,10 +877,14 @@ const IndexingRangeManager: React.FC<Props> = ({
               />
             </div>
             <div className={inputGroupStyles}>
-              <label>To Block</label>
+              <label>{t('contractEvents.ranges.toBlock')}</label>
               <input
                 type="text"
-                placeholder={headBlock > 0 ? headBlock.toString() : 'latest, finalized, safe'}
+                placeholder={
+                  headBlock > 0
+                    ? headBlock.toString()
+                    : t('contractEvents.ranges.toBlockPlaceholder')
+                }
                 value={formState.toBlock}
                 onChange={e => {
                   setFormState({ ...formState, toBlock: e.target.value });
@@ -837,7 +893,7 @@ const IndexingRangeManager: React.FC<Props> = ({
               />
             </div>
             <div className={inputGroupStyles}>
-              <label>Direction</label>
+              <label>{t('contractEvents.ranges.direction')}</label>
               <select
                 value={formState.direction}
                 onChange={e => {
@@ -845,8 +901,8 @@ const IndexingRangeManager: React.FC<Props> = ({
                   resetOverlapGate('manual');
                 }}
               >
-                <option value="forward">Forward (old to new)</option>
-                <option value="backward">Backward (new to old)</option>
+                <option value="forward">{t('contractEvents.ranges.directionForward')}</option>
+                <option value="backward">{t('contractEvents.ranges.directionBackward')}</option>
               </select>
             </div>
             <button

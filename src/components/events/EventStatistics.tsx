@@ -8,6 +8,7 @@ import {
   useEventRanges,
 } from '@/services/eventsRanges';
 import { useGenerationGuard } from '@/util/useGenerationGuard';
+import { t, useLocale } from '@/i18n';
 
 type IndexingStatus = {
   chainId: number;
@@ -180,6 +181,7 @@ const EventStatistics = ({
   onRefresh,
   onEventsUpdated,
 }: EventStatisticsProps) => {
+  useLocale();
   const [stats, setStats] = useState<IndexingStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [statusFailed, setStatusFailed] = useState(false);
@@ -262,27 +264,27 @@ const EventStatistics = ({
             <span className={statusDotStyle} style={{ background: statusColor }} />
             <span className={metricValueStyle}>
               {stats.status === 'indexing'
-                ? 'Indexing'
+                ? t('contractEvents.stats.indexing')
                 : stats.status === 'error'
-                  ? 'Error'
-                  : 'Idle'}
+                  ? t('contractEvents.stats.error')
+                  : t('contractEvents.stats.idle')}
             </span>
           </>
         ) : (
-          <span className={errorTextStyle}>Indexing status unavailable</span>
+          <span className={errorTextStyle}>{t('contractEvents.stats.unavailable')}</span>
         )}
       </div>
 
       <div className={separatorStyle} />
 
       <div className={metricStyle}>
-        Indexing coverage:
+        {t('contractEvents.stats.coverage')}
         <span className={metricValueStyle}>
           {formatNumber(coverage.coveredBlocks)} /{formatNumber(coverage.spanBlocks)}
         </span>
         ({coverage.coverage.toFixed(1)}
         %)
-        <span className={coverageScopeStyle}>of your configured block ranges</span>
+        <span className={coverageScopeStyle}>{t('contractEvents.stats.coverageScope')}</span>
       </div>
 
       <div className={progressWrapperStyle}>
@@ -294,7 +296,7 @@ const EventStatistics = ({
       <div className={separatorStyle} />
 
       <div className={metricStyle}>
-        Events:
+        {t('contractEvents.stats.events')}
         <span className={metricValueStyle}>
           {stats ? formatNumber(stats.totalEventsIndexed || 0) : '—'}
         </span>
@@ -303,7 +305,7 @@ const EventStatistics = ({
       <div className={separatorStyle} />
 
       <div className={metricStyle}>
-        Types:
+        {t('contractEvents.stats.types')}
         <span className={metricValueStyle}>{stats ? stats.eventTypes?.length || 0 : '—'}</span>
       </div>
 
@@ -318,7 +320,7 @@ const EventStatistics = ({
         className={refreshBtnStyle}
         onClick={handleRefresh}
         disabled={busy}
-        title="Refresh"
+        title={t('contractEvents.stats.refreshTitle')}
       >
         {busy ? '...' : '↻'}
       </button>

@@ -5,6 +5,7 @@ import { TypedLink } from '@native-router/react';
 import { monoStyle } from '@/components/ui/DataTable';
 import { formatDateTime } from '@/util/format';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { t, useLocale } from '@/i18n';
 import {
   eventNameCell,
   tableCell,
@@ -47,6 +48,7 @@ function RawLogDisclosure({
   chainId: number;
   emitterFallback: string;
 }) {
+  useLocale();
   const topics = [event.topic0, event.topic1, event.topic2, event.topic3].flatMap((value, index) =>
     typeof value === 'string' && value !== '' ? [{ label: `topic${index}`, value }] : [],
   );
@@ -59,20 +61,20 @@ function RawLogDisclosure({
       : emitterFallback;
 
   if (topics.length === 0 && data === null) {
-    return <p className={rawLogNote}>Raw log not stored for this row</p>;
+    return <p className={rawLogNote}>{t('contractEvents.row.rawLogNotStored')}</p>;
   }
 
   return (
     <div className={rawLogDisclosure} data-testid="raw-log-disclosure">
       <div className={rawLogMetaRow}>
         <span className={rawLogMetaItem}>
-          <span className={rawLogMetaLabel}>Block</span>{' '}
+          <span className={rawLogMetaLabel}>{t('contractEvents.row.block')}</span>{' '}
           <TypedLink to={`/chain/${chainId}/block/${event.blockNumber}`} className={rawLogLink}>
             {String(event.blockNumber)}
           </TypedLink>
         </span>
         <span className={rawLogMetaItem}>
-          <span className={rawLogMetaLabel}>Tx</span>{' '}
+          <span className={rawLogMetaLabel}>{t('contractEvents.row.tx')}</span>{' '}
           <TypedLink
             to={`/chain/${chainId}/tx/${event.transactionHash}`}
             className={rawLogLink}
@@ -82,22 +84,26 @@ function RawLogDisclosure({
           </TypedLink>
         </span>
         <span className={rawLogMetaItem}>
-          <span className={rawLogMetaLabel}>Log index</span>{' '}
+          <span className={rawLogMetaLabel}>{t('contractEvents.row.logIndex')}</span>{' '}
           {typeof event.logIndex === 'number' ? (
             event.logIndex
           ) : (
-            <span className={notStoredValue}>not stored</span>
+            <span className={notStoredValue}>{t('contractEvents.row.notStored')}</span>
           )}
         </span>
         <span className={rawLogMetaItem}>
-          <span className={rawLogMetaLabel}>Address</span>{' '}
+          <span className={rawLogMetaLabel}>{t('contractEvents.row.address')}</span>{' '}
           <span className={rawLogHexValue}>{emitter}</span>
-          <CopyButton text={emitter} label="Copy address" className={rawLogCopyButton} />
+          <CopyButton
+            text={emitter}
+            label={t('contractEvents.row.copyAddress')}
+            className={rawLogCopyButton}
+          />
         </span>
       </div>
 
       <div>
-        <div className={rawLogSectionLabel}>Topics</div>
+        <div className={rawLogSectionLabel}>{t('contractEvents.row.topics')}</div>
         {topics.length > 0 ? (
           topics.map(topic => (
             <div key={topic.label} className={rawLogTopicRow}>
@@ -111,29 +117,35 @@ function RawLogDisclosure({
                     to="/signatures"
                     search={{ q: topic.value }}
                     className={rawLogLookupChip}
-                    title={`Look up signature for ${topic.value}`}
+                    title={t('contractEvents.row.lookupSignatureTitle', {
+                      topic: topic.value,
+                    })}
                   >
-                    Look up topic0
+                    {t('contractEvents.row.lookupTopic0')}
                   </TypedLink>
                 ))}
             </div>
           ))
         ) : (
-          <span className={notStoredValue}>not stored</span>
+          <span className={notStoredValue}>{t('contractEvents.row.notStored')}</span>
         )}
       </div>
 
       <div>
-        <div className={rawLogSectionLabel}>Data</div>
+        <div className={rawLogSectionLabel}>{t('contractEvents.row.data')}</div>
         {data !== null ? (
           <div className={rawLogDataRow}>
             <pre className={rawLogPre} data-testid="raw-log-data">
               {data}
             </pre>
-            <CopyButton text={data} label="Copy data" className={rawLogCopyButton} />
+            <CopyButton
+              text={data}
+              label={t('contractEvents.row.copyData')}
+              className={rawLogCopyButton}
+            />
           </div>
         ) : (
-          <span className={notStoredValue}>not stored</span>
+          <span className={notStoredValue}>{t('contractEvents.row.notStored')}</span>
         )}
       </div>
     </div>
@@ -148,9 +160,14 @@ export const EventRow = React.memo(({
   isExpanded,
   onToggle,
 }: EventRowProps) => {
-  const toggleLabel = `Raw log for block ${event.blockNumber}${
-    typeof event.logIndex === 'number' ? `, log index ${event.logIndex}` : ''
-  }`;
+  useLocale();
+  const toggleLabel =
+    typeof event.logIndex === 'number'
+      ? t('contractEvents.row.toggleLabelWithLogIndex', {
+          block: event.blockNumber,
+          logIndex: event.logIndex,
+        })
+      : t('contractEvents.row.toggleLabel', { block: event.blockNumber });
 
   return (
     <React.Fragment>
@@ -173,7 +190,9 @@ export const EventRow = React.memo(({
         </td>
         <td className={cx(tableCell, eventNameCell)}>
           {event.eventName}
-          {event.isFinalized === false && <span className={unfinalizedBadge}>unfinalized</span>}
+          {event.isFinalized === false && (
+            <span className={unfinalizedBadge}>{t('contractEvents.row.unfinalized')}</span>
+          )}
         </td>
         <td className={cx(tableCell, monoStyle)}>
           {event.from ? (

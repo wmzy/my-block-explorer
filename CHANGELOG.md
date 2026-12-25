@@ -96,6 +96,31 @@ commit subjects rather than a curated release notes process.
   the smoke (frontend schema rejects `reason: 'deep-scan'`; pending scan job
   `cursorBlock: -1` rejected by `parseScanJob`) are recorded in the plan, not
   fixed here.
+- **2026-12-25 i18n W4: Contract surface localized** — fifth wave of the zh-CN
+  plan. New typed domains `contract` (176 keys), `contractInteract` (144),
+  `contractVerify` (85), `contractEvents` (181) and `contractStorage` (68);
+  catalog now 1,949 keys (gzip en 37.1 KB + zh 40.6 KB = 77.7 KB combined,
+  still under the 50/80 KB static-import thresholds but close to the cap —
+  re-measure before W5/W6 lands). Covers the whole contract page
+  (Info/Source/ABI/Events/Storage/Interact/Proxy/CompileVerify/Artifact/
+  Inferred ABI/Read-all/Diamond), shared storage + events components
+  (StorageExplorer/Column/Leaf/Member/columnModel/validateMappingKey,
+  EventFilterPanel/EventStatistics/EventTable/EventRow/IndexingRangeManager/
+  quick-create toasts), `RpcFunctionError`, `wrongRouteCopy` (now call-time
+  `noOnChainCodeCaveat()` with a one-line Token switch), `ContractSkeleton`
+  and the verify panels. Category/proxy label tables and event sort options
+  resolve at call time; the memoized EventRow subscribes itself; the contract
+  block-error flag and revoke summaries follow live locale switches. English
+  stays byte-identical, so existing assertions stay pinned; new tests
+  `i18nW4CoreVerify` (4), `i18nW4EventsStorage` (8), `i18nW4Interact` (7),
+  full `vitest --maxWorkers=4` 457 files / 6,182 passed, `pnpm typecheck` /
+  `pnpm lint` (0 errors) / `pnpm build` green; browser smoke on Anvil (verified
+  Vault, inferred-ABI UnverifiedBox, proxy and EOA) verified all tabs, raw-log
+  disclosure, storage live reads, read-all/block validation/write form,
+  inferred-ABI risk banner, custom-ABI + verification panels, live en↔zh
+  switch and 390px layout. A pre-existing malformed SVG path in
+  `IndexingRangeManager` logs a console error on the Events tab and is
+  recorded in the plan, not fixed here.
 - **2026-12-24 metadata packs (token logos, public labels, phishing set), label
   CSV import/export, ENS avatars** — catalog-only distribution (decision 5):
   `src/config/metadataPackCatalog.ts` ships three manifests — Trust Wallet

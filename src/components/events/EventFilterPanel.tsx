@@ -1,5 +1,6 @@
 import { css, cx } from '@linaria/core';
 import type { AbiEvent } from 'viem';
+import { t, useLocale } from '@/i18n';
 import { useState, useCallback, useMemo } from 'react';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { Button } from '@/components/ui/Button';
@@ -131,6 +132,7 @@ export function EventFilterPanel({
   onFiltersChange,
   disabled = false,
 }: EventFilterPanelProps) {
+  useLocale();
   const [eventName, setEventName] = useState<string>(initialFilters.eventName ?? '');
   const [fromBlock, setFromBlock] = useState<string>(initialFilters.fromBlock?.toString() ?? '');
   const [toBlock, setToBlock] = useState<string>(initialFilters.toBlock?.toString() ?? '');
@@ -248,7 +250,7 @@ export function EventFilterPanel({
             onChange={e => handleAbiFilterChange(name, e.target.value)}
             disabled={disabled}
           >
-            <option value="">all</option>
+            <option value="">{t('contractEvents.filter.optionAll')}</option>
             <option value="true">true</option>
             <option value="false">false</option>
           </select>
@@ -260,7 +262,12 @@ export function EventFilterPanel({
     const isAddress = input.type === 'address';
     const isBytes = /^bytes\d*$/.test(input.type);
 
-    const placeholder = isAddress || isBytes ? '0x...' : isNumeric ? 'e.g. 42' : 'text value';
+    const placeholder =
+      isAddress || isBytes
+        ? '0x...'
+        : isNumeric
+          ? t('contractEvents.filter.placeholderNumeric')
+          : t('contractEvents.filter.placeholderText');
 
     return (
       <div key={name} className={fieldGroupStyle}>
@@ -292,7 +299,7 @@ export function EventFilterPanel({
 
   return (
     <Collapsible
-      title="Event Filters"
+      title={t('contractEvents.filter.title')}
       defaultExpanded={true}
       badge={
         activeFilterCount > 0 ? (
@@ -306,7 +313,7 @@ export function EventFilterPanel({
         <div className={rowStyle}>
           <div className={fieldGroupStyle}>
             <label htmlFor="event-name" className={labelStyle}>
-              Event Type
+              {t('contractEvents.filter.eventType')}
             </label>
             <select
               id="event-name"
@@ -315,7 +322,7 @@ export function EventFilterPanel({
               onChange={e => applyBoundField('eventName', e.target.value)}
               disabled={disabled}
             >
-              <option value="">All Events</option>
+              <option value="">{t('contractEvents.filter.allEvents')}</option>
               {abiEvents.map(event => (
                 <option key={event.name} value={event.name}>
                   {event.name}
@@ -326,7 +333,7 @@ export function EventFilterPanel({
 
           <div className={fieldGroupStyle}>
             <label htmlFor="from-block" className={labelStyle}>
-              From Block
+              {t('contractEvents.filter.fromBlock')}
             </label>
             <input
               id="from-block"
@@ -334,7 +341,7 @@ export function EventFilterPanel({
               className={inputStyle}
               value={fromBlock}
               onChange={e => applyBoundField('fromBlock', e.target.value)}
-              placeholder="Start block"
+              placeholder={t('contractEvents.filter.fromBlockPlaceholder')}
               disabled={disabled}
               min="0"
             />
@@ -342,7 +349,7 @@ export function EventFilterPanel({
 
           <div className={fieldGroupStyle}>
             <label htmlFor="to-block" className={labelStyle}>
-              To Block
+              {t('contractEvents.filter.toBlock')}
             </label>
             <input
               id="to-block"
@@ -350,7 +357,7 @@ export function EventFilterPanel({
               className={inputStyle}
               value={toBlock}
               onChange={e => applyBoundField('toBlock', e.target.value)}
-              placeholder="End block"
+              placeholder={t('contractEvents.filter.toBlockPlaceholder')}
               disabled={disabled}
               min="0"
             />
@@ -359,7 +366,7 @@ export function EventFilterPanel({
           <div className={cx(fieldGroupStyle, buttonGroupStyle)}>
             <label className={labelStyle}>&nbsp;</label>
             <Button variant="primary" size="sm" onClick={handleApply} disabled={disabled}>
-              Apply
+              {t('contractEvents.filter.apply')}
             </Button>
             <Button
               variant="outline"
@@ -367,7 +374,7 @@ export function EventFilterPanel({
               onClick={handleClear}
               disabled={disabled || activeFilterCount === 0}
             >
-              Clear
+              {t('contractEvents.filter.clear')}
             </Button>
           </div>
         </div>
@@ -378,7 +385,7 @@ export function EventFilterPanel({
           </div>
         )}
 
-        <span className={fullSetHintStyle}>Filtering runs on the full indexed set</span>
+        <span className={fullSetHintStyle}>{t('contractEvents.filter.fullSetHint')}</span>
       </div>
     </Collapsible>
   );

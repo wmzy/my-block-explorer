@@ -7,6 +7,7 @@ import { EventFilterPanel, type EventFilterState } from './EventFilterPanel';
 import { get } from '@/util/http';
 import { getApiBase } from '@/util/apiBase';
 import { parseStrictInteger } from '@/util/validation';
+import { t, useLocale } from '@/i18n';
 import type { SortConfig, SortMetrics } from '@/util/sorting-optimization';
 import { argFiltersQueryParam, hasActiveEventFilters } from './eventTable/filters';
 import { normalizeApiEvents } from './eventTable/normalize';
@@ -47,7 +48,7 @@ const EventTable: React.FC<EventTableProps> = ({
   contractAddress,
   initialEvents = [],
   className,
-  availableSortOptions = defaultSortOptions,
+  availableSortOptions: providedSortOptions,
   defaultPageSize = 50,
   enableMultiSort = true,
   enableCustomPageSize = true,
@@ -58,6 +59,8 @@ const EventTable: React.FC<EventTableProps> = ({
   onFiltersChange,
   refreshKey = 0,
 }) => {
+  useLocale();
+  const availableSortOptions = providedSortOptions ?? defaultSortOptions();
   const [allEvents, setAllEvents] = useState<EventData[]>(initialEvents);
   const [events, setEvents] = useState<EventData[]>(initialEvents);
   const [loading, setLoading] = useState(false);
@@ -204,7 +207,7 @@ const EventTable: React.FC<EventTableProps> = ({
       } catch (err) {
         if (!requestGuard.isCurrent(requestId)) return;
         console.error('Failed to fetch events:', err);
-        setError(errorMessage(err, 'Failed to load events'));
+        setError(errorMessage(err, t('contractEvents.table.failedLoad')));
       } finally {
         if (requestGuard.isCurrent(requestId)) {
           setLoading(false);
@@ -562,10 +565,12 @@ const EventTable: React.FC<EventTableProps> = ({
             </tbody>
           </table>
 
-          {loading && events.length > 0 && <LoadingIndicator message="Loading more events..." />}
+          {loading && events.length > 0 && (
+            <LoadingIndicator message={t('contractEvents.table.loadingMore')} />
+          )}
 
           {error && events.length > 0 && (
-            <ErrorState message="Error loading more events" onRetry={handleRetry} />
+            <ErrorState message={t('contractEvents.table.errorLoadingMore')} onRetry={handleRetry} />
           )}
 
           <PaginationControls

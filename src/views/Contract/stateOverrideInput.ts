@@ -1,4 +1,5 @@
 import { errorMessage } from '@/util/errorHandler';
+import { t } from '@/i18n';
 import { parseStateOverride, type StateOverride } from '@/util/stateOverride';
 import type {
   Address,
@@ -22,7 +23,10 @@ export function parseStateOverrideInput(text: string): StateOverrideInputResult 
     parsed = JSON.parse(trimmed);
   } catch (error) {
     const reason = errorMessage(error);
-    return { ok: false, errors: [`stateOverride: not valid JSON (${reason})`] };
+    return {
+      ok: false,
+      errors: [t('contractInteract.stateOverride.invalidJson', { reason })],
+    };
   }
 
   const result = parseStateOverride(parsed);
@@ -33,7 +37,7 @@ export function parseStateOverrideInput(text: string): StateOverrideInputResult 
   const errors: string[] = [];
   for (const [address, entry] of Object.entries(result.value)) {
     if (entry.state !== undefined && entry.stateDiff !== undefined) {
-      errors.push(`${address}.state: cannot combine state and stateDiff on one address`);
+      errors.push(t('contractInteract.stateOverride.combineConflict', { address }));
     }
   }
   if (errors.length > 0) {
@@ -44,7 +48,7 @@ export function parseStateOverrideInput(text: string): StateOverrideInputResult 
     return {
       ok: true,
       value: undefined,
-      warnings: ['stateOverride: empty object — no override will be sent'],
+      warnings: [t('contractInteract.stateOverride.empty')],
     };
   }
 

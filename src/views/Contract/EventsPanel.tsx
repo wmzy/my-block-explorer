@@ -4,6 +4,7 @@ import type { AbiEvent } from 'viem';
 import IndexingRangeManager from '@/components/events/IndexingRangeManager';
 import EventStatistics from '@/components/events/EventStatistics';
 import EventTable from '@/components/events/EventTable';
+import { t, useLocale } from '@/i18n';
 
 const dataSourceCaptionStyle = css`
   display: block;
@@ -25,6 +26,7 @@ export function EventsPanel({
   creationBlock?: number;
   abi?: unknown[];
 }) {
+  useLocale();
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleEventsUpdated = useCallback(() => {
@@ -33,9 +35,7 @@ export function EventsPanel({
 
   return (
     <>
-      <span className={dataSourceCaptionStyle}>
-        Data source: your local event index (DuckDB), not an on-demand RPC scan
-      </span>
+      <span className={dataSourceCaptionStyle}>{t('contractEvents.dataSourceCaption')}</span>
       <IndexingRangeManager
         chainId={chainId}
         contractAddress={contractAddress}

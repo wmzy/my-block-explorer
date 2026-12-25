@@ -11,7 +11,7 @@ import { PageCoverageBadge } from '@/views/PageCoverageBadge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
 import { linkStyle, monoStyle } from '@/components/ui/DataTable';
-import { NO_ON_CHAIN_CODE_CAVEAT } from '@/components/ui/wrongRouteCopy';
+import { noOnChainCodeCaveat } from '@/components/ui/wrongRouteCopy';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { CopyableHash } from '@/components/ui/CopyableHash';
@@ -363,7 +363,7 @@ export function NotATokenContractState({
 }) {
   const explanation =
     reason === 'no-code'
-      ? NO_ON_CHAIN_CODE_CAVEAT
+      ? noOnChainCodeCaveat()
       : reason === 'delegated-eoa'
         ? 'This address is an EIP-7702 delegated account — it borrows code from another contract but is not a token contract itself.'
         : 'A contract is deployed here, but none of the standard token probes (name, symbol, decimals, totalSupply) responded — it is not an ERC-20-style token.';

@@ -31,6 +31,8 @@ import { readAllZeroArgGetters } from '@/util/readAllGetters';
 import { scanAbiRisks, type AbiRiskFlag } from '@/util/abiRiskScan';
 import { useInferredContractAbi } from './useInferredContractAbi';
 import { ReadAllGettersPanel, type ReadAllGettersState } from './ReadAllGettersPanel';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 
 const functionListStyles = css`
   .function-item {
@@ -224,7 +226,6 @@ const inferenceLoadingHintStyles = css`
 `;
 
 const BLOCK_NUMBER_PATTERN = /^\d+$/;
-const BLOCK_NUMBER_ERROR = 'Enter a block number';
 
 const abiHasEntries = (raw: string | undefined): boolean => {
   if (!raw) return false;
@@ -322,13 +323,14 @@ export function ContractInteract({
   mode?: 'all' | 'read' | 'write';
   revoke?: RevokeIntent | null;
 }) {
+  useLocale();
   const [allFunctions, setAllFunctions] = useState<EnhancedContractFunction[]>([]);
   const [loading, setLoading] = useState(true);
   const [results, setResults] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loadingStates, setLoadingStates] = useState<Record<string, boolean>>({});
   const [globalBlockNumber, setGlobalBlockNumber] = useState('');
-  const [blockError, setBlockError] = useState('');
+  const [blockError, setBlockError] = useState(false);
   const [filters, setFilters] = useState<FilterState>({
     readWrite: 'all',
     source: 'all',
@@ -350,7 +352,7 @@ export function ContractInteract({
     setErrors({});
     setLoadingStates({});
     setGlobalBlockNumber('');
-    setBlockError('');
+    setBlockError(false);
     setFilters({ readWrite: 'all', source: 'all', name: '' });
     setDevAccounts([]);
     setDevAccountsError(null);
@@ -468,7 +470,7 @@ export function ContractInteract({
       .catch((error: unknown) => {
         if (cancelled) return;
         setDevAccounts([]);
-        setDevAccountsError(errorMessage(error, 'Unknown error'));
+        setDevAccountsError(errorMessage(error, t('contractInteract.unknownError')));
       });
     return () => {
       cancelled = true;
@@ -494,10 +496,7 @@ export function ContractInteract({
     [inferredMode, inferredBundle],
   );
 
-  const revokeSelection = useMemo(
-    () => (revoke !== null ? resolveRevokeTarget(revoke, allFunctions) : null),
-    [revoke, allFunctions],
-  );
+  const revokeSelection = revoke !== null ? resolveRevokeTarget(revoke, allFunctions) : null;
 
   const revokeFunc = useMemo(() => {
     if (revokeSelection === null) return null;
@@ -530,14 +529,14 @@ export function ContractInteract({
   const handleGlobalBlockChange = (value: string) => {
     setGlobalBlockNumber(value);
     const trimmed = value.trim();
-    setBlockError(trimmed === '' || BLOCK_NUMBER_PATTERN.test(trimmed) ? '' : BLOCK_NUMBER_ERROR);
+    setBlockError(trimmed !== '' && !BLOCK_NUMBER_PATTERN.test(trimmed));
   };
 
   const parseGlobalBlock = (): bigint | null | undefined => {
     const trimmed = globalBlockNumber.trim();
     if (trimmed === '') return undefined;
     if (!BLOCK_NUMBER_PATTERN.test(trimmed)) {
-      setBlockError(BLOCK_NUMBER_ERROR);
+      setBlockError(true);
       return null;
     }
     return BigInt(trimmed);
@@ -594,7 +593,7 @@ export function ContractInteract({
         } else {
           setErrors(prev => ({
             ...prev,
-            [key]: result.error ?? 'Unknown error',
+            [key]: result.error ?? t('contractInteract.unknownError'),
           }));
         }
         return;
@@ -614,7 +613,7 @@ export function ContractInteract({
       } else {
         setErrors(prev => ({
           ...prev,
-          [key]: result.error ?? 'Unknown error',
+          [key]: result.error ?? t('contractInteract.unknownError'),
         }));
       }
     } catch (error) {
@@ -632,7 +631,7 @@ export function ContractInteract({
     if (!targetABI) {
       setErrors(prev => ({
         ...prev,
-        [key]: 'Contract ABI not available',
+        [key]: t('contractInteract.abiUnavailable'),
       }));
       return false;
     }
@@ -683,7 +682,7 @@ export function ContractInteract({
         } else {
           setErrors(prev => ({
             ...prev,
-            [key]: result.error ?? 'Unknown error',
+            [key]: result.error ?? t('contractInteract.unknownError'),
           }));
         }
         return;
@@ -711,7 +710,7 @@ export function ContractInteract({
       } else {
         setErrors(prev => ({
           ...prev,
-          [key]: result.error ?? 'Unknown error',
+          [key]: result.error ?? t('contractInteract.unknownError'),
         }));
       }
     } catch (error) {
@@ -728,7 +727,7 @@ export function ContractInteract({
     if (blockOverride === null) return;
     const abi = decodeAbi;
     if (!abi) {
-      setReadAllState({ phase: 'error', message: 'Contract ABI not available' });
+      setReadAllState({ phase: 'error', message: t('contractInteract.abiUnavailable') });
       return;
     }
     const blockLabel = globalBlockNumber.trim() || 'latest';
@@ -762,7 +761,10 @@ export function ContractInteract({
         return { ...next, ...nextErrors };
       });
     } catch (error) {
-      setReadAllState({ phase: 'error', message: errorMessage(error, 'Unknown error') });
+      setReadAllState({
+        phase: 'error',
+        message: errorMessage(error, t('contractInteract.unknownError')),
+      });
     }
   };
 
@@ -771,16 +773,20 @@ export function ContractInteract({
 
   const title =
     mode === 'read'
-      ? `Read as Proxy${implName ? ` (${implName})` : ''}`
+      ? implName
+        ? t('contractInteract.title.readProxyWithImpl', { impl: implName })
+        : t('contractInteract.title.readProxy')
       : mode === 'write'
-        ? `Write as Proxy${implName ? ` (${implName})` : ''}`
-        : 'Contract Interaction';
+        ? implName
+          ? t('contractInteract.title.writeProxyWithImpl', { impl: implName })
+          : t('contractInteract.title.writeProxy')
+        : t('contractInteract.title');
 
   if (loading) {
     return (
       <div className={cardStyles}>
         <h2>{title}</h2>
-        <div>Loading contract functions...</div>
+        <div>{t('contractInteract.loading')}</div>
       </div>
     );
   }
@@ -796,25 +802,22 @@ export function ContractInteract({
   const revokeArea: ReactNode =
     revoke === null ? null : revokeSelection === null || revokeFunc === null ? (
       <div className={cardStyles} data-testid="revoke-unavailable">
-        <h2>Revoke approval</h2>
-        <div>
-          This revoke link does not describe a revocable approval, so nothing was pre-filled.
-          Re-scan the address page&apos;s Approvals card and use its Revoke action, or manage
-          approvals on revoke.cash.
-        </div>
+        <h2>{t('contractInteract.revoke.title')}</h2>
+        <div>{t('contractInteract.revoke.unavailableBody')}</div>
       </div>
     ) : (
       <div className={revokeCardStyles} data-testid="revoke-intent-card">
-        <div className={revokeTitleStyles}>Revoke {kindLabel} approval</div>
+        <div className={revokeTitleStyles}>
+          {t('contractInteract.revoke.heading', { kind: kindLabel })}
+        </div>
         <div className={revokeSummaryStyles}>{revokeSelection.call.summary}</div>
         {revokeSelection.source === 'standard-fragment' ? (
           <div role="status" className={revokeNoteStyles} data-testid="revoke-standard-abi-note">
-            Using the standard {kindLabel} ABI — not this contract&apos;s verified ABI. A
-            non-standard token could behave differently; verify before sending.
+            {t('contractInteract.revoke.standardAbiNote', { kind: kindLabel })}
           </div>
         ) : (
           <div role="status" className={revokeNoteStyles} data-testid="revoke-verified-abi-note">
-            Function taken from this contract&apos;s verified ABI.
+            {t('contractInteract.revoke.verifiedAbiNote')}
           </div>
         )}
         <FunctionCallForm
@@ -852,14 +855,13 @@ export function ContractInteract({
         <div className={cardStyles} data-testid="abi-inference-loading">
           <h2>{title}</h2>
           {revokeArea !== null ? (
-            <div>
-              Contract ABI not available — only the revoke action above is offered here. Paste an
-              ABI below the tab bar to unlock the full Interact surface.
-            </div>
+            <div>{t('contractInteract.inferred.revokeOnly')}</div>
           ) : (
-            <div>No verified ABI — reading the contract bytecode to guess its functions…</div>
+            <div>{t('contractInteract.inferred.loading')}</div>
           )}
-          <div className={inferenceLoadingHintStyles}>Guessing ABI from bytecode…</div>
+          <div className={inferenceLoadingHintStyles}>
+            {t('contractInteract.inferred.guessing')}
+          </div>
         </div>
       );
       return revokeArea === null ? loadingCard : <>{revokeArea}{loadingCard}</>;
@@ -873,35 +875,31 @@ export function ContractInteract({
         inferred.status === 'error'
           ? inferred.message
           : inferredBundle !== null && inferredBundle.functions.length === 0
-            ? 'no functions were found in the bytecode'
-            : 'the inferred ABI is empty';
+            ? t('contractInteract.inferred.noFunctions')
+            : t('contractInteract.inferred.emptyAbi');
       const errorCard =
         revokeArea === null ? (
           <div className={cardStyles}>
             <h2>{title}</h2>
-            <div>Contract ABI not available</div>
+            <div>{t('contractInteract.abiUnavailable')}</div>
             <div
               role="status"
               data-testid="abi-inference-error"
               className={inferenceLoadingHintStyles}
             >
-              Could not guess functions from bytecode: {reason}. Paste an ABI above to unlock the
-              full Interact surface.
+              {t('contractInteract.inferred.failedWithHint', { reason })}
             </div>
           </div>
         ) : (
           <div className={cardStyles}>
             <h2>{title}</h2>
-            <div>
-              Contract ABI not available — only the revoke action above is offered here. Paste an
-              ABI below the tab bar to unlock the full Interact surface.
-            </div>
+            <div>{t('contractInteract.inferred.revokeOnly')}</div>
             <div
               role="status"
               data-testid="abi-inference-error"
               className={inferenceLoadingHintStyles}
             >
-              Could not guess functions from bytecode: {reason}.
+              {t('contractInteract.inferred.failed', { reason })}
             </div>
           </div>
         );
@@ -929,13 +927,15 @@ export function ContractInteract({
       {isProxyMode && (
         <div className={proxyBannerStyles}>
           {contractTarget === 'proxy'
-            ? 'Interacting with the proxy contract itself (admin functions).'
+            ? t('contractInteract.proxy.own')
             : isDiamondProxy
-              ? 'Interacting via the diamond proxy address — the function list merges every facet\u2019s ABI.'
-              : 'Interacting with implementation contract via proxy address.'}
+              ? t('contractInteract.proxy.diamond')
+              : t('contractInteract.proxy.impl')}
           {!isDiamondProxy && contractSource.implementationAddress && (
             <span className={proxyBannerImplStyles}>
-              Implementation: {contractSource.implementationAddress}
+              {t('contractInteract.proxy.implementationLabel', {
+                address: contractSource.implementationAddress,
+              })}
             </span>
           )}
         </div>
@@ -947,14 +947,16 @@ export function ContractInteract({
         <div role="status" className={cx(noticeBoxWarn, facetNoteStyles)}>
           {facetMerge.unavailable.length > 0 && (
             <div>
-              ABI unavailable for {facetMerge.unavailable.join(', ')} — those facets' functions
-              are not offered.
+              {t('contractInteract.facets.unavailable', {
+                list: facetMerge.unavailable.join(', '),
+              })}
             </div>
           )}
           {facetMerge.skippedSignatures.length > 0 && (
             <div>
-              Shared function signatures kept from the first facet:{' '}
-              {facetMerge.skippedSignatures.join(', ')}.
+              {t('contractInteract.facets.skipped', {
+                list: facetMerge.skippedSignatures.join(', '),
+              })}
             </div>
           )}
         </div>
@@ -967,27 +969,25 @@ export function ContractInteract({
           data-testid="guessed-abi-banner"
         >
           <div>
-            <strong>ABI guessed from bytecode</strong> — this contract is not verified. Function
-            selectors, argument types and state mutability were inferred from its bytecode (evmole)
-            and public signature lookups; names and types can be wrong, and return values are shown
-            as raw hex.
+            {richMessage('contractInteract.guessed.banner', {
+              strong: <strong>{t('contractInteract.guessed.lead')}</strong>,
+            })}
           </div>
           <div className={guessedBannerNoteStyles}>
-            Names resolved for {inferredBundle.resolvedSelectors} of{' '}
-            {inferredBundle.totalSelectors} selectors via signature lookup. Paste an ABI above for
-            the exact interface.
+            {t('contractInteract.guessed.resolved', {
+              resolved: inferredBundle.resolvedSelectors,
+              total: inferredBundle.totalSelectors,
+            })}
           </div>
           {guessedRiskFlags !== null && (
             <div data-testid="guessed-abi-risk-scan">
               {guessedRiskFlags.length === 0 ? (
                 <div className={guessedBannerNoteStyles}>
-                  Risk scan of the guessed ABI: no mint, pause, blacklist, upgrade, ownership or
-                  fee-control function names found — static name scan only, not an audit; resolved
-                  names are required for a match.
+                  {t('contractInteract.guessed.riskNone')}
                 </div>
               ) : (
                 <>
-                  <div>Risk scan of the guessed ABI (static name scan — not an audit):</div>
+                  <div>{t('contractInteract.guessed.riskHeading')}</div>
                   <ul>
                     {guessedRiskFlags.map(flag => (
                       <li key={flag.id} data-testid={`guessed-abi-risk-${flag.id}`}>
@@ -1003,9 +1003,7 @@ export function ContractInteract({
             func => func.guessed && func.interactionType === 'write',
           ) && (
             <div className={guessedBannerNoteStyles} data-testid="guessed-write-risk-note">
-              Write functions are guessed as state-changing. Sending a transaction built from a
-              guessed ABI is risky: the inferred signature, argument types or mutability may be
-              wrong.
+              {t('contractInteract.guessed.writeRisk')}
             </div>
           )}
         </div>
@@ -1013,53 +1011,53 @@ export function ContractInteract({
 
       <div className={filterControlsStyles}>
         <div className={filterGroupStyles}>
-          <label className={filterLabelStyles}>Type:</label>
+          <label className={filterLabelStyles}>{t('contractInteract.filter.type')}</label>
           <select
             value={filters.readWrite}
             onChange={e =>
               setFilters(prev => ({ ...prev, readWrite: e.target.value as ReadWriteFilter }))}
             className={filterSelectStyles}
           >
-            <option value="all">All</option>
-            <option value="read">Read</option>
-            <option value="write">Write</option>
+            <option value="all">{t('contractInteract.filter.all')}</option>
+            <option value="read">{t('contractInteract.filter.read')}</option>
+            <option value="write">{t('contractInteract.filter.write')}</option>
           </select>
         </div>
 
         <div className={filterGroupStyles}>
-          <label className={filterLabelStyles}>Name:</label>
+          <label className={filterLabelStyles}>{t('contractInteract.filter.name')}</label>
           <input
             type="text"
             value={filters.name}
             onChange={e => setFilters(prev => ({ ...prev, name: e.target.value }))}
-            placeholder="Filter by name..."
+            placeholder={t('contractInteract.filter.namePlaceholder')}
             className={filterInputStyles}
           />
         </div>
 
         <div className={blockGroupStyles}>
-          <label className={filterLabelStyles}>Block:</label>
+          <label className={filterLabelStyles}>{t('contractInteract.filter.block')}</label>
           <input
             type="text"
             value={globalBlockNumber}
             onChange={e => handleGlobalBlockChange(e.target.value)}
-            placeholder="Latest"
-            aria-label="Block number override"
+            placeholder={t('contractInteract.filter.blockPlaceholder')}
+            aria-label={t('contractInteract.filter.blockAria')}
             className={filterInputStyles}
           />
           <button
             type="button"
             onClick={() => {
               setGlobalBlockNumber('');
-              setBlockError('');
+              setBlockError(false);
             }}
             className={cx(secondaryActionButton, resetButtonStyles)}
           >
-            Reset
+            {t('contractInteract.filter.reset')}
           </button>
           {blockError && (
             <div role="alert" className={blockErrorStyles}>
-              {blockError}
+              {t('contractInteract.blocks.invalid')}
             </div>
           )}
         </div>
@@ -1067,14 +1065,13 @@ export function ContractInteract({
 
       <div className={walletIntroStyles}>
         {walletProvider === null
-          ? 'Write functions are simulations only. To execute transactions, use a Web3 wallet.'
-          : 'Write functions simulate locally — or send them from your wallet below. This explorer never sees your keys.'}
+          ? t('contractInteract.wallet.introNoWallet')
+          : t('contractInteract.wallet.introWithWallet')}
       </div>
 
       {devNodeKind !== null && devAccountsError !== null && (
         <div role="alert" className={walletIntroStyles} data-testid="dev-accounts-error">
-          The dev node&apos;s accounts could not be loaded, so “Send via node” is hidden:{' '}
-          {devAccountsError}
+          {t('contractInteract.devAccountsError', { error: devAccountsError })}
         </div>
       )}
 
@@ -1116,7 +1113,7 @@ export function ContractInteract({
       ) : (
         <div className={cardStyles}>
           <h2>{title}</h2>
-          <div>No functions match the current filters</div>
+          <div>{t('contractInteract.noMatch')}</div>
         </div>
       )}
     </>

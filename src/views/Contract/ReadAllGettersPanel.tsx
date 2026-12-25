@@ -3,6 +3,7 @@ import type { EnhancedContractFunction } from '@/util/contractAbi';
 import type { GetterReadItem } from '@/util/readAllGetters';
 import { formatResultWithLinks } from '@/components/ui/addressTypeDetection';
 import { cardStyles, primaryActionButton, verifySubmitLayout } from './styles';
+import { t, tPlural, useLocale } from '@/i18n';
 
 export type ReadAllGettersState =
   | { phase: 'idle' }
@@ -129,11 +130,11 @@ const retryButtonStyles = css`
 `;
 
 function modeLine(state: Extract<ReadAllGettersState, { phase: 'done' }>): string {
-  if (state.requestCount === 0) return 'Read did not reach the node';
+  if (state.requestCount === 0) return t('contractInteract.readAll.modeNoNode');
   if (state.mode === 'multicall') {
-    return `Read in ${state.requestCount} Multicall3 request${state.requestCount === 1 ? '' : 's'} (aggregate3)`;
+    return tPlural('contractInteract.readAll.modeMulticall', state.requestCount);
   }
-  return `Multicall3 unavailable — read individually with ${state.requestCount} RPC call${state.requestCount === 1 ? '' : 's'}`;
+  return tPlural('contractInteract.readAll.modeIndividual', state.requestCount);
 }
 
 export function ReadAllGettersPanel({
@@ -149,6 +150,7 @@ export function ReadAllGettersPanel({
   chainId: number;
   blockLabel: string;
 }) {
+  useLocale();
   if (getters.length === 0) return null;
 
   const loading = state.phase === 'loading';
@@ -156,16 +158,14 @@ export function ReadAllGettersPanel({
   const failedCount = done
     ? done.items.filter(item => item.outcome.status === 'failure').length
     : 0;
+  const mode = done === null ? '' : modeLine(done);
 
   return (
     <div className={cx(cardStyles, panelStyles)} data-testid="read-all-getters-panel">
       <div className={headerRowStyles}>
         <div className={headerTextStyles}>
-          <h3>Read all getters</h3>
-          <div className={hintStyles}>
-            {getters.length} zero-argument read function{getters.length === 1 ? '' : 's'} — one
-            Multicall3 aggregate3 request; a failing getter does not block the others.
-          </div>
+          <h3>{t('contractInteract.readAll.title')}</h3>
+          <div className={hintStyles}>{tPlural('contractInteract.readAll.hint', getters.length)}</div>
         </div>
         <button
           type="button"
@@ -175,21 +175,21 @@ export function ReadAllGettersPanel({
           disabled={loading}
         >
           {loading && state.phase === 'loading'
-            ? `Reading ${state.count} getter${state.count === 1 ? '' : 's'}…`
-            : `Read all getters (${getters.length})`}
+            ? tPlural('contractInteract.readAll.reading', state.count)
+            : t('contractInteract.readAll.button', { count: getters.length })}
         </button>
       </div>
 
       {state.phase === 'error' && (
         <div role="alert" className={errorBoxStyles} data-testid="read-all-getters-error">
-          Read all failed: {state.message}
+          {t('contractInteract.readAll.failed', { message: state.message })}
           <button
             type="button"
             className={retryButtonStyles}
             data-testid="read-all-getters-retry"
             onClick={onReadAll}
           >
-            Retry
+            {t('common.retry')}
           </button>
         </div>
       )}
@@ -197,12 +197,19 @@ export function ReadAllGettersPanel({
       {done !== null && (
         <div className={resultsStyles} data-testid="read-all-getters-results">
           <div className={metaStyles} data-testid="read-all-getters-meta">
-            {modeLine(done)} at block {done.blockLabel}
-            {failedCount > 0 ? ` · ${failedCount} failed` : ''}
+            {failedCount > 0
+              ? t('contractInteract.readAll.metaFailed', {
+                  mode,
+                  block: done.blockLabel,
+                  failed: failedCount,
+                })
+              : t('contractInteract.readAll.metaBlock', { mode, block: done.blockLabel })}
             {done.blockLabel !== blockLabel && (
               <span className={staleStyles} data-testid="read-all-getters-stale">
-                Results are from block {done.blockLabel} — click Read all getters to refresh for
-                block {blockLabel}.
+                {t('contractInteract.readAll.stale', {
+                  doneBlock: done.blockLabel,
+                  currentBlock: blockLabel,
+                })}
               </span>
             )}
           </div>

@@ -1,40 +1,54 @@
 import type { Address, Hex } from 'viem';
+import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
 import { createRpcClient } from '@/util/realTimeData';
 import { detectProxyOnChain, type DetectedProxy } from '@/util/proxyDetection';
 
-export const PROXY_TYPE_LABELS: Record<string, string> = {
-  'transparent': 'EIP-1967 Transparent',
-  'uups': 'UUPS',
-  'beacon': 'Beacon',
-  'minimal': 'Minimal',
-  'zeppelinos': 'ZeppelinOS',
-  'gnosis-safe': 'Gnosis Safe',
-  'diamond': 'Diamond (EIP-2535)',
-  'eip1167': 'EIP-1167 Clone',
-  'eip7702': 'EIP-7702 Delegation',
-  'unknown': 'Unknown',
+const PROXY_TYPE_KEYS: Record<string, MessageKey> = {
+  'transparent': 'contract.proxyType.transparent',
+  'uups': 'contract.proxyType.uups',
+  'beacon': 'contract.proxyType.beacon',
+  'minimal': 'contract.proxyType.minimal',
+  'zeppelinos': 'contract.proxyType.zeppelinos',
+  'gnosis-safe': 'contract.proxyType.gnosisSafe',
+  'diamond': 'contract.proxyType.diamond',
+  'eip1167': 'contract.proxyType.eip1167',
+  'eip7702': 'contract.proxyType.eip7702',
+  'unknown': 'contract.proxyType.unknown',
 };
 
-export const DETECTED_PROXY_KIND_LABELS: Record<DetectedProxy['kind'], string> = {
-  'eip1967': 'EIP-1967 Proxy',
-  'eip1822': 'EIP-1822 Proxy',
-  'beacon': 'Beacon (EIP-1967) Proxy',
-  'eip1167': 'Minimal (EIP-1167) Proxy',
-  'zeppelinos': 'ZeppelinOS Proxy',
-  'gnosis-safe': 'Gnosis Safe Proxy',
-  'implementation-getter': 'Implementation Getter Proxy',
-  'diamond': 'Diamond (EIP-2535) Proxy',
-  'eip7702': 'EIP-7702 Delegated Account',
+// Resolved at call time: a module-scope label table would freeze the import-time locale.
+export const proxyTypeDisplayLabel = (proxyType: string | undefined): string => {
+  if (proxyType === 'eip7702') return t('contract.proxyType.eip7702');
+  const key = PROXY_TYPE_KEYS[proxyType ?? 'unknown'];
+  if (key !== undefined) return t(key);
+  return t('contract.proxyType.custom', { type: (proxyType ?? 'unknown').toUpperCase() });
 };
 
-export const DETECTED_PROXY_VIA_LABELS: Record<DetectedProxy['via'], string> = {
-  'bytecode': 'runtime bytecode pattern',
-  'storage-slot': 'implementation storage slot',
-  'beacon-slot': 'beacon storage slot + implementation() call on the beacon',
-  'getter': 'implementation() / masterCopy() getter call',
-  'loupe': 'facetAddresses() loupe call',
-  'slot-zero': 'storage slot 0 fallback',
+const PROXY_KIND_KEYS: Record<DetectedProxy['kind'], MessageKey> = {
+  'eip1967': 'contract.proxy.kind.eip1967',
+  'eip1822': 'contract.proxy.kind.eip1822',
+  'beacon': 'contract.proxy.kind.beacon',
+  'eip1167': 'contract.proxy.kind.eip1167',
+  'zeppelinos': 'contract.proxy.kind.zeppelinos',
+  'gnosis-safe': 'contract.proxy.kind.gnosisSafe',
+  'implementation-getter': 'contract.proxy.kind.implementationGetter',
+  'diamond': 'contract.proxy.kind.diamond',
+  'eip7702': 'contract.proxy.kind.eip7702',
 };
+
+export const proxyKindLabel = (kind: DetectedProxy['kind']): string => t(PROXY_KIND_KEYS[kind]);
+
+const PROXY_VIA_KEYS: Record<DetectedProxy['via'], MessageKey> = {
+  'bytecode': 'contract.proxy.via.bytecode',
+  'storage-slot': 'contract.proxy.via.storageSlot',
+  'beacon-slot': 'contract.proxy.via.beaconSlot',
+  'getter': 'contract.proxy.via.getter',
+  'loupe': 'contract.proxy.via.loupe',
+  'slot-zero': 'contract.proxy.via.slotZero',
+};
+
+export const proxyViaLabel = (via: DetectedProxy['via']): string => t(PROXY_VIA_KEYS[via]);
 
 export const resolveProxyImplementation = async (
   chainId: number,

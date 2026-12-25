@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { css, cx } from '@linaria/core';
+import { t, useLocale } from '@/i18n';
 import { noticeBoxWarn, warningActionButton } from './styles';
 
 const shadowNoticeStyles = css`
@@ -56,28 +57,26 @@ export function ContractNotices({
   isDiamond,
   diamondFacets,
 }: ContractNoticesProps) {
+  useLocale();
   return (
     <>
       {customAbiShadowed && !shadowNoticeDismissed && (
         <div role="status" className={cx(noticeBoxWarn, shadowNoticeStyles)}>
-          <span>
-            This contract is now verified server-side — your pasted custom ABI is no longer
-            used.
-          </span>
+          <span>{t('contract.notice.shadowed')}</span>
           <div className={shadowNoticeActionsStyles}>
             <button
               type="button"
               className={cx(warningActionButton, shadowNoticeButtonStyles)}
               onClick={handleClearCustomAbi}
             >
-              Clear custom ABI
+              {t('contract.notice.clearCustomAbi')}
             </button>
             <button
               type="button"
               className={cx(shadowNoticeSecondaryStyles, shadowNoticeButtonStyles)}
               onClick={() => setShadowNoticeDismissed(true)}
             >
-              Keep
+              {t('contract.notice.keep')}
             </button>
           </div>
         </div>
@@ -85,8 +84,7 @@ export function ContractNotices({
 
       {isDiamond && (
         <div role="status" className={cx(noticeBoxWarn, diamondNoticeStyles)}>
-          Diamond proxy — {diamondFacets.length} facets. Source, ABI, Events and Storage below
-          show facet[0] only; Interact merges every facet&apos;s ABI.
+          {t('contract.notice.diamond', { count: diamondFacets.length })}
         </div>
       )}
     </>

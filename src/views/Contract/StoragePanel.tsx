@@ -2,6 +2,7 @@ import { css, cx } from '@linaria/core';
 import { useStorageLayout } from '@/services/contracts';
 import { StorageExplorer } from '@/components/storage';
 import { LoadingState } from '@/components/ui/LoadingState';
+import { t, useLocale } from '@/i18n';
 import { cardStyles, errorStyles, noticeBoxError, noticeBoxWarn } from './styles';
 import type { ContractSource } from './types';
 
@@ -25,6 +26,7 @@ export function StoragePanel({
   initialStoragePath?: string;
   onStoragePathChange?: (sv: string | undefined) => void;
 }) {
+  useLocale();
   const layoutAddress =
     contractTarget === 'impl' ? (contractSource?.implementationAddress ?? address) : address;
   const valueAddress = address;
@@ -36,8 +38,8 @@ export function StoragePanel({
   if (loading) {
     return (
       <div className={cardStyles}>
-        <h2>Storage Layout</h2>
-        <LoadingState message="Loading storage layout..." />
+        <h2>{t('contractStorage.title')}</h2>
+        <LoadingState message={t('contractStorage.loading')} />
       </div>
     );
   }
@@ -45,11 +47,9 @@ export function StoragePanel({
   if (error || !layout) {
     return (
       <div className={cardStyles}>
-        <h2>Storage Layout</h2>
+        <h2>{t('contractStorage.title')}</h2>
         <div className={cx(noticeBoxError, errorStyles)}>
-          {error instanceof Error
-            ? error.message
-            : 'Storage layout not available for this contract.'}
+          {error instanceof Error ? error.message : t('contractStorage.unavailable')}
         </div>
       </div>
     );
@@ -59,7 +59,7 @@ export function StoragePanel({
     <div className={cardStyles}>
       {layoutSource === 'evmole' && (
         <div className={cx(noticeBoxWarn, inferredNoteStyles)}>
-          Inferred from bytecode (unverified contract)
+          {t('contractStorage.inferredNote')}
         </div>
       )}
       <StorageExplorer

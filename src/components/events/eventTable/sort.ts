@@ -1,55 +1,56 @@
 import { multiKeySort, type SortConfig, type SortMetrics } from '@/util/sorting-optimization';
+import { t } from '@/i18n';
 import type { EventData, SortOption, SortState } from './types';
 
-export const defaultSortOptions: SortOption[] = [
+export const defaultSortOptions = (): SortOption[] => [
   {
     key: 'blockTimestamp',
-    label: 'Time',
+    label: t('contractEvents.sort.option.time'),
     type: 'timestamp',
     defaultDirection: 'desc',
-    description: 'Sort by block time',
+    description: t('contractEvents.sort.option.timeDesc'),
   },
   {
     key: 'blockNumber',
-    label: 'Block',
+    label: t('contractEvents.sort.option.block'),
     type: 'numeric',
     defaultDirection: 'desc',
-    description: 'Sort by block number',
+    description: t('contractEvents.sort.option.blockDesc'),
   },
   {
     key: 'eventName',
-    label: 'Event Name',
+    label: t('contractEvents.sort.option.eventName'),
     type: 'text',
     defaultDirection: 'asc',
-    description: 'Sort by event name',
+    description: t('contractEvents.sort.option.eventNameDesc'),
   },
   {
     key: 'from',
-    label: 'From',
+    label: t('contractEvents.sort.option.from'),
     type: 'address',
     defaultDirection: 'asc',
-    description: 'Sort by sender address',
+    description: t('contractEvents.sort.option.fromDesc'),
   },
   {
     key: 'to',
-    label: 'To',
+    label: t('contractEvents.sort.option.to'),
     type: 'address',
     defaultDirection: 'asc',
-    description: 'Sort by recipient address',
+    description: t('contractEvents.sort.option.toDesc'),
   },
   {
     key: 'value',
-    label: 'Value',
+    label: t('contractEvents.sort.option.value'),
     type: 'numeric',
     defaultDirection: 'desc',
-    description: 'Sort by transaction value',
+    description: t('contractEvents.sort.option.valueDesc'),
   },
   {
     key: 'transactionHash',
-    label: 'Tx Hash',
+    label: t('contractEvents.sort.option.txHash'),
     type: 'text',
     defaultDirection: 'asc',
-    description: 'Sort by transaction hash',
+    description: t('contractEvents.sort.option.txHashDesc'),
   },
 ];
 
@@ -68,7 +69,7 @@ export const clientSideSort = (
       type: config.type ?? 'text',
     }));
   } else if (primarySort.field) {
-    const sortOption = defaultSortOptions.find(opt => opt.key === primarySort.field);
+    const sortOption = defaultSortOptions().find(opt => opt.key === primarySort.field);
     finalSortConfigs = [
       {
         key: primarySort.field,

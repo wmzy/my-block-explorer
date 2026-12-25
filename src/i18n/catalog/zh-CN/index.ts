@@ -6,6 +6,11 @@ import { backendOffline } from './backendOffline';
 import { blocks } from './blocks';
 import { chainReset } from './chainReset';
 import { common } from './common';
+import { contract } from './contract';
+import { contractEvents } from './contractEvents';
+import { contractInteract } from './contractInteract';
+import { contractStorage } from './contractStorage';
+import { contractVerify } from './contractVerify';
 import { coverage } from './coverage';
 import { errors } from './errors';
 import { home } from './home';
@@ -49,4 +54,9 @@ export const zhCNMessages: Record<MessageKey, string> = {
   ...address,
   ...addressActivity,
   ...addressScan,
+  ...contract,
+  ...contractInteract,
+  ...contractVerify,
+  ...contractEvents,
+  ...contractStorage,
 };

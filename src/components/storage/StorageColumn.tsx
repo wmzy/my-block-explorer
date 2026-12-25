@@ -9,6 +9,7 @@ import { buildCastStorageCommand, buildViemReadSnippet, exprAdd } from '@/util/s
 import { useRefreshStorageValues, useSlotValue } from '@/services/storageValues';
 import { EmptyState } from '@/components/ui/ErrorState';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { t, useLocale } from '@/i18n';
 import { copyButtonStyle, StorageMemberRow } from './StorageMemberRow';
 import { StorageLeafValue } from './StorageLeafValue';
 
@@ -189,7 +190,9 @@ export function StorageColumn(props: StorageColumnProps) {
         {...props}
         isRoot={isRoot}
         length={undefined}
-        lengthLine={<span className={mutedNoteStyle}>length unknown</span>}
+        lengthLine={
+          <span className={mutedNoteStyle}>{t('contractStorage.column.lengthUnknown')}</span>
+        }
       />
     );
   }
@@ -211,6 +214,7 @@ function ColumnHeader({
   onClose: () => void;
   onRefresh: () => void;
 }) {
+  useLocale();
   return (
     <div className={headerStyle}>
       <div className={headerTitleStyle} title={column.pathLabel}>
@@ -220,7 +224,7 @@ function ColumnHeader({
         {column.slot !== null && (
           <CopyButton
             text={column.slot}
-            label={`slot: ${shortSlot(column.slot)}`}
+            label={t('contractStorage.column.slotLabel', { slot: shortSlot(column.slot) })}
             title={column.slot}
             className={copyButtonStyle}
           />
@@ -229,7 +233,7 @@ function ColumnHeader({
           <CopyButton
             text={buildViemReadSnippet({ chainId, address, slotExpr: column.expr })}
             label="viem"
-            title="Copy a runnable viem snippet reading this column's base slot"
+            title={t('contractStorage.column.viemTitle')}
             className={copyButtonStyle}
           />
         )}
@@ -237,15 +241,15 @@ function ColumnHeader({
           <CopyButton
             text={buildCastStorageCommand({ address, slot: column.slot, chainId })}
             label="cast"
-            title="Copy the foundry-cast command reading this column's base slot"
+            title={t('contractStorage.column.castTitle')}
             className={copyButtonStyle}
           />
         )}
         <button
           type="button"
           className={iconButtonStyle}
-          aria-label={`Refresh ${column.pathLabel} values`}
-          title="Re-read this column's displayed slots"
+          aria-label={t('contractStorage.column.refreshAria', { label: column.pathLabel })}
+          title={t('contractStorage.column.refreshTitle')}
           onClick={onRefresh}
         >
           ⟳
@@ -254,8 +258,8 @@ function ColumnHeader({
           <button
             type="button"
             className={iconButtonStyle}
-            aria-label={`Close ${column.pathLabel} column`}
-            title="Close this column and everything to its right"
+            aria-label={t('contractStorage.column.closeAria', { label: column.pathLabel })}
+            title={t('contractStorage.column.closeTitle')}
             onClick={onClose}
           >
             ✕
@@ -347,10 +351,12 @@ function LiveArrayColumn(props: StorageColumnProps & { isRoot: boolean; lengthSl
         length={effective}
         lengthLine={(
           <span className={lengthLineStyle}>
-            length: {length}
             {length > HUGE_ARRAY
-              ? ` (huge — first ${formatNumber(HUGE_ARRAY)} addressable)`
-              : ''}
+              ? t('contractStorage.column.lengthHuge', {
+                  length,
+                  count: formatNumber(HUGE_ARRAY),
+                })
+              : t('contractStorage.column.length', { length })}
           </span>
         )}
       />
@@ -363,7 +369,7 @@ function LiveArrayColumn(props: StorageColumnProps & { isRoot: boolean; lengthSl
         length={undefined}
         lengthLine={(
           <span className={lengthErrorStyle} title={state.error ?? undefined}>
-            length read failed
+            {t('contractStorage.column.lengthReadFailed')}
           </span>
         )}
       />
@@ -373,7 +379,9 @@ function LiveArrayColumn(props: StorageColumnProps & { isRoot: boolean; lengthSl
     <ArrayColumn
       {...props}
       length={undefined}
-      lengthLine={<span className={lengthLineStyle}>length: …</span>}
+      lengthLine={
+        <span className={lengthLineStyle}>{t('contractStorage.column.lengthLoading')}</span>
+      }
     />
   );
 }
@@ -409,7 +417,9 @@ function ArrayColumn(
       <>
         {lengthLine}
         {elementType === null ? (
-          <span className={mutedNoteStyle}>unknown element type</span>
+          <span className={mutedNoteStyle}>
+            {t('contractStorage.column.unknownElementType')}
+          </span>
         ) : (
           <>
             <RangeControls
@@ -418,7 +428,7 @@ function ArrayColumn(
               onRangeChange={props.onRangeChange}
             />
             {renderRange.to === 0 ? (
-              <EmptyState message="Empty array" />
+              <EmptyState message={t('contractStorage.column.emptyArray')} />
             ) : (
               Array.from({ length: renderRange.to - renderRange.from }, (_, i) => {
                 const idx = renderRange.from + i;
@@ -459,6 +469,7 @@ function RangeControls({
   length: number | undefined;
   onRangeChange: (from: number, to: number) => void;
 }) {
+  useLocale();
   const [fromText, setFromText] = useState(String(range.from));
   const [toText, setToText] = useState(String(range.to));
 
@@ -497,13 +508,13 @@ function RangeControls({
         disabled={range.from <= 0}
         onClick={() => commit(String(range.from - span), String(range.to - span))}
       >
-        ◂ Prev
+        {t('contractStorage.column.prev')}
       </button>
       <input
         className={rangeInputStyle}
         type="number"
         min={0}
-        aria-label="Range start index"
+        aria-label={t('contractStorage.column.rangeStartAria')}
         value={fromText}
         onChange={e => setFromText(e.target.value)}
         onBlur={commitBounds}
@@ -513,7 +524,7 @@ function RangeControls({
         className={rangeInputStyle}
         type="number"
         min={1}
-        aria-label="Range end index (exclusive)"
+        aria-label={t('contractStorage.column.rangeEndAria')}
         value={toText}
         onChange={e => setToText(e.target.value)}
         onBlur={commitBounds}
@@ -525,7 +536,7 @@ function RangeControls({
         disabled={length !== undefined && range.from + span >= length}
         onClick={() => commit(String(range.from + span), String(range.to + span))}
       >
-        Next ▸
+        {t('contractStorage.column.next')}
       </button>
     </div>
   );

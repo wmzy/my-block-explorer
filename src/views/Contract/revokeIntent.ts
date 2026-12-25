@@ -1,6 +1,7 @@
 import { parseAbi } from 'viem';
 
 import { HEX_ADDRESS_RE } from '@/util/address';
+import { t } from '@/i18n';
 
 export type RevokeKind = 'erc20' | 'erc721' | 'erc1155';
 
@@ -92,9 +93,7 @@ export const buildRevokeCall = (intent: RevokeIntent): RevokeCall | null => {
         functionName: 'approve',
         args: [canonical.spender, '0'],
         fragmentAbi: REVOKE_FRAGMENTS.erc20,
-        summary:
-          `approve(${canonical.spender}, 0) sets this spender's allowance to zero — ` +
-          'the standard ERC-20 revoke.',
+        summary: t('contractInteract.revoke.summaryErc20', { spender: canonical.spender }),
       };
     case 'erc721':
       return {
@@ -103,10 +102,10 @@ export const buildRevokeCall = (intent: RevokeIntent): RevokeCall | null => {
         functionName: 'approve',
         args: [ZERO_ADDRESS, canonical.tokenId ?? ''],
         fragmentAbi: REVOKE_FRAGMENTS.erc721,
-        summary:
-          `approve(${ZERO_ADDRESS}, ${canonical.tokenId}) clears the approval for ` +
-          `token #${canonical.tokenId} only — other tokens and operator approvals ` +
-          'keep their state.',
+        summary: t('contractInteract.revoke.summaryErc721', {
+          zeroAddress: ZERO_ADDRESS,
+          tokenId: canonical.tokenId ?? '',
+        }),
       };
     case 'erc1155':
       return {
@@ -115,9 +114,7 @@ export const buildRevokeCall = (intent: RevokeIntent): RevokeCall | null => {
         functionName: 'setApprovalForAll',
         args: [canonical.spender, 'false'],
         fragmentAbi: REVOKE_FRAGMENTS.erc1155,
-        summary:
-          `setApprovalForAll(${canonical.spender}, false) revokes this operator's ` +
-          'access to every token id of this contract.',
+        summary: t('contractInteract.revoke.summaryErc1155', { spender: canonical.spender }),
       };
   }
 };

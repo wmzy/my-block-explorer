@@ -1,4 +1,5 @@
 import { formatNumber } from '@/util/format';
+import { t } from '@/i18n';
 
 import type { IndexingRange, QuickMode } from './types';
 
@@ -16,7 +17,11 @@ export const findFirstOverlap = (
 };
 
 export const overlapWarningText = (range: IndexingRange): string =>
-  `Overlaps existing range #${range.rangeId} (${formatNumber(range.fromBlock)}–${formatNumber(range.toBlock)}) — events in the overlap will be indexed twice`;
+  t('contractEvents.ranges.overlapExisting', {
+    id: range.rangeId,
+    from: formatNumber(range.fromBlock),
+    to: formatNumber(range.toBlock),
+  });
 
 export const quickModeBounds = (
   mode: QuickMode,

@@ -4,6 +4,7 @@ import { css, cx } from '@linaria/core';
 import { SourceCodeViewer } from '@/components/SourceCodeViewer';
 import { badgeWarn } from './styles';
 import { useCopyFeedback } from '@/util/useCopyFeedback';
+import { t, tPlural, useLocale } from '@/i18n';
 import { toggledInSet } from '@/util/setMembership';
 import {
   ABI_CATEGORY_ORDER,
@@ -268,12 +269,19 @@ const rawTitleStyles = css`
   color: var(--haze-color-text-secondary);
 `;
 
-const CATEGORY_LABELS: Record<AbiCategory, string> = {
-  read: 'Read',
-  write: 'Write',
-  event: 'Events',
-  error: 'Errors',
-  other: 'Other',
+const categoryLabel = (category: AbiCategory): string => {
+  switch (category) {
+    case 'read':
+      return t('contractInteract.abiList.category.read');
+    case 'write':
+      return t('contractInteract.abiList.category.write');
+    case 'event':
+      return t('contractInteract.abiList.category.event');
+    case 'error':
+      return t('contractInteract.abiList.category.error');
+    case 'other':
+      return t('contractInteract.abiList.category.misc');
+  }
 };
 
 const badgeText = (entry: AbiListEntry): string =>
@@ -318,6 +326,7 @@ export function AbiListPanel({
   rawTitle?: string;
   provenanceLabel?: string;
 }) {
+  useLocale();
   const [view, setView] = useState<'list' | 'raw'>('list');
   const [category, setCategory] = useState<AbiCategory | 'all'>('all');
   const [filter, setFilter] = useState('');
@@ -373,10 +382,10 @@ export function AbiListPanel({
 
   const copyLabel =
     copyState === 'ok'
-      ? 'Copied ✓'
+      ? t('common.copied')
       : copyState === 'fail'
-        ? 'Copy failed'
-        : `Copy selected (${selected.size})`;
+        ? t('common.copyFailed')
+        : t('contractInteract.abiList.copySelected', { count: selected.size });
 
   return (
     <div className={panelStyles}>
@@ -391,7 +400,10 @@ export function AbiListPanel({
             aria-pressed={category === 'all'}
             onClick={() => setCategory('all')}
           >
-            All ({entries.length})
+            {t('contractInteract.abiList.categoryCount', {
+              category: t('contractInteract.abiList.category.all'),
+              count: entries.length,
+            })}
           </button>
           {ABI_CATEGORY_ORDER.filter(cat => buckets[cat].length > 0).map(cat => (
             <button
@@ -401,7 +413,10 @@ export function AbiListPanel({
               aria-pressed={category === cat}
               onClick={() => setCategory(cat)}
             >
-              {CATEGORY_LABELS[cat]} ({buckets[cat].length})
+              {t('contractInteract.abiList.categoryCount', {
+                category: categoryLabel(cat),
+                count: buckets[cat].length,
+              })}
             </button>
           ))}
         </div>
@@ -412,7 +427,7 @@ export function AbiListPanel({
             aria-pressed={view === 'list'}
             onClick={() => setView('list')}
           >
-            List
+            {t('contractInteract.abiList.list')}
           </button>
           <button
             type="button"
@@ -420,7 +435,7 @@ export function AbiListPanel({
             aria-pressed={view === 'raw'}
             onClick={() => setView('raw')}
           >
-            Raw JSON
+            {t('contractInteract.abiList.rawJson')}
           </button>
         </div>
       </div>
@@ -436,8 +451,8 @@ export function AbiListPanel({
             <input
               type="text"
               className={filterInputStyles}
-              aria-label="Filter ABI entries by name or type"
-              placeholder="Filter by name or type…"
+              aria-label={t('contractInteract.abiList.filterAria')}
+              placeholder={t('contractInteract.abiList.filterPlaceholder')}
               value={filter}
               onChange={event => setFilter(event.target.value)}
             />
@@ -450,19 +465,19 @@ export function AbiListPanel({
                   true,
                 )}
             >
-              Select all
+              {t('contractInteract.abiList.selectAll')}
             </button>
             <button
               type="button"
               className={textButtonStyles}
               onClick={() => setSelected(new Set())}
             >
-              Clear
+              {t('contractInteract.abiList.clear')}
             </button>
           </div>
 
           {visibleSections.length === 0 ? (
-            <div className={emptyStyles}>No matching entries</div>
+            <div className={emptyStyles}>{t('contractInteract.abiList.noMatches')}</div>
           ) : (
             visibleSections.map(section => {
               const sectionKeys = section.rows.map(abiEntryKey);
@@ -471,7 +486,10 @@ export function AbiListPanel({
                 <div key={section.category} className={sectionStyles}>
                   <div className={sectionHeaderStyles}>
                     <span>
-                      {CATEGORY_LABELS[section.category]} ({section.rows.length})
+                      {t('contractInteract.abiList.categoryCount', {
+                        category: categoryLabel(section.category),
+                        count: section.rows.length,
+                      })}
                     </span>
                     <label className={sectionSelectAllStyles}>
                       <input
@@ -479,7 +497,7 @@ export function AbiListPanel({
                         checked={allSelected}
                         onChange={() => setRowsSelected(section.rows, !allSelected)}
                       />
-                      Select all
+                      {t('contractInteract.abiList.selectAll')}
                     </label>
                   </div>
                   {section.rows.map((row, index) => {
@@ -519,8 +537,7 @@ export function AbiListPanel({
             </button>
             {errorCount > 0 ? (
               <span className={errorNoteStyles}>
-                Always includes {errorCount} error definition{errorCount === 1 ? '' : 's'} so
-                reverts decode
+                {tPlural('contractInteract.abiList.includesErrors', errorCount)}
               </span>
             ) : null}
           </div>

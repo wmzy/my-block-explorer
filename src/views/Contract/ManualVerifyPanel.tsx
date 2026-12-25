@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { css, cx } from '@linaria/core';
 import { post, del } from '@/util/http';
 import { describeSubmitError } from './verifyShared';
+import { t, useLocale } from '@/i18n';
+import { richMessage } from '@/i18n/rich';
 import {
   noticeBoxError,
   noticeBoxOk,
@@ -16,21 +18,21 @@ type AbiParseResult = { ok: true } | { ok: false; reason: string };
 
 const parseAbiFeedback = (raw: string): AbiParseResult => {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, reason: 'Paste the contract ABI (JSON array).' };
+  if (trimmed === '') return { ok: false, reason: t('contractVerify.manual.abiRequired') };
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (!Array.isArray(parsed)) {
       return {
         ok: false,
-        reason: 'ABI must be a JSON array — an object or bare value is not one.',
+        reason: t('contractVerify.manual.abiNotArray'),
       };
     }
     if (parsed.length === 0) {
-      return { ok: false, reason: 'ABI array is empty — at least one entry is required.' };
+      return { ok: false, reason: t('contractVerify.manual.abiEmpty') };
     }
     return { ok: true };
   } catch {
-    return { ok: false, reason: 'Not valid JSON — the ABI must parse as a JSON array.' };
+    return { ok: false, reason: t('contractVerify.manual.abiInvalidJson') };
   }
 };
 
@@ -45,10 +47,10 @@ type ManualDeleteResponse = {
 
 const describeManualSubmitError = (error: unknown, action: 'save' | 'remove'): string =>
   describeSubmitError(error, {
-    fallback: 'Request failed.',
+    fallback: t('contractVerify.manual.requestFailed'),
     statusText: apiError =>
       apiError.status === 404 && action === 'remove'
-        ? 'No manual mark was found — the contract may have been re-verified or the mark already removed.'
+        ? t('contractVerify.manual.markNotFound')
         : null,
   });
 
@@ -151,6 +153,7 @@ export function ManualVerifyPanel({
   marked: boolean;
   onChanged: () => void;
 }) {
+  useLocale();
   const [abiText, setAbiText] = useState('');
   const [nameText, setNameText] = useState('');
   const [sourceText, setSourceText] = useState('');
@@ -177,12 +180,10 @@ export function ManualVerifyPanel({
         },
       );
       if (response.verified === true && response.verificationSource === 'manual') {
-        setNotice('Local trust mark saved — the source below now reflects it.');
+        setNotice(t('contractVerify.manual.savedNotice'));
         onChanged();
       } else {
-        setError(
-          'The backend did not confirm the manual mark — refreshing to see the actual state.',
-        );
+        setError(t('contractVerify.manual.notConfirmed'));
         onChanged();
       }
     } catch (err) {
@@ -199,9 +200,7 @@ export function ManualVerifyPanel({
     setError(null);
     try {
       await del<ManualDeleteResponse>(`/api/chains/${chainId}/contracts/${address}/verify/manual`);
-      setNotice(
-        'Local trust mark removed — the contract is unverified again unless a remote verifier covers it.',
-      );
+      setNotice(t('contractVerify.manual.removedNotice'));
       onChanged();
     } catch (err) {
       setError(describeManualSubmitError(err, 'remove'));
@@ -215,17 +214,12 @@ export function ManualVerifyPanel({
       {marked ? (
         <>
           <p className={introStyles}>
-            This contract carries a <strong>manual verification mark</strong>: an ABI (and optional
-            source) pasted locally and stored in this explorer&apos;s database. It is a local trust
-            annotation, <strong>not cryptographic verification</strong> — nothing was matched
-            against on-chain bytecode. The mark lives only in this explorer&apos;s database; it is
-            not shared anywhere unless your server is. Remove it and re-paste to change what is
-            stored.
+            {richMessage('contractVerify.manual.markedIntro', {
+              mark: <strong>{t('contractVerify.manual.markPhrase')}</strong>,
+              notCrypto: <strong>{t('contractVerify.manual.notCryptographic')}</strong>,
+            })}
           </p>
-          <p className={markedStateStyles}>
-            If Sourcify later verifies this contract, the next fetch supersedes the local mark with
-            the cryptographic result.
-          </p>
+          <p className={markedStateStyles}>{t('contractVerify.manual.supersededNote')}</p>
           <div className={verifyActionsRow}>
             <button
               type="button"
@@ -233,21 +227,20 @@ export function ManualVerifyPanel({
               disabled={removing}
               onClick={() => void handleRemove()}
             >
-              {removing ? 'Removing…' : 'Remove local trust mark'}
+              {removing ? t('contractVerify.manual.removing') : t('contractVerify.manual.remove')}
             </button>
           </div>
         </>
       ) : (
         <>
           <p className={introStyles}>
-            For contracts the remote verifiers cannot cover (anvil, Hardhat, private deployments):
-            paste the ABI to mark this contract as <strong>trusted locally</strong>. This is a local
-            trust annotation, <strong>not cryptographic verification</strong> — nothing is matched
-            against on-chain bytecode. It is stored in this explorer&apos;s database and not shared
-            anywhere unless your server is.
+            {richMessage('contractVerify.manual.unmarkedIntro', {
+              trusted: <strong>{t('contractVerify.manual.trustedLocally')}</strong>,
+              notCrypto: <strong>{t('contractVerify.manual.notCryptographic')}</strong>,
+            })}
           </p>
           <label className={fieldLabelStyles} htmlFor="manual-verify-abi">
-            ABI (JSON array, required)
+            {t('contractVerify.manual.abiLabel')}
           </label>
           <textarea
             id="manual-verify-abi"
@@ -263,12 +256,12 @@ export function ManualVerifyPanel({
           />
           {abiText.trim() !== '' &&
             (abiFeedback.ok ? (
-              <p className={verifyFeedbackOk}>ABI parses as a non-empty JSON array.</p>
+              <p className={verifyFeedbackOk}>{t('contractVerify.manual.abiOk')}</p>
             ) : (
               <p className={verifyFeedbackDanger}>{abiFeedback.reason}</p>
             ))}
           <label className={fieldLabelStyles} htmlFor="manual-verify-name">
-            Contract name (optional)
+            {t('contractVerify.manual.nameLabel')}
           </label>
           <input
             id="manual-verify-name"
@@ -279,7 +272,7 @@ export function ManualVerifyPanel({
             onChange={e => setNameText(e.target.value)}
           />
           <label className={fieldLabelStyles} htmlFor="manual-verify-source">
-            Source code (optional)
+            {t('contractVerify.manual.sourceLabel')}
           </label>
           <textarea
             id="manual-verify-source"
@@ -296,7 +289,7 @@ export function ManualVerifyPanel({
               disabled={!canSubmit}
               onClick={() => void handleSubmit()}
             >
-              {submitting ? 'Saving…' : 'Mark as trusted locally'}
+              {submitting ? t('contractVerify.manual.saving') : t('contractVerify.manual.submit')}
             </button>
           </div>
         </>

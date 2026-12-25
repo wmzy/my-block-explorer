@@ -2,6 +2,8 @@ import type { Dispatch, SetStateAction } from 'react';
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { getChainName } from '@/config/chains';
+import { t, useLocale } from '@/i18n';
+import type { MessageKey } from '@/i18n/catalog/en';
 import RpcFunctionError from '@/components/RpcFunctionError';
 import { Button } from '@/components/ui/Button';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
@@ -18,7 +20,7 @@ import {
   infoGridStyles,
 } from './styles';
 import type { ContractCreationInfo, ContractSource } from './types';
-import { PROXY_TYPE_LABELS } from './resolveProxyImplementation';
+import { proxyTypeDisplayLabel } from './resolveProxyImplementation';
 import { ProxyConflictWarning } from './ProxyDetectionCard';
 
 const proxyTypeBadgeStyles = css`
@@ -85,9 +87,7 @@ const cacheNoticeStyles = css`
 `;
 
 const proxyTypeBadgeLabel = (proxyType: ContractSource['proxyType']): string =>
-  proxyType === 'eip7702'
-    ? PROXY_TYPE_LABELS.eip7702
-    : `${PROXY_TYPE_LABELS[proxyType ?? 'unknown'] ?? proxyType?.toUpperCase()} Proxy`;
+  proxyTypeDisplayLabel(proxyType ?? undefined);
 
 const sourcifyVerifyUrl = (chainId: number, address: string) =>
   `https://verify.sourcify.dev/widget?chainId=${chainId}&address=${address}`;
@@ -95,37 +95,39 @@ const sourcifyVerifyUrl = (chainId: number, address: string) =>
 const formatCreationGas = (gasUsed: string): string => {
   try {
     const gas = BigInt(gasUsed);
-    return gas > 0n ? `${formatBigInt(gas)} gas` : 'Unknown';
+    return gas > 0n ? `${formatBigInt(gas)} gas` : t('contract.info.unknown');
   } catch {
-    return 'Unknown';
+    return t('contract.info.unknown');
   }
 };
 
-const VERIFICATION_SOURCE_META: Record<string, { label: string; title: string }> = {
+const verificationStatusLabel = (status: string): string => {
+  if (status === 'verified') return t('contract.verificationStatus.verified');
+  if (status === 'partial') return t('contract.verificationStatus.partial');
+  if (status === 'unverified') return t('contract.verificationStatus.unverified');
+  return status;
+};
+
+const VERIFICATION_SOURCE_KEYS: Record<string, { labelKey: MessageKey; titleKey: MessageKey }> = {
   'sourcify': {
-    label: 'Sourcify — independent verification',
-    title:
-      'Source matched independently by the Sourcify verification service (verify.sourcify.dev)',
+    labelKey: 'contract.source.sourcify.label',
+    titleKey: 'contract.source.sourcify.title',
   },
   'blockscan': {
-    label: 'Blockscan — third-party source cache',
-    title:
-      'Source served from Blockscan\u2019s cross-explorer cache (vscode.blockscan.com) — not independently verified',
+    labelKey: 'contract.source.blockscan.label',
+    titleKey: 'contract.source.blockscan.title',
   },
   'manual': {
-    label: 'Manual (local trust)',
-    title:
-      'ABI/source pasted locally and stored in this explorer\u2019s database — a local trust annotation, not cryptographic verification',
+    labelKey: 'contract.source.manual.label',
+    titleKey: 'contract.source.manual.title',
   },
   'local-compile': {
-    label: 'Local compile — bytecode matched',
-    title:
-      'Source recompiled locally with the official solc build and matched against the on-chain runtime bytecode (a metadata-hash difference alone was tolerated and reported)',
+    labelKey: 'contract.source.localCompile.label',
+    titleKey: 'contract.source.localCompile.title',
   },
   'artifact': {
-    label: 'Build artifact — bytecode matched',
-    title:
-      'Source auto-matched from a local Foundry/Hardhat build artifact (ARTIFACT_DIRS): recompiled with the official solc build and matched against the on-chain runtime bytecode — no pasting needed',
+    labelKey: 'contract.source.artifact.label',
+    titleKey: 'contract.source.artifact.title',
   },
 };
 
@@ -164,20 +166,21 @@ export function ContractInfoCard({
   diamondFacets,
   onConfigureRpc,
 }: ContractInfoCardProps) {
+  useLocale();
   const conflicting = contractSource.conflictingImplementations ?? [];
   const hasConflicts = conflicting.length > 0;
 
   return (
     <div className={cardStyles}>
       <div className={cardHeaderStyles}>
-        <h2>Contract Information</h2>
+        <h2>{t('contract.info.title')}</h2>
         <Button
           variant="outline"
           size="sm"
           onClick={handleClearCache}
           disabled={refreshing}
         >
-          {refreshing ? 'Refreshing...' : '↻ Force Refresh'}
+          {refreshing ? t('contract.info.refreshing') : t('contract.info.forceRefresh')}
         </Button>
       </div>
       {cacheNotice && (
@@ -195,16 +198,16 @@ export function ContractInfoCard({
         <ProxyConflictWarning
           chainId={currentChainId}
           signals={conflicting}
-          message="Conflicting implementations — on-chain proxy signals disagree about this contract's implementation. Do not trust a single source; the proxy may be malformed or spoofed."
+          message={t('contract.info.conflict')}
           testId="contract-proxy-conflict-warning"
           className={cacheNoticeStyles}
         />
       )}
       <InfoGrid className={infoGridStyles}>
         {contractSource.name && (
-          <InfoItem label="Contract Name">{contractSource.name}</InfoItem>
+          <InfoItem label={t('contract.field.contractName')}>{contractSource.name}</InfoItem>
         )}
-        <InfoItem label="Verification Status">
+        <InfoItem label={t('contract.field.verificationStatus')}>
           <span
             className={cx(
               statusBadgeStyles,
@@ -215,11 +218,11 @@ export function ContractInfoCard({
                   : badgeError,
             )}
           >
-            {contractSource.verificationStatus}
+            {verificationStatusLabel(contractSource.verificationStatus)}
           </span>
         </InfoItem>
         {contractSource.verificationStatus === 'unverified' && (
-          <InfoItem label="Verify this contract">
+          <InfoItem label={t('contract.field.verifyThis')}>
             <span className={verifyCellStyles}>
               <a
                 className={verifyLinkStyles}
@@ -227,7 +230,7 @@ export function ContractInfoCard({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Verify at Sourcify ↗
+                {t('contract.info.verifiedAtSourcify')}
               </a>
               <button
                 type="button"
@@ -235,16 +238,16 @@ export function ContractInfoCard({
                 aria-expanded={verifyPanelOpen}
                 onClick={() => setVerifyPanelOpen(open => !open)}
               >
-                {verifyPanelOpen ? 'Hide in-page verification' : 'Verify in this page'}
+                {verifyPanelOpen
+                  ? t('contract.info.hideVerification')
+                  : t('contract.info.showVerification')}
               </button>
-              <span className={verifyHintStyles}>
-                Verified there? ↻ Force Refresh above pulls it in immediately
-              </span>
+              <span className={verifyHintStyles}>{t('contract.info.verifiedHint')}</span>
             </span>
           </InfoItem>
         )}
         {contractSource.verificationSource === 'manual' && (
-          <InfoItem label="Local Trust Mark">
+          <InfoItem label={t('contract.field.localTrustMark')}>
             <span className={verifyCellStyles}>
               <button
                 type="button"
@@ -252,46 +255,50 @@ export function ContractInfoCard({
                 aria-expanded={verifyPanelOpen}
                 onClick={() => setVerifyPanelOpen(open => !open)}
               >
-                {verifyPanelOpen ? 'Hide local trust panel' : 'Manage local trust mark'}
+                {verifyPanelOpen
+                  ? t('contract.info.hideLocalTrust')
+                  : t('contract.info.manageLocalTrust')}
               </button>
-              <span className={verifyHintStyles}>
-                A locally-pasted annotation — manage or remove it in this page
-              </span>
+              <span className={verifyHintStyles}>{t('contract.info.localTrustHint')}</span>
             </span>
           </InfoItem>
         )}
-        <InfoItem label="Verification Source">
+        <InfoItem label={t('contract.field.verificationSource')}>
           {(() => {
-            const meta = VERIFICATION_SOURCE_META[contractSource.verificationSource];
+            const meta = VERIFICATION_SOURCE_KEYS[contractSource.verificationSource];
             return meta ? (
-              <span title={meta.title}>{meta.label}</span>
+              <span title={t(meta.titleKey)}>{t(meta.labelKey)}</span>
             ) : (
               contractSource.verificationSource
             );
           })()}
         </InfoItem>
         {contractSource.compilerVersion && (
-          <InfoItem label="Compiler Version">
+          <InfoItem label={t('contract.field.compilerVersion')}>
             {contractSource.compilerVersion}
-            {contractSource.evmVersion && ` (EVM: ${contractSource.evmVersion})`}
+            {contractSource.evmVersion &&
+              ` ${t('contract.info.evmVersion', { evm: contractSource.evmVersion })}`}
           </InfoItem>
         )}
         {contractSource.optimizationEnabled !== undefined && (
-          <InfoItem label="Optimization">
-            {contractSource.optimizationEnabled ? 'Enabled' : 'Disabled'}
-            {contractSource.optimizationRuns && ` (${contractSource.optimizationRuns} runs)`}
+          <InfoItem label={t('contract.field.optimization')}>
+            {contractSource.optimizationEnabled
+              ? t('contract.info.enabled')
+              : t('contract.info.disabled')}
+            {contractSource.optimizationRuns &&
+              ` ${t('contract.info.optimizationRuns', { runs: contractSource.optimizationRuns })}`}
           </InfoItem>
         )}
         {contractSource.isProxy && (
           <>
-            <InfoItem label="Proxy Type">
+            <InfoItem label={t('contract.field.proxyType')}>
               <span className={cx(badgeOk, proxyTypeBadgeStyles)}>
                 {proxyTypeBadgeLabel(contractSource.proxyType)}
               </span>
             </InfoItem>
             {!hasConflicts &&
               (isDiamond ? (
-                <InfoItem label="Facets">
+                <InfoItem label={t('contract.field.facets')}>
                   {diamondFacets.map((facet, index) => (
                     <div key={facet}>
                       <TypedLink
@@ -307,7 +314,7 @@ export function ContractInfoCard({
                 </InfoItem>
               ) : (
                 contractSource.implementationAddress && (
-                  <InfoItem label="Implementation">
+                  <InfoItem label={t('contract.field.implementation')}>
                     <TypedLink
                       className={linkStyle}
                       to={`/chain/${currentChainId}/contract/${contractSource.implementationAddress}`}
@@ -324,7 +331,7 @@ export function ContractInfoCard({
 
         {creationInfo && (
           <>
-            <InfoItem label="Creation Transaction">
+            <InfoItem label={t('contract.field.creationTransaction')}>
               <TypedLink
                 className={linkStyle}
                 to={`/chain/${currentChainId}/tx/${creationInfo.txHash}`}
@@ -332,7 +339,7 @@ export function ContractInfoCard({
                 {creationInfo.txHash}
               </TypedLink>
             </InfoItem>
-            <InfoItem label="Creation Block">
+            <InfoItem label={t('contract.field.creationBlock')}>
               <TypedLink
                 className={linkStyle}
                 to={`/chain/${currentChainId}/block/${creationInfo.blockNumber}`}
@@ -340,7 +347,7 @@ export function ContractInfoCard({
                 #{creationInfo.blockNumber}
               </TypedLink>
             </InfoItem>
-            <InfoItem label="Creator">
+            <InfoItem label={t('contract.field.creator')}>
               <TypedLink
                 className={linkStyle}
                 to={`/chain/${currentChainId}/address/${creationInfo.creator}`}
@@ -348,17 +355,17 @@ export function ContractInfoCard({
                 {creationInfo.creator}
               </TypedLink>
             </InfoItem>
-            <InfoItem label="Creation Time">
+            <InfoItem label={t('contract.field.creationTime')}>
               {formatDateTime(creationInfo.timestamp * 1000)}
             </InfoItem>
-            <InfoItem label="Gas Used">
+            <InfoItem label={t('contract.field.gasUsed')}>
               {(() => {
                 const gasLabel = formatCreationGas(creationInfo.gasUsed);
                 return (
                   <span
                     title={
-                      gasLabel === 'Unknown'
-                        ? 'Creation gas not recorded by the indexer'
+                      gasLabel === t('contract.info.unknown')
+                        ? t('contract.info.gasNotRecorded')
                         : undefined
                     }
                   >
@@ -371,7 +378,7 @@ export function ContractInfoCard({
         )}
 
         {creationLoading && (
-          <InfoItem label="Creation Info">Loading...</InfoItem>
+          <InfoItem label={t('contract.field.creationInfo')}>{t('common.loading')}</InfoItem>
         )}
 
         {creationError && (

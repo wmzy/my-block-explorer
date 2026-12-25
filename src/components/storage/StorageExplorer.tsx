@@ -8,6 +8,7 @@ import {
   type SlotReader,
 } from '@/services/storageValues';
 import { EmptyState } from '@/components/ui/ErrorState';
+import { t, useLocale } from '@/i18n';
 import type { StorageLayout, StorageType } from '@/types/storage';
 import { arrayElementPlacement, slotAdd } from '@/util/storageSlots';
 import {
@@ -118,6 +119,7 @@ type StorageExplorerProps = {
 };
 
 export function StorageExplorer(props: StorageExplorerProps) {
+  useLocale();
   const { chainId, address, layoutAddress, layout, initialPath, onPathChange, reader } = props;
   const [valuesEnabled, setValuesEnabled] = useState(true);
   const [segments, setSegments] = useState<Segment[]>(() => decodeStoragePath(initialPath) ?? []);
@@ -182,8 +184,8 @@ export function StorageExplorer(props: StorageExplorerProps) {
   if (layout.storage.length === 0) {
     return (
       <div>
-        <h2 className={titleStyle}>Storage Layout</h2>
-        <EmptyState message="No storage members reported by this layout source" />
+        <h2 className={titleStyle}>{t('contractStorage.title')}</h2>
+        <EmptyState message={t('contractStorage.emptyLayout')} />
       </div>
     );
   }
@@ -198,10 +200,13 @@ export function StorageExplorer(props: StorageExplorerProps) {
       <div className={containerStyle}>
         <div className={headerStyle}>
           <div>
-            <h2 className={titleStyle}>Storage Layout</h2>
+            <h2 className={titleStyle}>{t('contractStorage.title')}</h2>
             {layoutAddress !== address && (
               <p className={footnoteStyle}>
-                Values read from {address} (proxy) — layout from {layoutAddress}
+                {t('contractStorage.proxyFootnote', {
+                  address,
+                  layoutAddress,
+                })}
               </p>
             )}
           </div>
@@ -265,6 +270,7 @@ function HeaderControls({
   valuesEnabled: boolean;
   onToggleValues: () => void;
 }) {
+  useLocale();
   const pending = useStorageValuesPending();
   const refresh = useRefreshStorageValues();
   return (
@@ -273,19 +279,23 @@ function HeaderControls({
         type="button"
         className={toggleStyle}
         aria-pressed={valuesEnabled}
-        title="Toggle live slot-value reads"
+        title={t('contractStorage.valuesToggleTitle')}
         onClick={onToggleValues}
       >
-        Values: {valuesEnabled ? 'on' : 'off'}
+        {valuesEnabled ? t('contractStorage.valuesOn') : t('contractStorage.valuesOff')}
       </button>
-      {pending > 0 && <span className={pendingStyle}>Loading {pending} slots…</span>}
+      {pending > 0 && (
+        <span className={pendingStyle}>
+          {t('contractStorage.loadingSlots', { count: pending })}
+        </span>
+      )}
       <button
         type="button"
         className={refreshAllStyle}
-        title="Re-read every slot this explorer has touched"
+        title={t('contractStorage.refreshAllTitle')}
         onClick={() => refresh()}
       >
-        ⟳ Refresh
+        {t('contractStorage.refresh')}
       </button>
     </div>
   );

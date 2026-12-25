@@ -11,7 +11,7 @@ import { CoverageBadge } from '@/components/ui/CoverageBadge';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { post, isBackendUnreachable } from '@/util/http';
 import { ApiError } from '@/util/apiError';
-import { ADMIN_TOKEN_REQUIRED_MESSAGE } from '@/util/adminGate';
+import { t, useLocale } from '@/i18n';
 import { chainRedirect } from '@/views/chainNav';
 import { UnsupportedChainState } from '@/views/Home/UnsupportedChainState';
 import { CustomAbiPanel } from './CustomAbiPanel';
@@ -132,6 +132,7 @@ const tabsStyles = css`
 `;
 
 export default function Contract() {
+  useLocale();
   const [refreshing, setRefreshing] = useState(false);
   const [cacheNotice, setCacheNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
@@ -247,15 +248,15 @@ export default function Contract() {
       await post(`/api/chains/${currentChainId}/contracts/${address}/clear-cache`, {});
       await refetchSource();
       await refetchCreation();
-      setCacheNotice({ kind: 'ok', text: 'Cache cleared — reloading source' });
+      setCacheNotice({ kind: 'ok', text: t('contract.cacheCleared') });
     } catch (err) {
       console.error('Failed to clear cache:', err);
       setCacheNotice({
         kind: 'error',
         text:
           err instanceof ApiError && err.status === 403
-            ? ADMIN_TOKEN_REQUIRED_MESSAGE
-            : 'Failed to clear cache — the explorer API is unreachable or returned an error.',
+            ? t('errors.adminTokenRequired')
+            : t('contract.clearCacheFailed'),
       });
     } finally {
       setRefreshing(false);
@@ -267,7 +268,7 @@ export default function Contract() {
       <>
         <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
         <div className={pageStyles}>
-          <div className={cx(noticeBoxError, errorStyles)}>Invalid contract address or chain ID</div>
+          <div className={cx(noticeBoxError, errorStyles)}>{t('contract.invalidTarget')}</div>
         </div>
       </>
     );
@@ -289,7 +290,7 @@ export default function Contract() {
       <TopNavigation currentChainId={currentChainId} onChainChange={handleChainChange} />
       <div className={pageStyles}>
         <div className={headerStyles}>
-          <h1>Contract Source Code</h1>
+          <h1>{t('contract.title')}</h1>
           <div className="chain-info">
             {getChainName(currentChainId)} •<span className="address">{address}</span>
           </div>
@@ -310,7 +311,7 @@ export default function Contract() {
           />
         )}
 
-        {loading && <LoadingState message="Loading contract information..." />}
+        {loading && <LoadingState message={t('contract.loading')} />}
 
         {isNotAContractState ? (
           <NotAContractState chainId={currentChainId} address={address} />
@@ -322,7 +323,7 @@ export default function Contract() {
         ) : (
           error && (
             <div className={cx(noticeBoxError, errorStyles)}>
-              Error:
+              {t('contract.errorPrefix')}
               {error}
             </div>
           )

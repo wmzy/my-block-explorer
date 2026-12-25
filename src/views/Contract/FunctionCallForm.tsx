@@ -32,6 +32,7 @@ import { noticeBoxError, noticeBoxOk, noticeBoxWarn } from './styles';
 import { sendFromNodeAccount, type DevNodeKind } from '@/services/devNode';
 import { errorMessage } from '@/util/errorHandler';
 import { formatAddress } from '@/util/format';
+import { t, useLocale } from '@/i18n';
 
 const functionNameReadStyles = css`
   font-weight: 600;
@@ -360,6 +361,7 @@ export function FunctionCallForm({
   devNodeKind?: DevNodeKind | null;
   devAccounts?: readonly string[];
 }) {
+  useLocale();
   const [args, setArgs] = useState<string[]>(() =>
     func.inputs.map((_, index) => initialArgs?.[index] ?? ''),
   );
@@ -407,9 +409,12 @@ export function FunctionCallForm({
 
   const encodedCall =
     contractAddress === undefined
-      ? { ok: false as const, reason: 'contract address unavailable' }
+      ? { ok: false as const, reason: t('contractInteract.form.contractAddressUnavailable') }
       : isPayable && value.trim() !== '' && valueWei === ''
-        ? { ok: false as const, reason: `Invalid ${nativeSymbol} amount` }
+        ? {
+            ok: false as const,
+            reason: t('contractInteract.form.invalidNativeAmount', { symbol: nativeSymbol }),
+          }
         : buildCastCommand({
             func,
             rawArgs: args,
@@ -421,14 +426,14 @@ export function FunctionCallForm({
 
   const castCommand =
     encodedCall.ok && getDefaultRpcUrl(chainId) === ''
-      ? { ok: false as const, reason: 'no default RPC URL known for this chain' }
+      ? { ok: false as const, reason: t('contractInteract.form.noDefaultRpc') }
       : encodedCall;
 
   const abiErrors = (abi ?? []).filter(entry => entry.type === 'error');
   const chainInfo = getChainInfo(chainId);
   const viemScript =
     contractAddress === undefined
-      ? { ok: false as const, reason: 'contract address unavailable' }
+      ? { ok: false as const, reason: t('contractInteract.form.contractAddressUnavailable') }
       : !encodedCall.ok
           ? encodedCall
           : buildViemScript({
@@ -453,7 +458,11 @@ export function FunctionCallForm({
 
   const copyLabel = (which: 'cast' | 'calldata' | 'viem', idle: string) => {
     const outcome = stateFor(which);
-    return outcome === 'ok' ? 'Copied ✓' : outcome === 'fail' ? 'Copy failed' : idle;
+    return outcome === 'ok'
+      ? t('common.copied')
+      : outcome === 'fail'
+        ? t('common.copyFailed')
+        : idle;
   };
 
   const [walletSend, setWalletSend] = useState<WalletSendState>({ phase: 'idle' });
@@ -482,26 +491,28 @@ export function FunctionCallForm({
         const outcome = await ensureWalletChain(walletProvider, getChainInfo(chainId));
         if (outcome === 'rejected') {
           setWalletSwitchNote(
-            `Rejected in wallet — wallet stayed on ${getChainName(activeChain)}.`,
+            t('contractInteract.wallet.rejectedStayed', {
+              chain: getChainName(activeChain),
+            }),
           );
           setWalletSend({ phase: 'idle' });
           return;
         }
         if (outcome === 'unknown_chain') {
-          setWalletSwitchNote(
-            `Unknown chain to this wallet — add chainId ${chainId} in the wallet and retry.`,
-          );
+          setWalletSwitchNote(t('contractInteract.wallet.unknownChain', { chainId }));
           setWalletSend({ phase: 'idle' });
           return;
         }
         if (outcome === 'switched') {
-          setWalletSwitchNote(`Wallet switched to ${getChainName(chainId)}.`);
+          setWalletSwitchNote(
+            t('contractInteract.wallet.switched', { chain: getChainName(chainId) }),
+          );
         }
       }
 
       const accounts = await requestAccounts(walletProvider);
       if (accounts.length === 0) {
-        setWalletSend({ phase: 'error', message: 'No accounts available in wallet' });
+        setWalletSend({ phase: 'error', message: t('contractInteract.wallet.noAccounts') });
         return;
       }
 
@@ -538,7 +549,10 @@ export function FunctionCallForm({
       });
       setDevSend({ phase: 'sent', txHash });
     } catch (error) {
-      setDevSend({ phase: 'error', message: errorMessage(error, 'Unknown error') });
+      setDevSend({
+        phase: 'error',
+        message: errorMessage(error, t('contractInteract.unknownError')),
+      });
     }
   };
 
@@ -558,7 +572,7 @@ export function FunctionCallForm({
       try {
         wei = parseEther(value.trim()).toString();
       } catch {
-        newValueError = `Invalid ${nativeSymbol} amount`;
+        newValueError = t('contractInteract.form.invalidNativeAmount', { symbol: nativeSymbol });
       }
     }
     setValueError(newValueError);
@@ -566,7 +580,7 @@ export function FunctionCallForm({
     const fromTrimmed = from.trim();
     let newFromError = '';
     if (fromTrimmed !== '' && !ADDRESS_PATTERN.test(fromTrimmed)) {
-      newFromError = 'invalid address';
+      newFromError = t('contractInteract.form.invalidAddress');
     }
     setFromError(newFromError);
 
@@ -623,7 +637,7 @@ export function FunctionCallForm({
       <span className={selectorStyles}>{func.source}</span>
       {func.guessed && (
         <span className={cx(selectorStyles, guessedChipStyles)} data-testid="guessed-chip">
-          guessed
+          {t('contractInteract.form.guessedChip')}
         </span>
       )}
     </span>
@@ -654,7 +668,9 @@ export function FunctionCallForm({
                   }
                 }}
                 placeholder={
-                  isOmittable(index) ? 'optional — leave empty to omit' : `Enter ${input.type}`
+                  isOmittable(index)
+                    ? t('contractInteract.form.optionalPlaceholder')
+                    : t('contractInteract.form.enterType', { type: input.type })
                 }
                 className={inputStyles}
               />
@@ -668,7 +684,7 @@ export function FunctionCallForm({
             {func.stateMutability === 'payable' && (
               <div className={inputGroupStyles}>
                 <label className={labelStyles}>
-                  Value ({nativeSymbol})
+                  {t('contractInteract.form.valueLabel', { symbol: nativeSymbol })}
                   <input
                     type="text"
                     value={value}
@@ -680,14 +696,18 @@ export function FunctionCallForm({
                     className={inputStyles}
                   />
                 </label>
-                {valueWei && <div className={weiHintStyles}>= {valueWei} wei</div>}
+                {valueWei && (
+                  <div className={weiHintStyles}>
+                    {t('contractInteract.form.weiHint', { wei: valueWei })}
+                  </div>
+                )}
                 {valueError && <div className={fieldErrorStyles}>{valueError}</div>}
               </div>
             )}
 
             <div className={inputGroupStyles}>
               <label className={labelStyles}>
-                From Address (optional)
+                {t('contractInteract.form.fromLabel')}
                 <input
                   type="text"
                   value={from}
@@ -703,9 +723,9 @@ export function FunctionCallForm({
             </div>
 
             <div className={inputGroupStyles}>
-              <Collapsible title="State overrides (advanced)">
+              <Collapsible title={t('contractInteract.form.stateOverrides')}>
                 <label className={labelStyles}>
-                  Override map (JSON)
+                  {t('contractInteract.form.overrideMap')}
                   <textarea
                     value={stateOverrideText}
                     onChange={e => {
@@ -727,8 +747,7 @@ export function FunctionCallForm({
                   </div>
                 )}
                 <div className={stateOverrideNoteStyles}>
-                  Applies to the simulated eth_call only — never attached to wallet sends, never
-                  broadcast, never persisted.
+                  {t('contractInteract.form.stateOverrideNote')}
                 </div>
               </Collapsible>
             </div>
@@ -741,8 +760,7 @@ export function FunctionCallForm({
             className={cx(noticeBoxWarn, guessedWriteWarningStyles)}
             data-testid="guessed-write-warning"
           >
-            Guessed ABI — this function&apos;s signature and state mutability were inferred from
-            bytecode. Verify what it does before sending a transaction.
+            {t('contractInteract.form.guessedWriteWarning')}
           </div>
         )}
 
@@ -752,7 +770,11 @@ export function FunctionCallForm({
             disabled={isLoading}
             className={func.interactionType === 'read' ? buttonReadStyles : buttonWriteStyles}
           >
-            {isLoading ? 'Loading...' : func.interactionType === 'read' ? 'Query' : 'Simulate'}
+            {isLoading
+              ? t('common.loading')
+              : func.interactionType === 'read'
+                ? t('contractInteract.form.query')
+                : t('contractInteract.form.simulate')}
           </button>
 
           {showsWalletSend && (
@@ -763,11 +785,13 @@ export function FunctionCallForm({
               onClick={() => void handleSendWithWallet()}
               title={
                 encodedCall.ok
-                  ? 'Broadcast this call from your wallet (eth_sendTransaction) — the wallet estimates gas and confirms'
+                  ? t('contractInteract.form.walletSendTitle')
                   : encodedCall.reason
               }
             >
-              {walletSend.phase === 'sending' ? 'Sending...' : 'Send with wallet'}
+              {walletSend.phase === 'sending'
+                ? t('contractInteract.form.sending')
+                : t('contractInteract.form.sendWithWallet')}
             </button>
           )}
 
@@ -776,7 +800,7 @@ export function FunctionCallForm({
               <select
                 className={devSelectStyles}
                 data-testid="dev-send-account"
-                aria-label="Dev node account to send from"
+                aria-label={t('contractInteract.form.devAccountAria')}
                 value={devSendFrom}
                 onChange={e => setDevSendAccount(e.target.value)}
               >
@@ -794,11 +818,13 @@ export function FunctionCallForm({
                 onClick={() => void handleSendViaNode()}
                 title={
                   encodedCall.ok
-                    ? 'Send this call from the selected node account — the dev node signs it, no injected wallet needed'
+                    ? t('contractInteract.form.devSendTitle')
                     : encodedCall.reason
                 }
               >
-                {devSend.phase === 'sending' ? 'Sending...' : 'Send via node'}
+                {devSend.phase === 'sending'
+                  ? t('contractInteract.form.sending')
+                  : t('contractInteract.form.sendViaNode')}
               </button>
             </>
           )}
@@ -810,11 +836,11 @@ export function FunctionCallForm({
             onClick={() => void handleCopy('cast', castCommand.ok ? castCommand.command : '')}
             title={
               castCommand.ok
-                ? 'Copy a runnable foundry cast command — uses the chain\'s default public RPC; replace with your own endpoint if rate-limited'
+                ? t('contractInteract.form.castTitle')
                 : castCommand.reason
             }
           >
-            {copyLabel('cast', 'Copy as cast')}
+            {copyLabel('cast', t('contractInteract.form.copyCast'))}
           </button>
           <button
             type="button"
@@ -823,11 +849,11 @@ export function FunctionCallForm({
             onClick={() => void handleCopy('calldata', castCommand.ok ? castCommand.calldata : '')}
             title={
               castCommand.ok
-                ? 'Copy the ABI-encoded calldata (0x…) for this call'
+                ? t('contractInteract.form.calldataTitle')
                 : castCommand.reason
             }
           >
-            {copyLabel('calldata', 'Copy calldata')}
+            {copyLabel('calldata', t('contractInteract.form.copyCalldata'))}
           </button>
           <button
             type="button"
@@ -836,24 +862,21 @@ export function FunctionCallForm({
             onClick={() => void handleCopy('viem', viemScript.ok ? viemScript.script : '')}
             title={
               viemScript.ok
-                ? 'Copy a runnable viem TypeScript snippet for this call — embeds the abi (error entries included) and the chain\'s rpc url'
+                ? t('contractInteract.form.viemTitle')
                 : viemScript.reason
             }
           >
-            {copyLabel('viem', 'Copy as viem')}
+            {copyLabel('viem', t('contractInteract.form.copyViem'))}
           </button>
         </div>
 
         {showsWalletSend && (
-          <div className={walletNoteStyles}>
-            Sent from your wallet; this explorer never sees your keys.
-          </div>
+          <div className={walletNoteStyles}>{t('contractInteract.form.walletNote')}</div>
         )}
 
         {showsDevSend && (
           <div className={walletNoteStyles} data-testid="dev-send-hint">
-            Sent from a node account — unlocked or impersonated accounts are signed by the dev
-            node itself, so no injected wallet is needed.
+            {t('contractInteract.form.devNote')}
           </div>
         )}
 
@@ -865,13 +888,13 @@ export function FunctionCallForm({
 
         {walletSend.phase === 'rejected' && (
           <div role="status" className={walletQuietStyles}>
-            Rejected in wallet
+            {t('contractInteract.form.walletRejectedNote')}
           </div>
         )}
 
         {walletSend.phase === 'sent' && (
           <div className={cx(noticeBoxOk, resultSuccessStyles)}>
-            <div className={resultTitleStyles}>Sent — transaction broadcast:</div>
+            <div className={resultTitleStyles}>{t('contractInteract.form.sentBroadcast')}</div>
             <div className={resultContentStyles}>
               <CopyableHash
                 value={walletSend.txHash}
@@ -883,14 +906,16 @@ export function FunctionCallForm({
 
         {walletSend.phase === 'error' && (
           <div className={cx(noticeBoxError, functionErrorStyles)}>
-            <div className={functionErrorTitleStyles}>Wallet send error:</div>
+            <div className={functionErrorTitleStyles}>
+              {t('contractInteract.form.walletSendError')}
+            </div>
             <div className={functionErrorContentStyles}>{walletSend.message}</div>
           </div>
         )}
 
         {devSend.phase === 'sent' && (
           <div className={cx(noticeBoxOk, resultSuccessStyles)} data-testid="dev-send-result">
-            <div className={resultTitleStyles}>Sent via node — transaction broadcast:</div>
+            <div className={resultTitleStyles}>{t('contractInteract.form.sentViaNode')}</div>
             <div className={resultContentStyles}>
               <CopyableHash
                 value={devSend.txHash}
@@ -906,7 +931,9 @@ export function FunctionCallForm({
             className={cx(noticeBoxError, functionErrorStyles)}
             data-testid="dev-send-error"
           >
-            <div className={functionErrorTitleStyles}>Dev node send error:</div>
+            <div className={functionErrorTitleStyles}>
+              {t('contractInteract.form.devSendError')}
+            </div>
             <div className={functionErrorContentStyles}>{devSend.message}</div>
           </div>
         )}
@@ -914,9 +941,11 @@ export function FunctionCallForm({
         {result !== undefined && (
           <div className={cx(noticeBoxOk, resultSuccessStyles)}>
             <div className={resultTitleStyles}>
-              Result:
+              {t('contractInteract.form.result')}
               {func.interactionType === 'write' && (
-                <span className={simulatedTagStyles}>simulated — not sent</span>
+                <span className={simulatedTagStyles}>
+                  {t('contractInteract.form.simulatedTag')}
+                </span>
               )}
             </div>
             <div className={resultContentStyles}>
@@ -929,7 +958,7 @@ export function FunctionCallForm({
             </div>
             {func.guessed && (
               <div className={walletNoteStyles} data-testid="guessed-raw-result-note">
-                Guessed ABI has no output types — return data is raw hex.
+                {t('contractInteract.form.guessedRawNote')}
               </div>
             )}
           </div>
@@ -937,7 +966,7 @@ export function FunctionCallForm({
 
         {error && (
           <div className={cx(noticeBoxError, functionErrorStyles)}>
-            <div className={functionErrorTitleStyles}>Error:</div>
+            <div className={functionErrorTitleStyles}>{t('contractInteract.form.error')}</div>
             <div className={functionErrorContentStyles}>{error}</div>
           </div>
         )}

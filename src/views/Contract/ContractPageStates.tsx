@@ -1,7 +1,8 @@
 import { css, cx } from '@linaria/core';
 import { TypedLink } from '@native-router/react';
 import { InfoGrid, InfoItem } from '@/components/ui/InfoGrid';
-import { NO_ON_CHAIN_CODE_CAVEAT } from '@/components/ui/wrongRouteCopy';
+import { noOnChainCodeCaveat } from '@/components/ui/wrongRouteCopy';
+import { t, useLocale } from '@/i18n';
 import { cardStyles, noticeBoxWarn, warningActionButton, infoGridStyles } from './styles';
 
 const notAContractLinkStyles = css`
@@ -49,6 +50,7 @@ export function AbiUnlockHint({
   switchLabel?: string;
   onSwitchView?: () => void;
 }) {
+  useLocale();
   return (
     <div className={cardStyles}>
       <h2>{title}</h2>
@@ -61,7 +63,7 @@ export function AbiUnlockHint({
               className={cx(warningActionButton, abiUnlockButtonStyles)}
               onClick={onSwitchView}
             >
-              {switchLabel ?? 'Switch to Proxy view'}
+              {switchLabel ?? t('contract.unlock.switchToProxy')}
             </button>
           )}
           {onFocusPanel && (
@@ -70,7 +72,7 @@ export function AbiUnlockHint({
               className={cx(warningActionButton, abiUnlockButtonStyles)}
               onClick={onFocusPanel}
             >
-              {focusLabel ?? 'Open custom ABI panel'}
+              {focusLabel ?? t('contract.unlock.openCustomAbi')}
             </button>
           )}
         </div>
@@ -80,22 +82,25 @@ export function AbiUnlockHint({
 }
 
 export function NotAContractState({ chainId, address }: { chainId: number; address: string }) {
+  useLocale();
   return (
     <div className={cardStyles}>
-      <h2>This address is not a contract on this chain</h2>
+      <h2>{t('contract.notAContract.title')}</h2>
       <InfoGrid className={infoGridStyles}>
-        <InfoItem label="Address">{address}</InfoItem>
-        <InfoItem label="Address type">Not a contract</InfoItem>
-        <InfoItem label="Next step">
+        <InfoItem label={t('contract.notAContract.address')}>{address}</InfoItem>
+        <InfoItem label={t('contract.notAContract.addressType')}>
+          {t('contract.notAContract.notContract')}
+        </InfoItem>
+        <InfoItem label={t('contract.notAContract.nextStep')}>
           <TypedLink
             className={notAContractLinkStyles}
             to={`/chain/${chainId}/address/${address}`}
           >
-            View as address →
+            {t('contract.notAContract.viewAsAddress')}
           </TypedLink>
         </InfoItem>
       </InfoGrid>
-      <p>{NO_ON_CHAIN_CODE_CAVEAT}</p>
+      <p>{noOnChainCodeCaveat()}</p>
     </div>
   );
 }

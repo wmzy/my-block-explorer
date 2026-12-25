@@ -11,7 +11,7 @@ import CommandPalette from '@/components/CommandPalette';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { contractSourceLoader } from '@/services/dataloaders';
 import { deriveDocumentTitle, deriveMetaDescription } from '@/util/metaDescribe';
-import { useLocale } from '@/i18n';
+import { t, useLocale } from '@/i18n';
 
 import RouterError from './RouterError';
 import NotFound from './NotFound';
@@ -126,7 +126,8 @@ export type AppPaths = RoutePaths<typeof routes>;
 export { routes };
 
 function ContractSkeleton() {
-  return <LoadingState message="Loading contract information..." />;
+  useLocale();
+  return <LoadingState message={t('contract.loading')} />;
 }
 
 const routerBaseUrl = import.meta.env.BASE_URL.startsWith('/')

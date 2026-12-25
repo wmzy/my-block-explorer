@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { concat, hexToString, pad, slice, type Hex } from 'viem';
 import type { StorageType } from '@/types/storage';
 import { useSlotValue } from '@/services/storageValues';
+import { t, useLocale } from '@/i18n';
 import {
   decodeBytesWord,
   formatInplaceWordValue,
@@ -56,6 +57,7 @@ type StorageLeafValueProps = {
 };
 
 export function StorageLeafValue({ slot, offset, type }: StorageLeafValueProps) {
+  useLocale();
   const state = useSlotValue(slot);
 
   if (state.status === 'idle') return <span className={mutedStyle}>-</span>;
@@ -63,13 +65,13 @@ export function StorageLeafValue({ slot, offset, type }: StorageLeafValueProps) 
   if (state.status === 'error') {
     return (
       <span className={errorStyle} title={state.error ?? undefined}>
-        error
+        {t('contractStorage.leaf.error')}
       </span>
     );
   }
   if (state.value === null) {
     return (
-      <span className={mutedStyle} title="empty storage word">
+      <span className={mutedStyle} title={t('contractStorage.leaf.emptyWordTitle')}>
         0x000…0
       </span>
     );
@@ -157,7 +159,7 @@ function LongBytesValue({
     <span className={valueStyle}>
       <SlotWordProbes slots={slots} onSettled={onSettled} />
       {failed ? (
-        <span className={errorStyle}>data read failed — use Refresh</span>
+        <span className={errorStyle}>{t('contractStorage.leaf.readFailed')}</span>
       ) : words === null ? (
         <span className={mutedStyle}>…</span>
       ) : (
@@ -165,7 +167,10 @@ function LongBytesValue({
           text={assembleBytes(words, windowBytes, label)}
           note={
             layout.length > windowBytes
-              ? `(first ${LONG_WINDOW_BYTES} of ${layout.length} bytes)`
+              ? t('contractStorage.leaf.firstBytes', {
+                  window: LONG_WINDOW_BYTES,
+                  total: String(layout.length),
+                })
               : undefined
           }
         />
@@ -211,6 +216,7 @@ function SlotWordProbe({
 }
 
 function TruncatedValue({ text, note }: { text: string; note?: string }) {
+  useLocale();
   const [showAll, setShowAll] = useState(false);
   const overLimit = text.length > DISPLAY_CHAR_LIMIT;
   return (
@@ -219,7 +225,9 @@ function TruncatedValue({ text, note }: { text: string; note?: string }) {
       {note !== undefined && <span className={mutedStyle}> {note}</span>}
       {overLimit && (
         <button type="button" className={linkButtonStyle} onClick={() => setShowAll(v => !v)}>
-          {showAll ? 'Show less' : 'Show all'}
+          {showAll
+            ? t('contractStorage.leaf.showLess')
+            : t('contractStorage.leaf.showAll')}
         </button>
       )}
     </>

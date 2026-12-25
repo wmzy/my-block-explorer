@@ -1,6 +1,7 @@
 import { cx } from '@linaria/core';
 import { sortIndicator, tableHeader, tableHeaderCell, tableHeaderCellSortable } from './styles/tableChrome';
 import type { SortState } from './types';
+import { t, useLocale } from '@/i18n';
 
 function SortIndicator({ field, sort }: { field: string; sort: SortState }) {
   return (
@@ -17,35 +18,36 @@ export function EventTableHeader({
   sort: SortState;
   handleSort: (field: string) => void;
 }) {
+  useLocale();
   return (
     <thead className={tableHeader}>
       <tr>
-        <th scope="col" className={tableHeaderCell} aria-label="Raw log" />
+        <th scope="col" className={tableHeaderCell} aria-label={t('contractEvents.header.rawLogAria')} />
         <th
           className={cx(tableHeaderCell, tableHeaderCellSortable)}
           onClick={() => handleSort('blockNumber')}
         >
-          Block
+          {t('contractEvents.header.block')}
           <SortIndicator field="blockNumber" sort={sort} />
         </th>
         <th
           className={cx(tableHeaderCell, tableHeaderCellSortable)}
           onClick={() => handleSort('blockTimestamp')}
         >
-          Time
+          {t('contractEvents.header.time')}
           <SortIndicator field="blockTimestamp" sort={sort} />
         </th>
         <th
           className={cx(tableHeaderCell, tableHeaderCellSortable)}
           onClick={() => handleSort('eventName')}
         >
-          Event
+          {t('contractEvents.header.event')}
           <SortIndicator field="eventName" sort={sort} />
         </th>
-        <th className={tableHeaderCell}>From</th>
-        <th className={tableHeaderCell}>To</th>
-        <th className={tableHeaderCell}>Value</th>
-        <th className={tableHeaderCell}>Tx Hash</th>
+        <th className={tableHeaderCell}>{t('contractEvents.header.from')}</th>
+        <th className={tableHeaderCell}>{t('contractEvents.header.to')}</th>
+        <th className={tableHeaderCell}>{t('contractEvents.header.value')}</th>
+        <th className={tableHeaderCell}>{t('contractEvents.header.txHash')}</th>
       </tr>
     </thead>
   );

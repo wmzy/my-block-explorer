@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getContractCode } from '@/util/realTimeData';
 import { inferAbiFromBytecode, type InferredFunction } from '@/util/inferredAbi';
 import { errorMessage } from '@/util/errorHandler';
+import { t } from '@/i18n';
 
 export type InferredContractAbiState =
   | { status: 'idle' }
@@ -34,7 +35,7 @@ export function useInferredContractAbi({
         const code = await getContractCode(chainId, address);
         if (cancelled) return;
         if (!code || code === '0x') {
-          setState({ status: 'error', message: 'no bytecode found at this address' });
+          setState({ status: 'error', message: t('contract.inferred.noBytecode') });
           return;
         }
         const functions = await inferAbiFromBytecode(code);
@@ -42,7 +43,10 @@ export function useInferredContractAbi({
         setState({ status: 'ready', functions });
       } catch (error) {
         if (cancelled) return;
-        setState({ status: 'error', message: errorMessage(error, 'Unknown error') });
+        setState({
+          status: 'error',
+          message: errorMessage(error, t('contract.inferred.unknownError')),
+        });
       }
     })();
     return () => {

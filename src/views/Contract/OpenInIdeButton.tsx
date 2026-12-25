@@ -4,6 +4,7 @@ import { toast } from 'haze-ui';
 import { get, post } from '@/util/http';
 import { ApiError } from '@/util/apiError';
 import { useClickOutside } from '@/util/useClickOutside';
+import { t, useLocale } from '@/i18n';
 
 type DetectedIde = {
   id: string;
@@ -69,6 +70,7 @@ const dropdownItemStyles = css`
 `;
 
 export function OpenInIdeButton({ chainId, address }: { chainId: number; address: string }) {
+  useLocale();
   const [detectedIdes, setDetectedIdes] = useState<DetectedIde[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -103,14 +105,12 @@ export function OpenInIdeButton({ chainId, address }: { chainId: number; address
         setTimeout(() => setOpened(false), 2000);
       } catch (error) {
         if (error instanceof ApiError && error.status === 403) {
-          toast.danger(
-            'Failed to open in IDE: requires admin token — set it via ⚙️ RPC → Admin token. The server must have ADMIN_TOKEN configured.',
-          );
+          toast.danger(t('contract.ide.adminTokenRequired'));
         } else {
           toast.danger(
             error instanceof Error && error.message
-              ? `Failed to open in IDE: ${error.message}`
-              : 'Failed to open in IDE. Please check that your IDE is running.',
+              ? t('contract.ide.failedWithMessage', { message: error.message })
+              : t('contract.ide.failed'),
           );
         }
       } finally {
@@ -131,7 +131,11 @@ export function OpenInIdeButton({ chainId, address }: { chainId: number; address
         onClick={() => handleOpen(detectedIdes[0].id)}
         disabled={opening}
       >
-        {opening ? 'Opening...' : opened ? 'Opened!' : `Open in ${detectedIdes[0].displayName}`}
+        {opening
+          ? t('contract.ide.opening')
+          : opened
+            ? t('contract.ide.opened')
+            : t('contract.ide.openIn', { ide: detectedIdes[0].displayName })}
       </button>
     );
   }
@@ -143,7 +147,11 @@ export function OpenInIdeButton({ chainId, address }: { chainId: number; address
         onClick={() => setDropdownOpen(prev => !prev)}
         disabled={opening}
       >
-        {opening ? 'Opening...' : opened ? 'Opened!' : 'Open in IDE ▾'}
+        {opening
+          ? t('contract.ide.opening')
+          : opened
+            ? t('contract.ide.opened')
+            : t('contract.ide.openInMenu')}
       </button>
       {dropdownOpen && (
         <div className={dropdownMenuStyles}>

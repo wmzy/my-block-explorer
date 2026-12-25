@@ -1,7 +1,7 @@
 import { isBackendUnreachable } from '@/util/http';
 import { errorMessage } from '@/util/errorHandler';
 import { ApiError } from '@/util/apiError';
-import { ADMIN_TOKEN_REQUIRED_MESSAGE } from '@/util/adminGate';
+import { t } from '@/i18n';
 
 export type PanelResult<TVerified extends object = { status: string }> =
   | ({ kind: 'verified' } & TVerified)
@@ -16,10 +16,10 @@ export function describeSubmitError(
   },
 ): string {
   if (isBackendUnreachable(error)) {
-    return 'The explorer API is unreachable — start the backend (or fix its address in ⚙ RPC settings) and try again.';
+    return t('contract.verify.apiUnreachable');
   }
   if (error instanceof ApiError && error.status === 403) {
-    return ADMIN_TOKEN_REQUIRED_MESSAGE;
+    return t('errors.adminTokenRequired');
   }
   if (error instanceof ApiError && options.statusText !== undefined) {
     const specific = options.statusText(error);

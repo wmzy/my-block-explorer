@@ -3,6 +3,7 @@ import {
   type CoverageSource,
   type CoverageSummary,
 } from '@/components/ui/CoverageBadge';
+import { t } from '@/i18n';
 
 export type ContractCoverageInputs = {
   readonly source: {
@@ -28,38 +29,38 @@ const sourceAbiSource = ({
     return {
       level: 'unavailable',
       detail:
-        'Source & ABI: the verification lookup failed — the explorer API is unreachable or errored',
+        t('contract.coverage.source.failed'),
     };
   }
   if (loading) {
-    return { level: 'partial', detail: 'Source & ABI: loading verification status…' };
+    return { level: 'partial', detail: t('contract.coverage.source.loading') };
   }
   if (verificationStatus === 'verified') {
     return {
       level: 'cached-immutable',
-      detail: 'Source & ABI: verified — cached verification artifacts (immutable once indexed)',
+      detail: t('contract.coverage.source.verified'),
     };
   }
   if (verificationStatus === 'partial') {
     return {
       level: 'cached-immutable',
-      detail: 'Source & ABI: partially verified — cached artifacts (immutable once indexed)',
+      detail: t('contract.coverage.source.partial'),
     };
   }
   if (verificationStatus === 'unverified') {
     return {
       level: 'unavailable',
       detail:
-        'Source & ABI: not verified — no server source or ABI; paste a custom ABI below or verify at Sourcify (linked in the info card)',
+        t('contract.coverage.source.unverified'),
     };
   }
-  return { level: 'partial', detail: 'Source & ABI: verification status unknown' };
+  return { level: 'partial', detail: t('contract.coverage.source.unknown') };
 };
 
 const eventsSource = (): CoverageSource => ({
   level: 'discovered',
   detail:
-    'Events: your local event index (DuckDB) — coverage spans the configured indexing ranges only; the Events tab shows the live coverage bar',
+    t('contract.coverage.events'),
 });
 
 const storageLayoutSource = ({
@@ -73,32 +74,32 @@ const storageLayoutSource = ({
     return {
       level: 'cached-immutable',
       detail:
-        'Storage layout: cached server-side — verified layouts or bytecode inference; opens on the Storage tab',
+        t('contract.coverage.storage.cached'),
     };
   }
   if (failed) {
     return {
       level: 'unavailable',
-      detail: 'Storage layout: unavailable — the lookup failed (see the Storage tab)',
+      detail: t('contract.coverage.storage.failed'),
     };
   }
   if (loading) {
-    return { level: 'partial', detail: 'Storage layout: loading…' };
+    return { level: 'partial', detail: t('contract.coverage.storage.loading') };
   }
   if (found && inferred) {
     return {
       level: 'discovered',
       detail:
-        'Storage layout: inferred from bytecode (unverified contract) — names and types are best-effort, not verified artifacts',
+        t('contract.coverage.storage.inferred'),
     };
   }
   if (found) {
     return {
       level: 'cached-immutable',
-      detail: 'Storage layout: cached verification artifact (immutable once indexed)',
+      detail: t('contract.coverage.storage.artifact'),
     };
   }
-  return { level: 'unavailable', detail: 'Storage layout: not available for this contract' };
+  return { level: 'unavailable', detail: t('contract.coverage.storage.missing') };
 };
 
 export function deriveContractCoverage(inputs: ContractCoverageInputs): CoverageSummary {
