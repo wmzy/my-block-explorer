@@ -1,6 +1,6 @@
 # Single-container local deployment: the api image serves the SPA AND the
 # API from ONE origin (http://localhost:8201) — no CORS pairing, no manual
-# API URL, no service discovery. `Dockerfile --target web` still builds a
+# API URL, no service discovery. `docker build --target web .` still builds a
 # standalone nginx image for CDN/static hosting; that topology needs
 # CORS_ALLOWED_ORIGINS and every visitor enters the API URL once.
 #
@@ -12,7 +12,7 @@
 # ALLOWED_HOSTS; set ADMIN_TOKEN too — until you do, the server logs a loud
 # startup warning about ungated mutating endpoints (src/startupChecks.ts).
 # The cross-site write guard rejects browser requests from foreign origins,
-# but it is not an authentication layer.
+# but it is not an authentication layer. The full model: docs/SECURITY.md.
 services:
   explorer:
     build:
@@ -29,16 +29,20 @@ services:
       # server could not write its DuckDB file. Upgrading from the old
       # root-running image: `sudo chown -R 1000:1000 data`.
       - ./data:/app/data:Z
-    environment:
-      # --- optional, uncomment as needed ---
-      # Gates core-workflow writes. Required by the SQL console, the Ops
-      # uninstall pair, and every other write once set (the browser sends
-      # it as x-admin-token; fill it in the ⚙ RPC modal).
-      #   ADMIN_TOKEN: change-me-to-a-long-random-string
-      # Only for the static-hosting topology (web image / Pages), never
-      # needed when the api image serves the UI itself:
-      #   CORS_ALLOWED_ORIGINS: http://192.168.1.10:3000
-      # NEVER set ENABLE_DEBUG_API=1 on a shared host — it mounts an
-      # unauthenticated arbitrary-SQL endpoint (POST /debug/db/query).
-      {}
+    # Optional settings. Replace the `{}` with a mapping of the entries you
+    # need, for example:
+    #   environment:
+    #     ADMIN_TOKEN: change-me-to-a-long-random-string
+    #     ALLOWED_HOSTS: 192.168.1.10,explorer.lan
+    #     CORS_ALLOWED_ORIGINS: http://192.168.1.10:3000
+    # ADMIN_TOKEN gates core-workflow writes; the SQL console and the Ops
+    # uninstall pair require it. ALLOWED_HOSTS lists the hostnames/IPs the
+    # Host guard accepts beyond loopback — needed together with a wider port
+    # mapping to reach this stack from another machine. CORS_ALLOWED_ORIGINS
+    # is only for the static-hosting topology (web image / Pages), never
+    # needed when the api image serves the UI itself. NEVER set
+    # ENABLE_DEBUG_API=1 on a shared host — it mounts an arbitrary-SQL
+    # endpoint (POST /debug/db/query). It is fail-closed on ADMIN_TOKEN, but
+    # that is still more exposure than a reachable host needs.
+    environment: {}
     restart: unless-stopped

@@ -48,11 +48,15 @@ matter:
 
 - **`ADMIN_TOKEN` (two tiers)** — the SQL console and the ops uninstall pair
   always require it and 403 even when unset (fail-closed); the core-workflow
-  writes (event ranges, RPC configs, index sources, labels, watch, verification,
-  metadata packs, scans, cache clears, …) enforce it only once it is set, so a
-  zero-config local session stays frictionless. Each browser stores its token in
-  localStorage and sends it as `x-admin-token` (fill it in the ⚙️ RPC modal).
-  See [README → Security & admin](../README.md#security--admin).
+  writes enforce it only once it is set, so a zero-config local session stays
+  frictionless. Each browser stores its token in localStorage and sends it as
+  `x-admin-token` (fill it in the ⚙️ RPC modal). The route-by-route model:
+  [docs/SECURITY.md](./SECURITY.md).
+- **`ALLOWED_HOSTS`** — a request whose `Host` header is not loopback
+  (`localhost`, `127.0.0.1`, `::1`) is answered with `403 forbidden_host` until
+  that hostname or IP is listed here. Reaching the API through a LAN address or
+  a reverse proxy needs it; the server's own non-loopback `HOST` value is always
+  accepted.
 - **`CORS_ALLOWED_ORIGINS` / `FRONTEND_URL`** — the cross-origin allowlist for
   hosting the frontend elsewhere; loopback origins are always allowed.
 - **`HOST`** — binding a non-loopback interface without `ADMIN_TOKEN` logs a
@@ -75,7 +79,7 @@ npx my-block-explorer --port 8201     # or: pnpm dlx my-block-explorer --port 82
 
 This is also what the frontend's setup screen suggests when it can't find a
 backend. The package ships the prebuilt server CLI (`dist/server/cli.js`), the
-built SPA (`dist/client`), the migrations, this README and the license.
+built SPA (`dist/client`), the migrations, the root README and the license.
 
 > **Version alignment warning.** The hosted demo frontend (GitHub Pages) is
 > built from this repository's latest code, while `npx` pulls the last published
@@ -282,14 +286,16 @@ After=network.target
 WorkingDirectory=/opt/my-block-explorer
 ExecStart=/usr/bin/node dist/server/cli.js
 Environment=PORT=8201
-Environment=ADMIN_TOKEN=change-me
+EnvironmentFile=-/etc/my-block-explorer/env
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-PM2 works the same way (`pm2 start dist/server/cli.js --name explorer-api`). If
-the API is reachable from other machines, put an authenticating reverse proxy in
-front of it first — see [DEPLOYMENT.md](./DEPLOYMENT.md) for the security model
-and an nginx sketch.
+Keep the token out of the unit: the `EnvironmentFile` above points at a
+mode-0600 file holding `ADMIN_TOKEN=…` (and `ALLOWED_HOSTS=…` when the API is
+served under another name). PM2 works the same way
+(`pm2 start dist/server/cli.js --name explorer-api`). If the API is reachable
+from other machines, put an authenticating reverse proxy in front of it first —
+see [DEPLOYMENT.md](./DEPLOYMENT.md#reachable-by-others).

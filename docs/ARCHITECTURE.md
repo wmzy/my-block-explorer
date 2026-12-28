@@ -128,20 +128,18 @@ chain name (+ Testnet badge) and offers:
   the list comes from `getSortedChains()` (sorted by type and popularity,
   deduped by id), plus an "Add chain via RPC" form.
 
-**The top-bar layout.** The bar is **two rows at every width**: brand + search
-box
-
-- right-hand controls (palette, theme, RPC, chain selector, version chip) share
-  the primary row; the page links (blocks … Ops) own a wrapping second row — one
-  row cannot hold all four groups inside the 1200px content column (the ten
-  links alone measure ≈680px, the chain selector 180px, the controls ≈420px).
-  The search box is the primary row's flexible member (`flex: 1 1 auto`, 240px
-  floor, 640px ceiling; ≈420–520px of input on a desktop, full-width below
-  768px). `TopNavigation` (`src/components/topNavigation/TopNavigation.tsx`)
-  publishes the bar's live height as `--app-nav-height` on `<html>`
-  (ResizeObserver); anything sticky below the bar offsets by that variable —
-  never a hardcoded pixel value — because the height changes with breakpoints
-  and with the inline search notice.
+**The top-bar layout.** The bar is **two rows at every width**: the brand, the
+search box and the right-hand controls (palette, theme, RPC, chain selector,
+version chip) share the primary row; the page links (blocks … Ops) own a
+wrapping second row — one row cannot hold all four groups inside the 1200px
+content column (the ten links alone measure ≈680px, the chain selector 180px,
+the controls ≈420px). The search box is the primary row's flexible member
+(`flex: 1 1 auto`, 240px floor, 640px ceiling; ≈420–520px of input on a desktop,
+full-width below 768px). `TopNavigation`
+(`src/components/topNavigation/TopNavigation.tsx`) publishes the bar's live
+height as `--app-nav-height` on `<html>` (ResizeObserver); anything sticky below
+the bar offsets by that variable — never a hardcoded pixel value — because the
+height changes with breakpoints and with the inline search notice.
 
 ## Search dispatch (the top-bar search box)
 
@@ -248,17 +246,19 @@ health probe — no extra request, never blocks rendering.
 ## Backend (Hono + DuckDB)
 
 - **API surface:** `src/api-app.ts` mounts the route modules in `src/routes/`
-  behind a root app that installs security headers, the host guard, CORS, and
-  the cross-site write rejection. Literal paths mount before sibling `:param`
+  behind a root app that installs security headers, the host guard (a
+  non-loopback `Host` must be listed in `ALLOWED_HOSTS`), CORS, and the
+  cross-site write rejection. Literal paths mount before sibling `:param`
   patterns; sub-app middleware scopes its own prefix (never `'*'`, which Hono
   hoists onto the parent — [ADR-0008](./adr/0008-route-mounting-discipline.md)).
   The endpoint reference is [API.md](./API.md); the OpenAPI document lives in
   `src/routes/openapi.ts` and a coverage test keeps it in sync with mounted
   routes.
-- **Auth tiers:** read endpoints are open; opt-in workflow writes check
-  `x-admin-token` only when `ADMIN_TOKEN` is set; raw-power surfaces (SQL
-  console, uninstall pair, debug API) fail closed without a token. Details in
-  [README](../README.md#security--admin).
+- **Auth tiers:** every request passes the host guard, the CORS allowlist and
+  the cross-site write rejection; routes sit in two admin tiers keyed on
+  `x-admin-token` — opt-in for core-workflow writes, fail-closed for the SQL
+  console, the uninstall pair and the debug API. The authoritative model, route
+  by route, is [SECURITY.md](./SECURITY.md).
 - **Storage:** one DuckDB file behind the custom PostgreSQL-compatible Drizzle
   adapter ([ADR-0004](./adr/0004-duckdb-drizzle-adapter.md)). Tables cover
   contract sources/creation info, storage layouts, indexing ranges/events,
@@ -279,3 +279,66 @@ health probe — no extra request, never blocks rendering.
   export caps live in [CONFIG.md](./CONFIG.md).
 - **i18n:** frontend message catalogs and locale handling are documented in
   [I18N.md](./I18N.md); the backend emits error codes, not UI sentences.
+
+## Backend behavior
+
+Details a developer will run into:
+
+- **Event indexing is manual and range-based.** You add a block range for a
+  contract; `EventIndexingService` runs at most two concurrent range walks, the
+  rest FIFO-waiting on a slot (one slot per range). `start`/`resume` return
+  `202` immediately; the UI polls range status. On server start, ranges left in
+  `indexing` by a previous process are reconciled to `error` with _"Interrupted
+  by server restart — resume to continue"_. Range mutations are opt-in gated
+  (see [SECURITY.md](./SECURITY.md)).
+- **Reorg reconciliation.** Rows indexed below the finalized head stay
+  `isFinalized = false`; at server start and after each range job, they are
+  re-verified against their receipts — reorged-out rows are deleted, survivors
+  promoted. The events table badges unfinalized rows and the CSV export carries
+  an `is_finalized` column. A range's `totalEventsIndexed` is recomputed as a
+  distinct `COUNT(*)` over its block span on completion, so overlap/catchup
+  re-walks can't inflate it.
+- **Range bounds are concrete numbers.** A bound may be submitted as a number or
+  a block tag (`latest`, `finalized`, `safe`, `earliest`), but tags are resolved
+  to concrete block numbers once, at range creation — stored rows always carry
+  concrete numbers.
+- **Creation-block honesty.** Contract-creation lookups return "unknown" rather
+  than fabricating a boundary. Quick mode `all` starts at the creation block
+  when known, from genesis when unknown; quick mode `first` fails with
+  _"Contract creation block unknown — enter a start block manually"_ instead of
+  guessing.
+- **Quick-create modes** (`POST …/events/ranges/quick`): `all`, `recent`,
+  `first`, `continue`, and `catchup` — the last creates a range from the
+  furthest block any existing range reached up to the current head
+  (`400 "No previous range found. Cannot catch up."` when no ranges exist).
+- **Cache TTLs** for persisted fetches: verified contract source 30 days;
+  verified-proxy 24 h; unverified/partial source 1 h (including unverified
+  proxies — unverified beats the proxy tier); contract-creation lookup failure
+  24 h; storage-layout `NOT_FOUND` 24 h; signature `NOT_FOUND` 24 h. The table
+  is in [CONFIG.md](./CONFIG.md#cache-behavior-code-constants-not-configurable).
+- **Address API returns persistent data only** — no balance or transaction count
+  (the UI reads those live from RPC). Transaction history is heuristic
+  (balance-change binary search) unless a per-chain external index source is
+  configured (`/api/index-sources`; responses then carry
+  `source: { kind: 'indexer', host }` with `coverage: 'partial'`, or
+  `indexerFallback: { host }` when the configured source failed and the
+  heuristic answered), and the response reports history `coverage`
+  (`complete`/`partial`/`none` — a different vocabulary from the UI coverage
+  levels, see [I18N.md → Terminology](./I18N.md#terminology)); unknown coverage
+  renders a "source unknown" banner instead of pretending the history is
+  complete.
+- **Search** responses may carry `degraded: true` + `degradedReasons` when an
+  upstream lookup failed — the UI offers a retry rather than "no results". The
+  global `GET /api/search` resolves tx-hash/block-number queries **on the chain
+  given by `?chainId=`**; only a search without any chain hint returns
+  `needsChain` + the network picker. ENS names are **not** resolved server-side;
+  the browser resolves them against a mainnet RPC (history entries are recorded
+  only after a successful resolution). Search history is per-browser
+  localStorage (`be:searchHistory`, max 10) — no server-side recording.
+- **Event statistics** show an "Indexing coverage" metric — the union of walked
+  blocks across ranges (overlaps merge; paused/errored ranges count the blocks
+  their checkpoint reached, since those events stay queryable), explicitly
+  scoped to "your configured block ranges", not the contract's lifetime. CSV
+  export has a hard 100,000-row cap (`400` above it), the UI disables the export
+  button preflight when the filtered total exceeds it, and the CSV carries an
+  `is_finalized` column.

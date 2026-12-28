@@ -9,8 +9,9 @@ Contract verification must work across hundreds of chains with **no API keys**
 (ADR-0003). Compiled artifacts are immutable — a verified source or a storage
 layout never changes after deployment, so cached rows are valid forever, while
 failures and misses need bounded retry TTLs. The shipped TTL numbers and
-`verificationSource` union (`sourcify | blockscan | manual | local-compile |
-artifact | unknown | none`) live in CONFIG.md and the code.
+`verificationSource` union
+(`sourcify | blockscan | manual | local-compile | artifact | unknown | none`)
+live in CONFIG.md and the code.
 
 ## Decision
 
@@ -23,11 +24,11 @@ artifact | unknown | none`) live in CONFIG.md and the code.
 - Manual marks: fresh marks (<1h) serve from the DB shortcut; stale marks
   re-probe Sourcify once — a remote `verified` supersedes the mark, a remote
   miss keeps it. EOAs never cache `unverified` (on-chain code is checked first).
-- Build-artifact auto-verification (`ARTIFACT_DIRS`): the server scans
-  Foundry `out/*.json` artifacts and Hardhat `build-info/*.json`, compiles them
-  with the same official solc path, matches the compiled runtime bytecode
-  against candidate deployments on chain 31337 plus user-configured chains
-  (`exact` / `matches-metadata-only` tiers) and persists a match as
+- Build-artifact auto-verification (`ARTIFACT_DIRS`): the server scans Foundry
+  `out/*.json` artifacts and Hardhat `build-info/*.json`, compiles them with the
+  same official solc path, matches the compiled runtime bytecode against
+  candidate deployments on chain 31337 plus user-configured chains (`exact` /
+  `matches-metadata-only` tiers) and persists a match as
   `verificationSource: 'artifact'` through the same `ContractSourceService`
   path. Same grade as `local-compile`: an existing `sourcify`, `local-compile`
   or `artifact` verified row is never overwritten (`already-verified`);

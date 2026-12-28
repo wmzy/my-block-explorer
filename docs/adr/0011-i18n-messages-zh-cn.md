@@ -58,4 +58,3 @@
 - Static HTML shell / server `og-meta` injection, protocol outputs (Etherscan
   endpoint, cast/viem scripts, CSV headers) and third-party catalog descriptions
   stay English; dynamic `document.title` / `og:*` are locale-aware.
-- Backup v4 stays compatible: files without `browser.locale` parse as `null`.

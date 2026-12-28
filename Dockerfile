@@ -44,7 +44,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 # --------------------------------------------------------- api: runtime --
-FROM node:26-slim AS api
+# Same digest-pinned base as every other Node stage (see NODE_IMAGE above).
+FROM ${NODE_IMAGE} AS api
 # Containers must bind wide to be reachable through a published port. With
 # this explicit HOST the startup posture evaluates the real bind (and warns
 # loudly while ADMIN_TOKEN is unset) instead of silently treating the
@@ -64,7 +65,8 @@ COPY --chown=node:node drizzle ./drizzle
 # src/version.ts resolves the app version from ../../package.json relative to
 # the bundled dist/server/*.js — without it the version chip says "unknown".
 COPY --chown=node:node package.json ./package.json
-# DuckDB files live here (main DB + per-chain event DBs); bind-mount it.
+# DuckDB files live here (the single main DB plus the solc and metadata
+# caches); bind-mount it.
 # Created node-owned so an empty named/anonymous volume inherits that
 # ownership; a bind mount keeps the host's uid (make ./data writable by 1000).
 RUN mkdir -p data && chown node:node /app /app/data

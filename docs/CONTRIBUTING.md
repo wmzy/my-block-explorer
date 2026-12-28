@@ -1,12 +1,17 @@
 # Contributing
 
 A lightweight, local-first EVM block explorer: React 19 + Vite 8 frontend,
-Hono + Node 26 backend, DuckDB storage. Two documents govern this repo:
+Hono + Node 26 backend, DuckDB storage. These documents govern the repo:
 
-- [AGENTS.md](../AGENTS.md) — the project knowledge base. Authoritative for
-  structure, conventions, and per-feature behavior. Mine it before designing.
+- [AGENTS.md](../AGENTS.md) — the project knowledge base: structure, conventions
+  and the invariants that have bitten before. Mine it before designing. Four
+  directories carry focused notes of their own:
+  [`src/util/AGENTS.md`](../src/util/AGENTS.md),
+  [`src/services/AGENTS.md`](../src/services/AGENTS.md),
+  [`src/database/AGENTS.md`](../src/database/AGENTS.md) and
+  [`src/components/events/AGENTS.md`](../src/components/events/AGENTS.md).
 - [docs/README.md](./README.md) — the maintained docs index (installation,
-  configuration, API, architecture, deployment, i18n).
+  configuration, API, architecture, deployment, security, i18n).
 
 ## Prerequisites
 
@@ -40,19 +45,28 @@ The app has three run modes (RPC-only / local backend / shared deployment) — s
 
 ## Commands
 
-| Command                                                        | Purpose                                                         |
-| -------------------------------------------------------------- | --------------------------------------------------------------- |
-| `pnpm dev`                                                     | API on :8201 + Vite on :3000 proxying `/api` (one HTTP stack)   |
-| `pnpm dev:server`                                              | Standalone API on :8201 (`tsx watch src/cli.ts`)                |
-| `pnpm dev:web`                                                 | Vite alone on :3000 (proxying `/api` to :8201)                  |
-| `pnpm mcp`                                                     | Run the MCP server from source over stdio                       |
-| `pnpm build`                                                   | Build client (`dist/client`) + server (`dist/server`)           |
-| `pnpm build:client` / `pnpm build:server` / `pnpm build:pages` | Build pieces; `build:pages` sets `VITE_BASE` for the Pages demo |
-| `pnpm start`                                                   | Run the built API server (`node dist/server/cli.js`)            |
-| `pnpm db:generate`                                             | Generate Drizzle migration files (applied at server boot)       |
-| `pnpm test` / `pnpm test:unit` / `pnpm test:integration`       | Vitest (all / `tests/unit` / `tests/integration`)               |
-| `pnpm test:browser`                                            | Playwright real-browser smoke (needs `pnpm build`)              |
-| `pnpm lint` / `pnpm format` / `pnpm typecheck`                 | ESLint / Prettier / `tsc --noEmit`                              |
+The complete script list of `package.json`; other docs link here instead of
+repeating it.
+
+| Command                                                        | Purpose                                                                                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`                                                     | API on :8201 + Vite on :3000 proxying `/api` (one HTTP stack)                                                                                          |
+| `pnpm dev:server`                                              | Standalone API on :8201 (`tsx watch src/cli.ts`)                                                                                                       |
+| `pnpm dev:web`                                                 | Vite alone on :3000 (proxying `/api` to :8201)                                                                                                         |
+| `pnpm mcp`                                                     | Run the MCP server from source over stdio                                                                                                              |
+| `pnpm build`                                                   | Build client (`dist/client`) + server (`dist/server`)                                                                                                  |
+| `pnpm build:client` / `pnpm build:server` / `pnpm build:pages` | Build pieces; `build:pages` sets `VITE_BASE` for the Pages demo                                                                                        |
+| `pnpm start`                                                   | Run the built API server (`node dist/server/cli.js`)                                                                                                   |
+| `pnpm preview`                                                 | Vite preview of `dist/client` (static — no API behind it)                                                                                              |
+| `pnpm clean`                                                   | Delete `dist/`                                                                                                                                         |
+| `pnpm db:generate`                                             | Generate Drizzle migration files (applied at server boot)                                                                                              |
+| `pnpm test`                                                    | Vitest, the whole suite (`tests/unit` + `tests/integration`)                                                                                           |
+| `pnpm test:unit` / `pnpm test:integration`                     | Vitest on one tree                                                                                                                                     |
+| `pnpm test:watch` / `pnpm test:coverage`                       | Vitest in watch mode / with V8 coverage                                                                                                                |
+| `pnpm test:browser`                                            | Playwright real-browser smoke (needs `pnpm build`)                                                                                                     |
+| `pnpm typecheck`                                               | `tsc --noEmit`                                                                                                                                         |
+| `pnpm lint`                                                    | ESLint (`--max-warnings 105`)                                                                                                                          |
+| `pnpm format` / `pnpm format:check`                            | Prettier `--write` / `--check` over Markdown. The TypeScript tree is not Prettier-normalized (ESLint owns it), so both scripts are scoped to `**/*.md` |
 
 ## Testing discipline
 
@@ -73,6 +87,10 @@ The app has three run modes (RPC-only / local backend / shared deployment) — s
 - Browser verification matters: jsdom suites mock haze-ui and cannot catch
   dialog-control, route-caching or mounting-order bugs. Verify user-facing
   changes in a real browser at 1280px and 390px.
+- Documentation that states facts about the code is pinned by
+  `tests/unit/docsTruth.test.ts` — route lists, admin tiers, rate-limit buckets,
+  MCP tools, the environment-variable table and every internal link. When it
+  fails, fix the doc (or the code if the doc was right).
 
 ## Code conventions
 
@@ -116,15 +134,48 @@ working tree:
   they snapshot or roll back everyone's in-flight work. Baseline comparisons use
   read-only means (`git show HEAD:path`, `git diff`).
 
+## Commit messages
+
+Releases are cut by [semantic-release](https://semantic-release.gitbook.io/)
+from the commit history of `main` (`.releaserc.json`, default Angular preset and
+release rules), so every commit subject follows Conventional Commits —
+`type(scope)?: subject`:
+
+| Subject                                                     | Release effect |
+| ----------------------------------------------------------- | -------------- |
+| `feat: …`                                                   | minor          |
+| `fix: …`, `perf: …`, `revert: …`                            | patch          |
+| any type with `!` or a `BREAKING CHANGE:` footer            | major          |
+| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `build:`, … | no release     |
+
+A subject without a recognized type produces no release — a fix buried under
+`chore:` ships silently. Imperative mood, subject ≤ 72 characters.
+
+## Releases
+
+`.github/workflows/release.yml` runs on every push to `main` that touches
+`src/**`, `package.json`, `README.md` or the workflow itself (a docs-only push
+under `docs/` does not trigger it). It installs, builds, runs the consumer smoke
+(`scripts/pack-smoke.mjs`) and the test suite, then publishes the npm package
+and the GitHub release with generated notes.
+
+semantic-release never writes the new version back into the repository, so
+**`package.json` must be bumped to the released version by hand**: the workflow
+fails at "Verify package.json version matches the latest release tag" whenever
+`package.json`'s version differs from the latest `v*` tag. After a release
+lands, include the bump in the next commit that touches `src/**`, `package.json`
+or `README.md` (a `chore: release vX.Y.Z` commit).
+
 ## Pull requests
 
-A PR is ready when:
+A PR is ready when (the PR template carries the same list):
 
 1. Focused tests for the changed behavior are green (see testing discipline).
-2. `pnpm typecheck` and `pnpm lint` are clean.
+2. `pnpm typecheck`, `pnpm lint` and `pnpm format:check` are clean.
 3. User-facing changes were verified in a **real browser** (topology above), not
    just jsdom.
 4. New routes/mounts follow [ADR-0008](./adr/0008-route-mounting-discipline.md)
    (integration-owned wiring; gate scoping).
-5. Cross-cutting conventions discovered along the way are recorded in AGENTS.md
+5. Facts stated in docs still pass `tests/unit/docsTruth.test.ts`.
+6. Cross-cutting conventions discovered along the way are recorded in AGENTS.md
    — a one-line note in the relevant section beats a new doc.

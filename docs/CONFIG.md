@@ -7,15 +7,15 @@ database-backed settings and the browser-side state.
 
 ## Configuration files
 
-| File                                        | Purpose                                                                                                                                                                                                              |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`                              | Single package (no monorepo). Scripts: `dev`, `dev:server`, `dev:web`, `mcp`, `build`, `build:client`, `build:server`, `build:pages`, `start`, `test*`, `typecheck`, `lint`, `format`, `db:generate`, `test:browser` |
-| `vite.config.ts`                            | React + `@wyw-in-js/vite` (Linaria) + `vite-plugin-haze-ui`; dev same-origin marker and `/api` proxy to the real server on :8201; `@/` → `src/` alias; `dist/client` output                                          |
-| `tsup.config.ts`                            | Server build → `dist/server` (`server.js`, `cli.js`, `mcp.js`)                                                                                                                                                       |
-| `vitest.config.ts`                          | Test setup (jsdom, aliases, `tests/setup.ts`)                                                                                                                                                                        |
-| `tsconfig.json`                             | Strict TS, `@/*` path mapping                                                                                                                                                                                        |
-| `drizzle.config.ts`                         | Drizzle Kit: dialect `postgresql` over the DuckDB adapter, `snake_case` casing, schema → `drizzle/`                                                                                                                  |
-| `eslint.config.mjs` / `prettier.config.mjs` | Lint and format rules (including the client/server import boundary zones)                                                                                                                                            |
+| File                                        | Purpose                                                                                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`                              | Single package (no monorepo). Scripts: see [CONTRIBUTING.md → Commands](./CONTRIBUTING.md#commands)                                                                         |
+| `vite.config.ts`                            | React + `@wyw-in-js/vite` (Linaria) + `vite-plugin-haze-ui`; dev same-origin marker and `/api` proxy to the real server on :8201; `@/` → `src/` alias; `dist/client` output |
+| `tsup.config.ts`                            | Server build → `dist/server` (`server.js`, `cli.js`, `mcp.js`)                                                                                                              |
+| `vitest.config.ts`                          | Test setup (jsdom, aliases, `tests/setup.ts`)                                                                                                                               |
+| `tsconfig.json`                             | Strict TS, `@/*` path mapping                                                                                                                                               |
+| `drizzle.config.ts`                         | Drizzle Kit: dialect `postgresql` over the DuckDB adapter, `snake_case` casing, schema → `drizzle/`                                                                         |
+| `eslint.config.mjs` / `prettier.config.mjs` | Lint and format rules (including the client/server import boundary zones)                                                                                                   |
 
 There is **no** `.env.example` and no `CLIENT_PORT`/`SERVER_PORT`/`VITE_API_URL`
 support. RPC URLs are not configured via env.
@@ -126,15 +126,11 @@ backup are exported/imported by the Settings → Backup & restore panel.
 ## Interface language (i18n)
 
 English (`en`) is the default; the Settings modal (⚙ RPC settings → Language)
-switches between `en` and `zh-CN` immediately. The explicit choice persists in
-localStorage under `be:locale` (in `STORAGE_KEY_MANIFEST` with
-`includeInBackup: true`) and is carried by backup files as `browser.locale`
-(additive field inside backup v4; backups without it parse as `null`; restoring
-a backup with a locale applies it without reload). On first visit, with no
-stored choice, a browser whose first preferred language starts with `zh`
-auto-selects `zh-CN`; that auto-detected default is not persisted. `<html lang>`
-follows the active locale. Architecture, conventions and terminology:
-[I18N.md](./I18N.md); decision: [ADR-0011](./adr/0011-i18n-messages-zh-cn.md).
+switches between `en` and `zh-CN` immediately and the choice persists in
+localStorage under `be:locale` (declared in `STORAGE_KEY_MANIFEST`, included in
+backups). The locale model, catalog architecture, conventions and terminology
+live in [I18N.md](./I18N.md); decision:
+[ADR-0011](./adr/0011-i18n-messages-zh-cn.md).
 
 ## Cache behavior (code constants, not configurable)
 
@@ -150,5 +146,5 @@ follows the active locale. Architecture, conventions and terminology:
 | Address-history CSV export cap   | 50,000 rows  |
 
 Verified source and storage layout are immutable — no refresh once verified. See
-[README → How the backend behaves](../README.md#how-the-backend-behaves) for the
+[ARCHITECTURE.md → Backend behavior](./ARCHITECTURE.md#backend-behavior) for the
 event-indexing and reorg details.

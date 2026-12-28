@@ -1,40 +1,30 @@
 # Deployment
 
 My Block Explorer is a **self-hosted, single-user** developer tool, not a
-multi-tenant web service. This document describes the deployment shapes that
-exist in the code.
+multi-tenant web service. This page covers the deployment topologies that exist
+in the code.
 
 ## The model in one paragraph
 
 The frontend is a static SPA (Vite build). The backend is a Hono API server
-backed by local DuckDB files. The frontend finds the API either implicitly (same
-origin / dev proxy) or via **localhost service discovery**
+backed by a local DuckDB file. The frontend finds the API either implicitly
+(same origin / dev proxy) or via **localhost service discovery**
 (`src/hooks/useAutoDiscovery.ts` scans ports 8201-8205 probing `/api/health`) —
 and when discovery can't work (hosted frontend), the user types the backend URL
 into the setup screen once. Ephemeral data (balances, latest blocks) never goes
-through your backend at all: the browser talks to RPC providers directly. See
-[ARCHITECTURE.md](./ARCHITECTURE.md) for the data planes and
-[README → Security & admin](../README.md#security--admin) for the auth tiers.
+through your backend at all: the browser talks to RPC providers directly. The
+three run modes (RPC-only / local backend / shared deployment) are defined in
+[INSTALLATION.md](./INSTALLATION.md#three-ways-to-run-it), the data planes in
+[ARCHITECTURE.md](./ARCHITECTURE.md), and the trust model — every request guard
+and both admin tiers — in [SECURITY.md](./SECURITY.md); none of that is repeated
+here.
 
-## Deployment shapes
+## Topologies
 
-### 1. Local development (default)
+### 1. Local production
 
-```bash
-pnpm dev            # API on :8201, then Vite on http://localhost:3000 proxying /api
-```
-
-`scripts/dev.mjs` starts the REAL API first (DuckDB, migrations, job lifecycle)
-and waits for `/api/health` before Vite starts; Vite only proxies `/api`, so dev
-and production share one HTTP stack and SSE streams correctly.
-
-Alternative: `pnpm dev:server` runs the API standalone on 8201
-(`tsx watch src/cli.ts --port 8201 --no-open`); `pnpm dev:web` runs Vite alone
-on 3000 with `/api` proxied to the same target. Do **not** run two servers
-against the same database files at the same time — see the single-writer warning
-below.
-
-### 2. Local production (recommended for real use)
+Run mode 2 as shipped: `pnpm build` then `pnpm start`, or
+`npx my-block-explorer` from the published package.
 
 ```bash
 pnpm build          # dist/client (SPA) + dist/server (API)
@@ -43,34 +33,17 @@ pnpm start          # ONE origin: SPA + API on http://localhost:8201
 
 `dist/server/cli.js` serves the built SPA itself (same origin as the API), so
 there is nothing to configure: open `http://localhost:8201/`. This is the
-recommended production shape. To use static hosting instead, deploy
-`dist/client` to a CDN and point the page at the API URL:
+recommended production shape. The development shape (`pnpm dev`, which runs the
+same real API behind a Vite proxy) is described in
+[CONTRIBUTING.md](./CONTRIBUTING.md#dev-topology-warnings).
 
-- If the SPA is opened from a non-localhost origin, auto-discovery cannot find
-  the backend (it only scans `localhost`) — the user enters the backend URL
-  manually in the setup screen; it persists in localStorage.
-- That backend must allow the page's origin (`CORS_ALLOWED_ORIGINS`), and it
-  rejects cross-site writes (`403 cross_site_write_rejected`) — only the
-  allowlisted origin passes.
+### 2. Docker
 
-### 3. Hosted frontend + your own backend
-
-This is what the live demo does: `pnpm build:pages` builds the SPA with
-`VITE_BASE=/my-block-explorer/` for GitHub Pages. Every visitor who wants full
-functionality runs their own backend (shape 2) and enters its URL into the setup
-screen — the hosted page cannot and does not proxy API traffic, and it never
-learns anything about your backend beyond the requests your own browser makes to
-it.
-
-A hosted frontend **cannot auto-discover a remote backend**: discovery is a
-localhost port scan. Manual URL entry is the supported path, by design.
-
-### 4. Docker
-
-The repo ships a multi-target `Dockerfile` (plus `.dockerignore` and
-`compose.yaml`). `compose.yaml` runs ONE container — the api image — on
-**8201**. Base images are pinned by digest (`image:tag@sha256:…`); bump tag and
-digest together (`docker buildx imagetools inspect node:<tag>`).
+Run modes 2 and 3 in containers. The repo ships a multi-target `Dockerfile`
+(plus `.dockerignore` and `compose.yaml`). `compose.yaml` runs ONE container —
+the api image — on **8201**. Base images are pinned by digest
+(`image:tag@sha256:…`); bump tag and digest together
+(`docker buildx imagetools inspect node:<tag>`).
 
 - **`api`** — Node 26 (slim) with production dependencies, `dist/server` and
   `dist/client` (`SERVE_STATIC_DIR=/app/dist/client`), listening on **8201**,
@@ -91,8 +64,9 @@ Build and run each target directly:
 
 ```bash
 docker build --target api -t my-block-explorer-api .
-docker run -d --name explorer-api -p 8201:8201 -v "$PWD/data:/app/data" my-block-explorer-api
-# optional hardening: -e ADMIN_TOKEN=... -e CORS_ALLOWED_ORIGINS=http://your-host:3000
+docker run -d --name explorer-api -p 127.0.0.1:8201:8201 -v "$PWD/data:/app/data" my-block-explorer-api
+# optional hardening (see "Reachable by others" below):
+#   -e ADMIN_TOKEN=... -e ALLOWED_HOSTS=explorer.lan,192.168.1.10
 
 docker build --target web -t my-block-explorer-web .
 docker run -d --name explorer-web -p 3000:80 my-block-explorer-web
@@ -107,20 +81,24 @@ directory created by an older root-running image `sudo chown -R 1000:1000 data`.
 Without any bind mount you get an anonymous volume that works but may be pruned
 by Docker.
 
-Or both at once with compose (same ports, same bind mount):
+Or both halves at once with compose (same port, same bind mount):
 
 ```bash
 docker compose up -d --build
 ```
 
 **One origin.** `compose.yaml` publishes 8201 and the api container serves the
-SPA and the API together, so the UI is `http://localhost:8201/` (or
-`http://<your-host>:8201/`) with zero pairing. The `web` target remains
-available for CDN/static hosting: in that topology the page is served from a
-different origin, the visitor enters the API URL once, and the API must allow
-that origin via `CORS_ALLOWED_ORIGINS` (e.g. `http://192.168.1.10:3000`).
-Without the allowlist the browser blocks every cross-origin API read, and the
-cross-site write guard rejects every mutation.
+SPA and the API together, so the UI is `http://localhost:8201/` with zero
+pairing. The `web` target remains available for CDN/static hosting (topology 3).
+
+**Reaching it from another machine.** `compose.yaml` publishes the port on
+`127.0.0.1` only, and a plain `-p 8201:8201` publishes it on every interface —
+either way the host guard answers `403 forbidden_host` to any hostname that is
+not loopback. To reach the stack from a LAN you must do all of: widen the
+mapping (`"8201:8201"`), list the hostname or IP in `ALLOWED_HOSTS`
+(`ALLOWED_HOSTS=192.168.1.10,explorer.lan`), and set `ADMIN_TOKEN` — from that
+moment the writes are reachable by others. The order of operations is the
+[hardening checklist](./SECURITY.md#hardening-a-reachable-deployment).
 
 **Data persistence:** everything durable lives in `/app/data` (the single
 `blockchain.db`, the solc cache, the metadata/logo cache, any legacy files).
@@ -128,69 +106,39 @@ Mount a host directory (`-v ./data:/app/data`, or the compose volume) or you get
 an anonymous volume that Docker may prune. Back up that directory; it is the
 whole database.
 
-**Security notes (same two-tier model as everywhere else):**
-
-- With no env set, read endpoints are open and opt-in-gated writes pass through
-  — fine when only your own browser can reach port 8201. The moment the API is
-  reachable from anything else (published port on a shared host, LAN exposure),
-  set `ADMIN_TOKEN` (gates core-workflow writes and the fail-closed SQL
-  console/uninstall) and restrict `CORS_ALLOWED_ORIGINS`, or keep the API
-  unpublished and front it with an authenticated reverse proxy.
-- **Keep `ENABLE_DEBUG_API=1` off in a container others can reach** — it mounts
-  an arbitrary-SQL endpoint (`POST /debug/db/query`). It is fail-closed on
-  `ADMIN_TOKEN` (403 without the token) and refuses to start on a non-loopback
-  bind unless `ALLOW_INSECURE_START=1`; still, arbitrary SQL behind one shared
-  token is more exposure than a reachable host needs.
-- Still one writer per DuckDB file: don't point two `api` containers (or a
-  container and a host process) at the same `data/` directory.
-
-Native-module note: `@duckdb/node-bindings-linux-x64` ships prebuilt binaries
+**Image contents.** `@duckdb/node-bindings-linux-x64` ships prebuilt binaries
 and is the only native dependency, so no builder stage installs a compile
-toolchain. The runtime image is plain `node:26-slim` with the installed
-`node_modules` copied in — no toolchain shipped.
+toolchain. The runtime image is the digest-pinned `node:26-slim` with the
+installed `node_modules` copied in — no toolchain shipped.
 
-## Warnings you must not skip
+### 3. Hosted frontend + your own backend
 
-1. **DuckDB is single-writer per file.** `data/blockchain.db` accepts exactly
-   one writing process. Never point two server instances at the same data
-   directory, and don't run two dev servers simultaneously against the same
-   file.
-2. **Write endpoints are gated in two tiers** (middleware in
-   `src/middleware/admin-token.ts`; both check the `x-admin-token` header
-   against `ADMIN_TOKEN` with `timingSafeEqual`):
-   - **Opt-in workflow writes** (`requireAdminTokenIfConfigured`): enforced
-     **only when `ADMIN_TOKEN` is set** — with the variable unset the request
-     passes straight through, so a zero-config local session works out of the
-     box. Covers event-range mutations, RPC configs, address-history index
-     sources, custom chains / cached-data reset, labels, watch subscriptions,
-     metadata packs, verification writes, address deep scans, artifact rescan,
-     and contract/storage cache clears (see
-     [README Security](../README.md#security--admin) and [API.md](./API.md) for
-     the route list). `GET /api/ops/summary` is also in this tier.
-   - **Fail-closed admin surface** (`requireAdminToken`): rejected with 403
-     whenever `ADMIN_TOKEN` is unset **or** the header doesn't match — there is
-     no default token. Covers the SQL console subtree (`/api/sql/*`), the ops
-     uninstall pair (`/api/ops/uninstall/preview`, `/api/ops/uninstall`), and
-     `POST /debug/db/query` when mounted.
-   - **Cross-site write rejection:** browsers send `Origin` on non-GET requests;
-     a foreign origin (or `Sec-Fetch-Site: cross-site`) is refused with
-     `403 cross_site_write_rejected` before any handler runs. CORS alone only
-     blocks the response, not the write.
-   - **Dev-only debug surface:** `ENABLE_DEBUG_API=1` mounts
-     `POST /debug/db/query` — arbitrary SQL against your databases
-     (`src/routes/debug.ts`). It is not mounted by default; once mounted it is
-     fail-closed on `ADMIN_TOKEN`, and the server refuses to start on a
-     non-loopback `HOST` unless `ALLOW_INSECURE_START=1`. Never enable it on a
-     reachable host.
+Run mode 3 with static hosting. This is what the live demo does:
+`pnpm build:pages` builds the SPA with `VITE_BASE=/my-block-explorer/` for
+GitHub Pages; the `web` Docker image is the same shape on your own host. Every
+visitor who wants full functionality runs their own backend (topology 1 or 2)
+and enters its URL into the setup screen — the hosted page cannot and does not
+proxy API traffic, and it never learns anything about your backend beyond the
+requests your own browser makes to it.
 
-   With `ADMIN_TOKEN` unset, the opt-in writes above are open to anyone who can
-   reach the API. On the single-user local trust model this is fine; if anything
-   other than your own browser can reach the API, set `ADMIN_TOKEN` (and
-   restrict CORS origins) or **put it behind a reverse proxy with
-   authentication** (nginx basic auth, mTLS, an OAuth proxy, …). This is the
-   required mitigation, not an option.
+- A page served from a non-localhost origin cannot auto-discover the backend
+  (discovery only scans `localhost`) — the visitor enters the backend URL
+  manually in the setup screen; it persists in localStorage.
+- That backend must allow the page's origin (`CORS_ALLOWED_ORIGINS`), or the
+  browser blocks every cross-origin API read and the cross-site write guard
+  rejects every mutation.
 
-### Reverse proxy sketch (only if you must expose the API)
+A hosted frontend **cannot auto-discover a remote backend**: discovery is a
+localhost port scan. Manual URL entry is the supported path, by design.
+
+## Reachable by others
+
+Only run mode 3 needs this: the API itself exposed on a network. `ADMIN_TOKEN`
+gates writes and a few reads; every other read stays open to whoever can reach
+the port, so the required mitigation is authentication in front of
+**everything** — nginx basic auth, mTLS, an OAuth proxy — not a option
+([SECURITY.md](./SECURITY.md#hardening-a-reachable-deployment)). Work through
+that checklist first; this sketch is its last item:
 
 ```nginx
 server {
@@ -206,37 +154,63 @@ server {
         proxy_pass http://127.0.0.1:8201;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+
+        # The live-blocks feed is an SSE stream (GET /api/chains/:chainId/blocks/stream):
+        # nginx must neither buffer it nor cut an idle connection at the 60 s default.
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
     }
 }
 ```
 
-Then have the frontend talk to `https://explorer-api.example.com` (manual URL
-entry) and set `ADMIN_TOKEN` on the backend.
+- `proxy_set_header Host $host` makes the API see `explorer-api.example.com`.
+  The host guard rejects that name until it is listed:
+  `ALLOWED_HOSTS=explorer-api.example.com`.
+- Set `ADMIN_TOKEN` on the backend, then have the frontend talk to
+  `https://explorer-api.example.com` (manual URL entry).
+
+## Hard rules
+
+1. **DuckDB is single-writer per file.** `data/blockchain.db` accepts exactly
+   one writing process. Never point two server instances at the same data
+   directory — not two dev servers, not a container plus a host process.
+2. **Keep `ENABLE_DEBUG_API=1` off on anything others can reach.** It mounts an
+   arbitrary-SQL endpoint (`POST /debug/db/query`, `src/routes/debug.ts`). It is
+   fail-closed on `ADMIN_TOKEN` and the server refuses to start with it on a
+   non-loopback bind unless `ALLOW_INSECURE_START=1`; still, arbitrary SQL
+   behind one shared token is more exposure than a reachable host needs.
+3. **Exposing the API means setting `ALLOWED_HOSTS`.** Every hostname or IP
+   visitors will type must be listed, or they get `403 forbidden_host`. `*`
+   disables the guard — do not use it on a shared network.
+
+The admin tiers, the CORS allowlist and the cross-site write guard are specified
+once, in [SECURITY.md](./SECURITY.md).
 
 ## PWA behavior (service worker)
 
-The built frontend ships as an installable PWA (`public/manifest.webmanifest`
+The built frontend ships as an installable PWA (`public/manifest.webmanifest`,
+`public/sw.js`), registered only in production builds — the dev server is never
+controlled.
 
-- `public/sw.js`, registered only in production builds — the dev server is never
-  controlled).
-
-* **What is cached:** the app shell only — the SPA document (network-first,
+- **What is cached:** the app shell only — the SPA document (network-first,
   cached under one key so any route boots offline) and content-hashed
   `/assets/*` (cache-first, immutable). Favicon/manifest/icons use
   stale-while-revalidate. Cache names are version-bumped in `sw.js`; old
   versions are deleted on activation.
-* **What is never cached:** the backend API (`/api/*` incl. SSE streams),
+- **What is never cached:** the backend API (`/api/*` incl. SSE streams),
   cross-origin traffic (RPC providers, DefiLlama, …) and every non-GET request.
   Offline, the cached shell boots and the app's own failure states
   (backend-offline banners, RPC error cards) tell the truth about the network. A
   first visit that never completed gets an inline "You are offline" page instead
   of the shell.
-* **Updates:** when a new build's worker finishes installing behind the old one,
+- **Updates:** when a new build's worker finishes installing behind the old one,
   a persistent toast offers Reload (`src/util/pwa.ts` → `SKIP_WAITING` → single
   reload on `controllerchange`).
-* **Subpath deploys:** the manifest uses relative `start_url`/`scope` and the
+- **Subpath deploys:** the manifest uses relative `start_url`/`scope` and the
   worker derives its prefix from `self.registration.scope`, so the same files
   serve both `/` and `/my-block-explorer/` (`VITE_BASE`) deployments.
-* **HTTPS or localhost:** browsers only register service workers on secure
+- **HTTPS or localhost:** browsers only register service workers on secure
   origins; plain-HTTP LAN hosts install nothing (the app still works — the
   worker is an enhancement).

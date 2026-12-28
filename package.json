@@ -2,7 +2,7 @@
   "name": "my-block-explorer",
   "version": "1.5.2",
   "type": "module",
-  "description": "Multi-chain blockchain explorer with auto-discovery",
+  "description": "Self-hosted, single-user block explorer for EVM developers: any viem chain, local DuckDB, read-only MCP server",
   "bin": {
     "my-block-explorer": "./dist/server/cli.js",
     "my-block-explorer-mcp": "./dist/server/mcp.js"
@@ -53,7 +53,8 @@
     "test:watch": "vitest --watch",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint . --max-warnings 105",
-    "format": "prettier --write .",
+    "format": "prettier --write \"**/*.md\"",
+    "format:check": "prettier --check \"**/*.md\"",
     "clean": "rm -rf dist",
     "db:generate": "drizzle-kit generate",
     "test:browser": "playwright test"

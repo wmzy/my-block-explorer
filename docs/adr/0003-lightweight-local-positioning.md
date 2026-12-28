@@ -19,8 +19,7 @@ multi-tenant features are out of scope by product decision.
 - Admin auth is **two-tier**, both keyed on the `x-admin-token` header with a
   timing-safe compare (`src/middleware/admin-token.ts`):
   - **Strict / fail-closed** (`requireAdminToken`): 403 whenever the token is
-    unset or wrong. Covers raw-power surfaces — the SQL
-    console, the debug API.
+    unset or wrong. Covers raw-power surfaces — the SQL console, the debug API.
   - **Opt-in** (`requireAdminTokenIfConfigured`): passes when `ADMIN_TOKEN` is
     unset (zero-config local sessions work out of the box), enforces identically
     to strict when it is set. Covers core-workflow writes (event ranges,

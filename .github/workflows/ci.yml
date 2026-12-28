@@ -31,6 +31,8 @@ jobs:
       # downgrade with || true; report and fix instead.
       - run: pnpm audit --prod
       - run: pnpm lint
+      # Markdown is Prettier-normalized (the TypeScript tree is not; ESLint owns it).
+      - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm build
       # Consumer-view smoke of the publishable artifact: pack -> plain npm
