@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createDuckDBAdapter } from '@/database/duckdb-postgres-adapter';
 
+// Module-scope bindings of an `--input-type=module -e` script are not GC
+// roots: a major GC in the holder finalizes the DuckDB instance, which
+// checkpoints, removes the WAL and releases the file lock while the process
+// is still alive (observed under CI memory pressure). Pin both objects on
+// globalThis so the lock outlives any GC.
 const HOLDER_SCRIPT = `
 import { DuckDBInstance } from '@duckdb/node-api';
 const dbPath = process.env.LOCK_DB_PATH;
@@ -13,6 +18,7 @@ const instance = await DuckDBInstance.create(dbPath);
 const conn = await instance.connect();
 await conn.run('CREATE TABLE lock_probe (x INTEGER)');
 await conn.run('INSERT INTO lock_probe VALUES (1)');
+globalThis.lockHolder = { instance, conn };
 console.log('ready');
 setInterval(() => {}, 1000);
 `;
